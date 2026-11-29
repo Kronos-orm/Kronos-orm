@@ -15,7 +15,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  changes:
+    name: Detect publication scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      kotlin: ${{ steps.scope.outputs.kotlin }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test CI scope and gate policy
+        run: node --test .github/scripts/ci-scope.test.mjs
+      - name: Classify the complete main push
+        id: scope
+        run: node .github/scripts/ci-scope.mjs
+
   kmp-verification:
+    needs: changes
+    if: needs.changes.outputs.kotlin == 'true'
     uses: ./.github/workflows/kronos-kmp-testing.yml
     permissions:
       contents: write
@@ -23,6 +44,8 @@ jobs:
       pull-requests: write
 
   codacy:
+    needs: changes
+    if: needs.changes.outputs.kotlin == 'true'
     name: Verify Codacy on the publication commit
     runs-on: ubuntu-24.04
     timeout-minutes: 50
@@ -36,27 +59,63 @@ jobs:
           script: |
             const deadline = Date.now() + 45 * 60 * 1000;
             const publication = await github.rest.repos.getCommit({...context.repo, ref: context.sha});
-            let reviewedRef;
+            const reviewedRefs = [];
             const associated = await github.paginate(github.rest.repos.listPullRequestsAssociatedWithCommit, {
               ...context.repo, commit_sha: context.sha, per_page: 100,
             });
             for (const pr of associated.filter(pr => pr.merged_at && pr.merge_commit_sha === context.sha && pr.base.ref === 'main')) {
               const reviewed = await github.rest.repos.getCommit({...context.repo, ref: pr.head.sha});
-              if (reviewed.data.commit.tree.sha === publication.data.commit.tree.sha) reviewedRef = pr.head.sha;
+              reviewedRefs.push({ref: pr.head.sha, tree: reviewed.data.commit.tree.sha});
             }
+            function safePublicationOverlay(filename) {
+              return filename.startsWith('.github/') ||
+                filename.startsWith('kronos-docs/') ||
+                filename.startsWith('.agents/skills/') ||
+                /^(README(?:[-_]\w+)?\.md|CONTRIBUTING\.md|CHANGELOG\.md)$/i.test(filename);
+            }
+
+            async function reviewedCodacy(ref) {
+              const checks = await github.paginate(github.rest.checks.listForRef, {...context.repo, ref, per_page: 100});
+              return checks.find(item => item.app?.slug === 'codacy-production' && item.name === 'Codacy Static Code Analysis');
+            }
+
+            async function approvedOverlay(reviewedRef) {
+              const check = await reviewedCodacy(reviewedRef);
+              if (check?.status !== 'completed' || check.conclusion !== 'success') return false;
+              const comparison = await github.rest.repos.compareCommitsWithBasehead({
+                ...context.repo,
+                basehead: `${reviewedRef}...${context.sha}`,
+              });
+              const files = comparison.data.files || [];
+              if (comparison.data.status === 'identical') return true;
+              if (comparison.data.status !== 'ahead' && comparison.data.status !== 'behind') return false;
+              const unsafe = files.filter(file => !safePublicationOverlay(file.filename));
+              if (unsafe.length > 0) {
+                core.info(`Codacy review ${reviewedRef} cannot cover publication overlay: ${unsafe.map(file => file.filename).join(', ')}`);
+                return false;
+              }
+              core.info(`Codacy approved ${reviewedRef}; publication adds only documentation/CI overlay files`);
+              return true;
+            }
+
             while (Date.now() < deadline) {
               async function codacy(ref) {
-                const checks = await github.paginate(github.rest.checks.listForRef, {...context.repo, ref, per_page: 100});
-                return checks.find(item => item.app?.slug === 'codacy-production' && item.name === 'Codacy Static Code Analysis');
+                return reviewedCodacy(ref);
               }
               const direct = await codacy(context.sha);
-              // A merged PR's approved result is reusable only for exactly the same Git tree.
-              // Direct main pushes with different bytes must obtain their own Codacy result.
-              const check = direct || (reviewedRef ? await codacy(reviewedRef) : undefined);
-              if (check?.status === 'completed') {
-                if (check.conclusion !== 'success') throw new Error(`Codacy rejected publication bytes: ${check.conclusion}`);
-                core.info(`Codacy approved the exact publication tree ${publication.data.commit.tree.sha}`);
+              if (direct?.status === 'completed') {
+                if (direct.conclusion !== 'success') throw new Error(`Codacy rejected publication bytes: ${direct.conclusion}`);
+                core.info(`Codacy approved publication commit ${context.sha}`);
                 return;
+              }
+              for (const candidate of reviewedRefs) {
+                const check = await codacy(candidate.ref);
+                if (check?.status !== 'completed') continue;
+                if (check.conclusion !== 'success') throw new Error(`Codacy rejected reviewed commit ${candidate.ref}: ${check.conclusion}`);
+                if (candidate.tree === publication.data.commit.tree.sha || await approvedOverlay(candidate.ref)) {
+                  core.info(`Codacy approved publication commit ${context.sha} using reviewed commit ${candidate.ref}`);
+                  return;
+                }
               }
               await new Promise(resolve => setTimeout(resolve, 30000));
             }

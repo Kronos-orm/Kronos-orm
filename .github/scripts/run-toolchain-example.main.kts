@@ -86,7 +86,12 @@ fun materializeSnapshotPayloadAliases(repository: Path) {
                     }
                     .sortedBy { it.fileName.toString() }
                     .firstOrNull() ?: continue
-                Files.copy(source, expected)
+                // Kotlin Toolchain validates mavenLocal snapshot files against the
+                // timestamp recorded in maven-metadata-local.xml. Preserve the
+                // publication timestamp from the real payload when materializing
+                // an unqualified alias; a freshly-created alias can otherwise be
+                // rejected as newer than the local metadata descriptor.
+                Files.copy(source, expected, StandardCopyOption.COPY_ATTRIBUTES)
                 aliases++
             }
         }

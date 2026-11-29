@@ -98,6 +98,9 @@ fun prepareToolchainMavenHome(workspace: Path, repository: Path): Path {
     val localRepository = home.resolve(".m2/repository")
     localRepository.parent.createDirectories()
     copyTree(repository, localRepository)
+    localRepository.parent.resolve("settings.xml").write(
+        "<settings><localRepository>${localRepository.toAbsolutePath()}</localRepository></settings>\n"
+    )
     require(Files.isDirectory(localRepository)) { "Toolchain mavenLocal is not a directory: $localRepository" }
     println("Copied Toolchain mavenLocal from $repository to $localRepository")
     println("Toolchain consumer home: $home")
@@ -248,6 +251,19 @@ fun runExample(workspace: Path, repository: Path, reports: Path) {
     val consumedRepository = workspace.resolve("candidate-repository")
     val toolchainHome = prepareToolchainMavenHome(workspace, consumedRepository)
     exposeCandidateInRunnerMavenLocal(consumedRepository)
+    val version = candidate.path("versions").path("version").asText()
+    val coreDirectory = consumedRepository.resolve("com/kotlinorm/kronos-core/$version")
+    val requiredCoreFiles = listOf(
+        "kronos-core-$version.pom",
+        "kronos-core-$version.module",
+        "kronos-core-$version.pom.sha1",
+        "kronos-core-$version.module.sha1",
+    )
+    val missingCoreFiles = requiredCoreFiles.filterNot { coreDirectory.resolve(it).isRegularFile() }
+    require(missingCoreFiles.isEmpty()) {
+        "Candidate Maven Local is missing ${missingCoreFiles.joinToString()}; files present: " +
+            tree(coreDirectory).filter { it.isRegularFile() }.joinToString { it.fileName.toString() }
+    }
     val baseEnvironment = toolchainEnvironment(consumedRepository).toMutableMap()
     baseEnvironment["KOTLIN_CLI_JAVA_OPTIONS"] =
         (baseEnvironment["KOTLIN_CLI_JAVA_OPTIONS"].orEmpty() + " " +

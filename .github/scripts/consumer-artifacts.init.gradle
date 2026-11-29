@@ -20,11 +20,12 @@ def repositoryIdentity = { String canonicalPath, char separator = File.separator
 // Cross-host identity contracts run before observing the consumer. Avoid escaped
 // separator strings so Windows and Unix use the same character-based parser.
 def windowsSeparator = (char) 92
-def windowsGradle = ['C:', 'Users', 'Runner Name', '.gradle', 'caches', 'modules-2', 'files-2.1', 'com.kotlinorm', 'kronos-core-jvm', '0.4.0', 'hash', 'core.jar'].join(windowsSeparator.toString())
-def windowsMaven = ['C:', 'Users', 'Runner Name', '.m2', 'repository', 'com', 'kotlinorm', 'kronos-core-macosarm64', '0.4.0', 'core.klib'].join(windowsSeparator.toString())
-assert repositoryIdentity(windowsGradle, windowsSeparator) == [group: 'com.kotlinorm', name: 'kronos-core-jvm', version: '0.4.0']
-assert repositoryIdentity(windowsMaven, windowsSeparator) == [group: 'com.kotlinorm', name: 'kronos-core-macosarm64', version: '0.4.0']
-assert repositoryIdentity('/home/user/.m2/repository/com/kotlinorm/kronos-syntax-jvm/0.4.0/syntax.jar', '/' as char) == [group: 'com.kotlinorm', name: 'kronos-syntax-jvm', version: '0.4.0']
+def expectedVersion = System.getenv('KRONOS_CI_VERSION') ?: '0.4.0'
+def windowsGradle = ['C:', 'Users', 'Runner Name', '.gradle', 'caches', 'modules-2', 'files-2.1', 'com.kotlinorm', 'kronos-core-jvm', expectedVersion, 'hash', 'core.jar'].join(windowsSeparator.toString())
+def windowsMaven = ['C:', 'Users', 'Runner Name', '.m2', 'repository', 'com', 'kotlinorm', 'kronos-core-macosarm64', expectedVersion, 'core.klib'].join(windowsSeparator.toString())
+assert repositoryIdentity(windowsGradle, windowsSeparator) == [group: 'com.kotlinorm', name: 'kronos-core-jvm', version: expectedVersion]
+assert repositoryIdentity(windowsMaven, windowsSeparator) == [group: 'com.kotlinorm', name: 'kronos-core-macosarm64', version: expectedVersion]
+assert repositoryIdentity("/home/user/.m2/repository/com/kotlinorm/kronos-syntax-jvm/${expectedVersion}/syntax.jar", '/' as char) == [group: 'com.kotlinorm', name: 'kronos-syntax-jvm', version: expectedVersion]
 assert repositoryIdentity('/home/user/project/build/example.jar', '/' as char) == null
 
 def record = { File file, String context, explicitId = null ->

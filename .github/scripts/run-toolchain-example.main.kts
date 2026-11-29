@@ -51,7 +51,10 @@ fun loggedCommand(command: List<String>, cwd: Path, environment: Map<String, Str
             Thread.sleep(delay * 1000)
             attempt++
         }
-        require(result.exitCode == 0) { "Example command failed (${result.exitCode}); see $report" }
+        val summary = result.output.trim().takeLast(12000)
+        require(result.exitCode == 0) {
+            "Example command failed (${result.exitCode}); see $report\n$summary"
+        }
         return result
     }
 }

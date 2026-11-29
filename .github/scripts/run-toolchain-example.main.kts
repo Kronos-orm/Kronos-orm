@@ -218,6 +218,11 @@ fun runExample(workspace: Path, repository: Path, reports: Path) {
             "-Dmaven.repo.local=${consumedRepository.toAbsolutePath().toString().replace('\\', '/')}" + " " +
             quote("-Duser.home=${toolchainHome.toAbsolutePath()}"))
             .trim()
+    baseEnvironment["JAVA_TOOL_OPTIONS"] =
+        (baseEnvironment["JAVA_TOOL_OPTIONS"].orEmpty() + " " +
+            "-Dmaven.repo.local=${consumedRepository.toAbsolutePath().toString().replace('\\', '/')}" + " " +
+            quote("-Duser.home=${toolchainHome.toAbsolutePath()}"))
+            .trim()
     baseEnvironment["HOME"] = toolchainHome.toString()
     if (windows) baseEnvironment["USERPROFILE"] = toolchainHome.toString()
     val environment = baseEnvironment + mapOf(

@@ -97,16 +97,9 @@ fun prepareToolchainMavenHome(workspace: Path, repository: Path): Path {
     val home = workspace.resolve("toolchain-home")
     val localRepository = home.resolve(".m2/repository")
     localRepository.parent.createDirectories()
-    if (!Files.exists(localRepository)) {
-        try {
-            Files.createSymbolicLink(localRepository, repository.toAbsolutePath())
-            println("Linked Toolchain mavenLocal to $repository through $localRepository")
-        } catch (failure: Exception) {
-            println("::warning title=Toolchain Maven symlink unavailable::Copying candidate repository into $localRepository (${failure::class.simpleName})")
-            copyTree(repository, localRepository)
-        }
-    }
+    copyTree(repository, localRepository)
     require(Files.isDirectory(localRepository)) { "Toolchain mavenLocal is not a directory: $localRepository" }
+    println("Copied Toolchain mavenLocal from $repository to $localRepository")
     println("Toolchain consumer home: $home")
     println("Toolchain mavenLocal path: $localRepository")
     return home

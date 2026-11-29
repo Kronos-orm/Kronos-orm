@@ -147,6 +147,11 @@ fun prepareExample(workspace: Path, repository: Path, reports: Path) {
     // Maven resolution can update sidecars; consumers must never mutate the publication input.
     copyTree(repository, workspace.resolve("candidate-repository"))
     materializeMavenChecksums(workspace.resolve("candidate-repository"))
+    reports.resolve("candidate-layout.txt").write(
+        tree(workspace.resolve("candidate-repository"))
+            .filter { it.isRegularFile() && it.toString().contains("kronos-core") }
+            .joinToString("\n") { workspace.resolve("candidate-repository").relativize(it).toString() } + "\n"
+    )
     alignExample(workspace, versions())
     loggedCommand(listOf(repositoryRoot.resolve("scripts/run").toString(), workspace.resolve("prepare.main.kts").toString()),
         workspace, emptyMap(), reports.resolve("prepare.log"))

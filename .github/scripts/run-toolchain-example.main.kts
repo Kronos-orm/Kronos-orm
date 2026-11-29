@@ -58,6 +58,25 @@ fun materializeMavenChecksums(repository: Path) {
     println("Materialized $created missing Maven checksum sidecars and $metadataAliases snapshot metadata aliases in $repository")
 }
 
+fun prepareToolchainMavenHome(workspace: Path, repository: Path): Path {
+    val home = workspace.resolve("toolchain-home")
+    val localRepository = home.resolve(".m2/repository")
+    localRepository.parent.createDirectories()
+    if (!Files.exists(localRepository)) {
+        try {
+            Files.createSymbolicLink(localRepository, repository.toAbsolutePath())
+            println("Linked Toolchain mavenLocal to $repository through $localRepository")
+        } catch (failure: Exception) {
+            println("::warning title=Toolchain Maven symlink unavailable::Copying candidate repository into $localRepository (${failure::class.simpleName})")
+            copyTree(repository, localRepository)
+        }
+    }
+    require(Files.isDirectory(localRepository)) { "Toolchain mavenLocal is not a directory: $localRepository" }
+    println("Toolchain consumer home: $home")
+    println("Toolchain mavenLocal path: $localRepository")
+    return home
+}
+
 fun loggedCommand(command: List<String>, cwd: Path, environment: Map<String, String>, report: Path): CommandResult {
     report.parent.createDirectories()
     Files.newBufferedWriter(report).use { log ->
@@ -168,7 +187,15 @@ fun runExample(workspace: Path, repository: Path, reports: Path) {
     val candidate = jsonMapper.readTree(repository.resolve("ci-candidate.json").toFile())
     require(candidate.path("group").asText() == "complete") { "The example requires the complete publication candidate" }
     val consumedRepository = workspace.resolve("candidate-repository")
-    val environment = toolchainEnvironment(consumedRepository) + mapOf(
+    val toolchainHome = prepareToolchainMavenHome(workspace, consumedRepository)
+    val baseEnvironment = toolchainEnvironment(consumedRepository).toMutableMap()
+    baseEnvironment["KOTLIN_CLI_JAVA_OPTIONS"] =
+        (baseEnvironment["KOTLIN_CLI_JAVA_OPTIONS"].orEmpty() + " " +
+            quote("-Duser.home=${toolchainHome.toAbsolutePath()}"))
+            .trim()
+    baseEnvironment["HOME"] = toolchainHome.toString()
+    if (windows) baseEnvironment["USERPROFILE"] = toolchainHome.toString()
+    val environment = baseEnvironment + mapOf(
         // Keep verified SDK downloads shared, but never restore resolved Kronos versions from another run.
         "KOTLIN_SHARED_CACHE_DIR" to workspace.resolve("build/consumer-cache").toString(),
     )

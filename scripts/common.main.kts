@@ -243,6 +243,21 @@ fun saveXml(model: Document, path: Path) {
 
 data class CommandResult(val exitCode: Int, val output: String)
 
+/**
+ * Gradle and Maven occasionally receive transient repository throttling or gateway errors.
+ * Keep retries narrowly scoped to those responses so real test/compiler failures still fail
+ * immediately and remain visible in the CI check.
+ */
+fun isTransientDependencyFailure(output: String): Boolean = Regex(
+    "(?is)(?:HTTP|status(?: code)?|response)[^\\n]{0,80}\\b(?:403|429|502|503|504)\\b|" +
+        "\\b(?:403|429|502|503|504)\\b[^\\n]{0,120}(?:maven|gradle|repository|resource)|" +
+        "(?:too many requests|rate limit|could not (?:get|head) resource|connection reset|" +
+        "connection timed out|read timed out|temporary failure in name resolution)"
+).containsMatchIn(output)
+
+fun transientDependencyRetryDelaySeconds(attempt: Int): Long =
+    (15L shl (attempt - 1).coerceAtLeast(0)).coerceAtMost(60L)
+
 fun run(
     command: List<String>,
     cwd: Path = repositoryRoot,
@@ -420,15 +435,24 @@ fun runToolchain(
         (if (windows) listOf(System.getenv("COMSPEC") ?: "cmd.exe", "/d", "/c", wrapper)
         else listOf(wrapper)) + arguments
     println("Kronos: ${arguments.joinToString(" ")}")
-    val result =
-        run(
+    val environment = toolchainEnvironment(repository)
+    var attempt = 1
+    var result: CommandResult
+    while (true) {
+        result = run(
             command,
             root,
-            toolchainEnvironment(repository),
+            environment,
             check = false,
             capture = true,
             onLine = { println(it) },
         )
+        if (result.exitCode == 0 || attempt >= 3 || !isTransientDependencyFailure(result.output)) break
+        val delay = transientDependencyRetryDelaySeconds(attempt)
+        println("::warning title=Transient dependency download failure::Retrying Toolchain command in ${delay}s (attempt ${attempt + 1}/3)")
+        Thread.sleep(delay * 1000)
+        attempt++
+    }
     if (check && result.exitCode != 0) {
         if (System.getenv("GITHUB_ACTIONS") == "true")
             println(

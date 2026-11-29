@@ -32,13 +32,25 @@ fun alignExample(workspace: Path, current: Map<String, String>) {
 fun loggedCommand(command: List<String>, cwd: Path, environment: Map<String, String>, report: Path): CommandResult {
     report.parent.createDirectories()
     Files.newBufferedWriter(report).use { log ->
-        log.appendLine("Command: ${command.joinToString(" ")}")
-        val result = run(command, cwd = cwd, environment = environment, check = false,
-            capture = true, timeoutSeconds = 1800, onLine = { line ->
-                println(line)
-                log.appendLine(line)
-                log.flush()
-            })
+        var attempt = 1
+        var result: CommandResult
+        while (true) {
+            log.appendLine("Attempt $attempt/3: ${command.joinToString(" ")}")
+            log.flush()
+            result = run(command, cwd = cwd, environment = environment, check = false,
+                capture = true, timeoutSeconds = 1800, onLine = { line ->
+                    println(line)
+                    log.appendLine(line)
+                    log.flush()
+                })
+            if (result.exitCode == 0 || attempt >= 3 || !isTransientDependencyFailure(result.output)) break
+            val delay = transientDependencyRetryDelaySeconds(attempt)
+            println("::warning title=Transient dependency download failure::Retrying Toolchain command in ${delay}s (attempt ${attempt + 1}/3)")
+            log.appendLine("Transient dependency failure; retrying in ${delay}s")
+            log.flush()
+            Thread.sleep(delay * 1000)
+            attempt++
+        }
         require(result.exitCode == 0) { "Example command failed (${result.exitCode}); see $report" }
         return result
     }

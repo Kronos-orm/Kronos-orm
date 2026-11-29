@@ -421,6 +421,13 @@ fun toolchainEnvironment(repository: Path = bootstrapRepository): Map<String, St
                     quote("-Dmaven.repo.local=" + repository.toString().replace('\\', '/')))
                 .trim(),
         )
+        // Kotlin Toolchain supports this official mirror override. Keep an explicitly supplied
+        // value untouched so local development and private CI mirrors remain configurable.
+        put(
+            "KOTLIN_DEFAULT_MAVEN_CENTRAL_URL",
+            get("KOTLIN_DEFAULT_MAVEN_CENTRAL_URL")
+                ?: "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2",
+        )
         put("KOTLIN_CLI_NO_WELCOME_BANNER", "1")
     }
 

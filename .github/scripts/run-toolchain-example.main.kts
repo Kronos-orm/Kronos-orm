@@ -58,6 +58,35 @@ fun materializeMavenChecksums(repository: Path) {
     println("Materialized $created missing Maven checksum sidecars and $metadataAliases snapshot metadata aliases in $repository")
 }
 
+fun materializeSnapshotPayloadAliases(repository: Path) {
+    val root = repository.toAbsolutePath().normalize()
+    val payloadExtensions = setOf("pom", "module", "jar", "klib", "json")
+    var aliases = 0
+    tree(root)
+        .filter { directory ->
+            Files.isDirectory(directory) &&
+                directory.fileName.toString().endsWith("-SNAPSHOT") &&
+                directory.parent?.parent?.parent?.parent == root
+        }
+        .forEach { directory ->
+            val artifact = directory.parent.fileName.toString()
+            val version = directory.fileName.toString()
+            val prefix = "$artifact-$version"
+            val files = tree(directory).filter { it.parent == directory && it.isRegularFile() }
+            for (extension in payloadExtensions) {
+                val expected = directory.resolve("$prefix.$extension")
+                if (expected.isRegularFile()) continue
+                val source = files
+                    .filter { it.extension == extension && it.nameWithoutExtension.startsWith("$prefix-") }
+                    .sortedBy { it.fileName.toString() }
+                    .firstOrNull() ?: continue
+                Files.copy(source, expected)
+                aliases++
+            }
+        }
+    println("Materialized $aliases standard SNAPSHOT payload aliases in $repository")
+}
+
 fun prepareToolchainMavenHome(workspace: Path, repository: Path): Path {
     val home = workspace.resolve("toolchain-home")
     val localRepository = home.resolve(".m2/repository")
@@ -147,6 +176,7 @@ fun prepareExample(workspace: Path, repository: Path, reports: Path) {
     // Maven resolution can update sidecars; consumers must never mutate the publication input.
     copyTree(repository, workspace.resolve("candidate-repository"))
     materializeMavenChecksums(workspace.resolve("candidate-repository"))
+    materializeSnapshotPayloadAliases(workspace.resolve("candidate-repository"))
     reports.resolve("candidate-layout.txt").write(
         tree(workspace.resolve("candidate-repository"))
             .filter { it.isRegularFile() && it.toString().contains("kronos-core") }

@@ -77,7 +77,12 @@ fun materializeSnapshotPayloadAliases(repository: Path) {
                 val expected = directory.resolve("$prefix.$extension")
                 if (expected.isRegularFile()) continue
                 val source = files
-                    .filter { it.extension == extension && it.nameWithoutExtension.startsWith("$prefix-") }
+                    .filter {
+                        it.extension == extension &&
+                            (it.nameWithoutExtension.startsWith("$prefix-") ||
+                                it.nameWithoutExtension.startsWith("$artifact-") ||
+                                it.nameWithoutExtension == artifact)
+                    }
                     .sortedBy { it.fileName.toString() }
                     .firstOrNull() ?: continue
                 Files.copy(source, expected)
@@ -303,6 +308,7 @@ cli {
         val workspace = path("--workspace")
         val repository = path("--repository")
         val reports = path("--reports")
+        reports.createDirectories()
         try {
             prepareExample(workspace, repository, reports)
             if (!options.has("--prepare-only")) runExample(workspace, repository, reports)

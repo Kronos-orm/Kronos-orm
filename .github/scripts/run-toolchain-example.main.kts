@@ -11,7 +11,11 @@ fun alignExample(workspace: Path, current: Map<String, String>) {
     val kotlinVersion = Regex("(?m)^(    version: )[^\\s]+$")
     require(kotlinVersion.findAll(template.text()).count() == 1) { "Expected one Kotlin version in the example template" }
     require(!Regex("(?m)^repositories:").containsMatchIn(template.text())) { "The example repository configuration changed" }
-    template.write("repositories:\n  - id: stagedKronos\n    url: mavenLocal\n\n" +
+    // The consumer must resolve the candidate snapshot from the isolated local
+    // repository. Disable Toolchain's default remote repositories so a missing
+    // remote snapshot cannot turn into a checksum download failure before the
+    // local candidate is considered.
+    template.write("repositories:\n  - id: mavenCentral\n    url: https://repo1.maven.org/maven2\n    resolve: false\n  - id: mavenGoogle\n    url: https://maven.google.com\n    resolve: false\n  - id: stagedKronos\n    url: mavenLocal\n\n" +
         kotlinVersion.replace(template.text()) { it.groupValues[1] + current.getValue("kotlin") })
     for ((module, artifacts) in mapOf(
         "models" to setOf("kronos-core", "kronos-compiler-plugin"),

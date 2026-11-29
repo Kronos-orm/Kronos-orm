@@ -98,6 +98,20 @@ fun materializeSnapshotPayloadAliases(repository: Path) {
     println("Materialized $aliases standard SNAPSHOT payload aliases in $repository")
 }
 
+fun refreshSnapshotMetadata(repository: Path) {
+    val root = repository.toAbsolutePath().normalize()
+    tree(root)
+        .filter {
+            Files.isDirectory(it) &&
+                it.fileName.toString().endsWith("-SNAPSHOT") &&
+                it.parent?.parent?.parent?.parent == root
+        }
+        .forEach { directory ->
+            val artifact = directory.parent.fileName.toString()
+            refreshLocalSnapshotDirectory(directory, "com.kotlinorm", artifact, directory.fileName.toString())
+        }
+}
+
 fun prepareToolchainMavenHome(workspace: Path, repository: Path): Path {
     val home = workspace.resolve("toolchain-home")
     val localRepository = home.resolve(".m2/repository")
@@ -185,6 +199,7 @@ fun prepareExample(workspace: Path, repository: Path, reports: Path) {
     // Maven resolution can update sidecars; consumers must never mutate the publication input.
     copyTree(repository, workspace.resolve("candidate-repository"))
     materializeSnapshotPayloadAliases(workspace.resolve("candidate-repository"))
+    refreshSnapshotMetadata(workspace.resolve("candidate-repository"))
     materializeMavenChecksums(workspace.resolve("candidate-repository"))
     reports.resolve("candidate-layout.txt").write(
         tree(workspace.resolve("candidate-repository"))

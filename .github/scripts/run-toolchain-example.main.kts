@@ -34,6 +34,16 @@ fun alignExample(workspace: Path, current: Map<String, String>) {
 
 fun materializeMavenChecksums(repository: Path) {
     var created = 0
+    var metadataAliases = 0
+    tree(repository)
+        .filter { it.isRegularFile() && it.name == "maven-metadata-local.xml" }
+        .forEach { local ->
+            val remote = local.resolveSibling("maven-metadata.xml")
+            if (!remote.isRegularFile()) {
+                Files.copy(local, remote)
+                metadataAliases++
+            }
+        }
     tree(repository)
         .filter { it.isRegularFile() && it.name != "ci-candidate.json" && it.extension !in checksumAlgorithms && it.extension != "asc" }
         .forEach { path ->
@@ -45,7 +55,7 @@ fun materializeMavenChecksums(repository: Path) {
                 }
             }
         }
-    println("Materialized $created missing Maven checksum sidecars in $repository")
+    println("Materialized $created missing Maven checksum sidecars and $metadataAliases snapshot metadata aliases in $repository")
 }
 
 fun loggedCommand(command: List<String>, cwd: Path, environment: Map<String, String>, report: Path): CommandResult {

@@ -4,6 +4,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import kotlin.io.path.createDirectories
+import kotlin.io.path.extension
+import kotlin.io.path.isRegularFile
+import kotlin.io.path.name
 import com.fasterxml.jackson.databind.JsonNode
 
 fun alignExample(workspace: Path, current: Map<String, String>) {
@@ -11,11 +14,7 @@ fun alignExample(workspace: Path, current: Map<String, String>) {
     val kotlinVersion = Regex("(?m)^(    version: )[^\\s]+$")
     require(kotlinVersion.findAll(template.text()).count() == 1) { "Expected one Kotlin version in the example template" }
     require(!Regex("(?m)^repositories:").containsMatchIn(template.text())) { "The example repository configuration changed" }
-    // The consumer must resolve the candidate snapshot from the isolated local
-    // repository. Disable Toolchain's default remote repositories so a missing
-    // remote snapshot cannot turn into a checksum download failure before the
-    // local candidate is considered.
-    template.write("repositories:\n  - id: mavenCentral\n    url: https://repo1.maven.org/maven2\n    resolve: false\n  - id: mavenGoogle\n    url: https://maven.google.com\n    resolve: false\n  - id: stagedKronos\n    url: mavenLocal\n\n" +
+    template.write("repositories:\n  - id: stagedKronos\n    url: mavenLocal\n\n" +
         kotlinVersion.replace(template.text()) { it.groupValues[1] + current.getValue("kotlin") })
     for ((module, artifacts) in mapOf(
         "models" to setOf("kronos-core", "kronos-compiler-plugin"),
@@ -31,6 +30,22 @@ fun alignExample(workspace: Path, current: Map<String, String>) {
         }
         yaml.write(text)
     }
+}
+
+fun materializeMavenChecksums(repository: Path) {
+    var created = 0
+    tree(repository)
+        .filter { it.isRegularFile() && it.name != "ci-candidate.json" && it.extension !in checksumAlgorithms && it.extension != "asc" }
+        .forEach { path ->
+            for (algorithm in checksumAlgorithms) {
+                val sidecar = path.resolveSibling("${path.fileName}.$algorithm")
+                if (!sidecar.isRegularFile()) {
+                    sidecar.write(digest(path, algorithm))
+                    created++
+                }
+            }
+        }
+    println("Materialized $created missing Maven checksum sidecars in $repository")
 }
 
 fun loggedCommand(command: List<String>, cwd: Path, environment: Map<String, String>, report: Path): CommandResult {
@@ -79,6 +94,7 @@ fun prepareExample(workspace: Path, repository: Path, reports: Path) {
     copyTree(source, workspace, skip = setOf("build", ".kotlin"))
     // Maven resolution can update sidecars; consumers must never mutate the publication input.
     copyTree(repository, workspace.resolve("candidate-repository"))
+    materializeMavenChecksums(workspace.resolve("candidate-repository"))
     alignExample(workspace, versions())
     loggedCommand(listOf(repositoryRoot.resolve("scripts/run").toString(), workspace.resolve("prepare.main.kts").toString()),
         workspace, emptyMap(), reports.resolve("prepare.log"))

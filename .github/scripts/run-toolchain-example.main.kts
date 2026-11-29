@@ -116,7 +116,9 @@ fun exposeCandidateInRunnerMavenLocal(repository: Path) {
         .filter { it.parent == sourceGroup && Files.isDirectory(it) }
         .forEach { sourceArtifact ->
             val targetArtifact = targetGroup.resolve(sourceArtifact.fileName.toString())
-            if (!Files.exists(targetArtifact)) {
+            if (Files.exists(targetArtifact)) {
+                copyTree(sourceArtifact, targetArtifact)
+            } else {
                 try {
                     Files.createSymbolicLink(targetArtifact, sourceArtifact.toAbsolutePath())
                     linked++

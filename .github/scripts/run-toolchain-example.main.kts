@@ -14,8 +14,7 @@ fun alignExample(workspace: Path, current: Map<String, String>) {
     val kotlinVersion = Regex("(?m)^(    version: )[^\\s]+$")
     require(kotlinVersion.findAll(template.text()).count() == 1) { "Expected one Kotlin version in the example template" }
     require(!Regex("(?m)^repositories:").containsMatchIn(template.text())) { "The example repository configuration changed" }
-    val repositoryUrl = workspace.resolve("candidate-repository").toAbsolutePath().toUri().toString()
-    template.write("repositories:\n  - id: stagedKronos\n    url: $repositoryUrl\n\n" +
+    template.write("repositories:\n  - id: stagedKronos\n    url: mavenLocal\n\n" +
         kotlinVersion.replace(template.text()) { it.groupValues[1] + current.getValue("kotlin") })
     for ((module, artifacts) in mapOf(
         "models" to setOf("kronos-core", "kronos-compiler-plugin"),
@@ -192,6 +191,7 @@ fun runExample(workspace: Path, repository: Path, reports: Path) {
     val baseEnvironment = toolchainEnvironment(consumedRepository).toMutableMap()
     baseEnvironment["KOTLIN_CLI_JAVA_OPTIONS"] =
         (baseEnvironment["KOTLIN_CLI_JAVA_OPTIONS"].orEmpty() + " " +
+            "-Dmaven.repo.local=${consumedRepository.toAbsolutePath().toString().replace('\\', '/')}" + " " +
             quote("-Duser.home=${toolchainHome.toAbsolutePath()}"))
             .trim()
     baseEnvironment["HOME"] = toolchainHome.toString()

@@ -77,6 +77,29 @@ fun prepareToolchainMavenHome(workspace: Path, repository: Path): Path {
     return home
 }
 
+fun exposeCandidateInRunnerMavenLocal(repository: Path) {
+    if (System.getenv("GITHUB_ACTIONS") != "true") return
+    val sourceGroup = repository.resolve("com/kotlinorm")
+    if (!Files.isDirectory(sourceGroup)) return
+    val targetGroup = Path.of(System.getProperty("user.home"), ".m2/repository/com/kotlinorm")
+    targetGroup.createDirectories()
+    var linked = 0
+    tree(sourceGroup)
+        .filter { it.parent == sourceGroup && Files.isDirectory(it) }
+        .forEach { sourceArtifact ->
+            val targetArtifact = targetGroup.resolve(sourceArtifact.fileName.toString())
+            if (!Files.exists(targetArtifact)) {
+                try {
+                    Files.createSymbolicLink(targetArtifact, sourceArtifact.toAbsolutePath())
+                    linked++
+                } catch (_: Exception) {
+                    copyTree(sourceArtifact, targetArtifact)
+                }
+            }
+        }
+    println("Exposed $linked candidate artifact directories in the runner mavenLocal at $targetGroup")
+}
+
 fun loggedCommand(command: List<String>, cwd: Path, environment: Map<String, String>, report: Path): CommandResult {
     report.parent.createDirectories()
     Files.newBufferedWriter(report).use { log ->
@@ -188,6 +211,7 @@ fun runExample(workspace: Path, repository: Path, reports: Path) {
     require(candidate.path("group").asText() == "complete") { "The example requires the complete publication candidate" }
     val consumedRepository = workspace.resolve("candidate-repository")
     val toolchainHome = prepareToolchainMavenHome(workspace, consumedRepository)
+    exposeCandidateInRunnerMavenLocal(consumedRepository)
     val baseEnvironment = toolchainEnvironment(consumedRepository).toMutableMap()
     baseEnvironment["KOTLIN_CLI_JAVA_OPTIONS"] =
         (baseEnvironment["KOTLIN_CLI_JAVA_OPTIONS"].orEmpty() + " " +

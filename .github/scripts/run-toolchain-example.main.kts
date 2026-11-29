@@ -175,8 +175,8 @@ fun prepareExample(workspace: Path, repository: Path, reports: Path) {
     copyTree(source, workspace, skip = setOf("build", ".kotlin"))
     // Maven resolution can update sidecars; consumers must never mutate the publication input.
     copyTree(repository, workspace.resolve("candidate-repository"))
-    materializeMavenChecksums(workspace.resolve("candidate-repository"))
     materializeSnapshotPayloadAliases(workspace.resolve("candidate-repository"))
+    materializeMavenChecksums(workspace.resolve("candidate-repository"))
     reports.resolve("candidate-layout.txt").write(
         tree(workspace.resolve("candidate-repository"))
             .filter { it.isRegularFile() && it.toString().contains("kronos-core") }

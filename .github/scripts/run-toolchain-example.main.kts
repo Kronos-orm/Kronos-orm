@@ -7,6 +7,7 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.name
+import kotlin.io.path.nameWithoutExtension
 import com.fasterxml.jackson.databind.JsonNode
 
 fun alignExample(workspace: Path, current: Map<String, String>) {

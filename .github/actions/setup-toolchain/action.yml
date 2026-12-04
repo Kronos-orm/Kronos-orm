@@ -37,6 +37,9 @@ runs:
         kotlin_version=$(sed -n 's/^kotlin = "\([^"]*\)"$/\1/p' "$action_root/../../../libs.versions.toml")
         test -n "$kotlin_version"
         echo "KRONOS_CI_KOTLIN_VERSION=$kotlin_version" >> "$GITHUB_ENV"
+        kronos_version=$(sed -n 's/^kronos-compiler-plugin = .*version = "\([^"]*\)".*$/\1/p' "$action_root/../../../libs.versions.toml")
+        test -n "$kronos_version"
+        echo "KRONOS_CI_VERSION=$kronos_version" >> "$GITHUB_ENV"
         xcode_key=$(printf '%s' "${DEVELOPER_DIR:-none}" | tr '/ ' '__')
         echo "KRONOS_CI_NATIVE_SDK=$kotlin_version-$xcode_key" >> "$GITHUB_ENV"
     - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5

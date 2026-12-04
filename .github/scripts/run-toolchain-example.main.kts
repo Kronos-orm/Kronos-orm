@@ -4,6 +4,10 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import kotlin.io.path.createDirectories
+import kotlin.io.path.extension
+import kotlin.io.path.isRegularFile
+import kotlin.io.path.name
+import kotlin.io.path.nameWithoutExtension
 import com.fasterxml.jackson.databind.JsonNode
 
 fun alignExample(workspace: Path, current: Map<String, String>) {
@@ -29,17 +33,151 @@ fun alignExample(workspace: Path, current: Map<String, String>) {
     }
 }
 
+fun materializeMavenChecksums(repository: Path) {
+    var created = 0
+    var metadataAliases = 0
+    tree(repository)
+        .filter { it.isRegularFile() && it.name == "maven-metadata-local.xml" }
+        .forEach { local ->
+            val remote = local.resolveSibling("maven-metadata.xml")
+            if (!remote.isRegularFile()) {
+                Files.copy(local, remote)
+                metadataAliases++
+            }
+        }
+    tree(repository)
+        .filter { it.isRegularFile() && it.name != "ci-candidate.json" && it.extension !in checksumAlgorithms && it.extension != "asc" }
+        .forEach { path ->
+            for (algorithm in checksumAlgorithms) {
+                val sidecar = path.resolveSibling("${path.fileName}.$algorithm")
+                if (!sidecar.isRegularFile()) {
+                    sidecar.write(digest(path, algorithm))
+                    created++
+                }
+            }
+        }
+    println("Materialized $created missing Maven checksum sidecars and $metadataAliases snapshot metadata aliases in $repository")
+}
+
+fun materializeSnapshotPayloadAliases(repository: Path) {
+    val root = repository.toAbsolutePath().normalize()
+    val payloadExtensions = setOf("pom", "module", "jar", "klib", "json")
+    var aliases = 0
+    tree(root)
+        .filter { directory ->
+            Files.isDirectory(directory) &&
+                directory.fileName.toString().endsWith("-SNAPSHOT") &&
+                directory.parent?.parent?.parent?.parent == root
+        }
+        .forEach { directory ->
+            val artifact = directory.parent.fileName.toString()
+            val version = directory.fileName.toString()
+            val prefix = "$artifact-$version"
+            val files = tree(directory).filter { it.parent == directory && it.isRegularFile() }
+            for (extension in payloadExtensions) {
+                val expected = directory.resolve("$prefix.$extension")
+                if (expected.isRegularFile()) continue
+                val source = files
+                    .filter {
+                        it.extension == extension &&
+                            (it.nameWithoutExtension.startsWith("$prefix-") ||
+                                it.nameWithoutExtension.startsWith("$artifact-") ||
+                                it.nameWithoutExtension == artifact)
+                    }
+                    .sortedBy { it.fileName.toString() }
+                    .firstOrNull() ?: continue
+                // Kotlin Toolchain validates mavenLocal snapshot files against the
+                // timestamp recorded in maven-metadata-local.xml. Preserve the
+                // publication timestamp from the real payload when materializing
+                // an unqualified alias; a freshly-created alias can otherwise be
+                // rejected as newer than the local metadata descriptor.
+                Files.copy(source, expected, StandardCopyOption.COPY_ATTRIBUTES)
+                aliases++
+            }
+        }
+    println("Materialized $aliases standard SNAPSHOT payload aliases in $repository")
+}
+
+fun refreshSnapshotMetadata(repository: Path) {
+    val root = repository.toAbsolutePath().normalize()
+    tree(root)
+        .filter {
+            Files.isDirectory(it) &&
+                it.fileName.toString().endsWith("-SNAPSHOT") &&
+                it.parent?.parent?.parent?.parent == root
+        }
+        .forEach { directory ->
+            val artifact = directory.parent.fileName.toString()
+            refreshLocalSnapshotDirectory(directory, "com.kotlinorm", artifact, directory.fileName.toString())
+        }
+}
+
+fun prepareToolchainMavenHome(workspace: Path, repository: Path): Path {
+    val home = workspace.resolve("toolchain-home")
+    val localRepository = home.resolve(".m2/repository")
+    localRepository.parent.createDirectories()
+    copyTree(repository, localRepository)
+    localRepository.parent.resolve("settings.xml").write(
+        "<settings><localRepository>${localRepository.toAbsolutePath()}</localRepository></settings>\n"
+    )
+    require(Files.isDirectory(localRepository)) { "Toolchain mavenLocal is not a directory: $localRepository" }
+    println("Copied Toolchain mavenLocal from $repository to $localRepository")
+    println("Toolchain consumer home: $home")
+    println("Toolchain mavenLocal path: $localRepository")
+    return home
+}
+
+fun exposeCandidateInRunnerMavenLocal(repository: Path) {
+    if (System.getenv("GITHUB_ACTIONS") != "true") return
+    val sourceGroup = repository.resolve("com/kotlinorm")
+    if (!Files.isDirectory(sourceGroup)) return
+    val targetGroup = Path.of(System.getProperty("user.home"), ".m2/repository/com/kotlinorm")
+    targetGroup.createDirectories()
+    var linked = 0
+    tree(sourceGroup)
+        .filter { it.parent == sourceGroup && Files.isDirectory(it) }
+        .forEach { sourceArtifact ->
+            val targetArtifact = targetGroup.resolve(sourceArtifact.fileName.toString())
+            if (Files.exists(targetArtifact)) {
+                copyTree(sourceArtifact, targetArtifact)
+            } else {
+                try {
+                    Files.createSymbolicLink(targetArtifact, sourceArtifact.toAbsolutePath())
+                    linked++
+                } catch (_: Exception) {
+                    copyTree(sourceArtifact, targetArtifact)
+                }
+            }
+        }
+    println("Exposed $linked candidate artifact directories in the runner mavenLocal at $targetGroup")
+}
+
 fun loggedCommand(command: List<String>, cwd: Path, environment: Map<String, String>, report: Path): CommandResult {
     report.parent.createDirectories()
     Files.newBufferedWriter(report).use { log ->
-        log.appendLine("Command: ${command.joinToString(" ")}")
-        val result = run(command, cwd = cwd, environment = environment, check = false,
-            capture = true, timeoutSeconds = 1800, onLine = { line ->
-                println(line)
-                log.appendLine(line)
-                log.flush()
-            })
-        require(result.exitCode == 0) { "Example command failed (${result.exitCode}); see $report" }
+        var attempt = 1
+        var result: CommandResult
+        while (true) {
+            log.appendLine("Attempt $attempt/3: ${command.joinToString(" ")}")
+            log.flush()
+            result = run(command, cwd = cwd, environment = environment, check = false,
+                capture = true, timeoutSeconds = 1800, onLine = { line ->
+                    println(line)
+                    log.appendLine(line)
+                    log.flush()
+                })
+            if (result.exitCode == 0 || attempt >= 3 || !isTransientDependencyFailure(result.output)) break
+            val delay = transientDependencyRetryDelaySeconds(attempt)
+            println("::warning title=Transient dependency download failure::Retrying Toolchain command in ${delay}s (attempt ${attempt + 1}/3)")
+            log.appendLine("Transient dependency failure; retrying in ${delay}s")
+            log.flush()
+            Thread.sleep(delay * 1000)
+            attempt++
+        }
+        val summary = result.output.trim().takeLast(12000)
+        require(result.exitCode == 0) {
+            "Example command failed (${result.exitCode}); see $report\n$summary"
+        }
         return result
     }
 }
@@ -60,6 +198,14 @@ fun prepareExample(workspace: Path, repository: Path, reports: Path) {
     copyTree(source, workspace, skip = setOf("build", ".kotlin"))
     // Maven resolution can update sidecars; consumers must never mutate the publication input.
     copyTree(repository, workspace.resolve("candidate-repository"))
+    materializeSnapshotPayloadAliases(workspace.resolve("candidate-repository"))
+    refreshSnapshotMetadata(workspace.resolve("candidate-repository"))
+    materializeMavenChecksums(workspace.resolve("candidate-repository"))
+    reports.resolve("candidate-layout.txt").write(
+        tree(workspace.resolve("candidate-repository"))
+            .filter { it.isRegularFile() && it.toString().contains("kronos-core") }
+            .joinToString("\n") { workspace.resolve("candidate-repository").relativize(it).toString() } + "\n"
+    )
     alignExample(workspace, versions())
     loggedCommand(listOf(repositoryRoot.resolve("scripts/run").toString(), workspace.resolve("prepare.main.kts").toString()),
         workspace, emptyMap(), reports.resolve("prepare.log"))
@@ -123,7 +269,35 @@ fun runExample(workspace: Path, repository: Path, reports: Path) {
     val candidate = jsonMapper.readTree(repository.resolve("ci-candidate.json").toFile())
     require(candidate.path("group").asText() == "complete") { "The example requires the complete publication candidate" }
     val consumedRepository = workspace.resolve("candidate-repository")
-    val environment = toolchainEnvironment(consumedRepository) + mapOf(
+    val toolchainHome = prepareToolchainMavenHome(workspace, consumedRepository)
+    exposeCandidateInRunnerMavenLocal(consumedRepository)
+    val version = candidate.path("versions").path("version").asText()
+    val coreDirectory = consumedRepository.resolve("com/kotlinorm/kronos-core/$version")
+    val requiredCoreFiles = listOf(
+        "kronos-core-$version.pom",
+        "kronos-core-$version.module",
+        "kronos-core-$version.pom.sha1",
+        "kronos-core-$version.module.sha1",
+    )
+    val missingCoreFiles = requiredCoreFiles.filterNot { coreDirectory.resolve(it).isRegularFile() }
+    require(missingCoreFiles.isEmpty()) {
+        "Candidate Maven Local is missing ${missingCoreFiles.joinToString()}; files present: " +
+            tree(coreDirectory).filter { it.isRegularFile() }.joinToString { it.fileName.toString() }
+    }
+    val baseEnvironment = toolchainEnvironment(consumedRepository).toMutableMap()
+    baseEnvironment["KOTLIN_CLI_JAVA_OPTIONS"] =
+        (baseEnvironment["KOTLIN_CLI_JAVA_OPTIONS"].orEmpty() + " " +
+            "-Dmaven.repo.local=${consumedRepository.toAbsolutePath().toString().replace('\\', '/')}" + " " +
+            quote("-Duser.home=${toolchainHome.toAbsolutePath()}"))
+            .trim()
+    baseEnvironment["JAVA_TOOL_OPTIONS"] =
+        (baseEnvironment["JAVA_TOOL_OPTIONS"].orEmpty() + " " +
+            "-Dmaven.repo.local=${consumedRepository.toAbsolutePath().toString().replace('\\', '/')}" + " " +
+            quote("-Duser.home=${toolchainHome.toAbsolutePath()}"))
+            .trim()
+    baseEnvironment["HOME"] = toolchainHome.toString()
+    if (windows) baseEnvironment["USERPROFILE"] = toolchainHome.toString()
+    val environment = baseEnvironment + mapOf(
         // Keep verified SDK downloads shared, but never restore resolved Kronos versions from another run.
         "KOTLIN_SHARED_CACHE_DIR" to workspace.resolve("build/consumer-cache").toString(),
     )
@@ -166,6 +340,7 @@ cli {
         val workspace = path("--workspace")
         val repository = path("--repository")
         val reports = path("--reports")
+        reports.createDirectories()
         try {
             prepareExample(workspace, repository, reports)
             if (!options.has("--prepare-only")) runExample(workspace, repository, reports)

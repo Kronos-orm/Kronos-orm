@@ -361,10 +361,17 @@ jobs:
         test -n "$xcode_major" && test "$xcode_major" -ge 16
     - name: Run the documented applications and main/test metadata consumers
       run: |
+        mkdir -p build/reports/toolchain-example
+        set +e
         scripts/run .github/scripts/run-toolchain-example.main.kts \
           --repository "$GITHUB_WORKSPACE/build/toolchain-example-publications" \
           --workspace "$RUNNER_TEMP/kronos-toolchain-example" \
           --reports "$GITHUB_WORKSPACE/build/reports/toolchain-example"
+        status=$?
+        set -e
+        find "$GITHUB_WORKSPACE/build/reports/toolchain-example" -maxdepth 3 -type f -print | sort \
+          > "$GITHUB_WORKSPACE/build/reports/toolchain-example/workflow-layout.txt"
+        exit "$status"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:

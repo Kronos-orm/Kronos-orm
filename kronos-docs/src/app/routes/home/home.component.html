@@ -106,9 +106,10 @@
                 '',
                 'dataSource.table.createTable<User>()',
                 '',
-                'val list = User().select { [it.id, it.username.alias("name")] }',
+                'val users = User()',
+                '  .select { [it.id, it.username] }',
                 '  .where { it.age >= 18 }',
-                '  .toList() // Type: List<{ id: Long?, name: String? }>'
+                '  .toList()'
             ]; track $index) {<span class="code-line">@for (token of highlight(line); track $index) {<span [class]="'code-' + token.kind">{{ token.text }}</span>}</span>}</code></pre>
 
             <div class="console-status">

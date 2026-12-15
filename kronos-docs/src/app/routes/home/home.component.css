@@ -351,21 +351,24 @@ em {
 }
 
 .hero-flow {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.8rem;
     margin: 0 0 1.4rem;
     color: rgba(223, 255, 103, 0.76);
     font: 0.72rem "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     letter-spacing: 0.04em;
-    white-space: nowrap;
+}
+
+.hero-flow span {
+    min-width: 0;
+    padding-bottom: 0.65rem;
+    border-bottom: 1px solid rgba(223, 255, 103, 0.25);
+    line-height: 1.4;
 }
 
 .hero-flow i {
-    flex: 1 1 2rem;
-    height: 1px;
-    min-width: 0.6rem;
-    background: linear-gradient(90deg, rgba(223, 255, 103, 0.6), rgba(93, 253, 194, 0.15));
+    display: none;
 }
 
 .hero-scroll-hint {
@@ -524,8 +527,15 @@ em {
     padding: 1rem;
     border: 1px solid rgba(246, 247, 239, 0.08);
     background: rgba(0, 0, 0, 0.32);
-    max-height: 13rem;
-    overflow-y: auto;
+    max-height: none;
+    overflow: visible;
+    font-size: clamp(0.72rem, 1.15vw, 0.84rem);
+    line-height: 1.5;
+}
+
+.hero-console .code-line {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .code-line {
@@ -1213,7 +1223,13 @@ em {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .hero-console { min-height: 0; }
+    .hero-console {
+        width: min(100%, 42rem);
+        min-height: 0;
+        margin-inline: auto;
+    }
+
+    .hero-console pre { font-size: 1rem; }
     .hero-section .hero-visual { position: relative; top: auto; }
 
     .hero-copy h1 {
@@ -1243,8 +1259,7 @@ em {
 @media (max-width: 760px) {
     .story-section { height: 410vh; }
     .story-sticky { min-height: 0; height: 100svh; }
-    .hero-flow { flex-wrap: wrap; font-size: 0.56rem; gap: 0.4rem; }
-    .hero-flow i { flex-basis: 0.5rem; }
+    .hero-flow { font-size: 0.56rem; gap: 0.4rem; }
     .site-nav {
         top: 0.75rem;
         left: 0.75rem;
@@ -1392,6 +1407,8 @@ em {
         padding: 0.75rem;
         overflow: hidden;
     }
+
+    .hero-console pre { font-size: 0.8rem; }
 
     .hero-visual app-home-universe { margin: 0 -0.5rem; }
 

@@ -1,0 +1,46 @@
+<div class="universe" [class.focus-query]="focus() === 'query'" [class.focus-sync]="focus() === 'sync'"
+     [class.scene-ready]="sceneReady()"
+     [attr.aria-label]="isZh() ? 'Kronos 数据模型与查询的三维示意' : '3D diagram of Kronos models and queries'">
+    <div class="universe-grid" aria-hidden="true"></div>
+    <div class="universe-fallback" aria-hidden="true">
+        <span class="fallback-orbit orbit-outer"></span>
+        <span class="fallback-orbit orbit-inner"></span>
+        <span class="fallback-beam beam-model"></span>
+        <span class="fallback-beam beam-query"></span>
+        <span class="fallback-beam beam-sync"></span>
+        <span class="fallback-node fallback-model"></span>
+        <span class="fallback-node fallback-query"></span>
+        <span class="fallback-node fallback-sync"></span>
+        <span class="fallback-core"></span>
+    </div>
+    @if (canRender) {
+        <ngt-canvas class="universe-canvas" [camera]="camera" [dpr]="dpr" [gl]="rendererOptions"
+                    [frameloop]="motion ? 'always' : 'demand'">
+            <app-home-universe-scene *canvasContent [focus]="focus()" [motion]="motion"
+                                     (firstFrame)="sceneReady.set(true)" />
+        </ngt-canvas>
+    }
+
+    <div class="universe-topline" aria-hidden="true">
+        <span class="live-dot"></span>
+        <span>KRONOS / LIVE SCHEMA</span>
+        <span class="topline-index">{{ phaseNumber() }} / 03</span>
+    </div>
+
+    <span class="universe-tag tag-entity">&#123; KPojo &#125;</span>
+    <span class="universe-tag tag-dsl">select &#123; &#125;</span>
+    <span class="universe-tag tag-sql">SQL</span>
+    <span class="universe-tag tag-schema">SCHEMA</span>
+
+    <div class="universe-footer">
+        <p>{{ isZh() ? activePhase().zh : activePhase().en }}</p>
+        <div class="universe-controls" [attr.aria-label]="isZh() ? '查看 Kronos 流程' : 'Explore the Kronos flow'">
+            @for (phase of phases; track phase.id) {
+                <button type="button" [class.active]="focus() === phase.id"
+                        [attr.aria-pressed]="focus() === phase.id" (click)="selectFocus(phase.id)">
+                    {{ phase.label }}
+                </button>
+            }
+        </div>
+    </div>
+</div>

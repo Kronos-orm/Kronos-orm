@@ -82,27 +82,13 @@
                 <p>kronos.quickstart</p>
             </div>
 
-            <div class="pipeline-visual">
-                <div class="node node-source">
-                    <small>Model</small>
-                    <strong>KPojo</strong>
+            @defer (on viewport) {
+                <app-home-universe [isZh]="isZh" />
+            } @placeholder {
+                <div class="universe-placeholder" aria-hidden="true">
+                    <span>KPojo</span><span>DSL</span><span>SQL</span><span>Schema</span>
                 </div>
-                <div class="node node-plugin">
-                    <small>CRUD</small>
-                    <strong>DSL</strong>
-                </div>
-                <div class="node node-renderer">
-                    <small>Join</small>
-                    <strong>Query</strong>
-                </div>
-                <div class="node node-jdbc">
-                    <small>Sync</small>
-                    <strong>Schema</strong>
-                </div>
-                <div class="pipeline-line line-one"></div>
-                <div class="pipeline-line line-two"></div>
-                <div class="pipeline-line line-three"></div>
-            </div>
+            }
 
             <pre><code>@for (line of [
                 'data class User(',

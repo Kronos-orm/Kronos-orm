@@ -19,9 +19,11 @@ import {DocSearchEngine} from "./doc-search-engine";
 import {MARKED_OPTIONS, provideMarkdown} from "ngx-markdown";
 import Aura from '@primeuix/themes/aura';
 import {providePrimeNG} from "primeng/config";
+import {provideNgtRenderer} from 'angular-three/dom';
 
 export const appConfig: ApplicationConfig = {
     providers: [
+        provideNgtRenderer(),
         provideAnimationsAsync(),
         provideRouter(routes, withInMemoryScrolling({
             scrollPositionRestoration: "enabled",

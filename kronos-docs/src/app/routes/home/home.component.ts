@@ -6,6 +6,7 @@ import {Component, OnDestroy, OnInit} from '@angular/core';
 import {RouterLink} from '@angular/router';
 import {AppService} from '../../app.service';
 import {LanguageSwitchComponent} from '../../components/language-switch/language-switch.component';
+import {HomeUniverseComponent} from './home-universe.component';
 
 type LocalizedText = {
     zh: string;
@@ -64,7 +65,7 @@ const KEYWORDS = new Set([
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [CommonModule, RouterLink, LanguageSwitchComponent],
+  imports: [CommonModule, RouterLink, LanguageSwitchComponent, HomeUniverseComponent],
   templateUrl: './home.component.html',
   styleUrl: './home.component.css'
 })

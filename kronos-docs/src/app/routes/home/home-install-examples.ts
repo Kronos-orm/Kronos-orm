@@ -54,6 +54,8 @@ export const GRADLE_GROOVY_INSTALL_CODE = [
     '}'
 ];
 
+// Displayed as escaped code text by Angular, never inserted as HTML.
+// eslint-disable-next-line xss/no-mixed-html
 export const MAVEN_INSTALL_CODE = [
     '<project>',
     '    <properties>',

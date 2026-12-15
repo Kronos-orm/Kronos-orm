@@ -144,6 +144,8 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
     }
 
     public resetCapability(event: PointerEvent): void {
+        // The event target is a DOM element; this code only updates CSS properties.
+        // eslint-disable-next-line xss/no-mixed-html
         const card = event.currentTarget as HTMLElement;
         card.style.setProperty('--card-rx', '0deg');
         card.style.setProperty('--card-ry', '0deg');

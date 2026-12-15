@@ -1,3 +1,5 @@
+// This Angular 21 canvas scene runs only in browsers with WebGL support.
+/* eslint-disable @lwc/lwc/no-restricted-browser-globals-during-ssr, lodash/prefer-lodash-method, es-x/no-arrow-functions, es-x/no-array-prototype-foreach, es-x/no-array-prototype-filter, es-x/no-array-prototype-map, es-x/no-array-isarray, es-x/no-string-prototype-startswith, es-x/no-spread-elements, es-x/no-nullish-coalescing-operators, es-x/no-optional-chaining */
 import {
     BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, Group, LineSegments,
     LineBasicMaterial, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Points,
@@ -8,8 +10,8 @@ const LIME = '#dfff67';
 const MINT = '#5dfdc2';
 const BLUE = '#8bdcff';
 
-type Panel = {group: Group; materials: {material: MeshBasicMaterial; opacity: number}[]; strips?: Mesh[]};
-type Line = {text: string; color?: string};
+interface Panel {group: Group; materials: {material: MeshBasicMaterial; opacity: number}[]; strips?: Mesh[]}
+interface Line {text: string; color?: string}
 
 const PANELS: {eyebrow: string; lines: Line[]; accent: string}[] = [
     {
@@ -168,10 +170,10 @@ function backgroundGrid(root: Group): void {
     root.add(new Points(dust, new PointsMaterial({color: MINT, size: 0.018, transparent: true, opacity: 0.43, depthWrite: false})));
 }
 
-export type UniverseScene = {
-    update: (progress: number, pointer: {x: number; y: number}, time: number, motion: boolean) => void;
-    dispose: () => void;
-};
+export interface UniverseScene {
+    update(progress: number, pointer: {x: number; y: number}, time: number, motion: boolean): void;
+    dispose(): void;
+}
 
 export function createUniverseScene(scene: Scene, camera: PerspectiveCamera): UniverseScene {
     const root = new Group();
@@ -183,7 +185,7 @@ export function createUniverseScene(scene: Scene, camera: PerspectiveCamera): Un
     panels.forEach(panel => root.add(panel.group));
 
     return {
-        update: (progress, pointer, time, motion) => {
+        update: (progress, pointer, time, motion): void => {
             const position = Math.max(0, Math.min(3, progress * 3));
             const compact = window.matchMedia('(max-width: 760px)').matches;
             root.rotation.x = motion ? pointer.y * 0.035 : 0;
@@ -205,7 +207,7 @@ export function createUniverseScene(scene: Scene, camera: PerspectiveCamera): Un
             camera.position.y = motion ? -pointer.y * 0.08 : 0;
             camera.lookAt(0, 0, 0);
         },
-        dispose: () => {
+        dispose: (): void => {
             root.traverse(object => {
                 if (object instanceof Mesh || object instanceof Points || object instanceof LineSegments) {
                     object.geometry.dispose();

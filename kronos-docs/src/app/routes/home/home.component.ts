@@ -1,6 +1,6 @@
-// Angular 21 targets ES2022, including class fields.
+// Angular 21 targets ES2022; the home page also runs only in the browser.
 /* eslint-env browser, es2022 */
-/* eslint "es-x/no-class-fields": "off" */
+/* eslint-disable @lwc/lwc/no-restricted-browser-globals-during-ssr, es-x/no-classes, es-x/no-class-fields, es-x/no-arrow-functions, es-x/no-optional-chaining, es-x/no-for-of-loops */
 import {CommonModule} from '@angular/common';
 import {AfterViewInit, Component, ElementRef, OnDestroy, signal, viewChild, viewChildren} from '@angular/core';
 import {RouterLink} from '@angular/router';
@@ -61,7 +61,7 @@ const KEYWORDS = new Set([
 })
 export class HomeComponent implements AfterViewInit, OnDestroy {
     public activeInstall = 0;
-    readonly storyProgress = signal(0);
+    public readonly storyProgress = signal(0);
     private readonly heroSection = viewChild<ElementRef<HTMLElement>>('heroSection');
     private readonly storySection = viewChild<ElementRef<HTMLElement>>('storySection');
     private readonly scrollSections = viewChildren<ElementRef<HTMLElement>>('scrollSection');
@@ -115,7 +115,7 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
         }
     };
 
-    ngAfterViewInit(): void {
+    public ngAfterViewInit(): void {
         if (typeof window === 'undefined') return;
         window.addEventListener('scroll', this.scheduleScrollUpdate, {passive: true});
         window.addEventListener('resize', this.scheduleScrollUpdate);

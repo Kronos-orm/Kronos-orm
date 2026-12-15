@@ -1,10 +1,12 @@
+// Angular 21 and this WebGL-only UI require modern browser syntax.
+/* eslint-disable @lwc/lwc/no-restricted-browser-globals-during-ssr, es-x/no-classes, es-x/no-class-fields, es-x/no-arrow-functions, es-x/no-optional-chaining, es-x/no-optional-catch-binding, compat/compat */
 import {ChangeDetectionStrategy, Component, OnDestroy, computed, effect, input, signal} from '@angular/core';
 import type {NgtState} from 'angular-three';
 import {NgtCanvas, NgtCanvasContent} from 'angular-three/dom';
 import {PerspectiveCamera} from 'three';
 import {createUniverseScene, UniverseScene} from './home-universe-scene';
 
-type Chapter = {index: string; label: string; zh: string; en: string; zhDetail: string; enDetail: string; code: string};
+interface Chapter {index: string; label: string; zh: string; en: string; zhDetail: string; enDetail: string; code: string}
 
 const CHAPTERS: Chapter[] = [
     {index: '01', label: 'MODEL', zh: '写 Kotlin', en: 'Write Kotlin',
@@ -41,8 +43,8 @@ function supportsWebGl(): boolean {
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class HomeUniverseComponent implements OnDestroy {
-    readonly isZh = input(false);
-    readonly scrollProgress = input(0);
+    public readonly isZh = input(false);
+    public readonly scrollProgress = input(0);
     protected readonly chapters = CHAPTERS;
     protected readonly activeIndex = computed(() => Math.min(3, Math.round(this.scrollProgress() * 3)));
     protected readonly pointer = signal({x: 0, y: 0});
@@ -57,7 +59,7 @@ export class HomeUniverseComponent implements OnDestroy {
     private state?: NgtState;
     private animationFrame = 0;
 
-    constructor() {
+    public constructor() {
         effect(() => {
             const progress = this.scrollProgress();
             if (!this.motion && this.scene) {
@@ -109,7 +111,7 @@ export class HomeUniverseComponent implements OnDestroy {
         this.pointer.set({x: 0, y: 0});
     }
 
-    ngOnDestroy(): void {
+    public ngOnDestroy(): void {
         cancelAnimationFrame(this.animationFrame);
         if (typeof window !== 'undefined') window.removeEventListener('resize', this.adjustCamera);
         this.scene?.dispose();

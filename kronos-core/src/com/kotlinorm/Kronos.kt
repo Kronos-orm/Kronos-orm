@@ -90,12 +90,14 @@ object Kronos {
      * @param block The block of code to execute within the transaction, with [TransactionScope] as receiver.
      * @return The result of the block execution.
      */
-    fun transact(
+    // The wrapper contract returns the block result unchanged; keep that type at the public entry point.
+    @Suppress("UNCHECKED_CAST")
+    fun <T> transact(
         wrapper: KronosDataSourceWrapper? = null,
         isolation: TransactionIsolation? = null,
         timeout: Int? = null,
-        block: TransactionScope.() -> Any?
-    ) = wrapper.orDefault().transact(isolation, timeout, block)
+        block: TransactionScope.() -> T
+    ): T = wrapper.orDefault().transact(isolation, timeout, block) as T
 
     // 严格模式（将提高性能，但当数据库类型与字段类型不匹配时会抛出异常，而不是尝试进行转换）
     var strictSetValue = false

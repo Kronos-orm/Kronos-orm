@@ -107,6 +107,22 @@ class KronosExecutionWrapperTest {
     }
 
     @Test
+    fun kronosTransactionInfersBlockResultType() {
+        val wrapper = KronosExecutionWrapper(RecordingSource())
+        val count = Kronos.transact(wrapper) { 42 }
+        val expectedLabel: String? = null
+        val label = Kronos.transact(wrapper) { expectedLabel }
+        val completed = Kronos.transact(wrapper) { }
+
+        val typedCount: Int = count
+        val typedLabel: String? = label
+        val typedCompletion: Unit = completed
+        assertEquals(42, typedCount)
+        assertNull(typedLabel)
+        assertEquals(Unit, typedCompletion)
+    }
+
+    @Test
     fun atomicEmptyKeyResultsNeverReadAnotherConnection() {
         listOf(0, 1).forEach { affectedRows ->
             val source = RecordingSource(actionResult = KronosExecutionResult(affectedRows))

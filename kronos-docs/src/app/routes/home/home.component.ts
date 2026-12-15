@@ -2,12 +2,11 @@
 /* eslint-env browser, es2022 */
 /* eslint "es-x/no-class-fields": "off" */
 import {CommonModule} from '@angular/common';
-import {Component} from '@angular/core';
+import {AfterViewInit, Component, ElementRef, OnDestroy, signal, viewChild, viewChildren} from '@angular/core';
 import {RouterLink} from '@angular/router';
 import {AppService} from '../../app.service';
 import {LanguageSwitchComponent} from '../../components/language-switch/language-switch.component';
 import {HomeUniverseComponent} from './home-universe.component';
-import {UniverseFocus} from './home-universe-scene';
 
 type LocalizedText = {
     zh: string;
@@ -70,19 +69,61 @@ const KEYWORDS = new Set([
   templateUrl: './home.component.html',
   styleUrl: './home.component.css'
 })
-export class HomeComponent {
+export class HomeComponent implements AfterViewInit, OnDestroy {
     activeStage = 0;
     public activeInstall = 0;
+    readonly heroProgress = signal(0);
+    private readonly heroSection = viewChild<ElementRef<HTMLElement>>('heroSection');
+    private readonly scrollSections = viewChildren<ElementRef<HTMLElement>>('scrollSection');
+    private readonly stagePanel = viewChild<ElementRef<HTMLElement>>('stagePanel');
+    private scrollFrame = 0;
+    private readonly motion = typeof window === 'undefined' || !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    get stageFocus(): UniverseFocus {
-        if (this.activeStage === 0) return 'model';
-        if (this.activeStage === 1) return 'operate';
-        if (this.activeStage === 2) return 'query';
-        return 'integrate';
+    private readonly scheduleScrollUpdate = (): void => {
+        if (!this.scrollFrame) this.scrollFrame = requestAnimationFrame(this.updateScroll);
+    };
+
+    private readonly updateScroll = (): void => {
+        this.scrollFrame = 0;
+        if (!this.motion) return;
+        const hero = this.heroSection()?.nativeElement;
+        if (hero) {
+            const rect = hero.getBoundingClientRect();
+            const progress = Math.max(0, Math.min(1, -rect.top / (rect.height * 0.72)));
+            this.heroProgress.set(progress);
+            hero.style.setProperty('--hero-shift', `${progress * -38}px`);
+            hero.style.setProperty('--hero-turn', `${progress * -20}deg`);
+            hero.style.setProperty('--hero-scale', `${1 - progress * 0.16}`);
+            hero.style.setProperty('--hero-opacity', `${1 - progress * 0.45}`);
+        }
+        for (const sectionRef of this.scrollSections()) {
+            const section = sectionRef.nativeElement;
+            const rect = section.getBoundingClientRect();
+            const entry = Math.max(0, Math.min(1, (window.innerHeight - rect.top) / (window.innerHeight * 0.85)));
+            const drift = Math.max(0, Math.min(1, (window.innerHeight - rect.top) / (rect.height + window.innerHeight)));
+            section.style.setProperty('--enter-y', `${(1 - entry) * 72}px`);
+            section.style.setProperty('--enter-y-half', `${(1 - entry) * 36}px`);
+            section.style.setProperty('--enter-turn', `${(1 - entry) * 14}deg`);
+            section.style.setProperty('--enter-turn-neg', `${(1 - entry) * -14}deg`);
+            section.style.setProperty('--enter-left', `${(1 - entry) * -52}px`);
+            section.style.setProperty('--enter-right', `${(1 - entry) * 52}px`);
+            section.style.setProperty('--enter-opacity', `${0.2 + entry * 0.8}`);
+            section.style.setProperty('--section-drift', `${drift * 100}%`);
+        }
+    };
+
+    ngAfterViewInit(): void {
+        if (typeof window === 'undefined') return;
+        window.addEventListener('scroll', this.scheduleScrollUpdate, {passive: true});
+        window.addEventListener('resize', this.scheduleScrollUpdate);
+        this.scheduleScrollUpdate();
     }
 
-    setStageForFocus(focus: UniverseFocus): void {
-        this.setStage(focus === 'model' ? 0 : focus === 'operate' ? 1 : focus === 'query' ? 2 : 3);
+    ngOnDestroy(): void {
+        if (typeof window === 'undefined') return;
+        window.removeEventListener('scroll', this.scheduleScrollUpdate);
+        window.removeEventListener('resize', this.scheduleScrollUpdate);
+        cancelAnimationFrame(this.scrollFrame);
     }
 
     moveCapability(event: PointerEvent): void {
@@ -530,7 +571,15 @@ export class HomeComponent {
     }
 
     setStage(index: number): void {
+        if (this.activeStage === index) return;
         this.activeStage = index;
+        if (this.motion) {
+            const panel = this.stagePanel()?.nativeElement;
+            panel?.animate([
+                {transform: 'perspective(950px) rotateY(9deg) translateZ(-38px)', opacity: 0.46, filter: 'blur(5px)'},
+                {transform: 'perspective(950px) rotateY(0deg) translateZ(0)', opacity: 1, filter: 'blur(0)'}
+            ], {duration: 550, easing: 'cubic-bezier(0.18, 0.72, 0.2, 1)'});
+        }
     }
 
     text(value: LocalizedText): string {

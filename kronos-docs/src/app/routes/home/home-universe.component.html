@@ -1,21 +1,13 @@
-<div class="universe" [class.focus-query]="focus() === 'query'" [class.focus-sync]="focus() === 'sync'"
-     [class.focus-operate]="focus() === 'operate'" [class.focus-integrate]="focus() === 'integrate'"
-     [class.scene-ready]="sceneReady()" [class.universe-stage]="mode() === 'stage'"
-     [attr.aria-label]="isZh() ? 'Kronos 数据模型与查询的三维示意' : '3D diagram of Kronos models and queries'"
+<div class="universe" [class.scene-ready]="sceneReady()"
+     [attr.aria-label]="isZh() ? 'KPojo 经编译器插件生成 SQL 与数据库表的三维流程' : '3D flow from KPojo through the compiler plugin to SQL and tables'"
      (pointermove)="movePointer($event)" (pointerleave)="resetPointer($event)">
     <div class="universe-grid" aria-hidden="true"></div>
     <div class="universe-fallback" aria-hidden="true">
-        <span class="fallback-orbit orbit-outer"></span>
-        <span class="fallback-orbit orbit-inner"></span>
-        <span class="fallback-beam beam-model"></span>
-        <span class="fallback-beam beam-query"></span>
-        <span class="fallback-beam beam-sync"></span>
-        <span class="fallback-node fallback-model"></span>
-        <span class="fallback-node fallback-query"></span>
-        <span class="fallback-node fallback-sync"></span>
-        <span class="fallback-node fallback-operate"></span>
-        <span class="fallback-node fallback-integrate"></span>
-        <span class="fallback-core"></span>
+        <span class="fallback-chip"></span>
+        <span class="fallback-path path-one"></span>
+        <span class="fallback-compiler"></span>
+        <span class="fallback-path path-two"></span>
+        <span class="fallback-database"></span>
     </div>
     @if (canRender) {
         <ngt-canvas class="universe-canvas" [camera]="camera" [dpr]="dpr" [gl]="rendererOptions"
@@ -26,23 +18,15 @@
 
     <div class="universe-topline" aria-hidden="true">
         <span class="live-dot"></span>
-        <span>KRONOS / LIVE SCHEMA</span>
-        <span class="topline-index">{{ phaseNumber() }} / {{ phaseCount() }}</span>
+        <span>KRONOS / KOTLIN → DATABASE</span>
+        <span class="topline-index">{{ phaseNumber() }} / {{ phaseCount }}</span>
     </div>
 
-    <button type="button" class="universe-tag tag-entity" [class.active]="focus() === 'model'"
-            [attr.aria-pressed]="focus() === 'model'" (click)="selectFocus('model')">&#123; KPojo &#125;</button>
-    <button type="button" class="universe-tag tag-dsl" [class.active]="focus() === 'query'"
-            [attr.aria-pressed]="focus() === 'query'" (click)="selectFocus('query')">select &#123; &#125;</button>
-    <span class="universe-tag tag-sql">SQL</span>
-    <button type="button" class="universe-tag tag-schema" [class.active]="focus() === 'sync'"
-            [attr.aria-pressed]="focus() === 'sync'" (click)="selectFocus('sync')">syncTable()</button>
-    @if (mode() === 'stage') {
-        <button type="button" class="universe-tag tag-operate" [class.active]="focus() === 'operate'"
-                [attr.aria-pressed]="focus() === 'operate'" (click)="selectFocus('operate')">insert / update</button>
-        <button type="button" class="universe-tag tag-integrate" [class.active]="focus() === 'integrate'"
-                [attr.aria-pressed]="focus() === 'integrate'" (click)="selectFocus('integrate')">wrapper</button>
-    }
+    <div class="pipeline-labels" aria-hidden="true">
+        <span>KPOJO</span>
+        <span>COMPILER PLUGIN</span>
+        <span>SQL / TABLE</span>
+    </div>
 
     <div class="universe-footer">
         <div class="universe-readout">
@@ -51,7 +35,7 @@
             <code>{{ activePhase().code }}</code>
         </div>
         <div class="universe-controls" [attr.aria-label]="isZh() ? '查看 Kronos 流程' : 'Explore the Kronos flow'">
-            @for (phase of phases(); track phase.id) {
+            @for (phase of phases; track phase.id) {
                 <button type="button" [class.active]="focus() === phase.id"
                         [attr.aria-pressed]="focus() === phase.id" (click)="selectFocus(phase.id)">
                     {{ phase.label }}
@@ -59,5 +43,5 @@
             }
         </div>
     </div>
-    <span class="universe-hint" aria-hidden="true">{{ isZh() ? '移动指针 · 点击节点' : 'Move pointer · Select a node' }}</span>
+    <span class="universe-hint" aria-hidden="true">{{ isZh() ? '移动指针 · 选择流程' : 'Move pointer · Select a stage' }}</span>
 </div>

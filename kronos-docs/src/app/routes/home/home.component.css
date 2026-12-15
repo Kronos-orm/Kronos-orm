@@ -143,7 +143,7 @@ a {
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(24rem, 0.95fr);
     gap: clamp(2.5rem, 5vw, 5rem);
-    align-items: center;
+    align-items: start;
     min-height: 100vh;
     padding: clamp(7rem, 10vw, 9rem) clamp(1.25rem, 5vw, 5.5rem) 5rem;
 }
@@ -185,6 +185,14 @@ a {
 
 .hero-copy {
     max-width: 62rem;
+}
+
+.hero-visual {
+    top: 7.5rem;
+    transform: perspective(1000px) translateY(var(--hero-shift, 0px)) rotateY(var(--hero-turn, 0deg)) scale(var(--hero-scale, 1));
+    transform-origin: 62% 48%;
+    opacity: var(--hero-opacity, 1);
+    animation: none;
 }
 
 .hero-copy,
@@ -322,7 +330,7 @@ em {
 }
 
 .hero-visual {
-    position: relative;
+    position: sticky;
     min-width: 0;
     isolation: isolate;
 }
@@ -524,6 +532,55 @@ em {
     padding: clamp(4.5rem, 9vw, 8rem) clamp(1.25rem, 5vw, 5.5rem);
 }
 
+.stage-section .section-heading,
+.outcomes-section .section-heading,
+.resource-section .section-heading {
+    transform: perspective(1100px) translateY(var(--enter-y, 0px)) rotateX(var(--enter-turn, 0deg));
+    transform-origin: top center;
+    opacity: var(--enter-opacity, 1);
+    will-change: transform, opacity;
+}
+
+.stage-tabs,
+.stage-panel,
+.outcome-grid,
+.resource-grid {
+    transform: perspective(1100px) translateY(var(--enter-y-half, 0px)) rotateX(var(--enter-turn, 0deg));
+    transform-origin: top center;
+    opacity: var(--enter-opacity, 1);
+    will-change: transform, opacity;
+}
+
+.architecture-copy,
+.install-section > div:first-child {
+    transform: perspective(1100px) translateX(var(--enter-left, 0px)) rotateY(var(--enter-turn, 0deg));
+    opacity: var(--enter-opacity, 1);
+    will-change: transform, opacity;
+}
+
+.pillar-list,
+.install-example {
+    transform: perspective(1100px) translateX(var(--enter-right, 0px)) rotateY(var(--enter-turn-neg, 0deg));
+    opacity: var(--enter-opacity, 1);
+    will-change: transform, opacity;
+}
+
+.stage-section::before,
+.outcomes-section::before,
+.architecture-section::before,
+.resource-section::before,
+.install-section::before {
+    position: absolute;
+    top: 2.6rem;
+    left: clamp(1.25rem, 5vw, 5.5rem);
+    width: var(--section-drift, 0%);
+    max-width: calc(100% - clamp(2.5rem, 10vw, 11rem));
+    height: 1px;
+    content: "";
+    pointer-events: none;
+    background: linear-gradient(90deg, rgba(93, 253, 194, 0.65), rgba(223, 255, 103, 0.24), transparent);
+}
+
 .section-heading {
     display: grid;
     grid-template-columns: minmax(0, 0.72fr) minmax(18rem, 0.28fr);
@@ -593,19 +650,6 @@ em {
 
 .stage-tabs span {
     position: relative;
-}
-
-.stage-universe {
-    position: relative;
-    margin: 0 -1rem;
-}
-
-.stage-universe::before {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    content: "";
-    background: radial-gradient(ellipse at center, rgba(93, 253, 194, 0.1), transparent 63%);
 }
 
 .stage-panel {
@@ -1094,6 +1138,7 @@ em {
     }
 
     .hero-console { min-height: 0; }
+    .hero-section .hero-visual { position: relative; top: auto; }
 
     .hero-copy h1 {
         font-size: 5.6rem;
@@ -1165,6 +1210,11 @@ em {
         gap: 2rem;
         padding: 6.5rem 1rem 3.5rem;
         overflow: hidden;
+    }
+
+    .hero-section .hero-visual {
+        transform: none;
+        opacity: 1;
     }
 
     .hero-copy,
@@ -1241,11 +1291,12 @@ em {
     }
 
     .metric-row,
-    .stage-tabs,
     .outcome-grid,
     .resource-grid {
         grid-template-columns: 1fr;
     }
+
+    .stage-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
     .metric-row div,
     .stage-tabs button,
@@ -1261,7 +1312,6 @@ em {
     }
 
     .hero-visual app-home-universe { margin: 0 -0.5rem; }
-    .stage-universe { margin: 0 -0.3rem; }
 
     .universe-placeholder {
         min-height: 16rem;
@@ -1355,4 +1405,18 @@ em {
     }
 
     .outcome-card { transform: none; }
+    .stage-section .section-heading,
+    .outcomes-section .section-heading,
+    .resource-section .section-heading,
+    .stage-tabs,
+    .stage-panel,
+    .outcome-grid,
+    .resource-grid,
+    .architecture-copy,
+    .install-section > div:first-child,
+    .pillar-list,
+    .install-example {
+        transform: none;
+        opacity: 1;
+    }
 }

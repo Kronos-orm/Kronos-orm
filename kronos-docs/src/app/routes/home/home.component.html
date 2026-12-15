@@ -23,7 +23,7 @@
         </div>
     </nav>
 
-    <section class="hero-section" aria-labelledby="hero-title">
+    <section #heroSection class="hero-section" aria-labelledby="hero-title">
         <div class="hero-background" aria-hidden="true">
             <div class="trace trace-a"></div>
             <div class="trace trace-b"></div>
@@ -78,7 +78,7 @@
 
         <div class="hero-visual reveal delay-1">
             @defer (on viewport) {
-                <app-home-universe [isZh]="isZh" />
+                <app-home-universe [isZh]="isZh" [scrollProgress]="heroProgress()" />
             } @placeholder {
                 <div class="universe-placeholder" aria-hidden="true">
                     <span>KPojo</span><span>DSL</span><span>SQL</span><span>Schema</span>
@@ -114,7 +114,7 @@
         </div>
     </section>
 
-    <section class="stage-section" aria-labelledby="stage-title">
+    <section #scrollSection class="stage-section" aria-labelledby="stage-title">
         <div class="section-heading">
             <div>
                 <p class="section-label">{{ isZh ? '核心流程' : 'Core workflow' }}</p>
@@ -139,18 +139,7 @@
             }
         </div>
 
-        <div class="stage-universe">
-            @defer (on viewport) {
-                <app-home-universe mode="stage" [isZh]="isZh" [selectedFocus]="stageFocus"
-                                   (focusChange)="setStageForFocus($event)" />
-            } @placeholder {
-                <div class="universe-placeholder" aria-hidden="true">
-                    <span>KPojo</span><span>DSL</span><span>SQL</span><span>Schema</span>
-                </div>
-            }
-        </div>
-
-        <div class="stage-panel">
+        <div #stagePanel class="stage-panel">
             <div class="stage-copy">
                 <p class="stage-eyebrow">{{ text(stages[activeStage].eyebrow) }}</p>
                 <h3>{{ text(stages[activeStage].title) }}</h3>
@@ -175,7 +164,7 @@
         </div>
     </section>
 
-    <section class="outcomes-section" aria-labelledby="outcomes-title">
+    <section #scrollSection class="outcomes-section" aria-labelledby="outcomes-title">
         <div class="section-heading compact">
             <p class="section-label">{{ isZh ? '为什么选择 Kronos' : 'Why Kronos' }}</p>
             <h2 id="outcomes-title">{{ isZh ? '为 Kotlin 项目准备的完整 ORM 能力。' : 'Complete ORM capabilities for Kotlin projects.' }}</h2>
@@ -193,7 +182,7 @@
         </div>
     </section>
 
-    <section class="architecture-section" aria-labelledby="entry-title">
+    <section #scrollSection class="architecture-section" aria-labelledby="entry-title">
         <div class="architecture-copy">
             <p class="section-label">{{ isZh ? '入口' : 'Entrypoints' }}</p>
             <h2 id="entry-title">{{ isZh ? '按你的任务进入文档。' : 'Enter docs by task.' }}</h2>
@@ -229,7 +218,7 @@
         </div>
     </section>
 
-    <section class="resource-section" aria-labelledby="resource-title">
+    <section #scrollSection class="resource-section" aria-labelledby="resource-title">
         <div class="section-heading">
             <div>
                 <p class="section-label">{{ isZh ? '资源' : 'Resources' }}</p>
@@ -268,7 +257,7 @@
         </div>
     </section>
 
-    <section class="install-section" aria-labelledby="install-title">
+    <section #scrollSection class="install-section" aria-labelledby="install-title">
         <div>
             <p class="section-label">{{ isZh ? '安装' : 'Install' }}</p>
             <h2 id="install-title">{{ isZh ? '添加依赖，然后开始写 Kotlin。' : 'Add dependencies, then write Kotlin.' }}</h2>

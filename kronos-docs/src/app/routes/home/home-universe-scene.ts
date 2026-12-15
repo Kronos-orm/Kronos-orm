@@ -1,138 +1,219 @@
 import {
-    AmbientLight, BoxGeometry, BufferGeometry, CylinderGeometry, DirectionalLight, Float32BufferAttribute,
-    Group, IcosahedronGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, PointLight, Points,
-    PointsMaterial, Scene, SphereGeometry, TorusGeometry, Vector3
+    BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, Group, LineSegments,
+    LineBasicMaterial, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Points,
+    PointsMaterial, Scene
 } from 'three';
-
-export type UniverseFocus = 'model' | 'query' | 'sync';
 
 const LIME = '#dfff67';
 const MINT = '#5dfdc2';
 const BLUE = '#8bdcff';
 
-function plate(group: Group, x: number, y: number, z: number, w: number, h: number, color: string, opacity = 1): Mesh<BoxGeometry, MeshBasicMaterial> {
-    const mesh = new Mesh(new BoxGeometry(w, h, 0.05), new MeshBasicMaterial({color, transparent: true, opacity}));
-    mesh.position.set(x, y, z);
-    group.add(mesh);
-    return mesh;
+type Panel = {group: Group; materials: {material: MeshBasicMaterial; opacity: number}[]; strips?: Mesh[]};
+type Line = {text: string; color?: string};
+
+const PANELS: {eyebrow: string; lines: Line[]; accent: string}[] = [
+    {
+        eyebrow: '01  /  User.kt', accent: BLUE,
+        lines: [
+            {text: '@Table("users")', color: LIME},
+            {text: 'data class User(', color: '#f7f9ee'},
+            {text: '  @PrimaryKey(identity = true)', color: LIME},
+            {text: '  val id: Long? = null,', color: '#b7e6f4'},
+            {text: '  val username: String,', color: '#b7e6f4'},
+            {text: '  val age: Int', color: '#b7e6f4'},
+            {text: ') : KPojo', color: '#f7f9ee'},
+            {text: ''},
+            {text: '// Kotlin model, no runtime reflection', color: '#748d86'}
+        ]
+    },
+    {
+        eyebrow: '02  /  compiler metadata', accent: MINT,
+        lines: [
+            {text: 'KPOJO FIELD       SQL COLUMN', color: '#718981'},
+            {text: '────────────────────────────', color: '#39574d'},
+            {text: 'id: Long?     →   BIGINT  PK', color: '#def99b'},
+            {text: 'username     →   VARCHAR', color: '#b1e7db'},
+            {text: 'age: Int     →   INTEGER', color: '#b1e7db'},
+            {text: ''},
+            {text: 'type-safe metadata generated', color: '#8aafa1'},
+            {text: 'during compilation', color: '#8aafa1'}
+        ]
+    },
+    {
+        eyebrow: '03  /  typed query', accent: LIME,
+        lines: [
+            {text: 'User().select {', color: '#f7f9ee'},
+            {text: '  [it.id, it.username]', color: '#b7e6f4'},
+            {text: '}.where { it.age >= 18 }', color: '#b7e6f4'},
+            {text: ''},
+            {text: '           ↓', color: LIME},
+            {text: 'SELECT id, username', color: '#def99b'},
+            {text: 'FROM users', color: '#def99b'},
+            {text: 'WHERE age >= 18;', color: '#def99b'}
+        ]
+    },
+    {
+        eyebrow: '04  /  result shape', accent: BLUE,
+        lines: [
+            {text: 'id       username', color: '#718981'},
+            {text: '────────────────────────────', color: '#39574d'},
+            {text: '01       alice', color: '#f7f9ee'},
+            {text: '02       bob', color: '#f7f9ee'},
+            {text: '03       carol', color: '#f7f9ee'},
+            {text: 'List<{ id: Long?, username: String }>', color: '#b7e6f4'}
+        ]
+    }
+];
+
+function canvasPanel(eyebrow: string, lines: Line[], accent: string): Panel {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 820;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2D canvas is unavailable');
+    ctx.fillStyle = '#0a1210';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const glow = ctx.createLinearGradient(0, 0, 1200, 820);
+    glow.addColorStop(0, `${accent}1c`);
+    glow.addColorStop(0.5, '#0a121000');
+    glow.addColorStop(1, '#0a121000');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 1200, 820);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(7, 7, 1186, 806);
+    ctx.fillStyle = accent;
+    ctx.fillRect(7, 7, 1186, 7);
+    ctx.fillStyle = '#111e19';
+    ctx.fillRect(8, 8, 1184, 104);
+    ctx.fillStyle = accent;
+    ctx.font = '600 31px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(eyebrow.toUpperCase(), 66, 70);
+    ctx.fillStyle = '#4c6c61';
+    ctx.fillRect(60, 142, 1080, 1);
+    ctx.font = '34px ui-monospace, SFMono-Regular, Menlo, monospace';
+    lines.forEach((line, index) => {
+        ctx.fillStyle = line.color ?? '#f7f9ee';
+        ctx.fillText(line.text, 65, 211 + index * 61);
+    });
+    ctx.fillStyle = '#547468';
+    ctx.font = '25px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText('KRONOS  /  COMPILE TIME ORM', 65, 774);
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = 'srgb';
+    texture.anisotropy = 4;
+    const material = new MeshBasicMaterial({map: texture, transparent: true, opacity: 1, side: DoubleSide, depthWrite: false});
+    const glass = new Mesh(new PlaneGeometry(4.8, 3.28), material);
+    const glowMaterial = new MeshBasicMaterial({color: accent, transparent: true, opacity: 0.1, side: DoubleSide, depthWrite: false});
+    const glowPlane = new Mesh(new PlaneGeometry(4.94, 3.42), glowMaterial);
+    glowPlane.position.z = -0.05;
+    const group = new Group();
+    group.add(glowPlane, glass);
+    return {group, materials: [{material, opacity: 1}, {material: glowMaterial, opacity: 0.1}]};
 }
 
-function beam(group: Group, start: Vector3, end: Vector3, color: string): void {
-    const delta = end.clone().sub(start);
-    const mesh = new Mesh(new CylinderGeometry(0.012, 0.012, delta.length(), 6), new MeshBasicMaterial({color, transparent: true, opacity: 0.7}));
-    mesh.position.copy(start.clone().add(end).multiplyScalar(0.5));
-    mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize());
-    group.add(mesh);
+function floatingRows(eyebrow: string, lines: Line[], accent: string): Panel {
+    const group = new Group();
+    const materials: Panel['materials'] = [];
+    const strips: Mesh[] = [];
+    const content = [{text: eyebrow.toUpperCase(), color: accent},
+        ...lines.filter(line => line.text && !line.text.startsWith('─')).slice(0, 5)];
+    content.forEach((line, index) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1200;
+        canvas.height = 150;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('2D canvas is unavailable');
+        ctx.fillStyle = index === 0 ? '#13251e' : '#0b1712';
+        ctx.fillRect(0, 0, 1200, 150);
+        ctx.fillStyle = accent;
+        ctx.fillRect(0, 0, 8, 150);
+        ctx.strokeStyle = index === 0 ? accent : '#315547';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(1, 1, 1198, 148);
+        ctx.fillStyle = line.color ?? '#f7f9ee';
+        ctx.font = index === 0 ? '600 40px ui-monospace, SFMono-Regular, Menlo, monospace' : '38px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillText(line.text, 48, 95);
+        const texture = new CanvasTexture(canvas);
+        texture.colorSpace = 'srgb';
+        texture.anisotropy = 4;
+        const material = new MeshBasicMaterial({map: texture, transparent: true, opacity: 1, side: DoubleSide, depthWrite: false});
+        const strip = new Mesh(new PlaneGeometry(4.65, 0.55), material);
+        strip.position.set(index % 2 === 0 ? -0.1 : 0.1, 1.45 - index * 0.58, index % 2 === 0 ? 0.06 : 0.26);
+        strip.rotation.y = (index - 2) * 0.055;
+        group.add(strip);
+        strips.push(strip);
+        materials.push({material, opacity: 1});
+    });
+    return {group, materials, strips};
+}
+
+function backgroundGrid(root: Group): void {
+    const vertices: number[] = [];
+    for (let index = -9; index <= 9; index++) {
+        vertices.push(index * 0.6, -5.4, -2.7, index * 0.6, 5.4, -2.7);
+        vertices.push(-5.4, index * 0.6, -2.7, 5.4, index * 0.6, -2.7);
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3));
+    root.add(new LineSegments(geometry, new LineBasicMaterial({color: '#204438', transparent: true, opacity: 0.3, depthWrite: false})));
+    const dots: number[] = [];
+    for (let index = 0; index < 80; index++) {
+        const angle = index * 2.399963229728653;
+        const radius = 1.8 + (index % 13) * 0.31;
+        dots.push(Math.cos(angle) * radius, Math.sin(angle) * radius * 0.75, -2.4 + index % 7 * 0.08);
+    }
+    const dust = new BufferGeometry();
+    dust.setAttribute('position', new Float32BufferAttribute(dots, 3));
+    root.add(new Points(dust, new PointsMaterial({color: MINT, size: 0.018, transparent: true, opacity: 0.43, depthWrite: false})));
 }
 
 export type UniverseScene = {
-    setFocus: (focus: UniverseFocus) => void;
-    update: (progress: number, pointer: {x: number; y: number}, time: number, delta: number, motion: boolean) => void;
+    update: (progress: number, pointer: {x: number; y: number}, time: number, motion: boolean) => void;
     dispose: () => void;
 };
 
-export function createUniverseScene(scene: Scene): UniverseScene {
+export function createUniverseScene(scene: Scene, camera: PerspectiveCamera): UniverseScene {
     const root = new Group();
     scene.add(root);
-    root.add(new AmbientLight('#ffffff', 1.6));
-    const sun = new DirectionalLight(LIME, 2.3);
-    sun.position.set(2, 4, 5);
-    root.add(sun);
-    const glow = new PointLight(MINT, 13);
-    glow.position.set(-2, 0, 3);
-    root.add(glow);
-
-    const starPositions: number[] = [];
-    for (let index = 0; index < 52; index++) {
-        const angle = index * 2.399963229728653;
-        const radius = 2.2 + index % 7 * 0.38;
-        starPositions.push(Math.cos(angle) * radius, Math.sin(angle) * radius * 0.57, -1.6 - index % 5 * 0.2);
-    }
-    const starsGeometry = new BufferGeometry();
-    starsGeometry.setAttribute('position', new Float32BufferAttribute(starPositions, 3));
-    root.add(new Points(starsGeometry, new PointsMaterial({color: '#a8d3bd', size: 0.028, transparent: true, opacity: 0.65, depthWrite: false})));
-
-    const model = new Group();
-    model.position.x = -2.08;
-    root.add(model);
-    for (let layer = 2; layer >= 0; layer--) {
-        const panel = new Mesh(new BoxGeometry(1.18, 1.65, 0.045), new MeshBasicMaterial({color: layer === 0 ? BLUE : MINT, wireframe: true, transparent: true, opacity: layer === 0 ? 0.95 : 0.35}));
-        panel.position.set(layer * 0.15, -layer * 0.1, -layer * 0.24);
-        panel.rotation.y = -0.13;
-        model.add(panel);
-    }
-    const modelBars: Mesh<BoxGeometry, MeshBasicMaterial>[] = [];
-    for (let row = 0; row < 5; row++) {
-        modelBars.push(plate(model, -0.18 + row % 2 * 0.08, 0.55 - row * 0.26, 0.1, row === 0 ? 0.72 : 0.55, 0.045, row === 0 ? LIME : BLUE, row === 0 ? 0.92 : 0.67));
-    }
-
-    const compiler = new Group();
-    root.add(compiler);
-    const compilerMaterial = new MeshStandardMaterial({color: LIME, emissive: '#849a2a', emissiveIntensity: 0.52, metalness: 0.43, roughness: 0.29});
-    const core = new Mesh(new IcosahedronGeometry(0.47, 2), compilerMaterial);
-    compiler.add(core);
-    compiler.add(new Mesh(new IcosahedronGeometry(0.69, 1), new MeshBasicMaterial({color: LIME, wireframe: true, transparent: true, opacity: 0.32})));
-    const ring = new Mesh(new TorusGeometry(0.9, 0.012, 5, 72), new MeshBasicMaterial({color: MINT, transparent: true, opacity: 0.66}));
-    ring.rotation.set(0.5, 0.25, 0.22);
-    compiler.add(ring);
-
-    const database = new Group();
-    database.position.x = 2.05;
-    database.rotation.x = -0.18;
-    root.add(database);
-    const databaseMaterials: MeshStandardMaterial[] = [];
-    for (let layer = -1; layer <= 1; layer++) {
-        const material = new MeshStandardMaterial({color: MINT, emissive: '#246a4b', emissiveIntensity: 0.36, metalness: 0.32, roughness: 0.38});
-        const slab = new Mesh(new CylinderGeometry(0.59, 0.59, 0.33, 36), material);
-        slab.position.y = layer * 0.42;
-        database.add(slab);
-        databaseMaterials.push(material);
-        const rim = new Mesh(new TorusGeometry(0.59, 0.014, 5, 48), new MeshBasicMaterial({color: MINT, transparent: true, opacity: 0.72}));
-        rim.rotation.x = Math.PI / 2;
-        rim.position.y = layer * 0.42 + 0.17;
-        database.add(rim);
-    }
-
-    const leftStart = new Vector3(-1.34, 0, 0);
-    const leftEnd = new Vector3(-0.68, 0, 0);
-    const rightStart = new Vector3(0.68, 0, 0);
-    const rightEnd = new Vector3(1.45, 0, 0);
-    beam(root, leftStart, leftEnd, BLUE);
-    beam(root, rightStart, rightEnd, MINT);
-    const leftPacket = new Mesh(new SphereGeometry(0.055, 12, 8), new MeshBasicMaterial({color: BLUE}));
-    const rightPacket = new Mesh(new SphereGeometry(0.055, 12, 8), new MeshBasicMaterial({color: LIME}));
-    root.add(leftPacket, rightPacket);
+    backgroundGrid(root);
+    const panels = PANELS.map((panel, index) => index === 1 || index === 3
+        ? floatingRows(panel.eyebrow, panel.lines, panel.accent)
+        : canvasPanel(panel.eyebrow, panel.lines, panel.accent));
+    panels.forEach(panel => root.add(panel.group));
 
     return {
-        setFocus: focus => {
-            modelBars.forEach(bar => { bar.material.opacity = focus === 'model' ? 0.95 : 0.56; });
-            compilerMaterial.emissiveIntensity = focus === 'query' ? 1.15 : 0.52;
-            databaseMaterials.forEach(material => { material.emissiveIntensity = focus === 'sync' ? 1.05 : 0.36; });
-        },
-        update: (progress, pointer, time, delta, motion) => {
-            const spread = Math.max(0, Math.min(1, progress));
-            root.rotation.x += ((motion ? pointer.y * 0.08 : 0) + spread * 0.16 - root.rotation.x) * 0.08;
-            root.rotation.y += ((motion ? pointer.x * 0.11 : 0) + spread * 0.24 - root.rotation.y) * 0.08;
-            root.position.z = spread * 0.38;
-            model.position.x = -2.08 - spread * 0.36;
-            database.position.x = 2.05 + spread * 0.36;
-            compiler.scale.setScalar(1 + spread * 0.28);
-            if (motion) {
-                core.rotation.y += delta * 0.28;
-                core.rotation.x += delta * 0.12;
-                ring.rotation.z += delta * 0.1;
-                database.rotation.y = Math.sin(time * 0.00038) * 0.08;
-            }
-            const travel = motion ? time * 0.00055 % 1 : 0.5;
-            leftPacket.position.copy(leftStart).lerp(leftEnd, travel);
-            rightPacket.position.copy(rightStart).lerp(rightEnd, (travel + 0.43) % 1);
+        update: (progress, pointer, time, motion) => {
+            const position = Math.max(0, Math.min(3, progress * 3));
+            const compact = window.matchMedia('(max-width: 760px)').matches;
+            root.rotation.x = motion ? pointer.y * 0.035 : 0;
+            root.rotation.y = motion ? pointer.x * 0.045 : 0;
+            panels.forEach((panel, index) => {
+                const offset = index - position;
+                const visible = Math.max(0, Math.min(1, (0.65 - Math.abs(offset)) / 0.3));
+                panel.group.position.set(offset * (compact ? 1.65 : 3), motion ? Math.sin(time * 0.00055 + index) * 0.035 : 0, -Math.abs(offset) * 1.7);
+                panel.group.rotation.y = -offset * 0.67 + (motion ? pointer.x * 0.045 : 0);
+                panel.group.rotation.x = offset * 0.055;
+                panel.group.scale.setScalar((compact ? 0.65 : 0.78) + visible * (compact ? 0.25 : 0.22));
+                panel.materials.forEach(entry => { entry.material.opacity = visible * entry.opacity; });
+                panel.strips?.forEach((strip, row) => {
+                    strip.position.z = (row % 2 === 0 ? 0.06 : 0.26) + visible * 0.16
+                        + (motion ? Math.sin(time * 0.00065 + row) * 0.025 : 0);
+                });
+            });
+            camera.position.x = motion ? pointer.x * 0.12 : 0;
+            camera.position.y = motion ? -pointer.y * 0.08 : 0;
+            camera.lookAt(0, 0, 0);
         },
         dispose: () => {
             root.traverse(object => {
-                if (object instanceof Mesh || object instanceof Points) {
+                if (object instanceof Mesh || object instanceof Points || object instanceof LineSegments) {
                     object.geometry.dispose();
                     const materials = Array.isArray(object.material) ? object.material : [object.material];
-                    materials.forEach(material => material.dispose());
+                    materials.forEach(material => {
+                        if (material instanceof MeshBasicMaterial) material.map?.dispose();
+                        material.dispose();
+                    });
                 }
             });
             scene.remove(root);

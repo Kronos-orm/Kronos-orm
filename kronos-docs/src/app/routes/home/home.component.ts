@@ -18,16 +18,6 @@ type CodeToken = {
     kind: string;
 };
 
-type Stage = {
-    key: string;
-    eyebrow: LocalizedText;
-    title: LocalizedText;
-    copy: LocalizedText;
-    bullets: LocalizedText[];
-    code: string[];
-    docPath: string;
-};
-
 type Capability = {
     label: string;
     title: LocalizedText;
@@ -70,12 +60,11 @@ const KEYWORDS = new Set([
   styleUrl: './home.component.css'
 })
 export class HomeComponent implements AfterViewInit, OnDestroy {
-    activeStage = 0;
     public activeInstall = 0;
-    readonly heroProgress = signal(0);
+    readonly storyProgress = signal(0);
     private readonly heroSection = viewChild<ElementRef<HTMLElement>>('heroSection');
+    private readonly storySection = viewChild<ElementRef<HTMLElement>>('storySection');
     private readonly scrollSections = viewChildren<ElementRef<HTMLElement>>('scrollSection');
-    private readonly stagePanel = viewChild<ElementRef<HTMLElement>>('stagePanel');
     private scrollFrame = 0;
     private readonly motion = typeof window === 'undefined' || !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -90,24 +79,38 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
         if (hero) {
             const rect = hero.getBoundingClientRect();
             const progress = Math.max(0, Math.min(1, -rect.top / (rect.height * 0.72)));
-            this.heroProgress.set(progress);
-            hero.style.setProperty('--hero-shift', `${progress * -38}px`);
-            hero.style.setProperty('--hero-turn', `${progress * -20}deg`);
-            hero.style.setProperty('--hero-scale', `${1 - progress * 0.16}`);
-            hero.style.setProperty('--hero-opacity', `${1 - progress * 0.45}`);
+            hero.style.setProperty('--hero-shift', `${progress * -110}px`);
+            hero.style.setProperty('--hero-turn', `${progress * -35}deg`);
+            hero.style.setProperty('--hero-scale', `${1 - progress * 0.28}`);
+            hero.style.setProperty('--hero-opacity', `${1 - progress * 0.82}`);
+            hero.style.setProperty('--hero-copy-shift', `${progress * -85}px`);
+            hero.style.setProperty('--hero-copy-opacity', `${1 - progress * 0.72}`);
+        }
+        const story = this.storySection()?.nativeElement;
+        if (story) {
+            const rect = story.getBoundingClientRect();
+            const distance = Math.max(1, rect.height - window.innerHeight);
+            const progress = Math.max(0, Math.min(1, -rect.top / distance));
+            this.storyProgress.set(progress);
+            story.style.setProperty('--story-progress', `${progress * 100}%`);
+            const exit = Math.max(0, Math.min(1, (progress - 0.91) / 0.09));
+            story.style.setProperty('--story-opacity', `${1 - exit}`);
+            story.style.setProperty('--story-scale', `${1 - exit * 0.22}`);
+            story.style.setProperty('--story-turn', `${exit * 18}deg`);
+            story.style.setProperty('--story-shift', `${exit * -90}px`);
         }
         for (const sectionRef of this.scrollSections()) {
             const section = sectionRef.nativeElement;
             const rect = section.getBoundingClientRect();
             const entry = Math.max(0, Math.min(1, (window.innerHeight - rect.top) / (window.innerHeight * 0.85)));
             const drift = Math.max(0, Math.min(1, (window.innerHeight - rect.top) / (rect.height + window.innerHeight)));
-            section.style.setProperty('--enter-y', `${(1 - entry) * 72}px`);
-            section.style.setProperty('--enter-y-half', `${(1 - entry) * 36}px`);
-            section.style.setProperty('--enter-turn', `${(1 - entry) * 14}deg`);
-            section.style.setProperty('--enter-turn-neg', `${(1 - entry) * -14}deg`);
-            section.style.setProperty('--enter-left', `${(1 - entry) * -52}px`);
-            section.style.setProperty('--enter-right', `${(1 - entry) * 52}px`);
-            section.style.setProperty('--enter-opacity', `${0.2 + entry * 0.8}`);
+            section.style.setProperty('--enter-y', `${(1 - entry) * 140}px`);
+            section.style.setProperty('--enter-y-half', `${(1 - entry) * 85}px`);
+            section.style.setProperty('--enter-turn', `${(1 - entry) * 25}deg`);
+            section.style.setProperty('--enter-turn-neg', `${(1 - entry) * -25}deg`);
+            section.style.setProperty('--enter-left', `${(1 - entry) * -110}px`);
+            section.style.setProperty('--enter-right', `${(1 - entry) * 110}px`);
+            section.style.setProperty('--enter-opacity', `${0.06 + entry * 0.94}`);
             section.style.setProperty('--section-drift', `${drift * 100}%`);
         }
     };
@@ -196,171 +199,6 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
     public get installationUrl(): string {
         return this.docRoute('getting-started/installation');
     }
-
-    readonly stages: Stage[] = [
-        {
-            key: 'Model',
-            eyebrow: {
-                zh: '数据类建模',
-                en: 'Data class models'
-            },
-            title: {
-                zh: '用 data class 描述表结构。',
-                en: 'Describe tables with data classes.'
-            },
-            copy: {
-                zh: 'KPojo、注解配置、命名策略和类型推断覆盖常见建模场景。Code First 可同步表结构，Database First 可生成 Kotlin 类。',
-                en: 'KPojo, annotations, naming strategies and type inference cover common modeling needs. Code First can sync schemas; Database First can generate Kotlin classes.'
-            },
-            bullets: [
-                {zh: 'Table、Column、PrimaryKey、Cascade 等注解', en: 'Table, Column, PrimaryKey, Cascade and more annotations'},
-                {zh: '逻辑删除、乐观锁、创建/更新时间策略', en: 'Logical delete, optimistic lock and timestamp strategies'},
-                {zh: 'Code First 与 Database First 工作流', en: 'Code First and Database First workflows'}
-            ],
-            code: [
-                '@Table("tb_movie")',
-                '@TableIndex("idx_name", ["name"], "UNIQUE")',
-                'data class Movie(',
-                '  @PrimaryKey(identity = true)',
-                '  val id: Long? = null,',
-                '  @NonNull val name: String? = null,',
-                '  val directorId: Long? = null,',
-                '  @Cascade(["directorId"], ["id"])',
-                '  val director: Director? = null,',
-                '  val relations: List<MovieActorRelation>? = null,',
-                '  @Serialize val type: List<String>? = null,',
-                '  @Column("movie_summary")',
-                '  val summary: String? = null,',
-                '  @Version val version: Long? = null,',
-                '  @LogicDelete val deleted: Boolean? = null,',
-                '  @DateTimeFormat("yyyy-MM-dd HH:mm:ss")',
-                '  @UpdateTime val updateTime: String? = null,',
-                '  @CreateTime val createTime: LocalDateTime? = null',
-                ') : KPojo {',
-                '  var actors: List<Actor>? by manyToMany(::relations)',
-                '}',
-                '',
-                'dataSource.table.syncTable<Movie>()'
-            ],
-            docPath: 'mapping/kpojo'
-        },
-        {
-            key: 'Operate',
-            eyebrow: {
-                zh: '数据库操作',
-                en: 'Database operations'
-            },
-            title: {
-                zh: '用 Kotlin 语法写数据库操作。',
-                en: 'Write database operations in Kotlin syntax.'
-            },
-            copy: {
-                zh: 'select、insert、update、delete、upsert、where、having、on、orderBy、page 等 API 使用同一套 DSL。',
-                en: 'Select, insert, update, delete, upsert, where, having, on, orderBy and page share one Kotlin-native DSL.'
-            },
-            bullets: [
-                {zh: 'CRUD、分页、排序、分组、聚合', en: 'CRUD, pagination, sorting, grouping and aggregation'},
-                {zh: 'Join、跨库查询、命名参数 SQL', en: 'Join, cross-database queries and named-argument SQL'},
-                {zh: '事务、锁、级联增删改查', en: 'Transactions, locks and cascade CRUD'}
-            ],
-            code: [
-                'val users = User()',
-                '  .select { [it.id, it.username] }',
-                '  .where { it.id < 10 && it.age >= 18 }',
-                '  .orderBy { it.username.desc() }',
-                '  .withTotal()',
-                '  .page(1, 10)',
-                '  .toList()',
-                '',
-                'val id = User(username = "test", age = 18)',
-                '  .insert().withId().execute().lastInsertId',
-                '',
-                'User(id = id, age = 19)',
-                '  .update().by { it.id }.execute()',
-                '',
-                'User(id = id)',
-                '  .delete().by { it.id }.execute()',
-                '',
-                'User(id = id, username = "kronos")',
-                '  .upsert().on { it.id }.execute()',
-                '',
-                'User().join(UserRole()) { user, role ->',
-                '  on { user.id == role.userId }',
-                '  select { [user.id, role.role] }',
-                '}.query()'
-            ],
-            docPath: 'mutation/insert'
-        },
-        {
-            key: 'Query',
-            eyebrow: {
-                zh: '复杂查询',
-                en: 'Advanced query'
-            },
-            title: {
-                zh: '组合子查询、派生表和窗口结果。',
-                en: 'Compose subqueries, derived sources and window results.'
-            },
-            copy: {
-                zh: 'Kronos 子查询 DSL 覆盖标量子查询、IN / EXISTS、row-value tuple、查询作为 Source、窗口函数结果过滤以及 DML 中的子查询。',
-                en: 'Kronos subquery DSL covers scalar subqueries, IN / EXISTS, row-value tuples, query-as-source, window result filtering and subqueries in DML.'
-            },
-            bullets: [
-                {zh: 'KSelectable 可作为下一层 Source', en: 'KSelectable can become the next query Source'},
-                {zh: '标量子查询要求单列并显式 limit(1)', en: 'Scalar subqueries require one column and explicit limit(1)'},
-                {zh: 'row-value tuple、窗口函数和 DML 子查询', en: 'Row-value tuple, window functions and DML subqueries'}
-            ],
-            code: [
-                'User().select { u ->',
-                '  [u.id, Order().select { it.amount }',
-                '    .where { it.userId == u.id }',
-                '    .orderBy { it.createTime.desc() }',
-                '    .limit(1).alias("lastAmount")]',
-                '}.toList()',
-                '',
-                'User().where { u ->',
-                '  exists(Order().where { it.userId == u.id })',
-                '}.toList()',
-                '',
-                'Order().where {',
-                '  [it.userId, it.createTime] in OrderArchive()',
-                '    .select { [it.userId, f.max(it.createTime).alias("maxCreateTime")] }',
-                '    .groupBy { it.userId }',
-                '}.toList()'
-            ],
-            docPath: 'query/subqueries'
-        },
-        {
-            key: 'Integrate',
-            eyebrow: {
-                zh: '框架与插件',
-                en: 'Frameworks and plugins'
-            },
-            title: {
-                zh: '接入 JVM 框架、Android 和 iOS SQLite 应用。',
-                en: 'Connect JVM frameworks, Android, and iOS SQLite applications.'
-            },
-            copy: {
-                zh: 'Kronos 内置 MySQL、PostgreSQL、SQLite、H2、SQL Server、Oracle、DM8（达梦）方言，服务端可接入 Spring Boot、Ktor、Vert.x、Solon，Android 使用 SQLiteDatabase，iOS 通过共享 Kotlin 代码连接 SQLite。',
-                en: 'Kronos ships MySQL, PostgreSQL, SQLite, H2, SQL Server, Oracle, and DM8 (Dameng) dialects. Connect Spring Boot, Ktor, Vert.x, and Solon on the server, SQLiteDatabase on Android, and SQLite through shared Kotlin code on iOS.'
-            },
-            bullets: [
-                {zh: 'Android/JVM SQLite 接入指南', en: 'Android/JVM SQLite integration guide'},
-                {zh: 'iOS SwiftUI 与共享 SQLite 示例', en: 'iOS SwiftUI and shared SQLite example'},
-                {zh: 'KPojo 模型与 CRUD', en: 'KPojo models and CRUD'},
-                {zh: '服务端自定义 wrapper 接入', en: 'Server-side custom wrapper integration'}
-            ],
-            code: [
-                'Kronos.dataSource = {',
-                '  AndroidSQLiteDataSourceWrapper(applicationContext)',
-                '}',
-                '',
-                'MarkdownDocument().insert().execute()',
-                'MarkdownDocument().select().toList()'
-            ],
-            docPath: 'database/android-sqlite'
-        }
-    ];
 
     readonly capabilities: Capability[] = [
         {
@@ -568,18 +406,6 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
 
     get isZh(): boolean {
         return this.language === 'zh-CN';
-    }
-
-    setStage(index: number): void {
-        if (this.activeStage === index) return;
-        this.activeStage = index;
-        if (this.motion) {
-            const panel = this.stagePanel()?.nativeElement;
-            panel?.animate([
-                {transform: 'perspective(950px) rotateY(9deg) translateZ(-38px)', opacity: 0.46, filter: 'blur(5px)'},
-                {transform: 'perspective(950px) rotateY(0deg) translateZ(0)', opacity: 1, filter: 'blur(0)'}
-            ], {duration: 550, easing: 'cubic-bezier(0.18, 0.72, 0.2, 1)'});
-        }
     }
 
     text(value: LocalizedText): string {

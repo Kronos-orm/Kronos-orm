@@ -60,6 +60,11 @@
                 </a>
             </div>
 
+            <div class="hero-scroll-hint" aria-hidden="true">
+                <span>{{ isZh ? '向下滚动，看看 Kotlin 如何变成查询结果' : 'Scroll to see Kotlin become a typed result' }}</span>
+                <i>↓</i>
+            </div>
+
             <div class="metric-row" aria-label="Kronos highlights">
                 <div>
                     <strong>0</strong>
@@ -77,13 +82,13 @@
         </div>
 
         <div class="hero-visual reveal delay-1">
-            @defer (on viewport) {
-                <app-home-universe [isZh]="isZh" [scrollProgress]="heroProgress()" />
-            } @placeholder {
-                <div class="universe-placeholder" aria-hidden="true">
-                    <span>KPojo</span><span>DSL</span><span>SQL</span><span>Schema</span>
-                </div>
-            }
+            <div class="hero-flow" aria-hidden="true">
+                <span>01 / KOTLIN SOURCE</span>
+                <i></i>
+                <span>02 / COMPILE TIME</span>
+                <i></i>
+                <span>03 / SQL OUTPUT</span>
+            </div>
 
         <div class="hero-console" aria-label="Kronos quick start sample">
             <div class="console-top">
@@ -114,53 +119,13 @@
         </div>
     </section>
 
-    <section #scrollSection class="stage-section" aria-labelledby="stage-title">
-        <div class="section-heading">
-            <div>
-                <p class="section-label">{{ isZh ? '核心流程' : 'Core workflow' }}</p>
-                <h2 id="stage-title">{{ isZh ? '建模、操作、查询、集成。' : 'Model. Operate. Query. Integrate.' }}</h2>
-            </div>
-            <p class="section-summary">
-                {{ isZh
-                    ? '从数据类定义到数据库操作、复杂查询，再到框架集成和代码生成，Kronos 覆盖常见 ORM 使用路径。'
-                    : 'From data class definitions to database operations, advanced queries, framework integration and code generation, Kronos covers common ORM workflows.' }}
-            </p>
-        </div>
-
-        <div class="stage-tabs" role="tablist" aria-label="Kronos workflow stages">
-            @for (stage of stages; track stage.key; let i = $index) {
-                <button type="button"
-                        role="tab"
-                        [attr.aria-selected]="activeStage === i"
-                        [class.active]="activeStage === i"
-                        (click)="setStage(i)">
-                    <span>{{ '{ ' + stage.key + ' }' }}</span>
-                </button>
+    <section #storySection class="story-section" aria-label="Kronos compilation story">
+        <div class="story-sticky">
+            @defer (on viewport) {
+                <app-home-universe [isZh]="isZh" [scrollProgress]="storyProgress()" />
+            } @placeholder {
+                <div class="story-placeholder" aria-hidden="true">KOTLIN <span>→</span> SQL</div>
             }
-        </div>
-
-        <div #stagePanel class="stage-panel">
-            <div class="stage-copy">
-                <p class="stage-eyebrow">{{ text(stages[activeStage].eyebrow) }}</p>
-                <h3>{{ text(stages[activeStage].title) }}</h3>
-                <p>{{ text(stages[activeStage].copy) }}</p>
-                <ul>
-                    @for (bullet of stages[activeStage].bullets; track $index) {
-                        <li>{{ text(bullet) }}</li>
-                    }
-                </ul>
-                <a class="text-link" [routerLink]="docRoute(stages[activeStage].docPath)">
-                    {{ isZh ? '查看相关文档' : 'View related docs' }}
-                </a>
-            </div>
-
-            <div class="stage-code" aria-label="Stage code sample">
-                <div class="code-header">
-                    <span>{{ stages[activeStage].key.toLowerCase() }}.kt</span>
-                    <span>Kronos DSL</span>
-                </div>
-                <pre><code>@for (line of stages[activeStage].code; track $index) {<span class="code-line">@for (token of highlight(line); track $index) {<span [class]="'code-' + token.kind">{{ token.text }}</span>}</span>}</code></pre>
-            </div>
         </div>
     </section>
 

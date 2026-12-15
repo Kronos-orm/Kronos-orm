@@ -1,47 +1,49 @@
 <div class="universe" [class.scene-ready]="sceneReady()"
-     [attr.aria-label]="isZh() ? 'KPojo 经编译器插件生成 SQL 与数据库表的三维流程' : '3D flow from KPojo through the compiler plugin to SQL and tables'"
-     (pointermove)="movePointer($event)" (pointerleave)="resetPointer($event)">
+     [attr.aria-label]="isZh() ? 'Kronos 从 KPojo 到编译期映射、SQL 和结果类型的滚动演示' : 'Scroll story from KPojo to compile-time mapping, SQL and typed results'"
+     (pointermove)="movePointer($event)" (pointerleave)="resetPointer()">
     <div class="universe-grid" aria-hidden="true"></div>
     <div class="universe-fallback" aria-hidden="true">
-        <span class="fallback-chip"></span>
-        <span class="fallback-path path-one"></span>
-        <span class="fallback-compiler"></span>
-        <span class="fallback-path path-two"></span>
-        <span class="fallback-database"></span>
+        <span>&#64;Table("users")</span>
+        <strong>data class User : KPojo</strong>
+        <i>→</i>
+        <span>SELECT id, username FROM users;</span>
     </div>
     @if (canRender) {
-        <ngt-canvas class="universe-canvas" [camera]="camera" [dpr]="dpr" [gl]="rendererOptions"
-                    [frameloop]="motion ? 'always' : 'demand'" (created)="canvasCreated($event)">
-            <ng-template canvasContent />
-        </ngt-canvas>
+        <div class="universe-canvas" aria-hidden="true">
+            <ngt-canvas [camera]="camera" [dpr]="dpr" [gl]="rendererOptions"
+                        [frameloop]="motion ? 'always' : 'demand'" (created)="canvasCreated($event)">
+                <ng-template canvasContent />
+            </ngt-canvas>
+        </div>
     }
 
-    <div class="universe-topline" aria-hidden="true">
-        <span class="live-dot"></span>
-        <span>KRONOS / KOTLIN → DATABASE</span>
-        <span class="topline-index">{{ phaseNumber() }} / {{ phaseCount }}</span>
-    </div>
-
-    <div class="pipeline-labels" aria-hidden="true">
-        <span>KPOJO</span>
-        <span>COMPILER PLUGIN</span>
-        <span>SQL / TABLE</span>
-    </div>
-
-    <div class="universe-footer">
-        <div class="universe-readout">
-            <p>{{ isZh() ? activePhase().zh : activePhase().en }}</p>
-            <span>{{ isZh() ? activePhase().zhDetail : activePhase().enDetail }}</span>
-            <code>{{ activePhase().code }}</code>
+    <div class="universe-hud">
+        <div class="universe-topline">
+            <span class="live-dot"></span>
+            <span>KRONOS / HOW IT COMPILES</span>
+            <span class="topline-index">0{{ activeIndex() + 1 }} / 04</span>
         </div>
-        <div class="universe-controls" [attr.aria-label]="isZh() ? '查看 Kronos 流程' : 'Explore the Kronos flow'">
-            @for (phase of phases; track phase.id) {
-                <button type="button" [class.active]="focus() === phase.id"
-                        [attr.aria-pressed]="focus() === phase.id" (click)="selectFocus(phase.id)">
-                    {{ phase.label }}
-                </button>
+
+        <div class="universe-chapters">
+            @for (chapter of chapters; track chapter.index; let index = $index) {
+                <div class="universe-chapter"
+                     [class.active]="activeIndex() === index"
+                     [attr.aria-hidden]="activeIndex() !== index">
+                    <span class="chapter-index">{{ chapter.index }} / {{ chapter.label }}</span>
+                    <h2>{{ isZh() ? chapter.zh : chapter.en }}</h2>
+                    <p>{{ isZh() ? chapter.zhDetail : chapter.enDetail }}</p>
+                    <code>{{ chapter.code }}</code>
+                </div>
             }
         </div>
+
+        <div class="universe-bottom">
+            <div class="chapter-track" aria-hidden="true">
+                @for (chapter of chapters; track chapter.index; let index = $index) {
+                    <span [class.active]="activeIndex() === index">{{ chapter.index }} {{ chapter.label }}</span>
+                }
+            </div>
+            <span class="scroll-cue">{{ isZh() ? '继续滚动，查看转换过程 ↓' : 'Keep scrolling to follow the transformation ↓' }}</span>
+        </div>
     </div>
-    <span class="universe-hint" aria-hidden="true">{{ isZh() ? '移动指针 · 选择流程' : 'Move pointer · Select a stage' }}</span>
 </div>

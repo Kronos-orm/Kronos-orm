@@ -76,12 +76,7 @@
             </div>
         </div>
 
-        <div class="hero-console reveal delay-1" aria-label="Kronos quick start sample">
-            <div class="console-top">
-                <span></span><span></span><span></span>
-                <p>kronos.quickstart</p>
-            </div>
-
+        <div class="hero-visual reveal delay-1">
             @defer (on viewport) {
                 <app-home-universe [isZh]="isZh" />
             } @placeholder {
@@ -89,6 +84,12 @@
                     <span>KPojo</span><span>DSL</span><span>SQL</span><span>Schema</span>
                 </div>
             }
+
+        <div class="hero-console" aria-label="Kronos quick start sample">
+            <div class="console-top">
+                <span></span><span></span><span></span>
+                <p>kronos.quickstart</p>
+            </div>
 
             <pre><code>@for (line of [
                 'data class User(',
@@ -109,6 +110,7 @@
                 <span class="pulse-dot"></span>
                 <p>{{ isZh ? '建模、查询、更新和同步表结构使用同一套 Kotlin API。' : 'Model, query, update and sync schemas with one Kotlin API.' }}</p>
             </div>
+        </div>
         </div>
     </section>
 
@@ -134,6 +136,17 @@
                         (click)="setStage(i)">
                     <span>{{ '{ ' + stage.key + ' }' }}</span>
                 </button>
+            }
+        </div>
+
+        <div class="stage-universe">
+            @defer (on viewport) {
+                <app-home-universe mode="stage" [isZh]="isZh" [selectedFocus]="stageFocus"
+                                   (focusChange)="setStageForFocus($event)" />
+            } @placeholder {
+                <div class="universe-placeholder" aria-hidden="true">
+                    <span>KPojo</span><span>DSL</span><span>SQL</span><span>Schema</span>
+                </div>
             }
         </div>
 
@@ -170,7 +183,8 @@
 
         <div class="outcome-grid">
             @for (capability of capabilities; track capability.label) {
-                <a class="outcome-card" [routerLink]="capability.docPath ? docRoute(capability.docPath) : docsUrl">
+                <a class="outcome-card" [routerLink]="capability.docPath ? docRoute(capability.docPath) : docsUrl"
+                   (pointermove)="moveCapability($event)" (pointerleave)="resetCapability($event)">
                     <strong>{{ capability.label }}</strong>
                     <h3>{{ text(capability.title) }}</h3>
                     <p>{{ text(capability.copy) }}</p>

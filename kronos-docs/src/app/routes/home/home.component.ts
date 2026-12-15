@@ -2,11 +2,12 @@
 /* eslint-env browser, es2022 */
 /* eslint "es-x/no-class-fields": "off" */
 import {CommonModule} from '@angular/common';
-import {Component, OnDestroy, OnInit} from '@angular/core';
+import {Component} from '@angular/core';
 import {RouterLink} from '@angular/router';
 import {AppService} from '../../app.service';
 import {LanguageSwitchComponent} from '../../components/language-switch/language-switch.component';
 import {HomeUniverseComponent} from './home-universe.component';
+import {UniverseFocus} from './home-universe-scene';
 
 type LocalizedText = {
     zh: string;
@@ -69,10 +70,37 @@ const KEYWORDS = new Set([
   templateUrl: './home.component.html',
   styleUrl: './home.component.css'
 })
-export class HomeComponent implements OnInit, OnDestroy {
+export class HomeComponent {
     activeStage = 0;
     public activeInstall = 0;
-    private rotation: number | undefined;
+
+    get stageFocus(): UniverseFocus {
+        if (this.activeStage === 0) return 'model';
+        if (this.activeStage === 1) return 'operate';
+        if (this.activeStage === 2) return 'query';
+        return 'integrate';
+    }
+
+    setStageForFocus(focus: UniverseFocus): void {
+        this.setStage(focus === 'model' ? 0 : focus === 'operate' ? 1 : focus === 'query' ? 2 : 3);
+    }
+
+    moveCapability(event: PointerEvent): void {
+        const card = event.currentTarget as HTMLElement;
+        const bounds = card.getBoundingClientRect();
+        const x = (event.clientX - bounds.left) / bounds.width - 0.5;
+        const y = (event.clientY - bounds.top) / bounds.height - 0.5;
+        card.style.setProperty('--card-rx', `${-y * 5}deg`);
+        card.style.setProperty('--card-ry', `${x * 5}deg`);
+        card.style.setProperty('--card-x', `${(x + 0.5) * 100}%`);
+        card.style.setProperty('--card-y', `${(y + 0.5) * 100}%`);
+    }
+
+    resetCapability(event: PointerEvent): void {
+        const card = event.currentTarget as HTMLElement;
+        card.style.setProperty('--card-rx', '0deg');
+        card.style.setProperty('--card-ry', '0deg');
+    }
 
     readonly dbLogos = ['MySQL', 'PostgreSQL', 'SQLite', 'H2', 'SQL Server', 'Oracle', 'DM8'];
 
@@ -493,20 +521,6 @@ export class HomeComponent implements OnInit, OnDestroy {
     constructor(public appService: AppService) {
     }
 
-    ngOnInit(): void {
-        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            this.rotation = window.setInterval(() => {
-                this.activeStage = (this.activeStage + 1) % this.stages.length;
-            }, 5200);
-        }
-    }
-
-    ngOnDestroy(): void {
-        if (this.rotation) {
-            window.clearInterval(this.rotation);
-        }
-    }
-
     get language(): string {
         return this.appService.language;
     }
@@ -517,10 +531,6 @@ export class HomeComponent implements OnInit, OnDestroy {
 
     setStage(index: number): void {
         this.activeStage = index;
-        if (this.rotation) {
-            window.clearInterval(this.rotation);
-            this.rotation = undefined;
-        }
     }
 
     text(value: LocalizedText): string {

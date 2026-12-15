@@ -1061,9 +1061,11 @@ em {
 
 .install-section pre {
     position: relative;
+    max-height: 28rem;
     padding: clamp(1.25rem, 3vw, 2rem);
     border: 1px solid rgba(246, 247, 239, 0.14);
     background: rgba(255, 255, 255, 0.035);
+    overflow-y: auto;
 }
 
 .install-example {

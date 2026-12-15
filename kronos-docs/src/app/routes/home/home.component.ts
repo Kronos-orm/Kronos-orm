@@ -148,7 +148,7 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
 
     readonly dbLogos = ['MySQL', 'PostgreSQL', 'SQLite', 'H2', 'SQL Server', 'Oracle', 'DM8'];
 
-    public readonly installTools = ['Kotlin Toolchain', 'Gradle (Kotlin DSL)'];
+    public readonly installTools = ['Kotlin Toolchain', 'Gradle (Kotlin DSL)', 'Gradle (Groovy DSL)', 'Maven'];
 
     public readonly toolchainInstallCode = [
         'product: jvm/app',
@@ -188,12 +188,83 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
         '}'
     ];
 
+    public readonly gradleGroovyInstallCode = [
+        'plugins {',
+        "    id 'org.jetbrains.kotlin.jvm' version '2.4.21'",
+        "    id 'com.kotlinorm.kronos-gradle-plugin' version '0.4.0'",
+        '}',
+        '',
+        'kotlin {',
+        '    compilerOptions {',
+        '        freeCompilerArgs.addAll("-Xcollection-literals", "-Xcontext-sensitive-resolution")',
+        '    }',
+        '}',
+        '',
+        'dependencies {',
+        "    implementation 'com.kotlinorm:kronos-core:0.4.0'",
+        '}'
+    ];
+
+    public readonly mavenInstallCode = [
+        '<project>',
+        '    <properties>',
+        '        <kotlin.version>2.4.21</kotlin.version>',
+        '        <kronos.version>0.4.0</kronos.version>',
+        '    </properties>',
+        '',
+        '    <dependencies>',
+        '        <dependency>',
+        '            <groupId>com.kotlinorm</groupId>',
+        '            <artifactId>kronos-core</artifactId>',
+        '            <version>${kronos.version}</version>',
+        '        </dependency>',
+        '    </dependencies>',
+        '',
+        '    <build>',
+        '        <plugins>',
+        '            <plugin>',
+        '                <groupId>org.jetbrains.kotlin</groupId>',
+        '                <artifactId>kotlin-maven-plugin</artifactId>',
+        '                <version>${kotlin.version}</version>',
+        '                <extensions>true</extensions>',
+        '                <configuration>',
+        '                    <args>',
+        '                        <arg>-Xcollection-literals</arg>',
+        '                        <arg>-Xcontext-sensitive-resolution</arg>',
+        '                    </args>',
+        '                    <compilerPlugins>',
+        '                        <plugin>kronos-maven-plugin</plugin>',
+        '                    </compilerPlugins>',
+        '                </configuration>',
+        '                <dependencies>',
+        '                    <dependency>',
+        '                        <groupId>com.kotlinorm</groupId>',
+        '                        <artifactId>kronos-maven-plugin</artifactId>',
+        '                        <version>${kronos.version}</version>',
+        '                    </dependency>',
+        '                </dependencies>',
+        '            </plugin>',
+        '        </plugins>',
+        '    </build>',
+        '</project>'
+    ];
+
     public get installCode(): string[] {
-        return this.activeInstall === 0 ? this.toolchainInstallCode : this.gradleInstallCode;
+        switch (this.activeInstall) {
+            case 1: return this.gradleInstallCode;
+            case 2: return this.gradleGroovyInstallCode;
+            case 3: return this.mavenInstallCode;
+            default: return this.toolchainInstallCode;
+        }
     }
 
     public get installFileName(): string {
-        return this.activeInstall === 0 ? 'module.yaml' : 'build.gradle.kts';
+        switch (this.activeInstall) {
+            case 1: return 'build.gradle.kts';
+            case 2: return 'build.gradle';
+            case 3: return 'pom.xml';
+            default: return 'module.yaml';
+        }
     }
 
     public get installationUrl(): string {

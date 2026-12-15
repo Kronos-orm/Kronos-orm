@@ -7,6 +7,7 @@ import {RouterLink} from '@angular/router';
 import {AppService} from '../../app.service';
 import {LanguageSwitchComponent} from '../../components/language-switch/language-switch.component';
 import {HomeUniverseComponent} from './home-universe.component';
+import {GRADLE_GROOVY_INSTALL_CODE, GRADLE_INSTALL_CODE, MAVEN_INSTALL_CODE, TOOLCHAIN_INSTALL_CODE} from './home-install-examples';
 
 type LocalizedText = {
     zh: string;
@@ -129,7 +130,9 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
         cancelAnimationFrame(this.scrollFrame);
     }
 
-    moveCapability(event: PointerEvent): void {
+    public moveCapability(event: PointerEvent): void {
+        // The event target is a DOM element; this code only updates CSS properties.
+        // eslint-disable-next-line xss/no-mixed-html
         const card = event.currentTarget as HTMLElement;
         const bounds = card.getBoundingClientRect();
         const x = (event.clientX - bounds.left) / bounds.width - 0.5;
@@ -140,7 +143,7 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
         card.style.setProperty('--card-y', `${(y + 0.5) * 100}%`);
     }
 
-    resetCapability(event: PointerEvent): void {
+    public resetCapability(event: PointerEvent): void {
         const card = event.currentTarget as HTMLElement;
         card.style.setProperty('--card-rx', '0deg');
         card.style.setProperty('--card-ry', '0deg');
@@ -150,104 +153,10 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
 
     public readonly installTools = ['Kotlin Toolchain', 'Gradle (Kotlin DSL)', 'Gradle (Groovy DSL)', 'Maven'];
 
-    public readonly toolchainInstallCode = [
-        'product: jvm/app',
-        '',
-        'dependencies:',
-        '  - com.kotlinorm:kronos-core:0.4.0',
-        '',
-        'settings:',
-        '  kotlin:',
-        '    version: 2.4.21',
-        '    compileIncrementally: false',
-        '    freeCompilerArgs:',
-        '      - -Xcollection-literals',
-        '      - -Xcontext-sensitive-resolution',
-        '    compilerPlugins:',
-        '      - id: kronos-compiler-plugin',
-        '        dependency: com.kotlinorm:kronos-compiler-plugin:0.4.0',
-        '        options:',
-        '          generated-provider-id: com.example:app:main',
-        '          generated-provider-fq-name: com.kotlinorm.generated.factory.AppGeneratedTypeProvider'
-    ];
-
-    public readonly gradleInstallCode = [
-        'plugins {',
-        '    kotlin("jvm") version "2.4.21"',
-        '    id("com.kotlinorm.kronos-gradle-plugin") version "0.4.0"',
-        '}',
-        '',
-        'kotlin {',
-        '    compilerOptions {',
-        '        freeCompilerArgs.addAll("-Xcollection-literals", "-Xcontext-sensitive-resolution")',
-        '    }',
-        '}',
-        '',
-        'dependencies {',
-        '    implementation("com.kotlinorm:kronos-core:0.4.0")',
-        '}'
-    ];
-
-    public readonly gradleGroovyInstallCode = [
-        'plugins {',
-        "    id 'org.jetbrains.kotlin.jvm' version '2.4.21'",
-        "    id 'com.kotlinorm.kronos-gradle-plugin' version '0.4.0'",
-        '}',
-        '',
-        'kotlin {',
-        '    compilerOptions {',
-        '        freeCompilerArgs.addAll("-Xcollection-literals", "-Xcontext-sensitive-resolution")',
-        '    }',
-        '}',
-        '',
-        'dependencies {',
-        "    implementation 'com.kotlinorm:kronos-core:0.4.0'",
-        '}'
-    ];
-
-    public readonly mavenInstallCode = [
-        '<project>',
-        '    <properties>',
-        '        <kotlin.version>2.4.21</kotlin.version>',
-        '        <kronos.version>0.4.0</kronos.version>',
-        '    </properties>',
-        '',
-        '    <dependencies>',
-        '        <dependency>',
-        '            <groupId>com.kotlinorm</groupId>',
-        '            <artifactId>kronos-core</artifactId>',
-        '            <version>${kronos.version}</version>',
-        '        </dependency>',
-        '    </dependencies>',
-        '',
-        '    <build>',
-        '        <plugins>',
-        '            <plugin>',
-        '                <groupId>org.jetbrains.kotlin</groupId>',
-        '                <artifactId>kotlin-maven-plugin</artifactId>',
-        '                <version>${kotlin.version}</version>',
-        '                <extensions>true</extensions>',
-        '                <configuration>',
-        '                    <args>',
-        '                        <arg>-Xcollection-literals</arg>',
-        '                        <arg>-Xcontext-sensitive-resolution</arg>',
-        '                    </args>',
-        '                    <compilerPlugins>',
-        '                        <plugin>kronos-maven-plugin</plugin>',
-        '                    </compilerPlugins>',
-        '                </configuration>',
-        '                <dependencies>',
-        '                    <dependency>',
-        '                        <groupId>com.kotlinorm</groupId>',
-        '                        <artifactId>kronos-maven-plugin</artifactId>',
-        '                        <version>${kronos.version}</version>',
-        '                    </dependency>',
-        '                </dependencies>',
-        '            </plugin>',
-        '        </plugins>',
-        '    </build>',
-        '</project>'
-    ];
+    public readonly toolchainInstallCode = TOOLCHAIN_INSTALL_CODE;
+    public readonly gradleInstallCode = GRADLE_INSTALL_CODE;
+    public readonly gradleGroovyInstallCode = GRADLE_GROOVY_INSTALL_CODE;
+    public readonly mavenInstallCode = MAVEN_INSTALL_CODE;
 
     public get installCode(): string[] {
         switch (this.activeInstall) {

@@ -171,6 +171,8 @@ function backgroundGrid(root: Group): void {
 }
 
 export interface UniverseScene {
+    // ESLint's JavaScript no-unused-vars rule treats this interface parameter as a value binding.
+    // eslint-disable-next-line no-unused-vars
     update(progress: number, pointer: {x: number; y: number}, time: number, motion: boolean): void;
     dispose(): void;
 }

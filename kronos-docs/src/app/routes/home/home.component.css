@@ -26,7 +26,7 @@ a {
 .kronos-home {
     position: relative;
     min-height: 100vh;
-    overflow: hidden;
+    overflow: clip;
     background:
         linear-gradient(180deg, rgba(5, 6, 6, 0.64), #050606 42rem),
         radial-gradient(circle at center, rgba(223, 255, 103, 0.06) 0 1px, transparent 1.5px) 0 0 / 28px 28px,
@@ -143,7 +143,7 @@ a {
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(24rem, 0.95fr);
     gap: clamp(2.5rem, 5vw, 5rem);
-    align-items: center;
+    align-items: start;
     min-height: 100vh;
     padding: clamp(7rem, 10vw, 9rem) clamp(1.25rem, 5vw, 5.5rem) 5rem;
 }
@@ -185,9 +185,20 @@ a {
 
 .hero-copy {
     max-width: 62rem;
+    transform: translateY(var(--hero-copy-shift, 0px));
+    opacity: var(--hero-copy-opacity, 1);
+}
+
+.hero-visual {
+    top: 7.5rem;
+    transform: perspective(1000px) translateY(var(--hero-shift, 0px)) rotateY(var(--hero-turn, 0deg)) scale(var(--hero-scale, 1));
+    transform-origin: 62% 48%;
+    opacity: var(--hero-opacity, 1);
+    animation: none;
 }
 
 .hero-copy,
+.hero-visual,
 .hero-console,
 .stage-code,
 .install-section pre {
@@ -320,15 +331,111 @@ em {
     font-size: 0.9rem;
 }
 
+.hero-visual {
+    position: sticky;
+    min-width: 0;
+    isolation: isolate;
+}
+
+.hero-visual::before {
+    position: absolute;
+    inset: -8% -12% 10%;
+    z-index: -1;
+    content: "";
+    pointer-events: none;
+    background: radial-gradient(ellipse at 52% 44%, rgba(158, 214, 79, 0.13), transparent 66%);
+}
+
+.hero-visual app-home-universe {
+    margin: 0 -2.8rem;
+}
+
+.hero-flow {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.8rem;
+    margin: 0 0 1.4rem;
+    color: rgba(223, 255, 103, 0.76);
+    font: 0.72rem "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: 0.04em;
+}
+
+.hero-flow span {
+    min-width: 0;
+    padding-bottom: 0.65rem;
+    border-bottom: 1px solid rgba(223, 255, 103, 0.25);
+    line-height: 1.4;
+}
+
+.hero-flow i {
+    display: none;
+}
+
+.hero-scroll-hint {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    width: fit-content;
+    margin-top: 2rem;
+    color: rgba(223, 255, 103, 0.7);
+    font: 0.7rem "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: 0.07em;
+}
+
+.hero-scroll-hint i {
+    color: #dfff67;
+    font-size: 1.5rem;
+    font-style: normal;
+    animation: scroll-invite 1.8s ease-in-out infinite;
+}
+
+@keyframes scroll-invite {
+    50% { transform: translateY(0.55rem); }
+}
+
+.story-section {
+    position: relative;
+    z-index: 2;
+    height: 390vh;
+    background: #030806;
+}
+
+.story-sticky {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    min-height: 40rem;
+    overflow: hidden;
+    opacity: var(--story-opacity, 1);
+    transform: perspective(1100px) translateY(var(--story-shift, 0px)) rotateX(var(--story-turn, 0deg)) scale(var(--story-scale, 1));
+    transform-origin: center center;
+}
+
+.story-sticky app-home-universe { display: block; width: 100%; height: 100%; }
+
+.story-placeholder {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    color: #dfff67;
+    font: clamp(3rem, 11vw, 11rem) "Space Grotesk", Inter, sans-serif;
+    letter-spacing: -0.08em;
+}
+
+.story-placeholder span { color: #5dfdc2; }
+
 .hero-console {
     position: relative;
-    min-height: 40rem;
-    padding: 1rem;
+    width: 86%;
+    min-height: 0;
+    margin: 0.35rem 0 0 auto;
+    padding: 0.7rem;
     border: 1px solid rgba(246, 247, 239, 0.14);
     background:
         linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02)),
-        #080909;
-    box-shadow: 0 24px 90px rgba(0, 0, 0, 0.45);
+        rgba(8, 9, 9, 0.94);
+    box-shadow: 0 24px 90px rgba(0, 0, 0, 0.38);
 }
 
 .hero-console::before,
@@ -386,91 +493,22 @@ em {
     font-size: 0.75rem;
 }
 
-.pipeline-visual {
-    position: relative;
-    min-height: 21rem;
-    margin: 1rem 0;
-    overflow: hidden;
-    border: 1px solid rgba(246, 247, 239, 0.08);
-    background:
-        radial-gradient(circle, rgba(246, 247, 239, 0.08) 0 2px, transparent 2.5px) 0 0 / 32px 32px,
-        linear-gradient(135deg, rgba(93, 253, 194, 0.06), transparent 40%, rgba(255, 107, 214, 0.05));
-}
-
-.node {
-    position: absolute;
-    display: grid;
-    place-content: center;
-    width: clamp(6.2rem, 10vw, 8.5rem);
-    aspect-ratio: 1;
-    border: 1px solid rgba(246, 247, 239, 0.18);
-    background: rgba(5, 6, 6, 0.86);
-    text-align: center;
-    animation: node-float 6s ease-in-out infinite;
-}
-
-.node small {
-    color: rgba(246, 247, 239, 0.5);
+.universe-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    min-height: 24rem;
+    margin: 0;
+    border: 1px solid rgba(223, 255, 103, 0.2);
+    background: radial-gradient(circle at center, rgba(223, 255, 103, 0.12), transparent 42%), #08100d;
+    color: #dfff67;
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.68rem;
+    font-size: 0.8rem;
 }
 
-.node strong {
-    margin-top: 0.35rem;
-    color: #ffffff;
-    font-size: 1.05rem;
-}
-
-.node-source {
-    top: 12%;
-    left: 9%;
-}
-
-.node-plugin {
-    top: 40%;
-    left: 34%;
-    animation-delay: -1s;
-}
-
-.node-renderer {
-    top: 14%;
-    right: 14%;
-    animation-delay: -2s;
-}
-
-.node-jdbc {
-    right: 8%;
-    bottom: 11%;
-    animation-delay: -3s;
-}
-
-.pipeline-line {
-    position: absolute;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, #dfff67, transparent);
-    transform-origin: left;
-    opacity: 0.72;
-}
-
-.line-one {
-    top: 36%;
-    left: 23%;
-    width: 21%;
-    transform: rotate(24deg);
-}
-
-.line-two {
-    top: 37%;
-    left: 47%;
-    width: 26%;
-    transform: rotate(-23deg);
-}
-
-.line-three {
-    top: 55%;
-    right: 15%;
-    width: 24%;
-    transform: rotate(74deg);
+.universe-placeholder span {
+    padding: 0.5rem;
+    border: 1px solid rgba(223, 255, 103, 0.35);
 }
 
 .hero-console pre,
@@ -489,6 +527,15 @@ em {
     padding: 1rem;
     border: 1px solid rgba(246, 247, 239, 0.08);
     background: rgba(0, 0, 0, 0.32);
+    max-height: none;
+    overflow: visible;
+    font-size: clamp(0.72rem, 1.15vw, 0.84rem);
+    line-height: 1.5;
+}
+
+.hero-console .code-line {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .code-line {
@@ -567,6 +614,55 @@ em {
     position: relative;
     z-index: 1;
     padding: clamp(4.5rem, 9vw, 8rem) clamp(1.25rem, 5vw, 5.5rem);
+}
+
+.stage-section .section-heading,
+.outcomes-section .section-heading,
+.resource-section .section-heading {
+    transform: perspective(1100px) translateY(var(--enter-y, 0px)) rotateX(var(--enter-turn, 0deg));
+    transform-origin: top center;
+    opacity: var(--enter-opacity, 1);
+    will-change: transform, opacity;
+}
+
+.stage-tabs,
+.stage-panel,
+.outcome-grid,
+.resource-grid {
+    transform: perspective(1100px) translateY(var(--enter-y-half, 0px)) rotateX(var(--enter-turn, 0deg));
+    transform-origin: top center;
+    opacity: var(--enter-opacity, 1);
+    will-change: transform, opacity;
+}
+
+.architecture-copy,
+.install-section > div:first-child {
+    transform: perspective(1100px) translateX(var(--enter-left, 0px)) rotateY(var(--enter-turn, 0deg));
+    opacity: var(--enter-opacity, 1);
+    will-change: transform, opacity;
+}
+
+.pillar-list,
+.install-example {
+    transform: perspective(1100px) translateX(var(--enter-right, 0px)) rotateY(var(--enter-turn-neg, 0deg));
+    opacity: var(--enter-opacity, 1);
+    will-change: transform, opacity;
+}
+
+.stage-section::before,
+.outcomes-section::before,
+.architecture-section::before,
+.resource-section::before,
+.install-section::before {
+    position: absolute;
+    top: 2.6rem;
+    left: clamp(1.25rem, 5vw, 5.5rem);
+    width: var(--section-drift, 0%);
+    max-width: calc(100% - clamp(2.5rem, 10vw, 11rem));
+    height: 1px;
+    content: "";
+    pointer-events: none;
+    background: linear-gradient(90deg, rgba(93, 253, 194, 0.65), rgba(223, 255, 103, 0.24), transparent);
 }
 
 .section-heading {
@@ -767,7 +863,19 @@ em {
     border-right: 1px solid rgba(246, 247, 239, 0.14);
     border-bottom: 1px solid rgba(246, 247, 239, 0.14);
     background: rgba(255, 255, 255, 0.025);
-    transition: background 220ms ease, color 220ms ease;
+    transform: perspective(900px) rotateX(var(--card-rx, 0deg)) rotateY(var(--card-ry, 0deg));
+    transform-style: preserve-3d;
+    transition: transform 240ms ease, background 220ms ease, color 220ms ease, box-shadow 220ms ease;
+}
+
+.outcome-card::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    pointer-events: none;
+    background: radial-gradient(circle at var(--card-x, 50%) var(--card-y, 50%), rgba(223, 255, 103, 0.15), transparent 48%);
+    opacity: 0;
+    transition: opacity 220ms ease;
 }
 
 .outcome-card:last-child {
@@ -775,8 +883,13 @@ em {
 }
 
 .outcome-card:hover {
+    z-index: 2;
     background: rgba(223, 255, 103, 0.08);
+    box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.34);
 }
+
+.outcome-card:hover::after,
+.outcome-card:focus-visible::after { opacity: 1; }
 
 .outcome-card strong {
     display: block;
@@ -958,9 +1071,11 @@ em {
 
 .install-section pre {
     position: relative;
+    max-height: 28rem;
     padding: clamp(1.25rem, 3vw, 2rem);
     border: 1px solid rgba(246, 247, 239, 0.14);
     background: rgba(255, 255, 255, 0.035);
+    overflow-y: auto;
 }
 
 .install-example {
@@ -1073,15 +1188,6 @@ em {
     }
 }
 
-@keyframes node-float {
-    0%, 100% {
-        transform: translateY(0);
-    }
-    50% {
-        transform: translateY(-0.45rem);
-    }
-}
-
 @keyframes pulse {
     70% {
         box-shadow: 0 0 0 0.6rem rgba(93, 253, 194, 0);
@@ -1118,8 +1224,13 @@ em {
     }
 
     .hero-console {
-        min-height: 34rem;
+        width: min(100%, 42rem);
+        min-height: 0;
+        margin-inline: auto;
     }
+
+    .hero-console pre { font-size: 1rem; }
+    .hero-section .hero-visual { position: relative; top: auto; }
 
     .hero-copy h1 {
         font-size: 5.6rem;
@@ -1146,6 +1257,9 @@ em {
 }
 
 @media (max-width: 760px) {
+    .story-section { height: 410vh; }
+    .story-sticky { min-height: 0; height: 100svh; }
+    .hero-flow { font-size: 0.56rem; gap: 0.4rem; }
     .site-nav {
         top: 0.75rem;
         left: 0.75rem;
@@ -1193,7 +1307,15 @@ em {
         overflow: hidden;
     }
 
+    .hero-section .hero-visual {
+        transform: none;
+        opacity: 1;
+    }
+
+    .hero-copy { transform: none; opacity: 1; }
+
     .hero-copy,
+    .hero-visual,
     .hero-console {
         width: 100%;
         max-width: 100%;
@@ -1266,11 +1388,12 @@ em {
     }
 
     .metric-row,
-    .stage-tabs,
     .outcome-grid,
     .resource-grid {
         grid-template-columns: 1fr;
     }
+
+    .stage-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
     .metric-row div,
     .stage-tabs button,
@@ -1279,21 +1402,19 @@ em {
     }
 
     .hero-console {
-        min-height: auto;
+        width: 100%;
+        margin-top: 0.35rem;
         padding: 0.75rem;
         overflow: hidden;
     }
 
-    .pipeline-visual {
+    .hero-console pre { font-size: 0.8rem; }
+
+    .hero-visual app-home-universe { margin: 0 -0.5rem; }
+
+    .universe-placeholder {
         min-height: 16rem;
-    }
-
-    .node {
-        width: 5.4rem;
-    }
-
-    .node strong {
-        font-size: 0.9rem;
+        font-size: 0.6rem;
     }
 
     .section-heading {
@@ -1380,5 +1501,23 @@ em {
         animation-iteration-count: 1 !important;
         scroll-behavior: auto !important;
         transition-duration: 1ms !important;
+    }
+
+    .outcome-card { transform: none; }
+    .hero-copy,
+    .hero-visual { transform: none; opacity: 1; }
+    .stage-section .section-heading,
+    .outcomes-section .section-heading,
+    .resource-section .section-heading,
+    .stage-tabs,
+    .stage-panel,
+    .outcome-grid,
+    .resource-grid,
+    .architecture-copy,
+    .install-section > div:first-child,
+    .pillar-list,
+    .install-example {
+        transform: none;
+        opacity: 1;
     }
 }

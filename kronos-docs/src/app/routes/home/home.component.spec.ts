@@ -3,12 +3,13 @@ import {provideRouter} from '@angular/router';
 import {provideNoopAnimations} from '@angular/platform-browser/animations';
 import {HomeComponent} from './home.component';
 import {AppService} from '../../app.service';
+import {provideNgtRenderer} from 'angular-three/dom';
 
 describe('HomeComponent', () => {
     it('updates visible navigation and documentation links when locale changes', async () => {
         const app = {language: 'en'};
         await TestBed.configureTestingModule({imports: [HomeComponent], providers: [
-            provideRouter([]), provideNoopAnimations(), {provide: AppService, useValue: app}
+            provideRouter([]), provideNoopAnimations(), provideNgtRenderer(), {provide: AppService, useValue: app}
         ]}).compileComponents();
         const fixture = TestBed.createComponent(HomeComponent); fixture.detectChanges();
         expect(fixture.nativeElement.querySelector('.nav-cta').textContent).toContain('Open docs');

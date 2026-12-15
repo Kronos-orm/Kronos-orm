@@ -1,11 +1,13 @@
-// Angular 21 targets ES2022, including class fields.
+// Angular 21 targets ES2022; the home page also runs only in the browser.
 /* eslint-env browser, es2022 */
-/* eslint "es-x/no-class-fields": "off" */
+/* eslint-disable @lwc/lwc/no-restricted-browser-globals-during-ssr, es-x/no-classes, es-x/no-class-fields, es-x/no-arrow-functions, es-x/no-optional-chaining, es-x/no-for-of-loops */
 import {CommonModule} from '@angular/common';
-import {Component, OnDestroy, OnInit} from '@angular/core';
+import {AfterViewInit, Component, ElementRef, OnDestroy, signal, viewChild, viewChildren} from '@angular/core';
 import {RouterLink} from '@angular/router';
 import {AppService} from '../../app.service';
 import {LanguageSwitchComponent} from '../../components/language-switch/language-switch.component';
+import {HomeUniverseComponent} from './home-universe.component';
+import {GRADLE_GROOVY_INSTALL_CODE, GRADLE_INSTALL_CODE, MAVEN_INSTALL_CODE, TOOLCHAIN_INSTALL_CODE} from './home-install-examples';
 
 type LocalizedText = {
     zh: string;
@@ -15,16 +17,6 @@ type LocalizedText = {
 type CodeToken = {
     text: string;
     kind: string;
-};
-
-type Stage = {
-    key: string;
-    eyebrow: LocalizedText;
-    title: LocalizedText;
-    copy: LocalizedText;
-    bullets: LocalizedText[];
-    code: string[];
-    docPath: string;
 };
 
 type Capability = {
@@ -64,233 +56,131 @@ const KEYWORDS = new Set([
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [CommonModule, RouterLink, LanguageSwitchComponent],
+  imports: [CommonModule, RouterLink, LanguageSwitchComponent, HomeUniverseComponent],
   templateUrl: './home.component.html',
   styleUrl: './home.component.css'
 })
-export class HomeComponent implements OnInit, OnDestroy {
-    activeStage = 0;
+export class HomeComponent implements AfterViewInit, OnDestroy {
     public activeInstall = 0;
-    private rotation: number | undefined;
+    public readonly storyProgress = signal(0);
+    private readonly heroSection = viewChild<ElementRef<HTMLElement>>('heroSection');
+    private readonly storySection = viewChild<ElementRef<HTMLElement>>('storySection');
+    private readonly scrollSections = viewChildren<ElementRef<HTMLElement>>('scrollSection');
+    private scrollFrame = 0;
+    private readonly motion = typeof window === 'undefined' || !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    private readonly scheduleScrollUpdate = (): void => {
+        if (!this.scrollFrame) this.scrollFrame = requestAnimationFrame(this.updateScroll);
+    };
+
+    private readonly updateScroll = (): void => {
+        this.scrollFrame = 0;
+        if (!this.motion) return;
+        const hero = this.heroSection()?.nativeElement;
+        if (hero) {
+            const rect = hero.getBoundingClientRect();
+            const progress = Math.max(0, Math.min(1, -rect.top / (rect.height * 0.72)));
+            hero.style.setProperty('--hero-shift', `${progress * -110}px`);
+            hero.style.setProperty('--hero-turn', `${progress * -35}deg`);
+            hero.style.setProperty('--hero-scale', `${1 - progress * 0.28}`);
+            hero.style.setProperty('--hero-opacity', `${1 - progress * 0.82}`);
+            hero.style.setProperty('--hero-copy-shift', `${progress * -85}px`);
+            hero.style.setProperty('--hero-copy-opacity', `${1 - progress * 0.72}`);
+        }
+        const story = this.storySection()?.nativeElement;
+        if (story) {
+            const rect = story.getBoundingClientRect();
+            const distance = Math.max(1, rect.height - window.innerHeight);
+            const progress = Math.max(0, Math.min(1, -rect.top / distance));
+            this.storyProgress.set(progress);
+            story.style.setProperty('--story-progress', `${progress * 100}%`);
+            const exit = Math.max(0, Math.min(1, (progress - 0.91) / 0.09));
+            story.style.setProperty('--story-opacity', `${1 - exit}`);
+            story.style.setProperty('--story-scale', `${1 - exit * 0.22}`);
+            story.style.setProperty('--story-turn', `${exit * 18}deg`);
+            story.style.setProperty('--story-shift', `${exit * -90}px`);
+        }
+        for (const sectionRef of this.scrollSections()) {
+            const section = sectionRef.nativeElement;
+            const rect = section.getBoundingClientRect();
+            const entry = Math.max(0, Math.min(1, (window.innerHeight - rect.top) / (window.innerHeight * 0.85)));
+            const drift = Math.max(0, Math.min(1, (window.innerHeight - rect.top) / (rect.height + window.innerHeight)));
+            section.style.setProperty('--enter-y', `${(1 - entry) * 140}px`);
+            section.style.setProperty('--enter-y-half', `${(1 - entry) * 85}px`);
+            section.style.setProperty('--enter-turn', `${(1 - entry) * 25}deg`);
+            section.style.setProperty('--enter-turn-neg', `${(1 - entry) * -25}deg`);
+            section.style.setProperty('--enter-left', `${(1 - entry) * -110}px`);
+            section.style.setProperty('--enter-right', `${(1 - entry) * 110}px`);
+            section.style.setProperty('--enter-opacity', `${0.06 + entry * 0.94}`);
+            section.style.setProperty('--section-drift', `${drift * 100}%`);
+        }
+    };
+
+    public ngAfterViewInit(): void {
+        if (typeof window === 'undefined') return;
+        window.addEventListener('scroll', this.scheduleScrollUpdate, {passive: true});
+        window.addEventListener('resize', this.scheduleScrollUpdate);
+        this.scheduleScrollUpdate();
+    }
+
+    ngOnDestroy(): void {
+        if (typeof window === 'undefined') return;
+        window.removeEventListener('scroll', this.scheduleScrollUpdate);
+        window.removeEventListener('resize', this.scheduleScrollUpdate);
+        cancelAnimationFrame(this.scrollFrame);
+    }
+
+    public moveCapability(event: PointerEvent): void {
+        // The event target is a DOM element; this code only updates CSS properties.
+        // eslint-disable-next-line xss/no-mixed-html
+        const card = event.currentTarget as HTMLElement;
+        const bounds = card.getBoundingClientRect();
+        const x = (event.clientX - bounds.left) / bounds.width - 0.5;
+        const y = (event.clientY - bounds.top) / bounds.height - 0.5;
+        card.style.setProperty('--card-rx', `${-y * 5}deg`);
+        card.style.setProperty('--card-ry', `${x * 5}deg`);
+        card.style.setProperty('--card-x', `${(x + 0.5) * 100}%`);
+        card.style.setProperty('--card-y', `${(y + 0.5) * 100}%`);
+    }
+
+    public resetCapability(event: PointerEvent): void {
+        // The event target is a DOM element; this code only updates CSS properties.
+        // eslint-disable-next-line xss/no-mixed-html
+        const card = event.currentTarget as HTMLElement;
+        card.style.setProperty('--card-rx', '0deg');
+        card.style.setProperty('--card-ry', '0deg');
+    }
 
     readonly dbLogos = ['MySQL', 'PostgreSQL', 'SQLite', 'H2', 'SQL Server', 'Oracle', 'DM8'];
 
-    public readonly installTools = ['Kotlin Toolchain', 'Gradle (Kotlin DSL)'];
+    public readonly installTools = ['Kotlin Toolchain', 'Gradle (Kotlin DSL)', 'Gradle (Groovy DSL)', 'Maven'];
 
-    public readonly toolchainInstallCode = [
-        'product: jvm/app',
-        '',
-        'dependencies:',
-        '  - com.kotlinorm:kronos-core:0.4.0',
-        '',
-        'settings:',
-        '  kotlin:',
-        '    version: 2.4.21',
-        '    compileIncrementally: false',
-        '    freeCompilerArgs:',
-        '      - -Xcollection-literals',
-        '      - -Xcontext-sensitive-resolution',
-        '    compilerPlugins:',
-        '      - id: kronos-compiler-plugin',
-        '        dependency: com.kotlinorm:kronos-compiler-plugin:0.4.0',
-        '        options:',
-        '          generated-provider-id: com.example:app:main',
-        '          generated-provider-fq-name: com.kotlinorm.generated.factory.AppGeneratedTypeProvider'
-    ];
-
-    public readonly gradleInstallCode = [
-        'plugins {',
-        '    kotlin("jvm") version "2.4.21"',
-        '    id("com.kotlinorm.kronos-gradle-plugin") version "0.4.0"',
-        '}',
-        '',
-        'kotlin {',
-        '    compilerOptions {',
-        '        freeCompilerArgs.addAll("-Xcollection-literals", "-Xcontext-sensitive-resolution")',
-        '    }',
-        '}',
-        '',
-        'dependencies {',
-        '    implementation("com.kotlinorm:kronos-core:0.4.0")',
-        '}'
-    ];
+    public readonly toolchainInstallCode = TOOLCHAIN_INSTALL_CODE;
+    public readonly gradleInstallCode = GRADLE_INSTALL_CODE;
+    public readonly gradleGroovyInstallCode = GRADLE_GROOVY_INSTALL_CODE;
+    public readonly mavenInstallCode = MAVEN_INSTALL_CODE;
 
     public get installCode(): string[] {
-        return this.activeInstall === 0 ? this.toolchainInstallCode : this.gradleInstallCode;
+        switch (this.activeInstall) {
+            case 1: return this.gradleInstallCode;
+            case 2: return this.gradleGroovyInstallCode;
+            case 3: return this.mavenInstallCode;
+            default: return this.toolchainInstallCode;
+        }
     }
 
     public get installFileName(): string {
-        return this.activeInstall === 0 ? 'module.yaml' : 'build.gradle.kts';
+        switch (this.activeInstall) {
+            case 1: return 'build.gradle.kts';
+            case 2: return 'build.gradle';
+            case 3: return 'pom.xml';
+            default: return 'module.yaml';
+        }
     }
 
     public get installationUrl(): string {
         return this.docRoute('getting-started/installation');
     }
-
-    readonly stages: Stage[] = [
-        {
-            key: 'Model',
-            eyebrow: {
-                zh: '数据类建模',
-                en: 'Data class models'
-            },
-            title: {
-                zh: '用 data class 描述表结构。',
-                en: 'Describe tables with data classes.'
-            },
-            copy: {
-                zh: 'KPojo、注解配置、命名策略和类型推断覆盖常见建模场景。Code First 可同步表结构，Database First 可生成 Kotlin 类。',
-                en: 'KPojo, annotations, naming strategies and type inference cover common modeling needs. Code First can sync schemas; Database First can generate Kotlin classes.'
-            },
-            bullets: [
-                {zh: 'Table、Column、PrimaryKey、Cascade 等注解', en: 'Table, Column, PrimaryKey, Cascade and more annotations'},
-                {zh: '逻辑删除、乐观锁、创建/更新时间策略', en: 'Logical delete, optimistic lock and timestamp strategies'},
-                {zh: 'Code First 与 Database First 工作流', en: 'Code First and Database First workflows'}
-            ],
-            code: [
-                '@Table("tb_movie")',
-                '@TableIndex("idx_name", ["name"], "UNIQUE")',
-                'data class Movie(',
-                '  @PrimaryKey(identity = true)',
-                '  val id: Long? = null,',
-                '  @NonNull val name: String? = null,',
-                '  val directorId: Long? = null,',
-                '  @Cascade(["directorId"], ["id"])',
-                '  val director: Director? = null,',
-                '  val relations: List<MovieActorRelation>? = null,',
-                '  @Serialize val type: List<String>? = null,',
-                '  @Column("movie_summary")',
-                '  val summary: String? = null,',
-                '  @Version val version: Long? = null,',
-                '  @LogicDelete val deleted: Boolean? = null,',
-                '  @DateTimeFormat("yyyy-MM-dd HH:mm:ss")',
-                '  @UpdateTime val updateTime: String? = null,',
-                '  @CreateTime val createTime: LocalDateTime? = null',
-                ') : KPojo {',
-                '  var actors: List<Actor>? by manyToMany(::relations)',
-                '}',
-                '',
-                'dataSource.table.syncTable<Movie>()'
-            ],
-            docPath: 'mapping/kpojo'
-        },
-        {
-            key: 'Operate',
-            eyebrow: {
-                zh: '数据库操作',
-                en: 'Database operations'
-            },
-            title: {
-                zh: '用 Kotlin 语法写数据库操作。',
-                en: 'Write database operations in Kotlin syntax.'
-            },
-            copy: {
-                zh: 'select、insert、update、delete、upsert、where、having、on、orderBy、page 等 API 使用同一套 DSL。',
-                en: 'Select, insert, update, delete, upsert, where, having, on, orderBy and page share one Kotlin-native DSL.'
-            },
-            bullets: [
-                {zh: 'CRUD、分页、排序、分组、聚合', en: 'CRUD, pagination, sorting, grouping and aggregation'},
-                {zh: 'Join、跨库查询、命名参数 SQL', en: 'Join, cross-database queries and named-argument SQL'},
-                {zh: '事务、锁、级联增删改查', en: 'Transactions, locks and cascade CRUD'}
-            ],
-            code: [
-                'val users = User()',
-                '  .select { [it.id, it.username] }',
-                '  .where { it.id < 10 && it.age >= 18 }',
-                '  .orderBy { it.username.desc() }',
-                '  .withTotal()',
-                '  .page(1, 10)',
-                '  .toList()',
-                '',
-                'val id = User(username = "test", age = 18)',
-                '  .insert().withId().execute().lastInsertId',
-                '',
-                'User(id = id, age = 19)',
-                '  .update().by { it.id }.execute()',
-                '',
-                'User(id = id)',
-                '  .delete().by { it.id }.execute()',
-                '',
-                'User(id = id, username = "kronos")',
-                '  .upsert().on { it.id }.execute()',
-                '',
-                'User().join(UserRole()) { user, role ->',
-                '  on { user.id == role.userId }',
-                '  select { [user.id, role.role] }',
-                '}.query()'
-            ],
-            docPath: 'mutation/insert'
-        },
-        {
-            key: 'Query',
-            eyebrow: {
-                zh: '复杂查询',
-                en: 'Advanced query'
-            },
-            title: {
-                zh: '组合子查询、派生表和窗口结果。',
-                en: 'Compose subqueries, derived sources and window results.'
-            },
-            copy: {
-                zh: 'Kronos 子查询 DSL 覆盖标量子查询、IN / EXISTS、row-value tuple、查询作为 Source、窗口函数结果过滤以及 DML 中的子查询。',
-                en: 'Kronos subquery DSL covers scalar subqueries, IN / EXISTS, row-value tuples, query-as-source, window result filtering and subqueries in DML.'
-            },
-            bullets: [
-                {zh: 'KSelectable 可作为下一层 Source', en: 'KSelectable can become the next query Source'},
-                {zh: '标量子查询要求单列并显式 limit(1)', en: 'Scalar subqueries require one column and explicit limit(1)'},
-                {zh: 'row-value tuple、窗口函数和 DML 子查询', en: 'Row-value tuple, window functions and DML subqueries'}
-            ],
-            code: [
-                'User().select { u ->',
-                '  [u.id, Order().select { it.amount }',
-                '    .where { it.userId == u.id }',
-                '    .orderBy { it.createTime.desc() }',
-                '    .limit(1).alias("lastAmount")]',
-                '}.toList()',
-                '',
-                'User().where { u ->',
-                '  exists(Order().where { it.userId == u.id })',
-                '}.toList()',
-                '',
-                'Order().where {',
-                '  [it.userId, it.createTime] in OrderArchive()',
-                '    .select { [it.userId, f.max(it.createTime).alias("maxCreateTime")] }',
-                '    .groupBy { it.userId }',
-                '}.toList()'
-            ],
-            docPath: 'query/subqueries'
-        },
-        {
-            key: 'Integrate',
-            eyebrow: {
-                zh: '框架与插件',
-                en: 'Frameworks and plugins'
-            },
-            title: {
-                zh: '接入 JVM 框架、Android 和 iOS SQLite 应用。',
-                en: 'Connect JVM frameworks, Android, and iOS SQLite applications.'
-            },
-            copy: {
-                zh: 'Kronos 内置 MySQL、PostgreSQL、SQLite、H2、SQL Server、Oracle、DM8（达梦）方言，服务端可接入 Spring Boot、Ktor、Vert.x、Solon，Android 使用 SQLiteDatabase，iOS 通过共享 Kotlin 代码连接 SQLite。',
-                en: 'Kronos ships MySQL, PostgreSQL, SQLite, H2, SQL Server, Oracle, and DM8 (Dameng) dialects. Connect Spring Boot, Ktor, Vert.x, and Solon on the server, SQLiteDatabase on Android, and SQLite through shared Kotlin code on iOS.'
-            },
-            bullets: [
-                {zh: 'Android/JVM SQLite 接入指南', en: 'Android/JVM SQLite integration guide'},
-                {zh: 'iOS SwiftUI 与共享 SQLite 示例', en: 'iOS SwiftUI and shared SQLite example'},
-                {zh: 'KPojo 模型与 CRUD', en: 'KPojo models and CRUD'},
-                {zh: '服务端自定义 wrapper 接入', en: 'Server-side custom wrapper integration'}
-            ],
-            code: [
-                'Kronos.dataSource = {',
-                '  AndroidSQLiteDataSourceWrapper(applicationContext)',
-                '}',
-                '',
-                'MarkdownDocument().insert().execute()',
-                'MarkdownDocument().select().toList()'
-            ],
-            docPath: 'database/android-sqlite'
-        }
-    ];
 
     readonly capabilities: Capability[] = [
         {
@@ -492,34 +382,12 @@ export class HomeComponent implements OnInit, OnDestroy {
     constructor(public appService: AppService) {
     }
 
-    ngOnInit(): void {
-        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            this.rotation = window.setInterval(() => {
-                this.activeStage = (this.activeStage + 1) % this.stages.length;
-            }, 5200);
-        }
-    }
-
-    ngOnDestroy(): void {
-        if (this.rotation) {
-            window.clearInterval(this.rotation);
-        }
-    }
-
     get language(): string {
         return this.appService.language;
     }
 
     get isZh(): boolean {
         return this.language === 'zh-CN';
-    }
-
-    setStage(index: number): void {
-        this.activeStage = index;
-        if (this.rotation) {
-            window.clearInterval(this.rotation);
-            this.rotation = undefined;
-        }
     }
 
     text(value: LocalizedText): string {

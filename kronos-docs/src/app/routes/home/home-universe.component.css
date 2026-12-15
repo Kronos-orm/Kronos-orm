@@ -1,0 +1,215 @@
+:host { display: block; width: 100%; height: 100%; }
+
+.universe {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    isolation: isolate;
+    color: #f7f9ee;
+    background:
+        radial-gradient(ellipse at 73% 48%, rgba(51, 111, 83, 0.19), transparent 42%),
+        radial-gradient(ellipse at 26% 85%, rgba(223, 255, 103, 0.06), transparent 38%),
+        #030806;
+}
+
+.universe::after {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    content: "";
+    pointer-events: none;
+    background: linear-gradient(90deg, #030806 0%, rgba(3, 8, 6, 0.65) 29%, transparent 51%),
+                linear-gradient(0deg, #030806 0%, transparent 17%, transparent 82%, rgba(3, 8, 6, 0.75));
+}
+
+.universe-grid {
+    position: absolute;
+    inset: -55% -15%;
+    z-index: 0;
+    transform: perspective(900px) rotateX(65deg) translateY(19%);
+    background:
+        linear-gradient(rgba(116, 180, 133, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(116, 180, 133, 0.08) 1px, transparent 1px);
+    background-size: 4rem 4rem;
+    mask-image: radial-gradient(ellipse at 70% 50%, black 12%, transparent 65%);
+}
+
+.universe-canvas {
+    position: absolute;
+    inset: 0 0 0 47%;
+    z-index: 1;
+    display: block;
+    width: 53%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.universe-fallback {
+    position: absolute;
+    top: 28%;
+    right: 6%;
+    z-index: 1;
+    display: grid;
+    gap: 1.4rem;
+    width: 46%;
+    padding: 2.5rem;
+    transform: perspective(800px) rotateY(-12deg);
+    border: 1px solid rgba(139, 220, 255, 0.62);
+    background: rgba(8, 20, 16, 0.91);
+    color: #a9d8ee;
+    font: 1rem ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.universe-fallback strong { color: #f7f9ee; font-weight: 500; }
+.universe-fallback i { color: #dfff67; font-size: 2rem; font-style: normal; }
+.scene-ready .universe-fallback { opacity: 0; }
+
+.universe-hud {
+    position: relative;
+    z-index: 3;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    width: 100%;
+    height: 100%;
+    padding: clamp(2rem, 5vw, 5rem);
+    pointer-events: none;
+}
+
+.universe-topline {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    margin-top: 2.2rem;
+    color: rgba(223, 255, 219, 0.7);
+    font: 0.72rem ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: 0.15em;
+}
+
+.live-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: #dfff67;
+    box-shadow: 0 0 1rem #dfff67;
+}
+
+.topline-index { margin-left: auto; color: #dfff67; }
+
+.universe-chapters {
+    position: relative;
+    align-self: center;
+    width: min(42%, 34rem);
+    height: 23rem;
+}
+
+.universe-chapter {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    transform-origin: left center;
+    visibility: hidden;
+    opacity: 0;
+    transform: translate3d(0, 2.6rem, 0) rotateX(-8deg);
+}
+
+.universe-chapter.active {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+    animation: chapter-arrive 560ms cubic-bezier(0.18, 0.75, 0.2, 1) both;
+}
+
+@keyframes chapter-arrive {
+    from { opacity: 0; transform: translate3d(0, 2.6rem, 0) rotateX(-8deg); }
+    to { opacity: 1; transform: none; }
+}
+
+.chapter-index {
+    color: #dfff67;
+    font: 0.8rem ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: 0.16em;
+}
+
+.universe-chapter h2 {
+    margin: 1.25rem 0 0;
+    color: #fff;
+    font: 500 clamp(3rem, 4.7vw, 6rem)/0.98 "Space Grotesk", "IBM Plex Sans", Inter, sans-serif;
+    letter-spacing: -0.07em;
+}
+
+.universe-chapter p {
+    max-width: 27rem;
+    margin: 1.4rem 0 0;
+    color: rgba(246, 247, 239, 0.68);
+    font: 1.05rem/1.7 "Space Grotesk", "IBM Plex Sans", Inter, sans-serif;
+}
+
+.universe-chapter code {
+    display: block;
+    max-width: 100%;
+    margin-top: 2rem;
+    padding: 0.85rem 1rem;
+    border-left: 2px solid #dfff67;
+    background: rgba(223, 255, 103, 0.07);
+    color: #dfff67;
+    font: 0.78rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    overflow-wrap: anywhere;
+}
+
+.universe-bottom {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: 1rem;
+    border-top: 1px solid rgba(223, 255, 103, 0.18);
+    padding-top: 1.2rem;
+}
+
+.chapter-track { display: flex; width: min(60%, 47rem); gap: 0.6rem; }
+
+.chapter-track span {
+    flex: 1;
+    padding-top: 0.75rem;
+    border-top: 2px solid rgba(246, 247, 239, 0.17);
+    color: rgba(246, 247, 239, 0.4);
+    font: 0.65rem ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: 0.06em;
+    transition: color 180ms ease, border-color 180ms ease;
+}
+
+.chapter-track span.active { border-color: #dfff67; color: #dfff67; }
+
+.scroll-cue {
+    color: rgba(246, 247, 239, 0.54);
+    font: 0.7rem ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+    .universe::after {
+        background: linear-gradient(0deg, #030806 0%, transparent 27%, transparent 77%, #030806);
+    }
+    .universe-canvas { inset: 12% 0 34%; width: 100%; height: 54%; }
+    .universe-hud { padding: 1.25rem; }
+    .universe-topline { margin-top: 3.5rem; font-size: 0.58rem; }
+    .universe-chapters { align-self: end; width: 100%; height: 12rem; margin-bottom: 3rem; }
+    .universe-chapter { justify-content: end; }
+    .chapter-index { font-size: 0.65rem; }
+    .universe-chapter h2 { margin-top: 0.7rem; font-size: clamp(2.4rem, 10vw, 3.5rem); }
+    .universe-chapter p { margin-top: 0.7rem; font-size: 0.86rem; line-height: 1.45; }
+    .universe-chapter code { margin-top: 0.75rem; padding: 0.5rem 0.7rem; font-size: 0.65rem; }
+    .universe-bottom { display: block; padding-top: 0.7rem; }
+    .chapter-track { width: 100%; gap: 0.3rem; }
+    .chapter-track span { font-size: 0.48rem; }
+    .scroll-cue { display: none; }
+    .universe-fallback { top: 24%; right: 8%; width: 84%; padding: 1rem; font-size: 0.75rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chapter-track span { transition: none; }
+    .universe-chapter.active { animation: none; }
+}

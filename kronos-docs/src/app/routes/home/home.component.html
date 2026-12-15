@@ -23,7 +23,7 @@
         </div>
     </nav>
 
-    <section class="hero-section" aria-labelledby="hero-title">
+    <section #heroSection class="hero-section" aria-labelledby="hero-title">
         <div class="hero-background" aria-hidden="true">
             <div class="trace trace-a"></div>
             <div class="trace trace-b"></div>
@@ -60,6 +60,11 @@
                 </a>
             </div>
 
+            <div class="hero-scroll-hint" aria-hidden="true">
+                <span>{{ isZh ? '向下滚动，看看 Kotlin 如何变成查询结果' : 'Scroll to see Kotlin become a typed result' }}</span>
+                <i>↓</i>
+            </div>
+
             <div class="metric-row" aria-label="Kronos highlights">
                 <div>
                     <strong>0</strong>
@@ -76,32 +81,19 @@
             </div>
         </div>
 
-        <div class="hero-console reveal delay-1" aria-label="Kronos quick start sample">
+        <div class="hero-visual reveal delay-1">
+            <div class="hero-flow" aria-hidden="true">
+                <span>01 / KOTLIN SOURCE</span>
+                <i></i>
+                <span>02 / COMPILE TIME</span>
+                <i></i>
+                <span>03 / SQL OUTPUT</span>
+            </div>
+
+        <div class="hero-console" aria-label="Kronos quick start sample">
             <div class="console-top">
                 <span></span><span></span><span></span>
                 <p>kronos.quickstart</p>
-            </div>
-
-            <div class="pipeline-visual">
-                <div class="node node-source">
-                    <small>Model</small>
-                    <strong>KPojo</strong>
-                </div>
-                <div class="node node-plugin">
-                    <small>CRUD</small>
-                    <strong>DSL</strong>
-                </div>
-                <div class="node node-renderer">
-                    <small>Join</small>
-                    <strong>Query</strong>
-                </div>
-                <div class="node node-jdbc">
-                    <small>Sync</small>
-                    <strong>Schema</strong>
-                </div>
-                <div class="pipeline-line line-one"></div>
-                <div class="pipeline-line line-two"></div>
-                <div class="pipeline-line line-three"></div>
             </div>
 
             <pre><code>@for (line of [
@@ -114,9 +106,10 @@
                 '',
                 'dataSource.table.createTable<User>()',
                 '',
-                'val list = User().select { [it.id, it.username.alias("name")] }',
+                'val users = User()',
+                '  .select { [it.id, it.username] }',
                 '  .where { it.age >= 18 }',
-                '  .toList() // Type: List<{ id: Long?, name: String? }>'
+                '  .toList()'
             ]; track $index) {<span class="code-line">@for (token of highlight(line); track $index) {<span [class]="'code-' + token.kind">{{ token.text }}</span>}</span>}</code></pre>
 
             <div class="console-status">
@@ -124,67 +117,29 @@
                 <p>{{ isZh ? '建模、查询、更新和同步表结构使用同一套 Kotlin API。' : 'Model, query, update and sync schemas with one Kotlin API.' }}</p>
             </div>
         </div>
+        </div>
     </section>
 
-    <section class="stage-section" aria-labelledby="stage-title">
-        <div class="section-heading">
-            <div>
-                <p class="section-label">{{ isZh ? '核心流程' : 'Core workflow' }}</p>
-                <h2 id="stage-title">{{ isZh ? '建模、操作、查询、集成。' : 'Model. Operate. Query. Integrate.' }}</h2>
-            </div>
-            <p class="section-summary">
-                {{ isZh
-                    ? '从数据类定义到数据库操作、复杂查询，再到框架集成和代码生成，Kronos 覆盖常见 ORM 使用路径。'
-                    : 'From data class definitions to database operations, advanced queries, framework integration and code generation, Kronos covers common ORM workflows.' }}
-            </p>
-        </div>
-
-        <div class="stage-tabs" role="tablist" aria-label="Kronos workflow stages">
-            @for (stage of stages; track stage.key; let i = $index) {
-                <button type="button"
-                        role="tab"
-                        [attr.aria-selected]="activeStage === i"
-                        [class.active]="activeStage === i"
-                        (click)="setStage(i)">
-                    <span>{{ '{ ' + stage.key + ' }' }}</span>
-                </button>
+    <section #storySection class="story-section" aria-label="Kronos compilation story">
+        <div class="story-sticky">
+            @defer (on viewport) {
+                <app-home-universe [isZh]="isZh" [scrollProgress]="storyProgress()" />
+            } @placeholder {
+                <div class="story-placeholder" aria-hidden="true">KOTLIN <span>→</span> SQL</div>
             }
         </div>
-
-        <div class="stage-panel">
-            <div class="stage-copy">
-                <p class="stage-eyebrow">{{ text(stages[activeStage].eyebrow) }}</p>
-                <h3>{{ text(stages[activeStage].title) }}</h3>
-                <p>{{ text(stages[activeStage].copy) }}</p>
-                <ul>
-                    @for (bullet of stages[activeStage].bullets; track $index) {
-                        <li>{{ text(bullet) }}</li>
-                    }
-                </ul>
-                <a class="text-link" [routerLink]="docRoute(stages[activeStage].docPath)">
-                    {{ isZh ? '查看相关文档' : 'View related docs' }}
-                </a>
-            </div>
-
-            <div class="stage-code" aria-label="Stage code sample">
-                <div class="code-header">
-                    <span>{{ stages[activeStage].key.toLowerCase() }}.kt</span>
-                    <span>Kronos DSL</span>
-                </div>
-                <pre><code>@for (line of stages[activeStage].code; track $index) {<span class="code-line">@for (token of highlight(line); track $index) {<span [class]="'code-' + token.kind">{{ token.text }}</span>}</span>}</code></pre>
-            </div>
-        </div>
     </section>
 
-    <section class="outcomes-section" aria-labelledby="outcomes-title">
+    <section #scrollSection class="outcomes-section" aria-labelledby="outcomes-title">
         <div class="section-heading compact">
             <p class="section-label">{{ isZh ? '为什么选择 Kronos' : 'Why Kronos' }}</p>
-            <h2 id="outcomes-title">{{ isZh ? '为 Kotlin 项目准备的完整 ORM 能力。' : 'Complete ORM capabilities for Kotlin projects.' }}</h2>
+            <h2 id="outcomes-title">{{ isZh ? '为 Kotlin 项目准备的完整 ORM 能力' : 'Complete ORM capabilities for Kotlin projects' }}</h2>
         </div>
 
         <div class="outcome-grid">
             @for (capability of capabilities; track capability.label) {
-                <a class="outcome-card" [routerLink]="capability.docPath ? docRoute(capability.docPath) : docsUrl">
+                <a class="outcome-card" [routerLink]="capability.docPath ? docRoute(capability.docPath) : docsUrl"
+                   (pointermove)="moveCapability($event)" (pointerleave)="resetCapability($event)">
                     <strong>{{ capability.label }}</strong>
                     <h3>{{ text(capability.title) }}</h3>
                     <p>{{ text(capability.copy) }}</p>
@@ -193,10 +148,10 @@
         </div>
     </section>
 
-    <section class="architecture-section" aria-labelledby="entry-title">
+    <section #scrollSection class="architecture-section" aria-labelledby="entry-title">
         <div class="architecture-copy">
             <p class="section-label">{{ isZh ? '入口' : 'Entrypoints' }}</p>
-            <h2 id="entry-title">{{ isZh ? '按你的任务进入文档。' : 'Enter docs by task.' }}</h2>
+            <h2 id="entry-title">{{ isZh ? '按你的任务进入文档' : 'Enter docs by task' }}</h2>
             <p>
                 {{ isZh
                     ? '新手从快速上手开始；业务开发查看数据库操作；集成场景进入插件章节；需要 AI 辅助时查看协作指南。'
@@ -229,11 +184,11 @@
         </div>
     </section>
 
-    <section class="resource-section" aria-labelledby="resource-title">
+    <section #scrollSection class="resource-section" aria-labelledby="resource-title">
         <div class="section-heading">
             <div>
                 <p class="section-label">{{ isZh ? '资源' : 'Resources' }}</p>
-                <h2 id="resource-title">{{ isZh ? '博客、API 文档和社区入口。' : 'Blog, API docs and community links.' }}</h2>
+                <h2 id="resource-title">{{ isZh ? '博客、API 文档和社区入口' : 'Blog, API docs and community links' }}</h2>
             </div>
             <p class="section-summary">
                 {{ isZh
@@ -268,10 +223,10 @@
         </div>
     </section>
 
-    <section class="install-section" aria-labelledby="install-title">
+    <section #scrollSection class="install-section" aria-labelledby="install-title">
         <div>
             <p class="section-label">{{ isZh ? '安装' : 'Install' }}</p>
-            <h2 id="install-title">{{ isZh ? '添加依赖，然后开始写 Kotlin。' : 'Add dependencies, then write Kotlin.' }}</h2>
+            <h2 id="install-title">{{ isZh ? '添加依赖，然后开始写 Kotlin' : 'Add dependencies, then write Kotlin' }}</h2>
             <p>
                 {{ isZh
                     ? '使用 Kotlin Toolchain、Gradle 或 Maven 配置运行时和编译器插件。'

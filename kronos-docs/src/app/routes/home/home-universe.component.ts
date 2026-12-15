@@ -7,16 +7,16 @@ import {createUniverseScene, UniverseScene} from './home-universe-scene';
 type Chapter = {index: string; label: string; zh: string; en: string; zhDetail: string; enDetail: string; code: string};
 
 const CHAPTERS: Chapter[] = [
-    {index: '01', label: 'MODEL', zh: '写 Kotlin。', en: 'Write Kotlin.',
+    {index: '01', label: 'MODEL', zh: '写 Kotlin', en: 'Write Kotlin',
         zhDetail: 'KPojo 就是你的数据模型。字段、主键和关系直接写在类型里。', enDetail: 'Your KPojo is the data model. Fields, keys and relations live in the type.',
         code: 'data class User(...) : KPojo'},
-    {index: '02', label: 'COMPILE', zh: '编译期理解模型。', en: 'Understand it at compile time.',
+    {index: '02', label: 'COMPILE', zh: '编译期理解模型', en: 'Understand it at compile time',
         zhDetail: '插件生成字段与数据库列的映射，运行时无需反射扫描。', enDetail: 'The plugin generates field-to-column metadata without runtime reflection.',
         code: 'id: Long?  →  BIGINT PRIMARY KEY'},
-    {index: '03', label: 'QUERY', zh: '用类型安全的 DSL 查询。', en: 'Query with a typed DSL.',
+    {index: '03', label: 'QUERY', zh: '用类型安全的 DSL 查询', en: 'Query with a typed DSL',
         zhDetail: 'Kotlin 表达式被转换成 SQL，选择和条件仍有类型约束。', enDetail: 'Kotlin expressions become SQL while selections and conditions remain typed.',
         code: 'User().select { it.id }.where { ... }'},
-    {index: '04', label: 'RESULT', zh: '得到明确的结果形状。', en: 'Get a known result shape.',
+    {index: '04', label: 'RESULT', zh: '得到明确的结果形状', en: 'Get a known result shape',
         zhDetail: '从模型到查询结果，类型信息贯穿整个过程。', enDetail: 'Type information follows the path from model to query result.',
         code: 'List<{ id: Long?, username: String }>'}
 ];

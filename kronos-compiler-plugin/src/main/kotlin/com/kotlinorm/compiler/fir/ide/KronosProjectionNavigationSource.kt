@@ -36,6 +36,8 @@ internal fun KtPsiSourceElement.generatedNavigationFile(name: String, text: Stri
     return host.file(original, name, text, context)
 }
 
+internal fun hasProjectionNavigationHost(): Boolean = NavigationHost.instance != null
+
 private fun createNavigationFile(original: Any, name: String, text: String): KtFile {
     val factory = KtPsiFactory::class.java.methods.single { it.name == "contextual" && it.parameterCount == 1 }
         .callHost(null, original) as KtPsiFactory

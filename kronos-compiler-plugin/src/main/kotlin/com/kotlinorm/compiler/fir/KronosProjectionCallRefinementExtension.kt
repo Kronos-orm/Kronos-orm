@@ -19,6 +19,9 @@
 package com.kotlinorm.compiler.fir
 
 import com.kotlinorm.compiler.fir.dsl.dslBody
+import com.kotlinorm.compiler.fir.dsl.JoinRows
+import com.kotlinorm.compiler.fir.dsl.joinRows
+import com.kotlinorm.compiler.fir.dsl.callable
 import com.kotlinorm.compiler.fir.dsl.FirSqlPasses
 import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
 
@@ -121,6 +124,10 @@ class KronosProjectionCallRefinementExtension(
         symbol: FirNamedFunctionSymbol
     ): CallReturnType? {
         recordAliasedExpressionType(callInfo, symbol)
+        if (symbol.callableId.classId == JoinedSelectQueryClassId &&
+            symbol.name.asString() in setOf("where", "having")) {
+            callInfo.bindOuterJoinRows()
+        }
 
         if (isQueryCall(symbol, callInfo)) {
             val models = readQueryProjectionModels(callInfo)
@@ -306,6 +313,9 @@ class KronosProjectionCallRefinementExtension(
     ): KronosProjectionField? {
         val rootClassId = (sourceType as? ConeClassLikeType)?.lookupTag?.classId
         val candidates = receiverCandidates()
+        val nullExtended = candidates.filterIsInstance<FirPropertyAccessExpression>().any {
+            receiverBindings.bindingOf(it)?.nullExtended == true
+        }
         val resolvedSymbol = (calleeReference as? FirResolvedNamedReference)
             ?.resolvedSymbol as? FirPropertySymbol
         val resolvedOwnerClassId = resolvedSymbol?.callableId?.classId
@@ -345,7 +355,7 @@ class KronosProjectionCallRefinementExtension(
         val isRootSourceProperty = ownerClassId == rootClassId
         return KronosProjectionField(
             name = calleeReference.name,
-            type = type,
+            type = type.withOuterJoinNullability(nullExtended),
             source = property?.source ?: source,
             sourceClassId = ownerClassId,
             isSourceAlias = isRootSourceProperty,
@@ -495,17 +505,33 @@ class KronosProjectionCallRefinementExtension(
         val alias = callInfo.arguments.singleOrNull()?.stringLiteralValue() ?: return
         if (!GeneratedProjectionFieldIdentifierRegex.matches(alias)) return
         val receiverType = callInfo.explicitReceiver?.coneTypeOrNull ?: return
-        val aliasType = (receiverType as? ConeClassLikeType)?.scalarSelectProjectionFieldType() ?: receiverType
         val scope = callInfo.containingDeclarations.asReversed()
             .filterIsInstance<FirAnonymousFunction>()
             .firstOrNull()
             ?: return
+        // Alias resolution runs after model registration. A Kotlin property still has its
+        // declared type at this point, even if its row can be absent in the SQL result.
+        val owner = (callInfo.explicitReceiver as? FirPropertyAccessExpression)?.explicitReceiver
+        val aliasType = (receiverType as? ConeClassLikeType)?.scalarSelectProjectionFieldType()
+            ?: receiverType.withOuterJoinNullability(scope.isNullExtendedOwner(owner))
         val occurrence = aliasOccurrence(aliasScopeId(scope.symbol), callInfo.callSite.source) ?: return
         aliasedExpressionTypes.removeAll { cached ->
             cached.alias == alias && cached.occurrence == occurrence
         }
         aliasedExpressionTypes += AliasedExpressionType(alias, occurrence, aliasType)
         KronosProjectionRegistry.refineAliasFieldType(session, alias, occurrence, aliasType)
+    }
+
+    private fun ConeKotlinType.withOuterJoinNullability(optional: Boolean): ConeKotlinType =
+        if (optional && this is ConeClassLikeType && !isMarkedNullable) {
+            ConeClassLikeTypeImpl(lookupTag, typeArguments, true, attributes)
+        } else this
+
+    private fun FirAnonymousFunction.isNullExtendedOwner(owner: FirExpression?): Boolean {
+        val rows = joinRows ?: return false
+        val symbol = (owner as? FirPropertyAccessExpression)?.callable() as? FirValueParameterSymbol ?: return false
+        return rows.sources.indexOf(symbol) in rows.optional ||
+            (0 in rows.optional && valueParameters.singleOrNull()?.symbol == symbol)
     }
 
     private fun aliasedExpressionType(
@@ -581,6 +607,7 @@ class KronosProjectionCallRefinementExtension(
         val type: ConeKotlinType,
         val scope: KtSourceElement?,
         val lexicalPriority: Int,
+        val nullExtended: Boolean = false,
     ) {
         val scopeSize: Int
             get() = scope?.let { it.endOffset - it.startOffset } ?: Int.MAX_VALUE
@@ -602,11 +629,12 @@ class KronosProjectionCallRefinementExtension(
     private class ProjectionReceiverBindings(
         private val bindings: List<ProjectionReceiverBinding>,
     ) {
-        fun typeOf(access: FirPropertyAccessExpression): ConeKotlinType? = bindings
+        fun typeOf(access: FirPropertyAccessExpression): ConeKotlinType? = bindingOf(access)?.type
+
+        fun bindingOf(access: FirPropertyAccessExpression): ProjectionReceiverBinding? = bindings
             .asSequence()
             .filter { binding -> binding.matches(access) && binding.contains(access.source) }
             .minWithOrNull(compareBy<ProjectionReceiverBinding> { it.scopeSize }.thenBy { it.lexicalPriority })
-            ?.type
     }
 
     private data class AliasedExpressionType(
@@ -637,6 +665,7 @@ class KronosProjectionCallRefinementExtension(
     ): KronosProjectionModel? {
         val lambda = callInfo.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return null
         val joinLambda = if (isJoinSelect) callInfo.nearestJoinSourceLambda() else null
+        if (joinLambda != null) callInfo.bindOuterJoinRows()
         val sourceType = callInfo.selectSourceType(lambda.anonymousFunction, joinLambda) ?: return null
         val sourceDeclaration = sourceType.toClassSymbol(session)?.fir?.source
         val returned = lambda.anonymousFunction.dslBody?.lastExpression() ?: return null
@@ -673,6 +702,7 @@ class KronosProjectionCallRefinementExtension(
         val contextClassId = ClassId(GeneratedProjectionPackageFqName, FqName.topLevel(contextName), isLocal = false)
         val symbol = FirRegularClassSymbol(classId)
         val contextSymbol = FirRegularClassSymbol(contextClassId)
+        val storage = ProjectionStoragePass(session, sourceType)
         val model = KronosProjectionModel(
             classId = classId,
             name = name,
@@ -681,12 +711,12 @@ class KronosProjectionCallRefinementExtension(
             contextName = contextName,
             contextSymbol = contextSymbol,
             sourceType = sourceType,
-            fields = fields,
-            contextFields = contextFields,
+            fields = storage.storage(fields),
+            contextFields = storage.storage(contextFields),
             shadowedSourceNames = shadowedSourceNames,
             anchor = anchor,
             sourceDeclaration = sourceDeclaration ?: anchor,
-            cascadeKeys = ProjectionCascadePass(session).resolve(sourceType, fields),
+            cascadeKeys = storage.cascadeKeys(fields),
         )
         return model
     }
@@ -708,6 +738,7 @@ class KronosProjectionCallRefinementExtension(
                 type = sourceType,
                 scope = projectionScope,
                 lexicalPriority = 0,
+                nullExtended = projectionLambda.joinRows?.optional?.contains(0) == true,
             )
         }
 
@@ -727,9 +758,35 @@ class KronosProjectionCallRefinementExtension(
                 type = type,
                 scope = joinScope,
                 lexicalPriority = 1,
+                nullExtended = projectionLambda.joinRows?.optional?.contains(index) == true,
             )
         }
         return ProjectionReceiverBindings(bindings)
+    }
+
+    // The receiver chain is left-associative. A RIGHT join can null-extend every preceding operand.
+    // The ON predicate of the current join runs before that extension takes place.
+    private fun CallInfo.bindOuterJoinRows() {
+        val lambda = (arguments.singleOrNull() as? FirAnonymousFunctionExpression)?.anonymousFunction ?: return
+        val join = nearestJoinSourceLambda() ?: return
+        val steps = mutableListOf<String>()
+        var receiver = explicitReceiver as? FirFunctionCall
+        while (receiver != null) {
+            val id = receiver.callable()?.callableId ?: return
+            val name = id.callableName.asString()
+            if (id.classId?.isJoinSourceClassId() == true) {
+                if (name in setOf("leftJoin", "rightJoin", "fullJoin", "innerJoin", "crossJoin")) steps += name
+            } else if (id.classId != JoinedSelectQueryClassId) return
+            receiver = receiver.explicitReceiver as? FirFunctionCall
+        }
+        val sources = join.valueParameters.map { it.symbol }
+        if (steps.size + 1 != sources.size) return
+        val optional = mutableSetOf<Int>()
+        steps.asReversed().forEachIndexed { index, step ->
+            if (step == "leftJoin" || step == "fullJoin") optional += index + 1
+            if (step == "rightJoin" || step == "fullJoin") optional.addAll(0..index)
+        }
+        if (optional.isNotEmpty()) lambda.joinRows = JoinRows(sources, optional)
     }
 
     private fun CallInfo.nearestJoinSourceLambda(): FirAnonymousFunction? =

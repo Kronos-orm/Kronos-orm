@@ -11,6 +11,7 @@ import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.annotations.UnsafeProjectionOverride
 import com.kotlinorm.beans.dsl.SourceIdentityScope
+import com.kotlinorm.functions.compiledColumn
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -20,6 +21,7 @@ import com.kotlinorm.testutils.normalizeSql
 import com.kotlinorm.testutils.MysqlTestBase
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import com.kotlinorm.wrappers.SampleSqliteJdbcWrapper
+import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,6 +31,46 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SelectFromSourceIdentityTest : MysqlTestBase() {
+    @Test
+    fun compiledColumnsPreserveSelfJoinAliasesWithoutChangingMetadata() {
+        val first = SourceIdentityCustomer()
+        val second = SourceIdentityCustomer()
+        val physical = first.__tableName
+        SourceIdentityScope.withFrame(SourceIdentityScope.frame(listOf(first, second))) {
+            val a = compiledColumn(first, "id")
+            val b = compiledColumn(second, "id")
+            assertNotEquals(a.tableName, b.tableName)
+            assertEquals(a.tableName, compiledColumn(first, "name").tableName)
+        }
+        assertEquals(physical, compiledColumn(second, "id").tableName)
+    }
+
+    // Infer the generated property type without executing a query.
+    private inline fun <reified T> fieldType(@Suppress("UNUSED_PARAMETER") field: () -> T) = typeOf<T>()
+
+    @Test
+    fun joinProjectionNullabilityFollowsOperandPositionInSelfJoins() {
+        val inner = OuterJoinRow().join(OuterJoinRow()) { a, b ->
+            innerJoin { a.id == b.id }.map { [a.id, b.id.alias("otherId")] }
+        }
+        assertEquals(typeOf<Int>(), fieldType { inner.toList().first().otherId })
+        val left = OuterJoinRow().join(OuterJoinRow()) { a, b ->
+            leftJoin { a.id == b.id }.map { [a.id, b.id.alias("otherId")] }
+        }
+        val right = OuterJoinRow().join(OuterJoinRow()) { a, b ->
+            rightJoin { a.id == b.id }.map { [a.id, b.id.alias("otherId")] }
+        }
+        val full = OuterJoinRow().join(OuterJoinRow()) { a, b ->
+            fullJoin { a.id == b.id }.map { [a.id, b.id.alias("otherId")] }
+        }
+        assertEquals(typeOf<Int>(), fieldType { left.toList().first().id })
+        assertEquals(typeOf<Int?>(), fieldType { left.toList().first().otherId })
+        assertEquals(typeOf<Int?>(), fieldType { right.toList().first().id })
+        assertEquals(typeOf<Int>(), fieldType { right.toList().first().otherId })
+        assertEquals(typeOf<Int?>(), fieldType { full.toList().first().id })
+        assertEquals(typeOf<Int?>(), fieldType { full.toList().first().otherId })
+    }
+
     @Test
     fun `runtime metadata retains the exact generated KType used by its caches`() {
         val source = SourceIdentityCustomer()
@@ -351,3 +393,6 @@ data class SourceIdentityInvoice(
 private class MutableSourceIdentityPojo(
     override var __tableName: String
 ) : KPojo
+
+@Table("outer_join_row")
+data class OuterJoinRow(@PrimaryKey var id: Int = 0) : KPojo

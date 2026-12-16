@@ -24,7 +24,13 @@ import com.kotlinorm.compiler.utils.KotlinSqlFunctionRules
 import com.kotlinorm.compiler.utils.KronosFunctionAnnotationFqName
 import org.jetbrains.kotlin.fir.declarations.findArgumentByName
 import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
-import org.jetbrains.kotlin.fir.expressions.*
+import org.jetbrains.kotlin.fir.expressions.FirExpression
+import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
+import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
+import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
@@ -58,9 +64,19 @@ internal class FunctionPass(private val scalar: ScalarPass) {
             kotlin(call, left)?.let { return it }
         }
         if (id.packageName.asString() !in setOf("kotlin", "com.kotlinorm.beans.dsl")) return null
+        return binaryOperator(call, symbol.name, owner, args, left)
+    }
+
+    private fun binaryOperator(
+        call: FirFunctionCall,
+        operator: Name,
+        owner: FirExpression,
+        args: List<FirExpression>,
+        left: Scalar
+    ): Scalar? {
         val right = scalar.read(args.singleOrNull() ?: return null) ?: return null
         if (!left.column && !right.column) return null
-        val name = when (symbol.name.asString()) {
+        val name = when (operator.asString()) {
             "plus" -> if ((listOf(owner) + args).any {
                     (it.coneTypeOrNull as? ConeClassLikeType)?.lookupTag?.classId?.asFqNameString() in stringTypes
                 }) "concat" else "add"

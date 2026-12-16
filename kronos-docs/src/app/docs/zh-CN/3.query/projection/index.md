@@ -370,7 +370,7 @@ WHERE `q`.`nameLength` > :nameLengthMin
 
 ## 可空值的相等比较
 
-两个值都为空时，Kotlin 的 `==` 返回真。只有一边为空时，`!=` 返回真。对可空列投影比较结果时，PostgreSQL 使用 `IS NOT DISTINCT FROM`，MySQL 使用 `<=>`。与空字面量比较使用 `IS NULL` 或 `IS NOT NULL`。
+比较两个可空列时，两边都为 `null`，`==` 返回 `true`，`!=` 返回 `false`。只有一边为 `null` 时，结果相反。对可空列投影比较结果时，PostgreSQL 使用 `IS NOT DISTINCT FROM`，MySQL 使用 `<=>`。与空字面量比较使用 `IS NULL` 或 `IS NOT NULL`。
 
 ```kotlin
 val rows = User().map { (it.email == it.backupEmail).alias("sameEmail") }.toList()

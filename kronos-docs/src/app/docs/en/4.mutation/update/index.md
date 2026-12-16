@@ -568,7 +568,7 @@ user
 
 ## Update filtered rows
 
-The assignment becomes a SQL CASE expression. The entity can declare label as a val.
+In `filter { ... }.update { ... }`, assign at least one mapped field on the current row. An empty `update {}` block or an assignment to a captured object causes a compile-time error. The `if` below generates a SQL `CASE` expression. You can assign `label` here even when declared as a `val`. The original object stays unchanged.
 
 ```kotlin
 import com.kotlinorm.orm.select.filter

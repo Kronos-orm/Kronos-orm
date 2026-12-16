@@ -61,7 +61,7 @@ data class ImmutableUpdateRow(val id: Int, val title: String) : KPojo
 
 fun updateOnlyWritesItsOwnRow(captured: ImmutableUpdateRow) {
     captured.filter { it.id == 1 }.update { it.title = if (it.id == 1) "a" else "b" }
-    captured.filter { it.id == 1 }.update { captured.<!VAL_REASSIGNMENT!>title<!> = "outside" }
+    captured.filter { it.id == 1 }.update <!KRONOS_INVALID_FILTERED_UPDATE!>{ captured.<!VAL_REASSIGNMENT!>title<!> = "outside" }<!>
     captured.<!VAL_REASSIGNMENT!>title<!> = "outside"
 }
 
@@ -73,4 +73,15 @@ fun incomingIsReadOnly(captured: ProjectionDiagUser) {
     captured.upsert().onConflict { it.id }.update <!KRONOS_INVALID_CONFLICT_UPDATE!>{ current, incoming ->
         incoming.username = current.username
     }<!>
+}
+
+fun filteredUpdateRejectsUntranslatedWrites(captured: ProjectionDiagUser) {
+    val rows = ProjectionDiagUser().filter { it.id == 1 }
+    rows.update <!KRONOS_INVALID_FILTERED_UPDATE!>{ }<!>
+    rows.update <!KRONOS_INVALID_FILTERED_UPDATE!>{ captured.username = "outside" }<!>
+    rows.update <!KRONOS_INVALID_FILTERED_UPDATE!>{
+        it.username = "first"
+        captured.username = "outside"
+    }<!>
+    rows.update { it.username = if (it.id == 1) "a" else "b" }
 }

@@ -370,7 +370,7 @@ The `filter` receiver is the generated `Selected` projection from the first quer
 
 ## Comparing nullable values
 
-Kotlin equality is true when both operands are null. Inequality is true when exactly one is null. For a nullable equality projection, PostgreSQL uses `IS NOT DISTINCT FROM` and MySQL uses `<=>`. Comparisons with a null literal use `IS NULL` or `IS NOT NULL`.
+When both columns are null, `==` returns `true` and `!=` returns `false`. When exactly one is null, the results are reversed. For a nullable equality projection, PostgreSQL uses `IS NOT DISTINCT FROM` and MySQL uses `<=>`. Comparisons with a null literal use `IS NULL` or `IS NOT NULL`.
 
 ```kotlin
 val rows = User().map { (it.email == it.backupEmail).alias("sameEmail") }.toList()

@@ -35,7 +35,7 @@ import com.kotlinorm.compiler.utils.ProjectionFunctionFqNames
 import com.kotlinorm.compiler.utils.ProjectionFunctionNames
 import com.kotlinorm.compiler.utils.FilteredRowsFqName
 import com.kotlinorm.compiler.utils.SelectGeneratedProjectionCallableId
-import com.kotlinorm.compiler.utils.SerializeAnnotationFqName
+import com.kotlinorm.compiler.utils.SerializeAnnotationClassId
 import org.jetbrains.kotlin.backend.common.IrElementTransformerVoidWithContext
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
@@ -50,6 +50,7 @@ import org.jetbrains.kotlin.ir.builders.declarations.addDefaultGetter
 import org.jetbrains.kotlin.ir.builders.declarations.addDefaultSetter
 import org.jetbrains.kotlin.ir.builders.declarations.addProperty
 import org.jetbrains.kotlin.ir.builders.declarations.buildClass
+import org.jetbrains.kotlin.ir.builders.irAnnotation
 import org.jetbrains.kotlin.ir.builders.irBlockBody
 import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.builders.irDelegatingConstructorCall
@@ -77,9 +78,7 @@ import org.jetbrains.kotlin.ir.types.impl.makeTypeProjection
 import org.jetbrains.kotlin.ir.util.addFakeOverrides
 import org.jetbrains.kotlin.ir.util.constructors
 import org.jetbrains.kotlin.ir.util.createThisReceiverParameter
-import org.jetbrains.kotlin.ir.util.deepCopyWithSymbols
 import org.jetbrains.kotlin.ir.declarations.moduleDescriptor
-import org.jetbrains.kotlin.ir.util.isAnnotation
 import org.jetbrains.kotlin.ir.util.kotlinFqName
 import org.jetbrains.kotlin.ir.util.properties
 import org.jetbrains.kotlin.name.ClassId
@@ -280,21 +279,13 @@ class KronosProjectionIrTransformer(
         val metadataClass = rawSourceClass?.metadataSourceClassOrNull() ?: sourceClass
         projectionMetadataClasses[fqName] = metadataClass
 
-        val sourceProperties = sourceClass.properties.associateBy { it.name }
-        val projectionFields = model.storageFields(classId)
-        projectionFields.forEach { field ->
-            val fieldSourceClass = field.sourceClassId
-                ?.let(::referenceProjectionSourceClass)
-                ?.owner
-                ?: sourceClass
-            val fieldSourceProperties = fieldSourceClass.properties.associateBy { it.name }
-            val sourceProperty = fieldSourceProperties[field.sourceName] ?: sourceProperties[field.sourceName]
-            val sourceType = sourceProperty?.getter?.returnType
-                ?: sourceProperty?.backingField?.type
-            val propertyType = field.type.toIrTypeOrNull()
-                ?: sourceType?.takeIf { field.isSourceAlias }
-                ?: pluginContext.irBuiltIns.anyNType
-            irClass.addProjectionProperty(field.name, propertyType, sourceProperty.takeIf { field.isSourceAlias })
+        model.storageFields(classId).forEach { field ->
+            // Local classifiers cannot be looked up by ClassId. Reuse their actual declared IR type.
+            val propertyType = field.type.toIrTypeOrNull() ?: run {
+                val source = if (field.isSourceAlias) sourceClass.properties.firstOrNull { it.name == field.sourceName } else null
+                source?.getter?.returnType ?: source?.backingField?.type ?: pluginContext.irBuiltIns.anyNType
+            }
+            irClass.addProjectionProperty(field.name, propertyType, field.serialized)
         }
         irClass.addNoArgConstructor()
         irClass.addFakeOverrides(IrTypeSystemContextImpl(pluginContext.irBuiltIns))
@@ -396,7 +387,7 @@ class KronosProjectionIrTransformer(
     private fun IrClass.addProjectionProperty(
         name: Name,
         type: IrType,
-        sourceProperty: IrProperty?
+        serialized: Boolean
     ): IrProperty {
         return addProperty {
             origin = IrDeclarationOrigin.DEFINED
@@ -405,11 +396,11 @@ class KronosProjectionIrTransformer(
             modality = Modality.FINAL
             isVar = true
         }.also { property ->
-            property.annotations += sourceProperty
-                ?.annotations
-                ?.filter { it.isAnnotation(SerializeAnnotationFqName) }
-                ?.map { it.deepCopyWithSymbols() }
-                .orEmpty()
+            if (serialized) {
+                val marker = checkNotNull(referenceProjectionSourceClass(SerializeAnnotationClassId))
+                val builder = DeclarationIrBuilder(pluginContext, property.symbol)
+                property.annotations += builder.irAnnotation(marker.owner.constructors.single().symbol)
+            }
             val backingField = property.addBackingField {
                 this.type = type
             }

@@ -18,6 +18,7 @@
 
 package com.kotlinorm.compiler.fir.dsl
 
+import com.kotlinorm.compiler.fir.ide.hasProjectionNavigationHost
 import com.kotlinorm.compiler.fir.lastExpression
 import com.kotlinorm.compiler.utils.KTableForSortClassId
 import com.kotlinorm.compiler.utils.KTableForSetClassId
@@ -30,20 +31,33 @@ import com.kotlinorm.compiler.utils.KTableForSelectClassId
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataKey
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataRegistry
-import org.jetbrains.kotlin.fir.expressions.*
-import org.jetbrains.kotlin.fir.expressions.builder.*
+import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+import org.jetbrains.kotlin.fir.expressions.FirBlock
+import org.jetbrains.kotlin.fir.expressions.FirExpression
+import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.expressions.FirReturnExpression
+import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
+import org.jetbrains.kotlin.fir.expressions.builder.buildReturnExpression
+import org.jetbrains.kotlin.fir.expressions.builder.buildThisReceiverExpression
 import org.jetbrains.kotlin.fir.references.builder.buildImplicitThisReference
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
-import org.jetbrains.kotlin.name.Name
+import org.jetbrains.kotlin.name.ClassId
 
 private object OriginalDslBody : FirDeclarationDataKey()
 private var FirAnonymousFunction.originalDslBody: FirBlock? by FirDeclarationDataRegistry.data(OriginalDslBody)
 
 // Checkers must see the source lambda, including projected aliases and original argument types.
 internal val FirAnonymousFunction.dslBody: FirBlock? get() = originalDslBody ?: body
+
+internal data class JoinRows(val sources: List<FirValueParameterSymbol>, val optional: Set<Int>)
+
+private object JoinBindings : FirDeclarationDataKey()
+internal var FirAnonymousFunction.joinRows: JoinRows? by FirDeclarationDataRegistry.data(JoinBindings)
 
 internal class FirSqlPasses(private val calls: FirRuntimeCalls) {
     private val callbacks = setOf("set", "filter", "update", "where", "having", "orderBy", "cascade", "leftJoin", "innerJoin", "rightJoin", "fullJoin")
@@ -63,6 +77,9 @@ internal class FirSqlPasses(private val calls: FirRuntimeCalls) {
             ?.anonymousFunction ?: return
         val receiver = lambda.receiverParameter ?: return
         val type = (receiver.typeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return
+        // IDE navigation and quick documentation must see the user's property symbols.
+        // Assignment callbacks still need rewriting to enforce scoped writes to val fields.
+        if (type.lookupTag.classId != KTableForSetClassId && hasProjectionNavigationHost()) return
         val body = lambda.body ?: return
         fun scope() = buildThisReceiverExpression {
             coneTypeOrNull = type
@@ -70,28 +87,23 @@ internal class FirSqlPasses(private val calls: FirRuntimeCalls) {
             calleeReference = buildImplicitThisReference { boundSymbol = receiver.symbol }
         }
         val isUpdate = type.lookupTag.classId == KTableForSetClassId && call.calleeReference.name.asString() == "update"
-        val rows = RowBindings(lambda.valueParameters.map { it.symbol }, isUpdate && lambda.valueParameters.size == 2)
+        val local = lambda.valueParameters.map { it.symbol }
+        val join = lambda.joinRows
+        val optional = join?.optional?.mapNotNullTo(mutableSetOf()) { join.sources.getOrNull(it) }
+        if (join != null && 0 in join.optional) optional?.addAll(local)
+        val rows = RowBindings(local + join?.sources.orEmpty(), isUpdate && local.size == 2, optional.orEmpty())
         val scalar = ScalarPass(calls, rows)
-        val writes = WritePass(scalar, ::scope)
         if (type.lookupTag.classId == KTableForSetClassId) {
-            val rewritten = writes.assignments(body, isUpdate) ?: return
+            val rewritten = WritePass(scalar, ::scope).assignments(body, isUpdate) ?: return
             lambda.originalDslBody = body
             lambda.replaceBody(rewritten)
             return
         }
         val tail = body.statements.singleOrNull() ?: return
         val expr = body.lastExpression() as? FirExpression ?: return
-        val replacements = when (type.lookupTag.classId) {
-            KTableForInsertSelectClassId -> writes.insert(expr) ?: return
-            KTableForReferenceClassId, KTableForSelectClassId, KTableForSortClassId ->
-                ReadPass(scalar, ::scope).collect(type.lookupTag.classId, expr) ?: return
-            KTableForConditionClassId -> {
-                val predicate = ConditionPass(scalar, ::scope, call.calleeReference.name.asString() == "filter").predicate(expr) ?: return
-                listOf(calls.emit(expr, "compiledFilter", scope(), predicate) ?: return)
-            }
-            else -> return
-        }
-        if (replacements.isEmpty()) return
+        val replacements = expressionCalls(
+            type.lookupTag.classId, expr, scalar, ::scope, lambda, call.calleeReference.name.asString() == "filter"
+        )?.takeIf { it.isNotEmpty() } ?: return
         lambda.originalDslBody = body
         lambda.replaceBody(buildBlock {
             source = body.source
@@ -103,5 +115,25 @@ internal class FirSqlPasses(private val calls: FirRuntimeCalls) {
                 result = replacements.last()
             } else replacements.last()
         })
+    }
+
+    private fun expressionCalls(
+        receiver: ClassId,
+        expr: FirExpression,
+        scalar: ScalarPass,
+        scope: () -> FirExpression,
+        lambda: FirAnonymousFunction,
+        kotlinFilter: Boolean
+    ): List<FirFunctionCall>? {
+        return when (receiver) {
+            KTableForInsertSelectClassId -> WritePass(scalar, scope).insert(expr)
+            KTableForReferenceClassId, KTableForSelectClassId, KTableForSortClassId ->
+                ReadPass(scalar, scope, lambda.valueParameters.singleOrNull()).collect(receiver, expr)
+            KTableForConditionClassId -> {
+                val predicate = ConditionPass(scalar, scope, kotlinFilter).predicate(expr) ?: return null
+                listOf(calls.emit(expr, "compiledFilter", scope(), predicate) ?: return null)
+            }
+            else -> null
+        }
     }
 }

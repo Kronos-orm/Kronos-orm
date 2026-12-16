@@ -22,15 +22,37 @@ import com.kotlinorm.compiler.fir.isProjectionPair
 import com.kotlinorm.compiler.fir.projectionItems
 import com.kotlinorm.compiler.fir.projectionStatementOrNull
 import com.kotlinorm.compiler.fir.stringLiteralValue
+import com.kotlinorm.compiler.utils.CursorPageQueryClassId
+import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
+import com.kotlinorm.compiler.utils.KSelectableClassId
 import com.kotlinorm.compiler.utils.KTableForReferenceClassId
 import com.kotlinorm.compiler.utils.KTableForSelectClassId
 import com.kotlinorm.compiler.utils.KTableForSortClassId
-import org.jetbrains.kotlin.fir.expressions.*
+import com.kotlinorm.compiler.utils.OffsetPageQueryClassId
+import com.kotlinorm.compiler.utils.SelectClauseClassId
+import com.kotlinorm.compiler.utils.UnionClauseClassId
+import org.jetbrains.kotlin.fir.declarations.FirValueParameter
+import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
+import org.jetbrains.kotlin.fir.expressions.FirExpression
+import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
+import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
+import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.name.ClassId
 
 /** Preserve source order. A partial projection must never replace a complete callback. */
-internal class ReadPass(private val scalar: ScalarPass, private val scope: () -> FirExpression) {
+internal class ReadPass(
+    private val scalar: ScalarPass,
+    private val scope: () -> FirExpression,
+    private val row: FirValueParameter?
+) {
     private val calls get() = scalar.calls
 
     fun collect(type: ClassId, expr: FirExpression): List<FirFunctionCall>? {
@@ -47,10 +69,28 @@ internal class ReadPass(private val scalar: ScalarPass, private val scope: () ->
 
     private fun reference(value: FirExpression): FirFunctionCall? {
         val ref = value as? FirCallableReferenceAccess ?: return null
-        val source = ref.explicitReceiver as? FirPropertyAccessExpression ?: return null
-        if (!source.isRow()) return null
-        val name = ref.callable()?.name?.asString() ?: return null
-        return calls.emit(ref, "compiledReference", scope(), source, calls.text(name))
+        val property = ref.callable() as? FirPropertySymbol ?: return null
+        val source = when (val receiver = ref.explicitReceiver) {
+            is FirPropertyAccessExpression -> receiver.takeIf { it.isRow() } ?: return null
+            is FirResolvedQualifier -> {
+                // Only the current model can supply metadata for a class-qualified reference.
+                // A recursive cascade may also reference other models in the same collection.
+                val parameter = row ?: return null
+                val type = (parameter.returnTypeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return null
+                if (property.callableId?.classId != type.lookupTag.classId) return null
+                buildPropertyAccessExpression {
+                    source = ref.source
+                    coneTypeOrNull = type
+                    calleeReference = buildResolvedNamedReference {
+                        source = ref.source
+                        name = parameter.name
+                        resolvedSymbol = parameter.symbol
+                    }
+                }
+            }
+            else -> return null
+        }
+        return calls.emit(ref, "compiledReference", scope(), source, calls.text(property.name.asString()))
     }
 
     private fun FirPropertyAccessExpression.isRow() = scalar.rows.contains(this)
@@ -79,12 +119,23 @@ internal class ReadPass(private val scalar: ScalarPass, private val scope: () ->
     private fun ordering(value: FirExpression): FirFunctionCall? {
         val direction = value.modifier("asc", "desc")
         val operand = direction?.explicitReceiver ?: value
-        if (operand is FirPropertyAccessExpression && operand.isRow()) {
-            return calls.emit(value, "compiledAll", scope(), operand)
+        val item = when {
+            operand is FirPropertyAccessExpression && operand.isRow() -> operand
+            (operand.resolvedType as? ConeClassLikeType)?.lookupTag?.classId in selectableTypes -> operand
+            else -> {
+                val result = scalar.read(operand) ?: return null
+                if (!result.column && operand.stringLiteralValue() == null) return null
+                result.expression
+            }
         }
-        val result = scalar.read(operand) ?: return null
-        if (!result.column && operand.stringLiteralValue() == null) return null
-        return calls.emit(value, "compiledSort", scope(), result.expression,
+        return calls.emit(value, "compiledSort", scope(), item,
             calls.text(direction?.calleeReference?.name?.asString() ?: "asc"))
+    }
+
+    private companion object {
+        val selectableTypes = setOf(
+            SelectClauseClassId, JoinedSelectQueryClassId, KSelectableClassId,
+            UnionClauseClassId, OffsetPageQueryClassId, CursorPageQueryClassId
+        )
     }
 }

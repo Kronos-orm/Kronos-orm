@@ -9,6 +9,7 @@ import com.kotlinorm.integration.fixtures.ComplexCustomerRow
 import com.kotlinorm.integration.fixtures.ComplexCustomerSearchRow
 import com.kotlinorm.integration.fixtures.ComplexInvoice
 import com.kotlinorm.integration.fixtures.ComplexJoinSubqueryRow
+import com.kotlinorm.integration.fixtures.OuterPayment
 import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
@@ -27,6 +28,39 @@ abstract class ComplexQueryProjectionIntegrationSuite(
     environment: IntegrationDatabaseEnvironment,
     profile: IntegrationScenarioProfile,
 ) : IntegrationSuiteSupport(environment, profile) {
+    @Test
+    fun leftJoinExtendsNonNullColumnsBeforeWhereAndCase() {
+        requireDatabaseAvailable()
+        configureKronos()
+        wrapper.schema {
+            dropTable(ComplexInvoice())
+            dropTable(ComplexCustomer())
+            dropTable(OuterPayment())
+            createTable(ComplexCustomer())
+            createTable(OuterPayment())
+        }
+        ComplexCustomer(id = 1, age = 1).insert().execute()
+        ComplexCustomer(id = 2).insert().execute()
+        ComplexCustomer(id = 3, age = 3).insert().execute()
+        OuterPayment(id = 1).insert().execute()
+
+        val rows = ComplexCustomer().join(OuterPayment()) { customer, payment ->
+            leftJoin { customer.id == payment.id }
+                .map {
+                    [
+                        customer.id,
+                        payment.id.alias("paymentId"),
+                        (if (payment.id == customer.age) 1 else 0).alias("sameValue"),
+                    ]
+                }
+                .where { payment.id != 1 }
+                .orderBy { customer.id.asc() }
+        }.toList()
+        assertEquals(listOf(2, 3), rows.map { it.id })
+        assertEquals(listOf<Int?>(null, null), rows.map { it.paymentId })
+        assertEquals(listOf(1, 0), rows.map { it.sameValue })
+    }
+
     @Test
     fun nullableEqualityMatchesKotlinInPredicatesAndCaseBranches() {
         requireDatabaseAvailable()

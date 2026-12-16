@@ -39,6 +39,7 @@ object KronosConditionDiagnostics : KtDiagnosticsContainer() {
         KtDiagnosticFactory0(name, severity, SourceElementPositioningStrategies.DEFAULT,
             kronosDiagnosticPsiElementClass(), getRendererFactory())
 
+    val INVALID_FILTERED_UPDATE = diagnostic("KRONOS_INVALID_FILTERED_UPDATE")
     val INVALID_CONFLICT_UPDATE = diagnostic("KRONOS_INVALID_CONFLICT_UPDATE")
     val IGNORED_WRITE_CONDITION = diagnostic("KRONOS_IGNORED_WRITE_CONDITION")
     val AGGREGATE_POSITION = diagnostic("KRONOS_AGGREGATE_POSITION")
@@ -67,6 +68,8 @@ object KronosConditionDiagnosticMessages : BaseDiagnosticRendererFactory() {
     override val MAP by KtDiagnosticFactoryToRendererMap("KronosCondition") { map ->
         map.put(KronosConditionDiagnostics.IGNORED_WRITE_CONDITION,
             "This Kotlin extension does not generate a SQL predicate. Use a comparison operator in the write filter.")
+        map.put(KronosConditionDiagnostics.INVALID_FILTERED_UPDATE,
+            "Assign at least one field of the filtered row directly in the update lambda. Use SQL expressions on the right-hand side.")
         map.put(KronosConditionDiagnostics.INVALID_CONFLICT_UPDATE,
             "Assign only to current row fields using SQL expressions. The incoming row is read-only.")
         map.put(KronosConditionDiagnostics.AGGREGATE_POSITION, "Aggregate functions are not allowed here. Filter groups in having or select from a derived query.")

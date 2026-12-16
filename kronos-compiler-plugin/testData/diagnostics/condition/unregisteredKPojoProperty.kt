@@ -134,7 +134,7 @@ fun invalidCorrelatedSubqueryAndRealValueField() {
         }
 }
 
-private fun Int?.eq(expected: Int) = this == expected
+fun Int?.eq(expected: Int) = this == expected
 
 fun ignoredExtensionMustNotDropWriteFilter(row: ConditionDiagnosticUser) {
     row.update().where { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(1)<!> }

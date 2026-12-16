@@ -35,7 +35,10 @@ class FilteredRows<T : KPojo> @PublishedApi internal constructor(
     fun update(assignments: KTableForSet<T>.(T) -> Unit): UpdateClause<T> {
         val clause = UpdateClause(source, rowType, null).where(predicate)
         requireNotNull(clause.context.where) { "UPDATE requires a filter predicate" }
-        return clause.set(assignments)
+        clause.set(assignments)
+        // An empty SET otherwise means "write all entity columns" to UpdatePlanner.
+        require(clause.context.setPairs.isNotEmpty()) { "Filtered UPDATE requires at least one assignment" }
+        return clause
     }
 
     fun delete(): DeleteClause<T> {

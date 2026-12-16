@@ -75,6 +75,8 @@ data class KronosProjectionField(
     val signature: String = name.asString(),
     /** Whether this field directly reads the source property whose name is in [sourceName]. */
     val isSourceAlias: Boolean = false,
+    /** Decode this field using the serializer of its exact source property. */
+    val serialized: Boolean = false,
     /** Identifies the exact alias expression within its containing projection lambda. */
     val aliasOccurrence: ProjectionAliasOccurrence? = null,
 )

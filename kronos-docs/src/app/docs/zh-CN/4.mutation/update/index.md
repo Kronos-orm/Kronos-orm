@@ -568,7 +568,7 @@ user
 
 ## 按条件更新
 
-这里的赋值生成 SQL CASE 表达式，实体可以将 label 声明为 val。
+`filter { ... }.update { ... }` 必须至少给当前行的一个映射字段赋值。空的 `update {}` 或给外部对象赋值都会触发编译错误。下面的 `if` 生成 SQL `CASE` 表达式，即使 `label` 声明为 `val` 也可以在这里赋值，原对象保持不变。
 
 ```kotlin
 import com.kotlinorm.orm.select.filter

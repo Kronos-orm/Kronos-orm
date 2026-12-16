@@ -8,6 +8,7 @@
 package com.kotlinorm.functions
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.SourceIdentityScope
 import com.kotlinorm.beans.dsl.KTableForSet
 import com.kotlinorm.beans.dsl.KTableForReference
 import com.kotlinorm.beans.dsl.KTableForInsertSelect
@@ -23,7 +24,11 @@ import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.SqlIdentifier
 
 /** Compiler entry points. The receiver is the actual source model, never its nullable field value. */
-fun compiledColumn(owner: KPojo, name: String): Field = owner.__columns.first { it.name == name }
+fun compiledColumn(owner: KPojo, name: String): Field {
+    val field = owner.__columns.first { it.name == name }
+    val table = SourceIdentityScope.resolveTableName(owner, field.tableName)
+    return if (table == field.tableName) field else field.copy(tableName = table)
+}
 
 fun compiledCurrent(owner: KPojo, name: String): SqlExpr =
     SqlExpr.Column(tableName = owner.__tableName, columnName = compiledColumn(owner, name).columnName)
@@ -123,8 +128,11 @@ fun compiledFilter(scope: KTableForCondition<*>, predicate: SqlExpr?): Boolean? 
 
 fun compiledSort(scope: KTableForSort<*>, value: Any, direction: String): Any? {
     val order = if (direction == "desc") SqlOrdering.Desc else SqlOrdering.Asc
-    if (value is String) scope.addSortExpression(value.toRawSqlExpr(), order)
-    else scope.addSortField(((value as? KronosFunctionExpr)?.expr ?: value) to order)
+    when (value) {
+        is KPojo -> value.__columns.filter { it.isColumn }.forEach { scope.addSortField(it to order) }
+        is String -> scope.addSortExpression(value.toRawSqlExpr(), order)
+        else -> scope.addSortField(((value as? KronosFunctionExpr)?.expr ?: value) to order)
+    }
     return null
 }
 

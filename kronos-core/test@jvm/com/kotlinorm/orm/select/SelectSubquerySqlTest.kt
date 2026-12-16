@@ -281,6 +281,29 @@ class SelectSubquerySqlTest : MysqlTestBase() {
     }
 
     @Test
+    fun `whole row sort preserves descending order for every column`() {
+        val items = SubqueryUser().map().orderBy { user -> user.desc() }.context.orderByItems
+        assertEquals(listOf("id", "name"), items.map { (it as SelectOrderItem.FieldItem).field.name })
+        assertEquals(listOf(SqlOrdering.Desc, SqlOrdering.Desc), items.map { it.ordering })
+    }
+
+    @Test
+    fun `ordered scalar subquery keeps its parameters and surrounding sort fields`() {
+        val clause = SubqueryUser().map().orderBy { user ->
+            [
+                user.id.asc(),
+                SubqueryOrder().map { order -> order.status }.where { order -> order.userId == 29 }.limit(1).desc(),
+                user.name.desc()
+            ]
+        }
+        val items = clause.context.orderByItems
+        assertEquals(listOf("FieldItem", "SelectableItem", "FieldItem"), items.map { it::class.simpleName })
+        assertEquals(listOf(SqlOrdering.Asc, SqlOrdering.Desc, SqlOrdering.Desc), items.map { it.ordering })
+        val (_, params) = clause.build()
+        assertEquals(mapOf("userId" to 29), params)
+    }
+
+    @Test
     fun `order by supports scalar subquery`() {
         val (sql, params) = SubqueryUser()
             .select()

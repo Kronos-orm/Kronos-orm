@@ -17,9 +17,19 @@
 package com.kotlinorm.compiler.fir
 
 import com.kotlinorm.compiler.utils.CascadeAnnotationClassId
+import com.kotlinorm.compiler.utils.SerializeAnnotationClassId
 import org.jetbrains.kotlin.fir.FirSession
-import org.jetbrains.kotlin.fir.declarations.*
-import org.jetbrains.kotlin.fir.expressions.*
+import org.jetbrains.kotlin.fir.declarations.FirProperty
+import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+import org.jetbrains.kotlin.fir.declarations.findArgumentByName
+import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
+import org.jetbrains.kotlin.fir.declarations.hasAnnotation
+import org.jetbrains.kotlin.fir.declarations.processAllDeclarations
+import org.jetbrains.kotlin.fir.expressions.FirCollectionLiteral
+import org.jetbrains.kotlin.fir.expressions.FirExpression
+import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
+import org.jetbrains.kotlin.fir.expressions.FirWrappedArgumentExpression
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.resolve.toClassSymbol
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
@@ -31,23 +41,36 @@ import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.Name
 
-/** Resolve relationship keys in the source session, before property annotations are lowered. */
+/** Resolve serializers and relationship keys in the source session, before property annotations are lowered. */
 @OptIn(SymbolInternals::class)
-internal class ProjectionCascadePass(private val session: FirSession) {
+internal class ProjectionStoragePass(private val session: FirSession, source: ConeKotlinType) {
+    private val root = source.toClassSymbol(session)
     private val properties = mutableMapOf<ClassId, Map<Name, FirProperty>>()
 
-    fun resolve(source: ConeKotlinType, fields: List<KronosProjectionField>): Map<Name, List<KronosProjectionField>> {
-        val root = source.toClassSymbol(session) ?: return emptyMap()
+    private fun owner(field: KronosProjectionField): FirClassSymbol<*>? {
+        val id = field.sourceClassId ?: return root.takeIf { field.isSourceAlias }
+        if (id == root?.classId) return root
+        if (id.isLocal) return null
+        return session.symbolProvider.getClassLikeSymbolByClassId(id) as? FirClassSymbol<*>
+    }
+
+    // A generated source in this session has no backend annotations yet.
+    fun storage(fields: List<KronosProjectionField>): List<KronosProjectionField> = fields.map { field ->
+        val ownerId = field.sourceClassId ?: root?.classId?.takeIf { field.isSourceAlias }
+            ?: return@map field
+        val model = KronosProjectionRegistry.find(session, ownerId)
+        val serialized = if (model != null) {
+            model.storageFields(ownerId).any { it.name == field.sourceName && it.serialized }
+        } else {
+            owner(field)?.let { members(it)[field.sourceName]?.hasAnnotation(SerializeAnnotationClassId, session) } == true
+        }
+        if (serialized) field.copy(serialized = true) else field
+    }
+
+    fun cascadeKeys(fields: List<KronosProjectionField>): Map<Name, List<KronosProjectionField>> {
         val keys = mutableMapOf<Name, List<KronosProjectionField>>()
         for (field in fields) {
-            if (field.sourceClassId == null && !field.isSourceAlias) continue
-            // Anonymous and local classes are only reachable through their resolved symbol.
-            val ownerId = field.sourceClassId
-            val owner = when {
-                ownerId == null || ownerId == root.classId -> root
-                ownerId.isLocal -> continue
-                else -> session.symbolProvider.getClassLikeSymbolByClassId(ownerId) as? FirClassSymbol<*> ?: continue
-            }
+            val owner = owner(field) ?: continue
             val sourceMembers = members(owner)
             val relation = sourceMembers[field.sourceName] ?: continue
             val local = relation.keys("properties").toMutableSet()
@@ -64,6 +87,7 @@ internal class ProjectionCascadePass(private val session: FirSession) {
                 val key = sourceMembers[name] ?: return@mapNotNull null
                 val type = (key.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return@mapNotNull null
                 KronosProjectionField(name, type, key.source, sourceClassId = owner.classId,
+                    serialized = key.hasAnnotation(SerializeAnnotationClassId, session),
                     signature = "cascadeLocal:${relation.name}:$name", isSourceAlias = true)
             }
         }

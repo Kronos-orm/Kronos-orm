@@ -21,7 +21,14 @@ package com.kotlinorm.compiler.fir.dsl
 import com.kotlinorm.compiler.fir.projectionItems
 import com.kotlinorm.compiler.fir.projectionStatementOrNull
 import com.kotlinorm.compiler.utils.KTableForSetClassId
-import org.jetbrains.kotlin.fir.expressions.*
+import org.jetbrains.kotlin.fir.expressions.FirBlock
+import org.jetbrains.kotlin.fir.expressions.FirExpression
+import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+import org.jetbrains.kotlin.fir.expressions.FirStatement
+import org.jetbrains.kotlin.fir.expressions.FirTypeOperatorCall
+import org.jetbrains.kotlin.fir.expressions.FirVariableAssignment
+import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
 import org.jetbrains.kotlin.fir.expressions.builder.buildVariableAssignment
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
@@ -60,27 +67,40 @@ internal class WritePass(private val scalar: ScalarPass, private val scope: () -
         return scalar.calls.emit(call, "compiledSet", scope(), field, value)
     }
 
+    private fun sqlAssignment(
+        target: FirPropertyAccessExpression,
+        field: FirFunctionCall,
+        rhs: FirExpression
+    ): FirFunctionCall? {
+        // Eliding the setter must not turn invalid Kotlin assignments into valid SQL.
+        if (!rhs.resolvedType.isSubtypeOf(target.resolvedType, scalar.calls.session)) return null
+        val value = scalar.read(rhs)?.expression ?: return null
+        return scalar.calls.emit(rhs, "compiledSet", scope(), field, value)
+    }
+
+    private fun assignment(statement: FirVariableAssignment, sqlOnly: Boolean): FirStatement? {
+        val target = statement.lValue as? FirPropertyAccessExpression ?: return null
+        val field = targetField(target) ?: return null
+        val rhs = statement.rValue
+        // Subquery type hints must be stripped before the setter is invoked.
+        if (rhs is FirTypeOperatorCall) return null
+        if (sqlOnly) return sqlAssignment(target, field, rhs)
+        val recorded = scalar.calls.emit(rhs, "compiledAssignment", scope(), field, rhs) ?: return null
+        return buildVariableAssignment {
+            source = statement.source
+            lValue = target
+            rValue = recorded
+        }
+    }
+
     fun assignments(body: FirBlock, sqlOnly: Boolean): FirBlock? {
+        if (sqlOnly && body.statements.isEmpty()) return null
         val updates = body.statements.map { statement ->
-            if (sqlOnly && statement is FirFunctionCall) return@map increment(statement) ?: return null
-            val assignment = statement as? FirVariableAssignment ?: return null
-            val target = assignment.lValue as? FirPropertyAccessExpression ?: return null
-            val field = targetField(target) ?: return null
-            val rhs = assignment.rValue
-            // Subquery type hints must be stripped before the setter is invoked.
-            if (rhs is FirTypeOperatorCall) return null
-            if (sqlOnly) {
-                // Eliding the setter must not turn invalid Kotlin assignments into valid SQL.
-                if (!rhs.resolvedType.isSubtypeOf(target.resolvedType, scalar.calls.session)) return null
-                val value = scalar.read(rhs)?.expression ?: return null
-                return@map scalar.calls.emit(rhs, "compiledSet", scope(), field, value) ?: return null
-            }
-            val recorded = scalar.calls.emit(rhs, "compiledAssignment", scope(), field, rhs) ?: return null
-            buildVariableAssignment {
-                source = assignment.source
-                lValue = target
-                rValue = recorded
-            }
+            when {
+                sqlOnly && statement is FirFunctionCall -> increment(statement)
+                statement is FirVariableAssignment -> assignment(statement, sqlOnly)
+                else -> null
+            } ?: return null
         }
         return buildBlock {
             source = body.source

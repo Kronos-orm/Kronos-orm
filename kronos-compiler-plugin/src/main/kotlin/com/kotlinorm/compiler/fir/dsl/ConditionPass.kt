@@ -18,7 +18,13 @@
 
 package com.kotlinorm.compiler.fir.dsl
 
-import org.jetbrains.kotlin.fir.expressions.*
+import org.jetbrains.kotlin.fir.expressions.FirBooleanOperatorExpression
+import org.jetbrains.kotlin.fir.expressions.FirExpression
+import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+import org.jetbrains.kotlin.fir.expressions.FirWrappedExpression
+import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import com.kotlinorm.compiler.utils.KTableForConditionClassId
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 
@@ -37,6 +43,10 @@ internal class ConditionPass(
         if (expr is FirBooleanOperatorExpression) {
             return emit(expr, op.kind, predicate(op.left) ?: return null, predicate(op.right) ?: return null)
         }
+        return comparisonPredicate(expr, op)
+    }
+
+    private fun comparisonPredicate(expr: FirExpression, op: Comparison): FirExpression? {
         val first = scalar.read(op.left) ?: return null
         val second = scalar.read(op.right) ?: return null
         if (!first.column && !second.column) return null
@@ -48,7 +58,7 @@ internal class ConditionPass(
                 else -> return null
             }
             op.kind == "EQ" || op.kind == "NOT_EQ" -> {
-                val comparison = op.sqlKind(predicate = true)
+                val comparison = op.sqlKind(scalar.rows, predicate = true)
                 // Preserve the optional-parameter contract of where. In filter null is data.
                 if (kotlinFilter && !value.column) {
                     return calls.emit(expr, "compiledFilterEquality", scope(), calls.text(comparison),
@@ -86,8 +96,18 @@ internal class ConditionPass(
         }
         if (!dsl && !text) return null
         if (args.size != 1 && !(text && args.size == 2 && (args.last() as? FirLiteralExpression)?.value == false)) return null
+        return methodPredicate(call, method, dsl, receiver, args.first())
+    }
+
+    private fun methodPredicate(
+        call: FirFunctionCall,
+        method: String,
+        dsl: Boolean,
+        receiver: FirExpression,
+        argument: FirExpression
+    ): FirExpression? {
         val source = scalar.read(receiver) ?: return null
-        val value = scalar.read(args.first()) ?: return null
+        val value = scalar.read(argument) ?: return null
         if (method == "contains" && dsl && !source.column && value.column) {
             return emit(call, "IN", value.expression, source.expression)
         }
@@ -106,17 +126,22 @@ internal class ConditionPass(
 
     // A progression or an open-ended range may have a different upper bound or step.
     private fun closedRange(call: FirFunctionCall, negated: Boolean): FirExpression? {
+        val range = closedRangeReceiver(call) ?: return null
+        val start = scalar.read(range.explicitReceiver ?: return null) ?: return null
+        val end = scalar.read(range.argumentList.arguments.singleOrNull() ?: return null) ?: return null
+        if (start.column || end.column) return null
+        val value = scalar.read(call.argumentList.arguments.singleOrNull() ?: return null)?.takeIf { it.column } ?: return null
+        return emit(call, if (negated) "NOT_BETWEEN" else "BETWEEN", value.expression, range)
+    }
+
+    private fun closedRangeReceiver(call: FirFunctionCall): FirFunctionCall? {
         val contains = call.callable()?.callableId ?: return null
         if (contains.callableName.asString() != "contains") return null
         if (contains.classId != KTableForConditionClassId && contains.packageName.asString() != "kotlin.ranges") return null
         val range = call.explicitReceiver as? FirFunctionCall ?: return null
         val id = range.callable()?.callableId ?: return null
         if (id.callableName.asString() != "rangeTo" || id.packageName.asString() !in setOf("kotlin", "kotlin.ranges")) return null
-        val start = scalar.read(range.explicitReceiver ?: return null) ?: return null
-        val end = scalar.read(range.argumentList.arguments.singleOrNull() ?: return null) ?: return null
-        if (start.column || end.column) return null
-        val value = scalar.read(call.argumentList.arguments.singleOrNull() ?: return null)?.takeIf { it.column } ?: return null
-        return emit(call, if (negated) "NOT_BETWEEN" else "BETWEEN", value.expression, range)
+        return range
     }
 
     private fun emit(origin: FirExpression, kind: String, left: FirExpression, right: FirExpression) =

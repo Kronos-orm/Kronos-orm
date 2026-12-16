@@ -100,8 +100,9 @@ private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerK
         if (!lambda.isConditionLambda() || lambda.dslBody?.statements?.size != 1) return
         val result = lambda.dslBody?.lastExpression() as? FirFunctionCall ?: return
         val symbol = (result.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirNamedFunctionSymbol ?: return
-        if (symbol.name.asString() !in ignoredComparisons || result.argumentList.arguments.size != 1) return
-        if (symbol.callableId.classId == KTableForConditionClassId) return
+        if (symbol.callableId.classId == KTableForConditionClassId ||
+            symbol.name.asString() !in ignoredComparisons || result.argumentList.arguments.size != 1
+        ) return
         val field = result.explicitReceiver as? FirPropertyAccessExpression ?: return
         val owner = field.explicitReceiver as? FirPropertyAccessExpression ?: return
         val source = (owner.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol ?: return

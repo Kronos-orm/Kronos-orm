@@ -19,6 +19,7 @@ import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper
 import com.kotlinorm.interfaces.valueCodec
+import com.kotlinorm.utils.execute
 import com.kotlinorm.utils.handleLogResult
 import java.time.LocalDateTime
 import kotlin.reflect.KType
@@ -29,6 +30,23 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class TaskAndSqlExecutorBehaviorTest {
+    @Test
+    fun batchCountsSeparateKnownRowsFromUnknownSuccessAndRejectFailures() {
+        val task = KronosAtomicBatchTask("UPDATE user SET name = :name", Array(2) { mapOf("name" to "test") })
+        for ((counts, expected) in listOf(intArrayOf(1, -2) to (1 to 1), intArrayOf(-2, -2) to (0 to 2))) {
+            val result = task.execute(RecordingWrapper(batchResult = counts))
+            assertEquals(expected, result.affectedRows to result.unknownRowCountEntries)
+        }
+        assertFailsWith<IllegalStateException> { task.execute(RecordingWrapper(batchResult = intArrayOf(1, -3))) }
+    }
+
+    @Test
+    fun payloadBudgetLimitsChunksWithoutSplittingOneRow() {
+        val payload = ByteArray(3 * 1024 * 1024)
+        val task = KronosAtomicBatchTask("INSERT INTO t VALUES (:bytes)", Array(3) { mapOf("bytes" to payload) })
+        assertEquals(listOf(0..0, 1..1, 2..2), task.planBatch()?.chunks)
+    }
+
     private enum class RawStatus {
         ACTIVE,
         BLOCKED

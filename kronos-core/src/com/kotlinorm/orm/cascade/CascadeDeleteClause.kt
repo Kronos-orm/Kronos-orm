@@ -186,7 +186,7 @@ object CascadeDeleteClause {
                                         })
                                     }
                                 }
-                                .build().atomicTasks
+                                .build(wrapper).atomicTasks
                             SET_NULL -> {
                                 val updateClause = node.kPojo.updateWithType(nodeType)
                                 val listOfValidCascade = node.data.parent?.validCascades?.filter { cascade-> cascade.field == node.data.fieldOfParent }
@@ -204,7 +204,7 @@ object CascadeDeleteClause {
                                             }
                                         })
                                     }
-                                }.build().atomicTasks
+                                }.build(wrapper).atomicTasks
                             }
 
                             SET_DEFAULT -> {
@@ -227,7 +227,7 @@ object CascadeDeleteClause {
                                             }
                                         })
                                     }
-                                }.build().atomicTasks
+                                }.build(wrapper).atomicTasks
                             }
                         }
                     }.flatten()) // 生成删除任务

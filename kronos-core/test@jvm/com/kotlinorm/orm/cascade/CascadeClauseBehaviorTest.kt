@@ -310,6 +310,28 @@ data class CascadeCustomKeyChild(
 ) : KPojo
 
 class CascadeClauseBehaviorTest : MysqlTestBase() {
+    @Test
+    fun childStatementsUseExplicitDialectWhenDefaultDiffers() {
+        val parent = CascadeActionParent(id = 7)
+        val child = CascadeActionChild(id = 30, parentId = 7)
+        val wrapper = CascadeRecordingWrapper(mutableListOf(listOf(parent), listOf(child)), dbType = DBType.Postgres)
+        parent.delete().logic(false).cascade(true).by { it.id }.execute(wrapper)
+        assertEquals(listOf(
+            """DELETE FROM "cascade_action_child" WHERE "id" = :id AND "parent_id" = :parentId""",
+            """DELETE FROM "cascade_action_parent" WHERE "id" = :id"""
+        ), wrapper.actionSql)
+    }
+
+    @Test
+    fun assignedKeySiblingsAreBatchedInOrderWithoutLosingParentKeys() {
+        val children = List(1000) { CascadeAssignedKeyChild(id = "child-$it", name = "child") }
+        val wrapper = CascadeRecordingWrapper()
+        CascadeAssignedKeyParent(id = "parent", name = "root", children = children).insert().execute(wrapper)
+        assertEquals(3, wrapper.actionSql.size)
+        assertEquals(children.map { it.id }, wrapper.batchRows.map { it["id"] })
+        assertEquals(List(1000) { "parent" }, wrapper.batchRows.map { it["parentId"] })
+    }
+
 
     @Test
     fun `cascade insert requests generated keys and patches child foreign keys`() {
@@ -975,6 +997,11 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
             listOf<Map<String, Any?>>(mapOf("parentIdNew" to 8, "id" to 30, "parentId" to 7), mapOf("id" to 7, "idNew" to 8)),
             wrapper.actionParams
         )
+        // No matching records on the next execution. Only the original root plan is valid.
+        wrapper.actionSql.clear()
+        task.execute(wrapper)
+        assertEquals(listOf(root.sql), wrapper.actionSql)
+
     }
 
     @Test
@@ -1021,6 +1048,11 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
             listOf<Map<String, Any?>>(mapOf("id" to 30, "parentId" to 7), mapOf("id" to 7)),
             wrapper.actionParams
         )
+        // No matching records on the next execution. Only the original root plan is valid.
+        wrapper.actionSql.clear()
+        task.execute(wrapper)
+        assertEquals(listOf(root.sql), wrapper.actionSql)
+
     }
 
     @Test
@@ -1315,16 +1347,17 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
     private class CascadeRecordingWrapper(
         private val queryResults: MutableList<List<KPojo>> = mutableListOf(),
         private val objectResults: MutableList<KPojo?> = mutableListOf(),
-        private val generatedKeys: MutableList<Long> = mutableListOf()
+        private val generatedKeys: MutableList<Long> = mutableListOf(),
+        override val dbType: DBType = DBType.Mysql
     ) : KronosDataSourceWrapper {
         val querySql = mutableListOf<String>()
         val queryParams = mutableListOf<Map<String, Any?>>()
         val actionSql = mutableListOf<String>()
         val actionParams = mutableListOf<Map<String, Any?>>()
+        val batchRows = mutableListOf<Map<String, Any?>>()
         val actionGeneratedKeyFields = mutableListOf<Field?>()
         override val url: String = "jdbc:mysql://localhost:3306/kronos"
         override val userName: String = "kronos"
-        override val dbType: DBType = DBType.Mysql
 
         override fun toList(task: KAtomicQueryTask): List<Any?> {
             querySql += task.sql
@@ -1351,6 +1384,7 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
 
         override fun batchUpdate(task: KronosAtomicBatchTask): IntArray {
             actionSql += task.sql
+            task.paramMapArr?.let { batchRows.addAll(it) }
             actionParams += task.paramMapArr?.firstOrNull().orEmpty()
             return IntArray(task.paramMapArr?.size ?: 0) { 1 }
         }

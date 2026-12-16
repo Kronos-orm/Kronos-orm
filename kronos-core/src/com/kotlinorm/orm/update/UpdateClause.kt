@@ -22,6 +22,7 @@ import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.beans.dsl.KTableForSet.Companion.afterSet
 import com.kotlinorm.beans.dsl.KSelectable
+import com.kotlinorm.beans.parser.NamedParameterUtils.parseSqlStatement
 import com.kotlinorm.beans.task.JdbcParameterTypeHints
 import com.kotlinorm.beans.task.KronosActionTask
 import com.kotlinorm.beans.task.KronosAtomicActionTask
@@ -72,6 +73,7 @@ class UpdateClause<T : KPojo>(
         logicDeleteStrategy = metadata.logicDeleteStrategy,
         optimisticLockStrategy = metadata.optimisticLockStrategy
     )
+    private var explicitAssignments = setUpdateFields != null
     private val planner = UpdatePlanner(context)
     private val assignmentParameterCounter = mutableMapOf<String, Int>()
 
@@ -89,6 +91,7 @@ class UpdateClause<T : KPojo>(
     }
 
     fun set(newValue: ToSet<T, Unit>): UpdateClause<T> {
+        explicitAssignments = true
         newValue ?: throw EmptyFieldsException()
         context.pojo.afterSet {
             newValue(it)
@@ -185,9 +188,29 @@ class UpdateClause<T : KPojo>(
         return this
     }
 
+    private fun SqlExpr.rawParameters(): List<String> = when (this) {
+        is SqlExpr.UnsafeRaw -> parseSqlStatement(sql).parameterNames
+        is SqlExpr.Binary -> left.rawParameters() + right.rawParameters()
+        is SqlExpr.Unary -> expr.rawParameters()
+        else -> emptyList()
+    }
+
+    /** Bind explicit raw WHERE placeholders, or assign mapped columns for partial updates. */
     fun patch(vararg pairs: Pair<String, Any?>): UpdateClause<T> {
-        pairs.forEach { (fieldName, value) ->
-            val field = context.fields.firstOrNull { it.name == fieldName || it.columnName == fieldName } ?: return@forEach
+        explicitAssignments = true
+        if (pairs.isEmpty()) throw EmptyFieldsException()
+        val conditions = context.where?.rawParameters().orEmpty().toSet()
+        val resolved = pairs.map { (name, value) ->
+            val field = context.fields.firstOrNull { it.name == name || it.columnName == name }
+            require(field != null || name in conditions) { "Unknown update field or parameter '$name'" }
+            Triple(name, value, field)
+        }
+        resolved.forEach { (name, value, target) ->
+            if (name in conditions) {
+                context.bind(name, value, target, ParameterSource.Condition)
+                return@forEach
+            }
+            val field = requireNotNull(target)
             val parameterName = "${field.name}New"
             context.set(field, assignmentValueExpression(value, parameterName, ParameterSource.Patch))
             context.bindValueIfNeeded(parameterName, value, field, ParameterSource.Patch)
@@ -217,6 +240,7 @@ class UpdateClause<T : KPojo>(
 
     fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask {
         val dataSource = wrapper.orDefault()
+        if (explicitAssignments && context.setPairs.isEmpty()) throw EmptyFieldsException()
         val sqlStatement = planner.plan(dataSource)
         val rendered = OrmDmlRenderer.render(context, wrapper, sqlStatement)
         val (sql, paramMap, jdbcTypeHints) = rendered

@@ -192,17 +192,15 @@ object CascadeSelectClause {
     /**
      * Sets cascade values for a list of parent KPojo rows.
      *
-     * For a single row or composite FK keys, performs per-row queries.
-     * For multiple rows with a single FK key, optimizes into a batch `WHERE col IN (...)` query
-     * to avoid the N+1 problem, then distributes results back to parent rows by FK value.
+     * For multiple rows, fetches and attaches children one key chunk at a time.
+     * A single foreign key uses IN, while composite keys use grouped comparisons.
      *
      * If the cascade field is not found in the parent POJO's columns (e.g., when using DTO projections),
      * a warning is logged and the cascade is skipped.
      *
      * 为父行列表设置级联查询值。
      *
-     * 单行或复合外键时逐行查询；多行且单外键时，使用 `WHERE col IN (...)` 批量查询以避免 N+1 问题，
-     * 然后按外键值将子结果分配回父行。
+     * 多行时按外键分块查询并挂接子行。单外键使用 IN，复合外键使用分组条件。
      *
      * 若父 POJO 中未找到级联字段（如使用 DTO 投影时），记录警告并跳过级联。
      *
@@ -276,7 +274,7 @@ object CascadeSelectClause {
             }
         }
 
-        // 单行或复合键：逐行查询
+        // 单行直接查询，多行复合键按参数上限分块
         if (parentRows.size == 1 || localProps.size > 1) {
             if (parentRows.size > 1 && localProps.size > 1) {
                 val refPojo = validRef.refPojo.patchTo(validRef.refPojo.__kType)
@@ -291,21 +289,19 @@ object CascadeSelectClause {
                 if (parentsByKey.isEmpty()) return
 
                 val chunkSize = maxOf(1, MAX_CASCADE_SELECT_PARAMETERS / remoteFields.size)
-                val allChildren = mutableListOf<KPojo>()
-                parentsByKey.keys.chunked(chunkSize).forEach { keyChunk ->
+                parentsByKey.keys.asSequence().chunked(chunkSize).forEach { keyChunk ->
                     val condition = compositeFkCondition(remoteFields, keyChunk)
-                    allChildren += cascadeSelect(refPojo).apply {
+                    val childrenByKey = cascadeSelect(refPojo).apply {
                         context.andWhere(condition.expr, condition.parameters)
-                    }.toList(wrapper)
-                }
-
-                val childrenByKey = allChildren.groupBy { child ->
-                    CascadeKey(remoteProps.map { remoteProp -> child.toDataMap()[remoteProp] })
-                }
-                for ((key, rows) in parentsByKey) {
-                    val matched = childrenByKey[key].orEmpty()
-                    for (row in rows) {
-                        row[prop] = if (isCollection) matched else matched.firstOrNull()
+                    }.toList(wrapper).groupBy { child ->
+                        val values = child.toDataMap()
+                        CascadeKey(remoteProps.map { values[it] })
+                    }
+                    for (key in keyChunk) {
+                        val matched = childrenByKey[key].orEmpty()
+                        for (row in parentsByKey.getValue(key)) {
+                            row[prop] = if (isCollection) matched else matched.firstOrNull()
+                        }
                     }
                 }
                 return
@@ -338,19 +334,16 @@ object CascadeSelectClause {
 
         val refPojo = validRef.refPojo.patchTo(validRef.refPojo.__kType)
         val remoteField = refPojo.resolveRuntimeMetadata().allFields.first { it.name == remoteProp }
-        val allChildren = mutableListOf<KPojo>()
-        parentsByFk.keys.chunked(MAX_CASCADE_SELECT_PARAMETERS).forEach { keyChunk ->
+        parentsByFk.keys.asSequence().chunked(MAX_CASCADE_SELECT_PARAMETERS).forEach { keyChunk ->
             val condition = singleFkCondition(remoteField, keyChunk)
-            allChildren += cascadeSelect(refPojo).apply {
+            val childrenByFk = cascadeSelect(refPojo).apply {
                 context.andWhere(condition.expr, condition.parameters)
-            }.toList(wrapper)
-        }
-
-        val childrenByFk = allChildren.groupBy { it.toDataMap()[remoteProp] }
-        for ((fkValue, rows) in parentsByFk) {
-            val matched = childrenByFk[fkValue] ?: emptyList()
-            for (row in rows) {
-                row[prop] = if (isCollection) matched else matched.firstOrNull()
+            }.toList(wrapper).groupBy { it.toDataMap()[remoteProp] }
+            for (fkValue in keyChunk) {
+                val matched = childrenByFk[fkValue].orEmpty()
+                for (row in parentsByFk.getValue(fkValue)) {
+                    row[prop] = if (isCollection) matched else matched.firstOrNull()
+                }
             }
         }
     }

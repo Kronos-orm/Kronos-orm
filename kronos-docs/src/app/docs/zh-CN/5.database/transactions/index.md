@@ -73,6 +73,8 @@ Kronos.transact {
 
 通过 `TransactionIsolation` 和 `timeout` 配置事务。`timeout` 的单位是秒。
 
+JDBC 在准备语句和提交前检查事务期限。到期后抛出异常并尝试回滚。事务的 `timeout = 0` 表示立即到期，`null` 表示不设期限。语句的 `queryTimeoutSeconds = 0` 不会取消事务期限。回滚失败时，框架跳过连接状态恢复，并调用 `discardConnection`（默认使用 JDBC `abort`）。使用连接池时可将其配置为连接池的废弃连接操作。
+
 ```kotlin group="Options" name="kotlin" icon="kotlin"
 import com.kotlinorm.enums.TransactionIsolation
 

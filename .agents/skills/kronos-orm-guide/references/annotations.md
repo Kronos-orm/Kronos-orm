@@ -221,6 +221,8 @@ var updateTime: String? = null
 
 ## @Cascade
 
+级联更新和删除沿用执行时指定的数据源。插入需要回填自增主键时，框架会先取得主键再处理依赖该值的子记录。同一父节点下无需回填主键的相邻叶子记录可按兼容的 SQL 合批。
+
 定义级联关系。`properties` 是当前实体的外键字段，`targetProperties` 是目标实体的关联字段。
 
 ```kotlin

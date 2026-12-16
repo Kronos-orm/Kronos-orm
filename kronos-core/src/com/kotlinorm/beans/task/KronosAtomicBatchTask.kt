@@ -17,6 +17,7 @@
 package com.kotlinorm.beans.task
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.parser.NamedParameterUtils.buildValueArray
 import com.kotlinorm.beans.parser.NamedParameterUtils.parseSqlStatement
 import com.kotlinorm.beans.parser.ParsedSql
 import com.kotlinorm.enums.KOperationType
@@ -64,6 +65,62 @@ data class KronosAtomicBatchTask(
     override fun parsed(): ParsedSql {
         throw UnsupportedOperationException("Please use `parsedArr()` instead of `parsed()`")
     }
+
+    private companion object {
+        const val MAX_ROWS = 512
+        const val MAX_BINDINGS = 8192
+        const val MAX_ESTIMATED_BYTES = 4L * 1024 * 1024
+    }
+
+    /** Validate every expanded statement before any driver call, retaining only chunk boundaries. */
+    fun planBatch(): BatchPlan? {
+        val entries = paramMapArr?.takeIf { it.isNotEmpty() } ?: return null
+        val first = parseSqlStatement(sql, entries.first(), listParameterOccurrences)
+        val names = first.jdbcParameterNames
+        fun valuesAt(index: Int): Array<Any?> {
+            if (index == 0) return first.jdbcParamList
+            // Scalar batches always share the template. Expanded lists can move placeholders.
+            if (listParameterOccurrences.isEmpty()) return buildValueArray(first, entries[index])
+            val parsed = parseSqlStatement(sql, entries[index], listParameterOccurrences)
+            require(parsed.jdbcSql == first.jdbcSql && parsed.jdbcParameterNames == names) {
+                "Batch entry $index must have the same expanded SQL and binding shape as entry 0"
+            }
+            return parsed.jdbcParamList
+        }
+
+        val chunks = mutableListOf<IntRange>()
+        var start = 0
+        var bytes = 0L
+        for (index in entries.indices) {
+            val values = valuesAt(index)
+            val size = values.sumOf { value ->
+                when (value) {
+                    is ByteArray -> value.size.toLong()
+                    is String -> value.length * 4L
+                    else -> 16L
+                }
+            }
+            val rows = index - start
+            val full = rows >= MAX_ROWS || (rows + 1L) * names.size > MAX_BINDINGS || bytes + size > MAX_ESTIMATED_BYTES
+            if (rows > 0 && full) {
+                chunks += start until index
+                start = index
+                bytes = 0
+            }
+            bytes += size
+        }
+        chunks += start..entries.lastIndex
+        return BatchPlan(first.jdbcSql, names, chunks, entries.size, ::valuesAt)
+    }
+
+    /** Values are materialized on demand so adapters never need a second complete batch in memory. */
+    class BatchPlan internal constructor(
+        val jdbcSql: String,
+        val names: List<String>,
+        val chunks: List<IntRange>,
+        val size: Int,
+        val values: (Int) -> Array<Any?>
+    )
 
     /**
      * Returns the legacy batch representation of shared JDBC SQL and ordered value arrays.

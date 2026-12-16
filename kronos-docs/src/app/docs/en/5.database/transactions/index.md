@@ -73,6 +73,8 @@ Kronos.transact {
 
 Pass `TransactionIsolation` and `timeout` to configure the transaction. The timeout value is in seconds.
 
+The JDBC wrapper checks the deadline before preparing a statement and before committing. Expiration raises an exception and triggers a rollback attempt. A transaction timeout of zero expires immediately. Use `null` for no deadline. Setting `queryTimeoutSeconds = 0` leaves the transaction deadline in effect. If rollback fails, the wrapper skips state restoration and calls `discardConnection`, which defaults to JDBC `abort`. You can configure this hook to evict the connection through your pool.
+
 ```kotlin group="Options" name="kotlin" icon="kotlin"
 import com.kotlinorm.enums.TransactionIsolation
 

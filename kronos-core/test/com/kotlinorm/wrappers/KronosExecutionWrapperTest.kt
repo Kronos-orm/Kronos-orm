@@ -291,6 +291,17 @@ class KronosExecutionWrapperTest {
     }
 
     @Test
+    fun largeBatchesRespectTransactionOrderAndChunkBoundaries() {
+        val source = RecordingSource()
+        val task = KronosAtomicBatchTask("INSERT INTO record VALUES (:id)", Array(1025) { mapOf("id" to it) })
+        val result = KronosExecutionWrapper(source).batchUpdate(task)
+        assertContentEquals(IntArray(1025) { 1 }, result)
+        assertEquals(listOf(512, 512, 1), source.batchSizes)
+        assertEquals(1, source.transactions.size)
+        assertEquals(listOf(mapOf("__kronos_p0" to 1024)), source.batch?.entries)
+    }
+
+    @Test
     fun batchCardinalityAndGeneratedKeysAreCheckedAndReplacePreviousState() {
         val task = KronosAtomicBatchTask("INSERT INTO record VALUES (:id)",
             arrayOf(mapOf("id" to 1), mapOf("id" to 2)), generatedKeyField = Field("id"),
@@ -450,6 +461,7 @@ class KronosExecutionWrapperTest {
         var query: KronosQueryExecutionPlan? = null
         var action: KronosActionExecutionPlan? = null
         var batch: KronosBatchExecutionPlan? = null
+        val batchSizes = mutableListOf<Int>()
         val transactions = mutableListOf<KronosTransactionOptions>()
         val savepoints = mutableListOf<String>()
         override fun <T> toList(plan: KronosQueryExecutionPlan, mapper: KronosPhysicalRowMapper<T>): List<T> {
@@ -477,6 +489,7 @@ class KronosExecutionWrapperTest {
         }
         override fun executeBatch(plan: KronosBatchExecutionPlan): List<KronosExecutionResult> {
             batch = plan
+            batchSizes += plan.entries.size
             return batchResults ?: plan.entries.map { KronosExecutionResult(1) }
         }
         override fun <T> transact(options: KronosTransactionOptions, block: KronosTransactionScope.() -> T): T {

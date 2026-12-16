@@ -263,8 +263,11 @@ internal object KronosResultMappers {
         task: KAtomicQueryTask,
         context: KronosStatementContext,
         mapper: (KronosRow) -> T
-    ): List<T> = mapRows(resultSet, context) { rowState, rowNumber ->
-        mapKronosRow(resultSet, rowNumber, task.resultColumns, context, rowState, mapper)
+    ): List<T> {
+        val labels = ColumnLabels(resultSet)
+        return mapRows(resultSet, context) { rowState, rowNumber ->
+            mapKronosRow(resultSet, rowNumber, task.resultColumns, context, rowState, labels, mapper)
+        }
     }
 
     /** Maps at most the first active JDBC row and preserves whether that row existed. */
@@ -275,7 +278,7 @@ internal object KronosResultMappers {
         mapper: (KronosRow) -> T
     ): KronosRowFirstResult<T> {
         val rows = mapRows(resultSet, context, maxRows = 1) { rowState, rowNumber ->
-            mapKronosRow(resultSet, rowNumber, task.resultColumns, context, rowState, mapper)
+            mapKronosRow(resultSet, rowNumber, task.resultColumns, context, rowState, ColumnLabels(resultSet), mapper)
         }
         return if (rows.isEmpty()) KronosRowFirstResult.Empty else KronosRowFirstResult.Present(rows.single())
     }
@@ -286,9 +289,10 @@ internal object KronosResultMappers {
         resultColumns: Map<String, ResultColumnMetadata>,
         context: KronosStatementContext,
         rowState: RowReadState,
+        labels: ColumnLabels,
         mapper: (KronosRow) -> T
     ): T {
-        val row = JdbcKronosRow(resultSet, rowNumber, resultColumns, context, rowState)
+        val row = JdbcKronosRow(resultSet, rowNumber, resultColumns, context, rowState, labels)
         return try {
             mapper(row)
         } finally {
@@ -335,20 +339,25 @@ internal object KronosResultMappers {
         context: KronosStatementContext,
         resultColumns: Map<String, ResultColumnMetadata> = emptyMap(),
         maxRows: Int = Int.MAX_VALUE
-    ): List<Map<String, Any?>> =
-        mapRows(resultSet, context, maxRows) { row, _ ->
-            val metaData = resultSet.metaData
+    ): List<Map<String, Any?>> {
+        val plan by lazy(LazyThreadSafetyMode.NONE) {
+            val metadata = resultSet.metaData
+            val seen = mutableSetOf<String>()
+            (1..metadata.columnCount).map { position ->
+                val label = metadata.getColumnLabel(position)
+                require(seen.add(label)) { "Ambiguous row column label '$label'; use a physical row mapper" }
+                label to shape.column(label, resultColumns.columnMetadata(label))
+            }
+        }
+        return mapRows(resultSet, context, maxRows) { row, _ ->
             val values = linkedMapOf<String, Any?>()
-            for (position in 1..metaData.columnCount) {
-                val label = metaData.getColumnLabel(position)
-                val rawValue = row.readValue(resultSet, position, context)
-                val declaredColumn = resultColumns.columnMetadata(label)
-                require(label !in values) { "Ambiguous row column label '$label'; use a physical row mapper" }
-                val column = shape.column(label, declaredColumn)
-                values[label] = shape.value(if (column == null) rawValue else rawValue.convert(column, context), label)
+            plan.forEachIndexed { index, (label, column) ->
+                val raw = row.readValue(resultSet, index + 1, context)
+                values[label] = shape.value(if (column == null) raw else raw.convert(column, context), label)
             }
             values
         }
+    }
 
     /**
      * Maps the first column of each row to one scalar target.
@@ -401,47 +410,36 @@ internal object KronosResultMappers {
         val columns = fieldsMapCache[targetType]
             ?: throw UnsupportedTypeException("Cannot find fields in $targetType")
         val mappedInstances = Collections.newSetFromMap(IdentityHashMap<KPojo, Boolean>())
+        val plan by lazy(LazyThreadSafetyMode.NONE) {
+            val metadata = resultSet.metaData
+            (1..metadata.columnCount).mapNotNull { position ->
+                val label = metadata.getColumnLabel(position)
+                val field = columns.columnField(label) ?: return@mapNotNull null
+                val type = field.kType ?: if (field.serializable) {
+                    error("Serializable field '${field.name}' requires KType metadata for deserialization")
+                } else typeOf<Any?>()
+                val column = resultColumns.columnMetadata(label)
+                    ?.withTargetType(type, field.typeInfo)?.copy(columnLabel = label)
+                    ?: ResultColumnMetadata(type, field, columnLabel = label)
+                PropertyColumn(position, field.name, column)
+            }
+        }
         return mapRows(resultSet, context, maxRows) { row, _ ->
-            createKPojo(resultSet, targetType, columns, resultColumns, context, row, mappedInstances)
+            val result = Kronos.createKPojo(targetType)
+            if (!mappedInstances.add(result)) {
+                throw InvalidKPojoFactoryResult(
+                    targetType, result.__kType,
+                    "factory reused the same instance within one JDBC result mapping operation"
+                )
+            }
+            for (item in plan) {
+                result[item.property] = row.readValue(resultSet, item.position, context).convert(item.column, context)
+            }
+            result
         }
     }
 
-    private fun createKPojo(
-        resultSet: ResultSet,
-        targetType: KType,
-        columns: Map<String, Field>,
-        resultColumns: Map<String, ResultColumnMetadata>,
-        context: KronosStatementContext,
-        row: RowReadState,
-        mappedInstances: MutableSet<KPojo>
-    ): KPojo {
-        val metaData = resultSet.metaData
-        val result = Kronos.createKPojo(targetType)
-        if (!mappedInstances.add(result)) {
-            throw InvalidKPojoFactoryResult(
-                targetType,
-                result.__kType,
-                "factory reused the same instance within one JDBC result mapping operation"
-            )
-        }
-        return result.apply {
-            for (position in 1..metaData.columnCount) {
-                val label = metaData.getColumnLabel(position)
-                val field = columns.columnField(label) ?: continue
-                val fieldType = field.kType
-                    ?: if (field.serializable) {
-                        error("Serializable field '${field.name}' requires KType metadata for deserialization")
-                    } else {
-                        typeOf<Any?>()
-                    }
-                val column = resultColumns.columnMetadata(label)
-                    ?.withTargetType(fieldType, field.typeInfo)?.copy(columnLabel = label)
-                    ?: ResultColumnMetadata(fieldType, field, columnLabel = label)
-                val value = row.readValue(resultSet, position, context).convert(column, context)
-                this[field.name] = value
-            }
-        }
-    }
+    private class PropertyColumn(val position: Int, val property: String, val column: ResultColumnMetadata)
 
     /**
      * Advances every row, applies the mapping callback, and records the returned row count.
@@ -492,13 +490,41 @@ internal object KronosResultMappers {
             .toSet()
     }
 
+    /** Index on first named access. Zero denotes a duplicate at that matching priority. */
+    private class ColumnLabels(private val resultSet: ResultSet) {
+        private val exact = mutableMapOf<String, Int>()
+        private val folded = mutableMapOf<String, Int>()
+
+        private fun String.foldCase() = buildString(length) {
+            for (ch in this@foldCase) append(ch.uppercaseChar().lowercaseChar())
+        }
+
+        fun positionOf(label: String): Int {
+            require(label.isNotBlank()) { "JDBC result column label must not be blank" }
+            if (exact.isEmpty()) {
+                val metadata = resultSet.metaData
+                for (position in 1..metadata.columnCount) {
+                    val name = metadata.getColumnLabel(position)
+                    exact[name] = if (name in exact) 0 else position
+                    val key = name.foldCase()
+                    folded[key] = if (key in folded) 0 else position
+                }
+            }
+            val position = exact[label] ?: folded[label.foldCase()]
+                ?: throw IllegalArgumentException("No JDBC result column with label '$label'")
+            require(position != 0) { "Ambiguous JDBC result column label '$label'; use an SQL alias" }
+            return position
+        }
+    }
+
     /** Lightweight logical view over the current JDBC row. */
     private class JdbcKronosRow(
         private val resultSet: ResultSet,
         private val mappedRowNumber: Int,
         private val resultColumns: Map<String, ResultColumnMetadata>,
         private val context: KronosStatementContext,
-        private val rowState: RowReadState
+        private val rowState: RowReadState,
+        private val labels: ColumnLabels
     ) : KronosRow() {
         private val metaData = resultSet.metaData
         private val rawValues = mutableMapOf<Int, Any?>()
@@ -539,7 +565,7 @@ internal object KronosResultMappers {
 
         override fun get(label: String, targetType: KType): Any? {
             requireActive()
-            return get(positionOf(label), targetType)
+            return get(labels.positionOf(label), targetType)
         }
 
         private fun requireActive() {
@@ -549,23 +575,6 @@ internal object KronosResultMappers {
         private fun rawValue(position: Int): Any? {
             if (rawValues.containsKey(position)) return rawValues[position]
             return rowState.readValue(resultSet, position, context).also { rawValues[position] = it }
-        }
-
-        private fun positionOf(label: String): Int {
-            require(label.isNotBlank()) { "JDBC result column label must not be blank" }
-            val exact = (1..metaData.columnCount).filter { metaData.getColumnLabel(it) == label }
-            if (exact.size == 1) return exact.single()
-            if (exact.size > 1) {
-                throw IllegalArgumentException("Ambiguous JDBC result column label '$label'; use an SQL alias")
-            }
-
-            val insensitive = (1..metaData.columnCount)
-                .filter { metaData.getColumnLabel(it).equals(label, ignoreCase = true) }
-            return when (insensitive.size) {
-                1 -> insensitive.single()
-                0 -> throw IllegalArgumentException("No JDBC result column with label '$label'")
-                else -> throw IllegalArgumentException("Ambiguous JDBC result column label '$label'; use an SQL alias")
-            }
         }
 
         private data class DecodedColumnKey(val position: Int, val targetType: KType)

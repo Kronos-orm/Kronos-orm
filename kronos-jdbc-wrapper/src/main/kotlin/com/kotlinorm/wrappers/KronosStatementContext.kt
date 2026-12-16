@@ -72,8 +72,7 @@ class KronosStatementContext(
     /**
      * Computes a positive JDBC query timeout from the transaction deadline.
      *
-     * The value rounds partial seconds up. An expired deadline returns one second because JDBC
-     * uses zero to mean no timeout, which would accidentally disable enforcement.
+     * Partial seconds round up. Expired transactions fail before JDBC can start another operation.
      *
      * @param nowMillis clock value used to evaluate the deadline
      * @return remaining whole seconds rounded up, or `null` when no deadline exists
@@ -81,7 +80,11 @@ class KronosStatementContext(
     fun remainingTransactionTimeoutSeconds(nowMillis: Long = System.currentTimeMillis()): Int? {
         val deadline = transactionDeadlineMillis ?: return null
         val remainingMillis = deadline - nowMillis
-        if (remainingMillis <= 0) return 1
+        checkDeadline(deadline, nowMillis)
         return ((remainingMillis + 999L) / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
+}
+
+internal fun checkDeadline(deadline: Long?, now: Long = System.currentTimeMillis()) {
+    if (deadline != null && now >= deadline) throw java.sql.SQLTimeoutException("Transaction deadline exceeded")
 }

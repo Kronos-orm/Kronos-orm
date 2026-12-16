@@ -64,12 +64,15 @@ fun compiledProject(scope: KTableForSelect<*>, value: Any?, alias: String): Any?
     return null
 }
 
+fun compiledSourceValue(scope: KTableForCondition<*>, name: String): Any? =
+    scope.sourceValueByFieldName(name)
+
 fun compiledPredicate(scope: KTableForCondition<*>, kind: String, lhs: Any?, rhs: Any?): SqlExpr? {
     val field = lhs as? Field
     val left = (lhs as? KronosFunctionExpr)?.expr
     return when (kind) {
-        "LIKE" -> scope.likeConditionExpr(field, left, false, rhs)
-        "REGEXP" -> scope.regexpConditionExpr(field, left, false, rhs)
+        "LIKE", "NOT_LIKE" -> scope.likeConditionExpr(field, left, kind == "NOT_LIKE", rhs)
+        "REGEXP", "NOT_REGEXP" -> scope.regexpConditionExpr(field, left, kind == "NOT_REGEXP", rhs)
         "CONTAINS" -> scope.containsConditionExpr(field, left, false, rhs)
         "STARTS" -> scope.startsWithConditionExpr(field, left, false, rhs)
         "ENDS" -> scope.endsWithConditionExpr(field, left, false, rhs)

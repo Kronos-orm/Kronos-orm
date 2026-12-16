@@ -380,6 +380,9 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         val property = targets.single() as? org.jetbrains.kotlin.psi.KtProperty
             ?: error("Expected a readable Kotlin property, got ${targets.single().javaClass.name}")
         assertEquals(expectedName, property.name)
+        if (file.name == "PropertyNavigation.kt" && expectedName == "uid") {
+            assertTrue("Source field missing from projection documentation", property.docComment?.text?.contains("Person.id") == true)
+        }
         assertEquals(expectedType, property.typeReference?.text?.removePrefix("kotlin."))
         ApplicationManager.getApplication().executeOnPooledThread(Callable {
             ApplicationManager.getApplication().runReadAction(Computable {

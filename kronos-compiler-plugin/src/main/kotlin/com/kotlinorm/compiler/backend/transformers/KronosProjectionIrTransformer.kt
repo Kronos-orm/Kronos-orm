@@ -17,7 +17,6 @@
 package com.kotlinorm.compiler.backend.transformers
 
 import com.kotlinorm.compiler.core.ErrorReporter
-import com.kotlinorm.compiler.core.firstTypeArgument
 import com.kotlinorm.compiler.core.isTypeOrSubtypeOf
 import com.kotlinorm.compiler.core.joinSourceClassSymbol
 import com.kotlinorm.compiler.core.kPojoClassSymbol
@@ -26,7 +25,6 @@ import com.kotlinorm.compiler.fir.KronosProjectionField
 import com.kotlinorm.compiler.fir.KronosProjectionGeneratedDeclarationKey
 import com.kotlinorm.compiler.fir.KronosProjectionModel
 import com.kotlinorm.compiler.fir.KronosProjectionRegistry
-import com.kotlinorm.compiler.utils.CascadeAnnotationFqName
 import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
 import com.kotlinorm.compiler.utils.JoinSelectGeneratedProjectionCallableId
 import com.kotlinorm.compiler.utils.JoinSourceFqName
@@ -61,10 +59,8 @@ import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.expressions.IrCall
-import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
-import org.jetbrains.kotlin.ir.expressions.IrVararg
 import org.jetbrains.kotlin.ir.expressions.impl.IrInstanceInitializerCallImpl
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.types.IrSimpleType
@@ -283,7 +279,7 @@ class KronosProjectionIrTransformer(
         projectionMetadataClasses[fqName] = metadataClass
 
         val sourceProperties = sourceClass.properties.associateBy { it.name }
-        val projectionFields = model.fieldsFor(classId).withCascadeLocalKeyFields(sourceClass, sourceProperties)
+        val projectionFields = model.storageFields(classId)
         projectionFields.forEach { field ->
             val fieldSourceClass = field.sourceClassId
                 ?.let(::referenceProjectionSourceClass)
@@ -293,14 +289,9 @@ class KronosProjectionIrTransformer(
             val sourceProperty = fieldSourceProperties[field.sourceName] ?: sourceProperties[field.sourceName]
             val sourceType = sourceProperty?.getter?.returnType
                 ?: sourceProperty?.backingField?.type
-            // Cascade-local fields are synthesized from the relationship field in FIR,
-            // but their runtime property must retain the actual local key type.
-            val propertyType = if (field.signature.startsWith("cascadeLocal:")) {
-                sourceType ?: field.type.toIrTypeOrNull()
-            } else {
-                field.type.toIrTypeOrNull()
-                    ?: if (field.isSourceAlias) sourceType else null
-            } ?: pluginContext.irBuiltIns.anyNType
+            val propertyType = field.type.toIrTypeOrNull()
+                ?: sourceType?.takeIf { field.isSourceAlias }
+                ?: pluginContext.irBuiltIns.anyNType
             irClass.addProjectionProperty(field.name, propertyType, sourceProperty.takeIf { field.isSourceAlias })
         }
         irClass.addNoArgConstructor()
@@ -334,88 +325,6 @@ class KronosProjectionIrTransformer(
     private fun IrClass.metadataSourceClassOrNull(): IrClass? {
         if (!isGeneratedProjectionClass()) return this
         return projectionMetadataClasses[kotlinFqName]
-    }
-
-    /**
-     * Selects the generated fields that belong to the materialized result or context class.
-     */
-    private fun KronosProjectionModel.fieldsFor(classId: ClassId): List<KronosProjectionField> =
-        when (classId) {
-            this.classId -> fields
-            contextClassId -> contextFields
-            else -> error("Projection model ${this.classId} does not contain fields for $classId")
-        }
-
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun List<KronosProjectionField>.withCascadeLocalKeyFields(
-        sourceClass: IrClass,
-        sourceProperties: Map<Name, IrProperty>
-    ): List<KronosProjectionField> {
-        val result = linkedMapOf<Name, KronosProjectionField>()
-        fun add(field: KronosProjectionField) {
-            result.putIfAbsent(field.name, field)
-        }
-
-        forEach { field ->
-            add(field)
-            val fieldSourceClass = field.sourceClassId
-                ?.let(::referenceProjectionSourceClass)
-                ?.owner
-                ?: sourceClass
-            val fieldSourceProperties = fieldSourceClass.properties.associateBy { it.name }
-            val sourceProperty = fieldSourceProperties[field.sourceName] ?: sourceProperties[field.sourceName] ?: return@forEach
-            val localKeys = sourceProperty.directCascadeLocalProperties() +
-                sourceProperty.reverseCascadeLocalProperties(fieldSourceClass)
-
-            localKeys.forEach { localName ->
-                if (result.containsKey(localName)) return@forEach
-                val localProperty = fieldSourceProperties[localName] ?: sourceProperties[localName] ?: return@forEach
-                add(
-                    field.copy(
-                        name = localName,
-                        source = field.source,
-                        sourceName = localName,
-                        sourceClassId = field.sourceClassId,
-                        signature = "cascadeLocal:${sourceProperty.name.asString()}:${localName.asString()}"
-                    )
-                )
-            }
-        }
-
-        return result.values.toList()
-    }
-
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun IrProperty.directCascadeLocalProperties(): List<Name> =
-        cascadeStringArguments(index = 0)
-
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun IrProperty.reverseCascadeLocalProperties(sourceClass: IrClass): List<Name> {
-        val targetClass = cascadeTargetClass() ?: return emptyList()
-        return targetClass.properties
-            .filter { property ->
-                property.cascadeStringArguments(index = 0).isNotEmpty() &&
-                    property.cascadeTargetClass() == sourceClass
-            }
-            .flatMap { property -> property.cascadeStringArguments(index = 1) }
-            .toList()
-    }
-
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun IrProperty.cascadeStringArguments(index: Int): List<Name> {
-        val cascade = annotations.firstOrNull {
-            it.isAnnotation(CascadeAnnotationFqName)
-        } ?: return emptyList()
-        val vararg = cascade.arguments[index] as IrVararg
-        return vararg.elements.filterIsInstance<IrConst>().map { element ->
-            Name.identifier(element.value.toString())
-        }
-    }
-
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun IrProperty.cascadeTargetClass(): IrClass? {
-        val type = getter?.returnType ?: backingField!!.type
-        return type.firstTypeArgument()?.classOrNull?.owner ?: type.classOrNull?.owner
     }
 
     @OptIn(UnsafeDuringIrConstructionAPI::class)

@@ -678,6 +678,7 @@ class KronosProjectionCallRefinementExtension(
             shadowedSourceNames = shadowedSourceNames,
             anchor = anchor,
             sourceDeclaration = sourceDeclaration ?: anchor,
+            cascadeKeys = ProjectionCascadePass(session).resolve(sourceType, fields),
         )
         return model
     }

@@ -391,6 +391,11 @@ private fun KronosProjectionModel.generatedMemberSources(ownerClassId: ClassId):
         appendLine("package ${ownerClassId.packageFqName.asString()}")
         appendLine("class ${nameFor(ownerClassId).asString()} {")
         fields.forEach { field ->
+            val owner = field.sourceClassId?.asFqNameString()
+            if (owner != null) {
+                val origin = "$owner.${field.sourceName.asString()}".replace("*/", "* /").replace("/*", "/ *")
+                appendLine("    /** Source: `$origin` */")
+            }
             appendLine("    var `${field.name.asString()}`: ${field.type.declarationTypeText()}")
             appendLine("        get() = error(\"Compiler-generated projection\")")
             appendLine("        set(value) {}")

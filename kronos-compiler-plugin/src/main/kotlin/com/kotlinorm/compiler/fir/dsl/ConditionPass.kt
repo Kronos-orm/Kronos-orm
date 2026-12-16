@@ -29,6 +29,7 @@ internal class ConditionPass(private val scalar: ScalarPass, private val scope: 
     fun predicate(expr: FirExpression): FirExpression? {
         if (expr is FirWrappedExpression) return predicate(expr.expression)
         if (expr is FirFunctionCall) return method(expr)
+        if (expr is FirPropertyAccessExpression) return shorthand(expr)
         val op = expr.comparison() ?: return null
         if (expr is FirBooleanOperatorExpression) {
             return emit(expr, op.kind, predicate(op.left) ?: return null, predicate(op.right) ?: return null)
@@ -47,6 +48,17 @@ internal class ConditionPass(private val scalar: ScalarPass, private val scope: 
             else -> reversed[op.kind] ?: return null
         }
         return emit(expr, kind, column.expression, value.expression)
+    }
+
+    private fun shorthand(access: FirPropertyAccessExpression): FirExpression? {
+        val id = access.callable()?.callableId ?: return null
+        if (id.classId != KTableForConditionClassId) return null
+        val kind = shorthandKinds[id.callableName.asString()] ?: return null
+        val receiver = access.explicitReceiver as? FirPropertyAccessExpression ?: return null
+        val column = scalar.read(receiver)?.takeIf { it.column } ?: return null
+        val name = receiver.callable()?.name?.asString() ?: return null
+        val source = calls.emit(access, "compiledSourceValue", scope(), calls.text(name)) ?: return null
+        return emit(access, kind, column.expression, source)
     }
 
     private fun method(call: FirFunctionCall): FirExpression? {
@@ -79,6 +91,11 @@ internal class ConditionPass(private val scalar: ScalarPass, private val scope: 
         calls.emit(origin, "compiledPredicate", scope(), calls.text(kind), left, right)
 
     private companion object {
+        val shorthandKinds = mapOf(
+            "eq" to "EQ", "neq" to "NOT_EQ", "gt" to "GT", "lt" to "LT", "ge" to "GT_EQ", "le" to "LT_EQ",
+            "like" to "LIKE", "notLike" to "NOT_LIKE", "contains" to "CONTAINS", "regexp" to "REGEXP",
+            "notRegexp" to "NOT_REGEXP", "startsWith" to "STARTS", "endsWith" to "ENDS"
+        )
         val reversed = mapOf("EQ" to "EQ", "NOT_EQ" to "NOT_EQ", "LT" to "GT", "GT" to "LT",
             "LT_EQ" to "GT_EQ", "GT_EQ" to "LT_EQ")
     }

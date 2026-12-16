@@ -129,6 +129,23 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
 
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(expression: FirFunctionCall) {
+        // The standard checker traversal only sees emitted calls after a callback rewrite.
+        // Run source-shape checks on removed calls, without entering independent query lambdas.
+        for (arg in expression.argumentList.arguments) {
+            val lambda = (arg as? FirAnonymousFunctionExpression)?.anonymousFunction ?: continue
+            val original = lambda.dslBody ?: continue
+            if (original === lambda.body) continue
+            original.accept(object : FirDefaultVisitorVoid() {
+                override fun visitElement(element: FirElement) = element.acceptChildren(this)
+                override fun visitAnonymousFunctionExpression(anonymousFunctionExpression: FirAnonymousFunctionExpression) = Unit
+                override fun visitFunctionCall(functionCall: FirFunctionCall) {
+                    val name = functionCall.calleeReference.name
+                    if (name in PredicateSubqueryFunctionNames) checkPredicateSubqueryShape(functionCall)
+                    if (name in ScalarSubqueryCandidateFunctionNames) checkScalarSubqueryLimitUsage(functionCall)
+                    functionCall.acceptChildren(this)
+                }
+            })
+        }
         val name = expression.calleeReference.name
         when {
             name == InsertFunctionName -> checkInsertSelectValueCount(expression)

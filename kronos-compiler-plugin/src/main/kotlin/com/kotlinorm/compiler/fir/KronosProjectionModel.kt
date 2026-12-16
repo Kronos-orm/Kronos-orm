@@ -38,7 +38,27 @@ data class KronosProjectionModel(
     val shadowedSourceNames: Set<Name>,
     val anchor: KtSourceElement,
     val sourceDeclaration: KtSourceElement,
-)
+    // Hydration-only properties must not change SQL projection arity or user-visible aliases.
+    val cascadeKeys: Map<Name, List<KronosProjectionField>> = emptyMap(),
+) {
+    fun storageFields(classId: ClassId): List<KronosProjectionField> {
+        val selected = when (classId) {
+            this.classId -> fields
+            contextClassId -> contextFields
+            else -> error("Unknown projection class $classId")
+        }
+        if (cascadeKeys.isEmpty()) return selected
+        val visible = selected.mapTo(mutableSetOf()) { it.name }
+        return buildList {
+            for (field in selected) {
+                add(field)
+                for (key in cascadeKeys[field.name].orEmpty()) {
+                    if (visible.add(key.name)) add(key)
+                }
+            }
+        }
+    }
+}
 
 /**
  * Describes one generated projection field and its resolved Kotlin type.

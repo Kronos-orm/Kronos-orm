@@ -403,7 +403,10 @@ private fun KronosProjectionModel.generatedNavigationClass(ownerClassId: ClassId
         }
         appendLine("}")
     }
-    val file = original.generatedNavigationFile("${nameFor(ownerClassId).asString()}.kt", text, ownerClassId == contextClassId)
+    val file = original.generatedNavigationFile(
+        "${nameFor(ownerClassId).asString()}.kt", text, ownerClassId == contextClassId,
+        ownerClassId.asSingleFqName().asString()
+    )
     return file.declarations.single() as KtClass
 }
 

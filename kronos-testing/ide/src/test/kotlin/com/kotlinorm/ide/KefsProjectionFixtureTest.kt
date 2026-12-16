@@ -310,6 +310,9 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         val text = com.intellij.openapi.util.text.StringUtil.unescapeXmlEntities(
             definition.replace(Regex("<[^>]+>"), "")).replace(Regex("\\s+"), " ").trim()
         assertEquals("public final var $propertyName: $expectedType", text)
+        val link = Regex("href=\"(psi_element://com\\.kotlinorm\\.generated\\.projection\\.navigation\\.KronosSelectResult_[^\"]+)\"")
+            .find(html)?.groupValues?.get(1)
+        if (link != null) assertDocumentationLinkResolves(file, link)
     }
 
     fun testSourcePropertyQuickDocumentation() {
@@ -325,14 +328,39 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
 
     fun testProjectionReceiverQuickDocumentation() {
         val file = sourceFile("ReceiverDocumentation.kt", """
-            Person().select { [it.id.alias("uid"), it.name] }
-                .orderBy { i<caret>t.uid.asc() }
+            val ranked = Person().select { [it.id.alias("uid"), it.name] }
+            ranked.select { [i<caret>t.uid] }
         """)
         awaitFir(file)
         val html = quickDocumentation(file)
         println("KEFS receiver quick documentation: $html")
         assertFalse("Receiver documentation is empty", html.isBlank())
         assertFalse("Receiver documentation contains an unresolved type: $html", html.contains("ERROR CLASS"))
+        val link = Regex("href=\"(psi_element://com\\.kotlinorm\\.generated\\.projection\\.KronosSelectResult_[^\"]+)\"")
+            .find(html)?.groupValues?.get(1) ?: error("Projection type has no documentation link: $html")
+        assertDocumentationLinkResolves(file, link)
+    }
+
+    private fun assertDocumentationLinkResolves(file: KtFile, link: String) {
+        val resolved = ApplicationManager.getApplication().executeOnPooledThread(Callable {
+            ApplicationManager.getApplication().runReadAction(Computable {
+                val target = IdeDocumentationTargetProvider.getInstance(project)
+                    .documentationTargets(myFixture.editor, file, myFixture.caretOffset).first()
+                com.intellij.platform.backend.documentation.DocumentationLinkHandler.EP_NAME.extensionList
+                    .firstNotNullOfOrNull { it.resolveLink(target, link) }
+            })
+        }).get()
+        assertNotNull("Projection type documentation link cannot be opened: $link", resolved)
+        val destination = resolved.javaClass.getMethod("getTarget").invoke(resolved)
+            as com.intellij.platform.backend.documentation.DocumentationTarget
+        val documentation = destination.computeDocumentation() as DocumentationData
+        assertTrue("Projection class documentation is empty: $link", documentation.html.contains("KronosSelectResult_"))
+        assertTrue("Projection class documentation omits its fields: $link", documentation.html.contains("uid") ||
+            documentation.html.contains("rn") || documentation.html.contains("label"))
+        assertNotNull("Projection class source cannot be opened: $link", destination.navigatable)
+        val restored = destination.createPointer().dereference()
+        assertNotNull("Projection documentation pointer expired: $link", restored)
+        assertTrue((restored!!.computeDocumentation() as DocumentationData).html.contains("KronosSelectResult_"))
     }
 
     private fun quickDocumentation(file: KtFile): String {

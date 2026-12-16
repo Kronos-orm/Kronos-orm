@@ -3,7 +3,7 @@
 
 ## Use Built-In Functions
 
-To migrate, remove the `f.` prefix and keep the existing imports. Calls require a compatible query DSL receiver. To avoid a naming conflict, use `import com.kotlinorm.functions.bundled.exts.MathFunctions.abs as sqlAbs` and call `sqlAbs(it.score)`.
+Import the function and call it directly in a query block. Calls require a compatible query DSL receiver. To avoid a naming conflict, use `import com.kotlinorm.functions.bundled.exts.MathFunctions.abs as sqlAbs` and call `sqlAbs(it.score)`.
 
 Use scalar functions in projections and filters. Filter rows with `where` and groups with `having { count() > 1 }`. The compiler rejects same-level `sum(count())`, `count(count())` and bare `rowNumber()`. To sum group sizes, alias the count and sum it in an outer query. To keep each group as a separate row, use `sum(count()).over { }`.
 

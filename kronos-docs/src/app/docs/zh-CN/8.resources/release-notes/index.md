@@ -7,6 +7,11 @@
 
 ## 📝 更新日志
 
+### 未发布
+
+- **不兼容变更** 移除 SQL 函数的 `f.` 入口。保留内置函数的导入，将 `f.sum(it.amount)` 改为 `sum(it.amount)`。自定义函数请把 `FunctionHandler` 接收者改为 `SqlScalarScope`（标量）、`SqlAggregateScope`（聚合）或 `SqlWindowScope`（窗口），并重新编译。
+- 新增 `count()` 统计全部行。编译器会检查同层聚合嵌套、窗口函数使用位置和可推断的联合查询投影。
+
 ### 0.4.0
 
 - 修复 SLF4J 适配器的运行时 API 类名，通过真实 SLF4J 与 Logback 验证日志级别、消息、异常以及总开关。

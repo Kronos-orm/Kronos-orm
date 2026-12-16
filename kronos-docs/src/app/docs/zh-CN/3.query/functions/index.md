@@ -3,7 +3,7 @@
 
 ## 使用内置函数
 
-从旧版本迁移时，删除函数调用的 `f.` 前缀，保留原有导入。函数依赖当前查询 DSL 的接收者。遇到同名函数时，可以使用 Kotlin 导入别名，例如 `import com.kotlinorm.functions.bundled.exts.MathFunctions.abs as sqlAbs`，再调用 `sqlAbs(it.score)`。
+导入函数后，在查询 DSL 中直接调用。函数依赖当前查询 DSL 的接收者。遇到同名函数时，可以使用 Kotlin 导入别名，例如 `import com.kotlinorm.functions.bundled.exts.MathFunctions.abs as sqlAbs`，再调用 `sqlAbs(it.score)`。
 
 标量函数可以用于投影和过滤。把分组前的条件放在 `where`，把 `count() > 1` 这样的聚合条件放在 `having`。编译器会拒绝同层的 `sum(count())`、`count(count())` 和缺少 `over` 的 `rowNumber()`。要汇总各组的行数，可以先给计数起别名，再用外层查询求和。要保留每组一行，可以使用 `sum(count()).over { }`。
 

@@ -352,8 +352,16 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
                     IdeDocumentationTargetProvider.getInstance(project)
                         .documentationTargets(myFixture.editor, file, myFixture.caretOffset).first()
                 }
-                com.intellij.platform.backend.documentation.DocumentationLinkHandler.EP_NAME.extensionList
-                    .firstNotNullOfOrNull { it.resolveLink(target, link) }
+                val handlers = com.intellij.platform.backend.documentation.DocumentationLinkHandler.EP_NAME.extensionList
+                val projections = handlers.filter { it.toString() == "Kronos projection documentation links" }
+                assertTrue("Missing projection documentation handler", projections.isNotEmpty())
+                for (handler in projections) {
+                    assertNull(handler.resolveLink(target, "psi_element://kotlin.String"))
+                    assertNull(handler.resolveLink(target, "psi_element://com.kotlinorm.generated.projection.Other"))
+                    assertNull(handler.resolveLink(target, "$link#missing"))
+                    assertNull(handler.resolveLink(target, "psi_element://com.kotlinorm.generated.projection.KronosSelectResult_unknown"))
+                }
+                handlers.firstNotNullOfOrNull { it.resolveLink(target, link) }
             })
         }).get()
         assertNotNull("Projection type documentation link cannot be opened: $link", resolved)

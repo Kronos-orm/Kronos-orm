@@ -16,6 +16,9 @@
 
 package com.kotlinorm.compiler.fir.ide
 
+import com.kotlinorm.compiler.utils.GeneratedContextClassPrefix
+import com.kotlinorm.compiler.utils.GeneratedProjectionClassPrefix
+import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
 import org.jetbrains.kotlin.KtPsiSourceElement
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtPsiFactory
@@ -289,13 +292,7 @@ private class NavigationHost(private val loader: ClassLoader) {
                 if (method != "resolveLink") return@hostProxy null
                 val source = arguments!![0]
                 val url = arguments[1] as String
-                val linkedName = url.removePrefix("psi_element://")
-                if (linkedName == url || !linkedName.startsWith("com.kotlinorm.generated.projection."))
-                    return@hostProxy null
-                val qualifiedName = linkedName.replaceFirst(
-                    "com.kotlinorm.generated.projection.navigation.",
-                    "com.kotlinorm.generated.projection.",
-                )
+                val qualifiedName = projectionLinkName(url) ?: return@hostProxy null
                 val sourceElement = when {
                     targetType.isInstance(source) -> targetType.getMethod("getTargetElement").callHost(source)
                     source.javaClass.name == "org.jetbrains.kotlin.idea.k2.codeinsight.quickDoc.KotlinDocumentationTarget" ->
@@ -491,6 +488,16 @@ private class SourceGeneration(val origin: SourceOrigin, var module: Any) {
 private data class SourceFile(val file: KtFile, val name: String, val text: String, val qualifiedName: String)
 private data class NavigationRecipe(val name: String, val text: String)
 private data class Publication(val revision: Long, val modules: List<Any>)
+
+/** Only claim links to generated classes. Leave unrelated PSI links to the IDE. */
+private fun projectionLinkName(url: String): String? {
+    val prefix = "psi_element://$GeneratedProjectionPackageFqName."
+    if (!url.startsWith(prefix)) return null
+    val className = url.substring(prefix.length).removePrefix("navigation.")
+    if (!className.startsWith(GeneratedProjectionClassPrefix) && !className.startsWith(GeneratedContextClassPrefix)) return null
+    if (className.any { !it.isLetterOrDigit() && it != '_' }) return null
+    return "$GeneratedProjectionPackageFqName.$className"
+}
 
 private fun String.escapeHtml(): String = replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 

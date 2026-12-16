@@ -4,6 +4,7 @@ import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableIndex
+import com.kotlinorm.beans.subquery.SubqueryOrderArchive
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.DBType
@@ -29,6 +30,7 @@ import com.kotlinorm.utils.resolveRuntimeMetadata
 import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 
@@ -786,6 +788,65 @@ class TableOperationUtilTest {
             ),
             wrapper.actions.map { it.toActionMetadataShape() }
         )
+    }
+
+    @Test
+    fun previewAndExecuteUseTheSameOrderedAlterations() {
+        val wrapper = RecordingWrapper(DBType.Mysql)
+        val provider = { wrapper }
+        val plan = provider.schema {
+            alterTable<SubqueryOrderArchive> {
+                addColumn(SubqueryOrderArchive::userId)
+                modifyColumn(SubqueryOrderArchive::status)
+            }
+        }
+        val sql = plan.toSql()
+        assertEquals(2, sql.size)
+        assertEquals(0, wrapper.actions.size)
+        assertEquals(0, wrapper.queries.size)
+        assertEquals(0, wrapper.transactionCount)
+        assertEquals(true, plan.execute())
+        assertEquals(1, wrapper.transactionCount)
+        assertEquals(sql, wrapper.actions.map { it.sql })
+        assertEquals(
+            listOf(
+                ActionMetadataShape(KOperationType.ALTER, "AddColumn"),
+                ActionMetadataShape(KOperationType.ALTER, "ModifyColumn")
+            ),
+            wrapper.actions.map { it.toActionMetadataShape() }
+        )
+    }
+
+    @Test
+    fun previewDoesNotRecheckExistenceOrExecuteCreateUntilRequested() {
+        val wrapper = RecordingWrapper(DBType.SQLite, objectResults = mutableListOf(0))
+        val plan = wrapper.schema { diff<SubqueryOrderArchive>() }
+        val sql = plan.toSql().single()
+        assertEquals(1, wrapper.queries.size)
+        assertEquals(0, wrapper.actions.size)
+        assertEquals(0, wrapper.transactionCount)
+        assertEquals(false, plan.execute())
+        assertEquals(1, wrapper.queries.size)
+        assertEquals(sql, wrapper.actions.single().sql)
+        assertEquals(KOperationType.CREATE, wrapper.actions.single().operationType)
+    }
+
+    @Test
+    fun rejectedAlterationsNeverApplyEarlierOperations() {
+        val wrapper = RecordingWrapper(DBType.SQLite)
+        assertFailsWith<IllegalArgumentException> {
+            wrapper.schema.alterTable<SubqueryOrderArchive> {
+                addColumn(SubqueryOrderArchive::status)
+                modifyColumn(SubqueryOrderArchive::userId)
+            }
+        }
+        val manual = ManualDdlKPojo(mutableListOf(ddlField("id", KColumnType.INT)))
+        assertFailsWith<IllegalArgumentException> {
+            wrapper.schema.alterTable(manual) { dropColumn(ManualDdlKPojo::__tableComment) }
+        }
+        assertEquals(0, wrapper.actions.size)
+        assertEquals(0, wrapper.queries.size)
+        assertEquals(0, wrapper.transactionCount)
     }
 
     @Test

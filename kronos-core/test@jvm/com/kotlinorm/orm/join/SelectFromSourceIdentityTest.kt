@@ -72,6 +72,26 @@ class SelectFromSourceIdentityTest : MysqlTestBase() {
     }
 
     @Test
+    fun localJoinAliasesPreserveOptionalColumnsAndPredicates() {
+        val left = OuterJoinRow().join(OuterJoinRow()) { a, b ->
+            val joined = leftJoin { a.id == b.id }
+            val source = joined
+            val projected = source.map { [a.id, b.id.alias("otherId")] }
+            projected.where { b.id != 1 }
+        }
+        val right = OuterJoinRow().join(OuterJoinRow()) { a, b ->
+            val source = rightJoin { a.id == b.id }
+            source.map { [a.id, b.id.alias("otherId")] }
+        }
+        assertEquals(typeOf<Int>(), fieldType { left.toList().first().id })
+        assertEquals(typeOf<Int?>(), fieldType { left.toList().first().otherId })
+        assertEquals(typeOf<Int?>(), fieldType { right.toList().first().id })
+        assertEquals(typeOf<Int>(), fieldType { right.toList().first().otherId })
+        val (sql, _) = left.build(SampleSqliteJdbcWrapper)
+        assertTrue(sql.contains("""WHERE "outer_join_row__k2"."id" IS NOT :id"""), sql)
+    }
+
+    @Test
     fun `runtime metadata retains the exact generated KType used by its caches`() {
         val source = SourceIdentityCustomer()
 

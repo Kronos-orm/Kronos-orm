@@ -18,6 +18,7 @@
 
 package com.kotlinorm.compiler.fir.dsl
 
+import com.kotlinorm.compiler.fir.hasCascadeReferenceFactory
 import com.kotlinorm.compiler.fir.isProjectionPair
 import com.kotlinorm.compiler.fir.projectionItems
 import com.kotlinorm.compiler.fir.projectionStatementOrNull
@@ -31,6 +32,7 @@ import com.kotlinorm.compiler.utils.KTableForSortClassId
 import com.kotlinorm.compiler.utils.OffsetPageQueryClassId
 import com.kotlinorm.compiler.utils.SelectClauseClassId
 import com.kotlinorm.compiler.utils.UnionClauseClassId
+import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.declarations.FirValueParameter
 import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
 import org.jetbrains.kotlin.fir.expressions.FirExpression
@@ -38,14 +40,25 @@ import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
+import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
+import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCall
 import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
 import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
+import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+import org.jetbrains.kotlin.fir.resolve.toClassSymbol
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
+import org.jetbrains.kotlin.fir.types.builder.buildTypeProjectionWithVariance
 import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.name.ClassId
+import org.jetbrains.kotlin.name.FqName
+import org.jetbrains.kotlin.name.Name
+import org.jetbrains.kotlin.types.Variance
 
 /** Preserve source order. A partial projection must never replace a complete callback. */
 internal class ReadPass(
@@ -73,11 +86,9 @@ internal class ReadPass(
         val source = when (val receiver = ref.explicitReceiver) {
             is FirPropertyAccessExpression -> receiver.takeIf { it.isRow() } ?: return null
             is FirResolvedQualifier -> {
-                // Only the current model can supply metadata for a class-qualified reference.
-                // A recursive cascade may also reference other models in the same collection.
                 val parameter = row ?: return null
                 val type = (parameter.returnTypeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return null
-                if (property.callableId?.classId != type.lookupTag.classId) return null
+                if (property.callableId?.classId != type.lookupTag.classId) return cascadeReference(ref, property)
                 buildPropertyAccessExpression {
                     source = ref.source
                     coneTypeOrNull = type
@@ -91,6 +102,39 @@ internal class ReadPass(
             else -> return null
         }
         return calls.emit(ref, "compiledReference", scope(), source, calls.text(property.name.asString()))
+    }
+
+    // A class-qualified reference has type KProperty1<Owner, Value>. Resolve the owner here,
+    // before FIR2IR erases it into a property reference. Never search by field name across tables.
+    private fun cascadeReference(ref: FirCallableReferenceAccess, property: FirPropertySymbol): FirFunctionCall? {
+        val owner = (ref.resolvedType.typeArguments.firstOrNull() as? ConeKotlinTypeProjection)?.type
+            as? ConeClassLikeType ?: return null
+        if (owner.lookupTag.classId != property.callableId?.classId) return null
+        val model = owner.toClassSymbol(calls.session)?.fir as? FirRegularClass ?: return null
+        // Without a provider we must leave the whole callback intact for the literal field emitter.
+        if (!model.hasCascadeReferenceFactory(calls.session)) return null
+        val symbol = calls.session.symbolProvider.getTopLevelFunctionSymbols(
+            FqName("com.kotlinorm.functions"), Name.identifier("compiledCascadeReference")
+        ).singleOrNull() ?: return null
+        val parameters = symbol.fir.valueParameters
+        if (symbol.fir.typeParameters.size != 1 || parameters.size != 2) return null
+        val result = symbol.fir.returnTypeRef as? FirResolvedTypeRef ?: return null
+        val args = listOf(scope(), calls.text(property.name.asString()))
+        val raw = buildArgumentList { arguments.addAll(args) }
+        return buildFunctionCall {
+            source = ref.source
+            coneTypeOrNull = result.coneType
+            typeArguments += buildTypeProjectionWithVariance {
+                variance = Variance.INVARIANT
+                typeRef = buildResolvedTypeRef { coneType = owner }
+            }
+            argumentList = buildResolvedArgumentList(raw, args.zip(parameters).toMap(linkedMapOf()))
+            calleeReference = buildResolvedNamedReference {
+                source = ref.source
+                name = symbol.name
+                resolvedSymbol = symbol
+            }
+        }
     }
 
     private fun FirPropertyAccessExpression.isRow() = scalar.rows.contains(this)

@@ -16,17 +16,6 @@
 
 package com.kotlinorm.compiler.utils
 
-import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
-import org.jetbrains.kotlin.ir.builders.irString
-import org.jetbrains.kotlin.ir.declarations.IrClass
-import org.jetbrains.kotlin.ir.declarations.IrDeclaration
-import org.jetbrains.kotlin.ir.declarations.IrProperty
-import org.jetbrains.kotlin.ir.expressions.IrExpression
-import org.jetbrains.kotlin.ir.util.file
-import org.jetbrains.kotlin.ir.util.sourceElement
-import java.io.File
-import kotlin.text.Charsets.UTF_8
-
 /**
  * Calculates the real start offset of the source code, skipping over comments and annotations.
  *
@@ -37,12 +26,12 @@ import kotlin.text.Charsets.UTF_8
 fun realStartOffset(source: List<String>, startOffset: Int): Int {
     var realStartOffset = startOffset
     var multiLineCommentFlag = false
-    while (
+    while (realStartOffset in source.indices && (
         source[realStartOffset].trimStart().startsWith("@") ||
         source[realStartOffset].trimStart().startsWith("//") ||
         source[realStartOffset].trimStart().startsWith("/*") ||
         multiLineCommentFlag
-    ) {
+    )) {
         if (source[realStartOffset].trimStart().startsWith("/*")) {
             multiLineCommentFlag = true
         }
@@ -53,9 +42,6 @@ fun realStartOffset(source: List<String>, startOffset: Int): Int {
     }
     return realStartOffset
 }
-
-internal const val SOURCE_FILE_CACHE_SIZE = 128
-internal val sourceFileCache: LRUCache<String, List<String>> = LRUCache(SOURCE_FILE_CACHE_SIZE)
 
 /**
  * Extract the comment content within the specified range.
@@ -126,42 +112,4 @@ fun extractDeclarationComment(lines: List<String>, range: IntRange): String? {
         }
     }
     return comment
-}
-
-/**
- * Retrieves the KDoc string for the current IR declaration.
- *
- * @receiver The IR declaration for which to retrieve the KDoc string.
- * @return An IR expression containing the KDoc string, or an empty string if not found.
- */
-context(builder: IrBuilderWithScope)
-fun IrDeclaration.getKDocString(): IrExpression {
-    val declaration = this
-    val sourceOffsets = sourceElement()
-    if (sourceOffsets != null) {
-        val startOffset = sourceOffsets.startOffset
-        val endOffset = sourceOffsets.endOffset
-        val fileEntry = file.fileEntry
-        val sourceRange = fileEntry.getSourceRangeInfo(startOffset, endOffset)
-        val source = sourceFileCache.getOrPut(fileEntry.name) {
-            File(sourceRange.filePath).readLines(UTF_8)
-        }
-        val realStartOffset = realStartOffset(source, sourceRange.startLineNumber)
-        val comment = when (declaration) {
-            is IrProperty -> extractDeclarationComment(
-                source,
-                realStartOffset..sourceRange.endLineNumber
-            )
-            is IrClass -> extractDeclarationComment(
-                source,
-                sourceRange.startLineNumber..realStartOffset
-            )
-            else -> null
-        }
-
-        if (comment != null) {
-            return builder.irString(comment)
-        }
-    }
-    return builder.irString("")
 }

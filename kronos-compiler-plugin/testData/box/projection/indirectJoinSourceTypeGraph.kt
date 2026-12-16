@@ -23,11 +23,13 @@ import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.join.JoinSource
 import com.kotlinorm.orm.join.JoinSource2
 import com.kotlinorm.orm.join.join
+import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.syntax.table.SqlJoinType
 import com.kotlinorm.syntax.table.SqlTable
+import kotlin.reflect.typeOf
 
 @Table("tb_indirect_join_user")
 data class IndirectJoinUser(
@@ -49,12 +51,55 @@ private fun <Base, S> generatedJoinProjection(
 ) where Base : JoinSource<IndirectJoinUser, Base>, S : Base =
     source.select { [user.id, order.amount.alias("amount")] }
 
+@Table("tb_join_position")
+data class JoinPositionRow(var id: Int = 0) : KPojo
+
+// Infer the generated type without asking the test wrapper to execute the query.
+private inline fun <reified T> inferredType(field: () -> T) = typeOf<T>()
+
+private fun checkIndirectOuterJoins(): String? {
+    val left = JoinPositionRow().join(JoinPositionRow()) { a, b ->
+        val first = leftJoin { a.id == b.id }
+        val source = first
+        val selection = source.map { [a.id, b.id.alias("otherId")] }
+        selection.where { b.id != 1 }
+    }
+    val right = JoinPositionRow().join(JoinPositionRow()) { a, b ->
+        val source = rightJoin { a.id == b.id }
+        source.map { [a.id, b.id.alias("otherId")] }
+    }
+    val full = JoinPositionRow().join(JoinPositionRow()) { a, b ->
+        val source = fullJoin { a.id == b.id }
+        source.map { [a.id, b.id.alias("otherId")] }
+    }
+    // The same class, source field and output names must not make the three projections share types.
+    val types = listOf(
+        inferredType { left.toList().first().id }, inferredType { left.toList().first().otherId },
+        inferredType { right.toList().first().id }, inferredType { right.toList().first().otherId },
+        inferredType { full.toList().first().id }, inferredType { full.toList().first().otherId },
+    )
+    val required = typeOf<Int>()
+    val optional = typeOf<Int?>()
+    val statement = left.toSqlQuery(CompilerTestDataSourceWrapper) as SqlQuery.Select
+    val where = statement.where as? SqlExpr.Binary ?: return "Fail: outer predicate was ${statement.where}"
+    val columns = statement.select.map { (it as SqlSelectItem.Expr).expr as SqlExpr.Column }
+    return listOfNotNull(
+        expect(types == listOf(required, optional, optional, required, optional, optional)) { "types were $types" },
+        expect(statement.outputNames() == listOf("id", "otherId")) { "outputs were ${statement.outputNames()}" },
+        expect(columns.map { it.tableName }.distinct().size == 2) { "self-join sources were $columns" },
+        expect(where.operator == SqlBinaryOperator.IsDistinctFrom()) { "outer operator was ${where.operator}" },
+        expect((where.left as? SqlExpr.Column)?.tableName == columns.last().tableName) { "left was ${where.left}" },
+        expect(where.right is SqlExpr.Parameter) { "right was ${where.right}" },
+    ).firstOrNull()
+}
+
 fun box(): String {
     with(Kronos) {
         fieldNamingStrategy = lineHumpNamingStrategy
         tableNamingStrategy = lineHumpNamingStrategy
     }
 
+    checkIndirectOuterJoins()?.let { return it }
     val query = IndirectJoinUser().join(IndirectJoinOrder()) { user, order ->
         val completed = innerJoin { user.id == order.userId }
         generatedJoinProjection<

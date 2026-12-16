@@ -20,8 +20,10 @@ import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.syntax.expr.SqlBuiltinFunction
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
@@ -33,12 +35,48 @@ data class ProjectionFilterReceiverUser(
     var username: String? = null,
 ) : KPojo
 
+private fun conditionalProjection(): String? {
+    val statement = ProjectionFilterReceiverUser().map {
+        [
+            (it.username?.lowercase() ?: "guest") to "display",
+            (if (it.id == null) 0 else 1).alias("present"),
+            (when {
+                it.id == null -> "missing"
+                it.id < 18 -> "young"
+                else -> "older"
+            }).alias("category"),
+        ]
+    }.filter { it.display == "ada" }.toSqlQuery() as SqlQuery.Select
+    val source = statement.from.singleOrNull() as? SqlTable.Subquery
+        ?: return "Fail: expected a derived filter source, got ${statement.from}"
+    val inner = source.query as SqlQuery.Select
+    val items = inner.select.map { it as SqlSelectItem.Expr }
+    val aliases = items.map { it.metadata?.outputName ?: it.alias }
+    if (aliases != listOf("display", "present", "category")) return "Fail: conditional aliases $aliases"
+    val display = items[0].expr as? SqlExpr.Coalesce ?: return "Fail: expected COALESCE, got ${items[0]}"
+    val lower = display.items.first() as? SqlExpr.Function
+    val present = items[1].expr as? SqlExpr.Case
+    val category = items[2].expr as? SqlExpr.Case
+    val filter = statement.where as? SqlExpr.Binary ?: return "Fail: derived filter was ${statement.where}"
+    return listOfNotNull(
+        expectProjectionFilter(lower?.builtinFunction == SqlBuiltinFunction.Lowercase) { "lower was $lower" },
+        expectProjectionFilter(display.items.last() == SqlExpr.StringLiteral("guest")) { "fallback was $display" },
+        expectProjectionFilter(present?.branches?.size == 1) { "if expression was $present" },
+        expectProjectionFilter(category?.branches?.map { it.then } ==
+            listOf(SqlExpr.StringLiteral("missing"), SqlExpr.StringLiteral("young"))) { "when branches were $category" },
+        expectProjectionFilter(category?.default == SqlExpr.StringLiteral("older")) { "when fallback was $category" },
+        expectProjectionFilter((filter.left as? SqlExpr.Column)?.columnName == "display") { "filter was $filter" },
+        expectProjectionFilter(filter.right is SqlExpr.Parameter) { "filter value was ${filter.right}" },
+    ).firstOrNull()
+}
+
 fun box(): String {
     with(Kronos) {
         fieldNamingStrategy = lineHumpNamingStrategy
         tableNamingStrategy = lineHumpNamingStrategy
     }
 
+    conditionalProjection()?.let { return it }
     val statement = ProjectionFilterReceiverUser()
         .select { [it.id.alias("uid"), it.username.alias("displayName")] }
         .filter { it.uid == 7 }

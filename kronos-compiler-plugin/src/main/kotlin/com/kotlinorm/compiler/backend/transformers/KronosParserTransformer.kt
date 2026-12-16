@@ -365,6 +365,7 @@ class KronosParserTransformer(
             val emitted = ((tail as? IrReturn)?.value ?: tail) as? IrCall
             when (emitted?.symbol?.owner?.fqNameWhenAvailable?.asString()) {
                 "com.kotlinorm.functions.compiledAll", "com.kotlinorm.functions.compiledInsert", "com.kotlinorm.functions.compiledReference",
+                "com.kotlinorm.functions.compiledCascadeReference",
                 "com.kotlinorm.functions.compiledSort", "com.kotlinorm.functions.compiledProject", "com.kotlinorm.functions.compiledFilter" ->
                     return super.visitFunctionNew(declaration)
             }

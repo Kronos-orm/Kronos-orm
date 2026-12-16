@@ -764,20 +764,40 @@ class KronosProjectionCallRefinementExtension(
         return ProjectionReceiverBindings(bindings)
     }
 
+    // Follow only immutable local aliases from this JOIN scope. A mutable or delegated
+    // property may produce a different source at the point where the query is built.
+    private fun FirExpression?.joinInitializer(
+        scope: KtSourceElement?,
+        visited: MutableSet<FirPropertySymbol>
+    ): FirFunctionCall? {
+        var current = this
+        while (current is FirPropertyAccessExpression) {
+            val symbol = current.callable() as? FirPropertySymbol ?: return null
+            val property = symbol.fir
+            if (!property.isLocal || property.isVar || property.delegate != null || !visited.add(symbol)) return null
+            val source = property.source ?: return null
+            if (scope == null || source.startOffset < scope.startOffset || source.endOffset > scope.endOffset) return null
+            current = property.initializer
+        }
+        return current as? FirFunctionCall
+    }
+
     // The receiver chain is left-associative. A RIGHT join can null-extend every preceding operand.
     // The ON predicate of the current join runs before that extension takes place.
     private fun CallInfo.bindOuterJoinRows() {
         val lambda = (arguments.singleOrNull() as? FirAnonymousFunctionExpression)?.anonymousFunction ?: return
         val join = nearestJoinSourceLambda() ?: return
         val steps = mutableListOf<String>()
-        var receiver = explicitReceiver as? FirFunctionCall
+        val visited = mutableSetOf<FirPropertySymbol>()
+        val scope = join.body?.source ?: join.source
+        var receiver = explicitReceiver.joinInitializer(scope, visited)
         while (receiver != null) {
             val id = receiver.callable()?.callableId ?: return
             val name = id.callableName.asString()
             if (id.classId?.isJoinSourceClassId() == true) {
                 if (name in setOf("leftJoin", "rightJoin", "fullJoin", "innerJoin", "crossJoin")) steps += name
             } else if (id.classId != JoinedSelectQueryClassId) return
-            receiver = receiver.explicitReceiver as? FirFunctionCall
+            receiver = receiver.explicitReceiver.joinInitializer(scope, visited)
         }
         val sources = join.valueParameters.map { it.symbol }
         if (steps.size + 1 != sources.size) return

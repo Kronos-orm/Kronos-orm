@@ -21,6 +21,7 @@ import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -39,6 +40,8 @@ fun box(): String {
         tableNamingStrategy = lineHumpNamingStrategy
     }
 
+    checkFilterComparisons()
+    checkFilterFunctions()
     val statement = FilterFunctionOperatorUser()
         .select { [it.id.alias("uid"), it.username.alias("displayName")] }
         .filter { length(it.displayName) > 2 && it.uid + 1 > 7 }
@@ -94,3 +97,53 @@ fun box(): String {
 
 inline fun expectFilterLowering(condition: Boolean, message: () -> String): String? =
     if (condition) null else "Fail: ${message()}"
+
+@Table("tb_filter_values")
+data class FilterValues(val id: Long = 0L, val label: String = "", val note: String? = null) : KPojo
+
+private fun SqlQuery.predicate(): SqlExpr = checkNotNull((this as SqlQuery.Select).where)
+
+private fun checkFilterComparisons() {
+    val source = FilterValues(7L)
+    val lower = 1L
+    val upper = 9L
+    val included = source.filter { it.id in lower..upper }.map { it.id }.toSqlQuery().predicate()
+    val excluded = source.filter { it.id !in lower..upper }.map { it.id }.toSqlQuery().predicate()
+    check(included is SqlExpr.Between && !included.withNot) { included }
+    check(excluded == included.copy(withNot = true)) { excluded }
+
+    val nullable: String? = null
+    val either = source.filter { it.note == nullable || it.note != null }.map { it.id }.toSqlQuery().predicate()
+    check(either is SqlExpr.Binary && either.operator == SqlBinaryOperator.Or) { either }
+    check((either.left as SqlExpr.Binary).operator == SqlBinaryOperator.Is(withNot = false)) { either.left }
+    check((either.right as SqlExpr.Binary).operator == SqlBinaryOperator.Is(withNot = true)) { either.right }
+
+    val reversed = source.filter { 3L < it.id }.map { it.id }.toSqlQuery().predicate()
+    check(reversed is SqlExpr.Binary && reversed.operator == SqlBinaryOperator.GreaterThan) { reversed }
+    val fromModel = source.filter { it.id.eq }.map { it.id }.toSqlQuery().predicate()
+    check(fromModel is SqlExpr.Binary && fromModel.operator == SqlBinaryOperator.Equal) { fromModel }
+}
+
+private fun checkFilterFunctions() {
+    val source = FilterValues()
+    val arithmetic = source.filter { (it.id - 1L) * 2L / 3L % 4L > 0L }.map { it.id }.toSqlQuery().predicate()
+    var value = (arithmetic as SqlExpr.Binary).left
+    for (operator in listOf(SqlBinaryOperator.Mod, SqlBinaryOperator.Div, SqlBinaryOperator.Times, SqlBinaryOperator.Minus)) {
+        val binary = value as SqlExpr.Binary
+        check(binary.operator == operator) { binary }
+        value = binary.left
+    }
+    check((value as SqlExpr.Column).columnName == "id")
+
+    val prefix = source.filter { it.label.startsWith("prefix", false) }.map { it.id }.toSqlQuery().predicate()
+    check(prefix is SqlExpr.Like) { prefix }
+    val suffix = source.filter { it.label.endsWith("suffix") }.map { it.id }.toSqlQuery().predicate()
+    check(suffix is SqlExpr.Like) { suffix }
+    val normalized = source.filter {
+        it.label.substring(1, 4).lowercase().replace("a", "b", false) == "bob"
+    }.map { it.id }.toSqlQuery().predicate()
+    val replacement = (normalized as SqlExpr.Binary).left as SqlExpr.Function
+    check(replacement.name.last == "REPLACE") { replacement }
+    val lower = replacement.args.first() as SqlExpr.Function
+    check(lower.name.last == "LOWER" && lower.args.single() is SqlExpr.Function) { lower }
+}

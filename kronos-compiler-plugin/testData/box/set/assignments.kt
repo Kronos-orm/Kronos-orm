@@ -2,7 +2,14 @@ import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForSet.Companion.afterSet
+import com.kotlinorm.beans.parser.NoneDataSourceWrapper
+import com.kotlinorm.database.SqlManager
+import com.kotlinorm.enums.DBType
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.interfaces.KronosDataSourceWrapper
+import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.update.update
+import com.kotlinorm.orm.upsert.upsert
 import com.kotlinorm.types.ToSet
 
 @Table(name = "tb_set_user")
@@ -39,6 +46,7 @@ fun box(): String {
         tableNamingStrategy = lineHumpNamingStrategy
     }
 
+    checkAssignmentModes()
     val user = SetUser()
     val result = user.collectSet {
         it.id = 1
@@ -55,4 +63,40 @@ fun box(): String {
         result.plusAssignFields != listOf(user.column("version") to 1) -> "Fail: plus was ${result.plusAssignFields}"
         else -> "OK"
     }
+}
+
+private object AssignmentDialect : KronosDataSourceWrapper by NoneDataSourceWrapper {
+    override val dbType = DBType.Postgres
+    override val sqlDialect get() = SqlManager.dialectOf(dbType)
+}
+
+@Table(name = "tb_account")
+data class Account(val id: Int = 7, val name: String = "Ada", val balance: Int = 8, val revision: Int = 1) : KPojo
+
+private fun checkAssignmentModes() {
+    val row = Account()
+    val (update, params) = row.filter { it.id == 7 }.update {
+        it.name = if (it.balance >= 10) "paid" else "pending"
+        it.balance -= 3
+        it.revision += 1
+    }.build(AssignmentDialect)
+    check("CASE WHEN" in update && " - 3" in update && " + 1" in update) { update }
+    check("WHERE" in update && 7 in params.values) { "$update $params" }
+
+    val (upsert, inserted) = row.upsert().onConflict { it.id }.update { current, incoming ->
+        current.name = incoming.name
+        current.balance = current.balance + incoming.balance
+        current.revision += 1
+    }.build(AssignmentDialect)
+    val conflict = upsert.substringAfter("DO UPDATE SET", "")
+    check("EXCLUDED." in conflict && " + " in conflict && " + 1" in conflict) { upsert }
+    check("Ada" in inserted.values && 8 in inserted.values) { inserted }
+    check(row == Account())
+
+    // The legacy set callback records Kotlin values, unlike SQL-only assignments above.
+    val (plain, bindings) = SetUser(id = 3).update().set {
+        it.name = "new"
+        it.age = 12
+    }.by { it.id }.build(AssignmentDialect)
+    check("new" in bindings.values && 12 in bindings.values && 3 in bindings.values) { "$plain $bindings" }
 }

@@ -30,6 +30,10 @@ class PostgresFunctionTest : PostgresTestBase() {
         }.build()
         assertTrue(sql.contains("COUNT(*) FILTER (WHERE ") && sql.contains(") OVER (ORDER BY "), sql)
         assertTrue(7 in params.values)
+        val (ranked, _) = user.select { it.id }.orderBy {
+            count().over { orderBy(it.id) }.desc()
+        }.build()
+        assertTrue(ranked.contains("ORDER BY COUNT(*) OVER (ORDER BY ") && ranked.endsWith(" DESC"), ranked)
         val (ordered, _) = user.select {
             groupConcat(it.username).orderBy(it.id.desc()).alias("names")
         }.build()

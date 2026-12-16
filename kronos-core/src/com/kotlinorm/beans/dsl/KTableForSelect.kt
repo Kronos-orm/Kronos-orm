@@ -116,7 +116,7 @@ open class KTableForSelect<T : KPojo>(
     @Suppress("UNUSED_PARAMETER")
     fun <R> R.withinGroup(first: Any?, vararg rest: Any?): R = this
 
-    internal var bindAggregateFilter: ((KTableForCondition<T>) -> SqlExpr?)? = null
+    internal var bindAggregateFilter: ((SqlExpr?, Map<String, Any?>, Map<String, Field>) -> SqlExpr?)? = null
 
     fun applySqlModifiers(
         function: KronosFunctionExpr,
@@ -131,7 +131,7 @@ open class KTableForSelect<T : KPojo>(
             it.invoke(condition)
             requireNotNull(condition.sqlExpr) { "Aggregate filter requires a SQL predicate" }
             val bind = bindAggregateFilter
-            if (bind != null) requireNotNull(bind(condition)) else {
+            if (bind != null) requireNotNull(bind(condition.sqlExpr, condition.parameterValues, condition.parameterFields)) else {
                 require(condition.parameterValues.isEmpty()) { "Aggregate filter needs a query parameter context" }
                 condition.sqlExpr
             }

@@ -106,7 +106,10 @@ internal enum class SqlModifier(val method: String) {
     companion object {
         private val names = entries.associateBy { it.method }
         fun resolve(owner: String?, method: String): SqlModifier? =
-            if (owner == "com.kotlinorm.beans.dsl.KTableForSelect") names[method] else null
+            when (owner) {
+                "com.kotlinorm.beans.dsl.KTableForSelect", "com.kotlinorm.beans.dsl.KTableForSort" -> names[method]
+                else -> null
+            }
     }
 }
 

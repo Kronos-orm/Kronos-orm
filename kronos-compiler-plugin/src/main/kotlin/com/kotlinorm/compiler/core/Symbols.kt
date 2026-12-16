@@ -716,7 +716,7 @@ val addSortFieldMethodSymbol: IrSimpleFunctionSymbol
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
 val ascMethodSymbol: IrSimpleFunctionSymbol
-    get() = kTableForSortSymbol.requiredFunction("asc", "asc method not found in KTableForSort")
+    get() = kTableForSelectSymbol.requiredFunction("asc", "asc method not found in KTableForSelect")
 
 /**
  * desc method symbol from KTableForSort
@@ -724,7 +724,7 @@ val ascMethodSymbol: IrSimpleFunctionSymbol
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
 val descMethodSymbol: IrSimpleFunctionSymbol
-    get() = kTableForSortSymbol.requiredFunction("desc", "desc method not found in KTableForSort")
+    get() = kTableForSelectSymbol.requiredFunction("desc", "desc method not found in KTableForSelect")
 
 /**
  * String class symbol

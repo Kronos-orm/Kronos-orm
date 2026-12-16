@@ -82,9 +82,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         if (setSelectFields != null) {
             context.withSourceScope {
                 pojo.afterSelect(context.sourceBinding) {
-                    bindAggregateFilter = { condition ->
-                        context.mergeParameters(condition.sqlExpr, condition.parameterValues, condition.parameterFields)
-                    }
+                    bindAggregateFilter = context::mergeParameters
                     setSelectFields(it)
                     if (fields.isEmpty() && selectItems.isEmpty()) {
                         throw EmptyFieldsException()
@@ -148,6 +146,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         someFields ?: throw EmptyFieldsException()
         context.withSourceScope {
             context.receiverPojo.afterSort(context.sourceBinding) {
+                bindAggregateFilter = context::mergeParameters
                 someFields(it)
                 context.orderByItems = if (sortedItems.isNotEmpty()) {
                     sortedItems.map { item ->

@@ -23,6 +23,9 @@ import com.kotlinorm.compiler.core.ascMethodSymbol
 import com.kotlinorm.compiler.core.buildFieldFromProperty
 import com.kotlinorm.compiler.core.buildFieldFromPropertyAccess
 import com.kotlinorm.compiler.core.descMethodSymbol
+import com.kotlinorm.compiler.core.buildKronosFunctionExpr
+import com.kotlinorm.compiler.core.buildSqlExprFromKronosFunction
+import com.kotlinorm.compiler.core.isFunctionProjectionCall
 import com.kotlinorm.compiler.core.isColumnType
 import com.kotlinorm.compiler.core.isKSelectableType
 import com.kotlinorm.compiler.core.safeSelectableValueExpression
@@ -125,6 +128,9 @@ class SortTransformer(
         irFunction: IrFunction,
         expression: IrExpression
     ): List<Pair<IrExpression, Boolean>> {
+        fun sqlExpression(call: IrCall) =
+            buildSqlExprFromKronosFunction(buildKronosFunctionExpr(irFunction, call, errorReporter))
+
         val result = mutableListOf<Pair<IrExpression, Boolean>>()
         when {
             expression is IrCall && expression.symbol.owner.name.asString() in DslCollectionFunctionNames -> {
@@ -139,6 +145,8 @@ class SortTransformer(
                 when {
                     valueReceiver is IrCall && valueReceiver.origin == IrStatementOrigin.GET_PROPERTY ->
                         result += buildFieldFromPropertyAccess(valueReceiver, errorReporter) to asc
+                    valueReceiver is IrCall && valueReceiver.isFunctionProjectionCall() ->
+                        result += sqlExpression(valueReceiver) to asc
                     valueReceiver is IrConst && valueReceiver.value is String ->
                         result += valueReceiver to asc
                     valueReceiver.type.isKSelectableType() ->
@@ -147,6 +155,9 @@ class SortTransformer(
             }
             expression is IrCall && expression.origin == IrStatementOrigin.GET_PROPERTY -> {
                 result += buildFieldFromPropertyAccess(expression, errorReporter) to true
+            }
+            expression is IrCall && expression.isFunctionProjectionCall() -> {
+                result += sqlExpression(expression) to true
             }
             expression is IrConst && expression.value is String -> {
                 result += expression to true

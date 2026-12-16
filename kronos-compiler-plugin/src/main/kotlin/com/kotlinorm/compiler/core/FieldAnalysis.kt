@@ -888,7 +888,7 @@ fun buildKronosFunctionExpr(
     }
     if (chain.parts.isEmpty()) return function
     fun order(kind: SqlModifier) = irListOf(sqlOrderingItemClassSymbol.defaultType,
-        chain.parts[kind]?.flattenValueArguments().orEmpty().map { buildWindowOrderByItem(irFunction, it, errorReporter) })
+        chain.parts[kind]?.flattenValueArguments().orEmpty().mapNotNull { buildSqlOrderingItem(irFunction, it, errorReporter) })
     return builder.irCall(applySqlModifiersSymbol).apply {
         dispatchReceiver = call.dispatchReceiverArgument
         arguments[1] = function
@@ -948,7 +948,7 @@ private fun buildFunctionAlias(function: IrExpression, alias: String): IrExpress
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
-private fun IrCall.isFunctionProjectionCall(): Boolean =
+internal fun IrCall.isFunctionProjectionCall(): Boolean =
     (operatorFunctionName() != null && (extensionReceiverArgument ?: dispatchReceiverArgument)?.type?.isKPojoType() != true) ||
         sqlModifier() != null ||
         isKronosFunction() ||
@@ -1014,12 +1014,12 @@ private fun collectWindowStatement(
     when (call.funcName()) {
         WindowPartitionByFunctionName -> {
             parts.partitionBy += call.flattenValueArguments().mapNotNull {
-                buildWindowExpression(irFunction, it, errorReporter)
+                buildSqlSortExpression(irFunction, it, errorReporter)
             }
         }
         WindowOrderByFunctionName -> {
             parts.orderBy += call.flattenValueArguments().mapNotNull {
-                buildWindowOrderByItem(irFunction, it, errorReporter)
+                buildSqlOrderingItem(irFunction, it, errorReporter)
             }
         }
     }
@@ -1036,7 +1036,7 @@ private fun IrVararg.expressionElements(): List<IrExpression> =
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBuilderWithScope)
-private fun buildWindowOrderByItem(
+private fun buildSqlOrderingItem(
     irFunction: IrFunction,
     expression: IrExpression,
     errorReporter: ErrorReporter
@@ -1056,7 +1056,7 @@ private fun buildWindowOrderByItem(
         expression
     } ?: return null
 
-    val orderExpression = buildWindowExpression(irFunction, value, errorReporter)
+    val orderExpression = buildSqlSortExpression(irFunction, value, errorReporter)
     return builder.irCall(sqlOrderingItemConstructorSymbol).apply {
         arguments[0] = orderExpression
         arguments[1] = buildSqlOrderingEnum(orderingName)
@@ -1066,12 +1066,12 @@ private fun buildWindowOrderByItem(
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBuilderWithScope)
-private fun buildWindowExpression(
+private fun buildSqlSortExpression(
     irFunction: IrFunction,
     expression: IrExpression,
     errorReporter: ErrorReporter
 ): IrExpression {
-    val call = expression as? IrCall ?: error("Unsupported Kronos window expression: ${expression::class.simpleName}")
+    val call = expression as? IrCall ?: error("Unsupported Kronos sort expression: ${expression::class.simpleName}")
     return if (call.origin == IrStatementOrigin.GET_PROPERTY) {
         buildSqlExprFromField(buildFieldFromPropertyAccess(call, errorReporter))
     } else {
@@ -1091,7 +1091,7 @@ private fun buildSqlExprFromField(fieldExpression: IrExpression): IrExpression {
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBuilderWithScope)
-private fun buildSqlExprFromKronosFunction(functionExpression: IrExpression): IrExpression {
+internal fun buildSqlExprFromKronosFunction(functionExpression: IrExpression): IrExpression {
     return builder.irCall(kronosFunctionExprGetterSymbol).apply {
         dispatchReceiver = functionExpression
     }

@@ -174,14 +174,7 @@ private class NavigationHost(private val loader: ClassLoader) {
                         generation?.copies?.apply { removeIf { it.get() == null }; add(WeakReference(generated)) }
                     }
                 } else {
-                    val current = requireNotNull(generation)
-                    val previous = current.files[slot]
-                    if (previous != null && previous.name == name && previous.text == text) previous.file else {
-                        previous?.let { clearAssociation(it.file) }
-                        createNavigationFile(original, name, text).also {
-                            current.files[slot] = SourceFile(it, name, text, qualifiedName)
-                        }
-                    }
+                    reuseOrCreateFile(requireNotNull(generation), slot, original, name, text, qualifiedName)
                 }
                 val virtualFile = KtFile::class.java.getMethod("getVirtualFile").callHost(result)!!
                 association.callHost(null, virtualFile, module)
@@ -200,6 +193,22 @@ private class NavigationHost(private val loader: ClassLoader) {
             // dynamic scope is present, all newly tagged files are immediately analyzable.
             if (needsUpdate) cancelAnalysis()
             return result
+        }
+
+        private fun reuseOrCreateFile(
+            generation: SourceGeneration,
+            slot: SourceSlot,
+            original: Any,
+            name: String,
+            text: String,
+            qualifiedName: String,
+        ): KtFile {
+            val previous = generation.files[slot]
+            if (previous != null && previous.name == name && previous.text == text) return previous.file
+            previous?.let { clearAssociation(it.file) }
+            return createNavigationFile(original, name, text).also {
+                generation.files[slot] = SourceFile(it, name, text, qualifiedName)
+            }
         }
 
         private fun queueUpdate() {

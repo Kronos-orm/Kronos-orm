@@ -143,7 +143,7 @@ private class FunctionVisitor(
 
 /** Check only an uninterrupted chain at consumption. A stored or mutated query may
  * acquire GROUP BY later. Derived SELECTs start a fresh column namespace. */
-private fun checkQueryShape(terminal: FirFunctionCall, report: (FirElement, KtDiagnosticFactory0) -> Unit) {
+private fun queryClauses(terminal: FirFunctionCall): Map<String, FirFunctionCall> {
     val clauses = mutableMapOf<String, FirFunctionCall>()
     var current = terminal.explicitReceiver as? FirFunctionCall
     while (current != null && current.isOrmCall()) {
@@ -152,20 +152,38 @@ private fun checkQueryShape(terminal: FirFunctionCall, report: (FirElement, KtDi
         if (name == "select") break
         current = current.explicitReceiver as? FirFunctionCall
     }
+    return clauses
+}
+
+private fun checkQueryShape(terminal: FirFunctionCall, report: (FirElement, KtDiagnosticFactory0) -> Unit) {
+    val clauses = queryClauses(terminal)
     val selected = clauses["select"]?.columns() ?: return
-    val grouped = clauses["groupBy"]?.columns()
-    val having = clauses["having"]?.columns()
-    if (grouped != null || selected.aggregate || having?.aggregate == true) {
-        val keys = grouped?.references?.keys.orEmpty()
-        for ((name, element) in selected.references + having?.references.orEmpty()) {
-            if (name !in keys) report(element, Diagnostics.UNGROUPED_COLUMN)
-        }
-    }
+    selected.checkGrouping(clauses["groupBy"]?.columns(), clauses["having"]?.columns(), report)
     if ("distinct" in clauses) {
-        val visible = selected.outputs + selected.references.keys
-        for ((name, element) in clauses["orderBy"]?.columns()?.references.orEmpty()) {
-            if (name !in visible) report(element, Diagnostics.DISTINCT_ORDER)
-        }
+        val ordering = clauses["orderBy"]?.columns() ?: return
+        selected.checkDistinctOrder(ordering, report)
+    }
+}
+
+private fun ColumnVisitor.checkGrouping(
+    grouped: ColumnVisitor?,
+    having: ColumnVisitor?,
+    report: (FirElement, KtDiagnosticFactory0) -> Unit,
+) {
+    if (grouped == null && !aggregate && having?.aggregate != true) return
+    val keys = grouped?.references?.keys.orEmpty()
+    for ((name, element) in references + having?.references.orEmpty()) {
+        if (name !in keys) report(element, Diagnostics.UNGROUPED_COLUMN)
+    }
+}
+
+private fun ColumnVisitor.checkDistinctOrder(
+    ordering: ColumnVisitor,
+    report: (FirElement, KtDiagnosticFactory0) -> Unit,
+) {
+    val visible = outputs + references.keys
+    for ((name, element) in ordering.references) {
+        if (name !in visible) report(element, Diagnostics.DISTINCT_ORDER)
     }
 }
 

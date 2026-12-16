@@ -20,6 +20,7 @@ import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -75,6 +76,14 @@ fun box(): String {
     val sourceStatement = (statement.mode as? SqlInsertMode.Subquery)?.query as? SqlQuery.Select
         ?: return "Fail: source was ${statement.mode}"
     val rewritten = sourceStatement.select
+
+    val explicit = source.insert<InsertValueMatrixTarget> {
+        [it.id, it.archivedUserId, length(it.archivedName), it.archivedStatus + 1]
+    }.toSqlStatement()
+    val explicitSource = (explicit.mode as SqlInsertMode.Subquery).query as SqlQuery.Select
+    check(explicitSource.select.exprAt(2) == rewritten.exprAt(2)) {
+        "SQL length() and Kotlin String.length must reference the same source column"
+    }
 
     val userIdColumn = rewritten.exprAt(1) as? SqlExpr.Column
     val lengthExpr = rewritten.exprAt(2) as? SqlExpr.Function

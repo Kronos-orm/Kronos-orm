@@ -13,6 +13,7 @@ import com.intellij.openapi.projectRoots.JavaSdk
 import com.intellij.openapi.projectRoots.ProjectJdkTable
 import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.platform.backend.documentation.DocumentationData
 import com.intellij.lang.documentation.ide.IdeDocumentationTargetProvider
 import com.intellij.testFramework.PsiTestUtil
@@ -38,6 +39,7 @@ import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrarAdapter
 import org.jetbrains.kotlin.idea.base.plugin.artifacts.KotlinArtifacts
 import org.jetbrains.kotlin.idea.facet.KotlinFacetType
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import java.io.File
 import java.util.concurrent.Callable
 
@@ -354,6 +356,9 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         val text = com.intellij.openapi.util.text.StringUtil.unescapeXmlEntities(
             definition.replace(Regex("<[^>]+>"), "")).replace(Regex("\\s+"), " ").trim()
         assertEquals("public final var $propertyName: $expectedType", text)
+        val link = Regex("href=\"(psi_element://com\\.kotlinorm\\.generated\\.projection\\.navigation\\.KronosSelectResult_[^\"]+)\"")
+            .find(html)?.groupValues?.get(1)
+        if (link != null) assertDocumentationLinkResolves(file, link)
     }
 
     fun testSourcePropertyQuickDocumentation() {
@@ -369,14 +374,53 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
 
     fun testProjectionReceiverQuickDocumentation() {
         val file = sourceFile("ReceiverDocumentation.kt", """
-            Person().select { [it.id.alias("uid"), it.name] }
-                .orderBy { i<caret>t.uid.asc() }
+            val ranked = Person().select { [it.id.alias("uid"), it.name] }
+            ranked.select { [i<caret>t.uid] }
         """)
         awaitFir(file)
         val html = quickDocumentation(file)
         println("KEFS receiver quick documentation: $html")
         assertFalse("Receiver documentation is empty", html.isBlank())
         assertFalse("Receiver documentation contains an unresolved type: $html", html.contains("ERROR CLASS"))
+        val link = Regex("href=\"(psi_element://com\\.kotlinorm\\.generated\\.projection\\.KronosSelectResult_[^\"]+)\"")
+            .find(html)?.groupValues?.get(1) ?: error("Projection type has no documentation link: $html")
+        assertDocumentationLinkResolves(file, link)
+    }
+
+    private fun assertDocumentationLinkResolves(file: KtFile, link: String, useFileTarget: Boolean = false) {
+        val resolved = ApplicationManager.getApplication().executeOnPooledThread(Callable {
+            ApplicationManager.getApplication().runReadAction(Computable {
+                val target = if (useFileTarget) {
+                    Class.forName("com.intellij.lang.documentation.psi.PsiElementDocumentationTarget")
+                        .getConstructor(com.intellij.openapi.project.Project::class.java, com.intellij.psi.PsiElement::class.java)
+                        .newInstance(project, file) as com.intellij.platform.backend.documentation.DocumentationTarget
+                } else {
+                    IdeDocumentationTargetProvider.getInstance(project)
+                        .documentationTargets(myFixture.editor, file, myFixture.caretOffset).first()
+                }
+                val handlers = com.intellij.platform.backend.documentation.DocumentationLinkHandler.EP_NAME.extensionList
+                val projections = handlers.filter { it.toString() == "Kronos projection documentation links" }
+                assertTrue("Missing projection documentation handler", projections.isNotEmpty())
+                for (handler in projections) {
+                    assertNull(handler.resolveLink(target, "psi_element://kotlin.String"))
+                    assertNull(handler.resolveLink(target, "psi_element://com.kotlinorm.generated.projection.Other"))
+                    assertNull(handler.resolveLink(target, "$link#missing"))
+                    assertNull(handler.resolveLink(target, "psi_element://com.kotlinorm.generated.projection.KronosSelectResult_unknown"))
+                }
+                handlers.firstNotNullOfOrNull { it.resolveLink(target, link) }
+            })
+        }).get()
+        assertNotNull("Projection type documentation link cannot be opened: $link", resolved)
+        val destination = resolved.javaClass.getMethod("getTarget").invoke(resolved)
+            as com.intellij.platform.backend.documentation.DocumentationTarget
+        val documentation = destination.computeDocumentation() as DocumentationData
+        assertTrue("Projection class documentation is empty: $link", documentation.html.contains("KronosSelectResult_"))
+        assertTrue("Projection class documentation omits its fields: $link", documentation.html.contains("uid") ||
+            documentation.html.contains("rn") || documentation.html.contains("label"))
+        assertNotNull("Projection class source cannot be opened: $link", destination.navigatable)
+        val restored = destination.createPointer().dereference()
+        assertNotNull("Projection documentation pointer expired: $link", restored)
+        assertTrue((restored!!.computeDocumentation() as DocumentationData).html.contains("KronosSelectResult_"))
     }
 
     private fun quickDocumentation(file: KtFile): String {
@@ -406,6 +450,40 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
             [it.id, rowNumber().over { orderBy(it.id.asc()) }.alias("rn")]
         }.orderBy { it.r<caret>n.asc() }
     """, "rn")
+
+    fun testProjectedReceiverTypeOpensGeneratedClass() {
+        val file = sourceFile("ProjectionTypeNavigation.kt", """
+            val ranked = Person().select { [it.id, it.name] }
+            ranked.select { [i<caret>t.id] }
+        """)
+        awaitFir(file)
+        val declaration = ApplicationManager.getApplication().executeOnPooledThread(Callable {
+            ApplicationManager.getApplication().runReadAction(Computable {
+                val receiver = PsiTreeUtil.getParentOfType(
+                    file.findElementAt(myFixture.caretOffset), KtNameReferenceExpression::class.java
+                ) ?: error("No projected receiver at caret")
+                analyze(file) {
+                    receiver.expressionType?.expandedSymbol?.psi?.navigationElement
+                }
+            })
+        }).get() as? org.jetbrains.kotlin.psi.KtClass
+            ?: error("Projected receiver type has no navigable Kotlin class")
+        assertTrue(declaration.name.orEmpty().startsWith("KronosSelectResult_"))
+        assertTrue("Generated class cannot be navigated", declaration.canNavigate())
+        val targetFile = declaration.containingFile.virtualFile
+        try {
+            val editor = FileEditorManager.getInstance(project)
+                .openTextEditor(OpenFileDescriptor(project, targetFile, declaration.textOffset), false)
+            assertNotNull("Generated class did not open in an editor", editor)
+            assertTrue(editor!!.document.text.contains("var `id`: kotlin.Int?"))
+            assertTrue(editor.document.text.contains("var `name`: kotlin.String?"))
+            myFixture.configureFromExistingVirtualFile(targetFile)
+            val errors = editorErrors()
+            assertTrue("Generated navigation source has editor errors: $errors", errors.isEmpty())
+        } finally {
+            FileEditorManager.getInstance(project).closeFile(targetFile)
+        }
+    }
 
     private fun assertDeclarationNavigation(name: String, body: String, expectedName: String) {
         val file = sourceFile(name, body)
@@ -674,6 +752,9 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         UIUtil.dispatchAllInvocationEvents()
         assertNull("An external module update retained a stale navigation association", obsolete.resolveExtensionFileModule)
         assertOutsideAnalysisScope(file, listOf(obsolete))
+        // An already open popup must resolve the old class link before FIR rebuilds the file.
+        val className = obsolete.name.removeSuffix(".kt")
+        assertDocumentationLinkResolves(file, "psi_element://com.kotlinorm.generated.projection.$className", useFileTarget = true)
         awaitFir(file)
         val refreshed = navigationFileAtCaret()
         println("KEFS module update navigation: reused=${refreshed === obsolete}, associated=${refreshed.resolveExtensionFileModule}")

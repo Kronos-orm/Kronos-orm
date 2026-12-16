@@ -56,17 +56,33 @@ Settings / Preferences -> Plugins -> Marketplace
 Install -> Restart IDE
 ```
 
+首次安装点击 **Install**，按提示重启。截图中的插件已经安装，显示 **Update**。在 **Installed** 中确认已勾选。
+
+![在 Plugins 的 Marketplace 中搜索 Kotlin External FIR Support](/assets/images/idea-plugin/kefs-marketplace.jpg)
+
 Kotlin Toolchain 项目还需安装 [Kotlin Toolchain 插件](https://kotlin-toolchain.org/latest/getting-started/ide-setup/)，然后打开包含 `project.yaml` 的目录。
 
 ## 在 KEFS 中配置 Kronos
 
 打开 `Settings / Preferences -> Tools -> Kotlin External FIR Support -> Artifacts`。
 
+先在 **General** 复制 **Kotlin Compiler IDE version**，对照兼容表。下图是本机示例，请使用自己 IDEA 中的版本。
+
+![General 中的 IDEA 内置 Kotlin 编译器版本](/assets/images/idea-plugin/kefs-version.jpg)
+
+切到 **Artifacts**。如果 **Maven repositories** 已列出 Maven Central，直接复用。上方的 **+** 用来添加仓库，下方的 **+** 用来添加编译器插件。
+
+![Artifacts 中的 Maven Central 仓库](/assets/images/idea-plugin/kefs-repositories.jpg)
+
 1. 在 **Maven Repositories** 中选择 Maven Central，或添加地址 `https://repo.maven.apache.org/maven2`。
 2. 在 **Kotlin Compiler Plugins** 中添加名为 `Kronos` 的插件组。
 3. 在 **Coordinates** 中填写 `com.kotlinorm:kronos-compiler-plugin`，不带版本号。
 4. 版本匹配选择 **Exact**，关联 Maven Central，并启用当前项目中的插件组。
 5. 应用设置，再通过项目使用的构建工具重新加载项目。
+
+检查 **Kronos** 行左侧已勾选，坐标和 **Exact** 如图。已有插件组可选中后点击铅笔编辑。
+
+![启用 Kronos 并选择 Exact 版本匹配](/assets/images/idea-plugin/kefs-plugins.jpg)
 
 KEFS 将项目配置保存到 `.idea/kotlin-plugins.xml`。将此文件提交到版本控制，让其他开发者使用相同配置。
 
@@ -75,6 +91,10 @@ KEFS 将项目配置保存到 `.idea/kotlin-plugins.xml`。将此文件提交到
 ## 确认编译器插件已加载
 
 打开使用 Kronos 查询的 Kotlin 文件，再打开 **KEFS Diagnostics** 工具窗口。Kronos 的状态应为 **Successfully Loaded**，详情中可以查看已加载的 JAR 和版本。
+
+展开 **Kronos → com.kotlinorm:kronos-compiler-plugin**。版本旁的绿色对勾表示已加载。图中使用本地预览制品，正式项目请选择 Maven Central。
+
+![KEFS Diagnostics 显示 Kronos 0.4.0 Exact 已加载](/assets/images/idea-plugin/kefs-diagnostics.jpg)
 
 将工具窗口显示的版本与本页兼容表中的 `IDE Kotlin`、Kronos ORM 版本对应起来，再检查加载的制品坐标。
 

@@ -16,6 +16,9 @@
 
 package com.kotlinorm.compiler.fir.ide
 
+import com.kotlinorm.compiler.utils.GeneratedContextClassPrefix
+import com.kotlinorm.compiler.utils.GeneratedProjectionClassPrefix
+import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
 import org.jetbrains.kotlin.KtPsiSourceElement
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtPsiFactory
@@ -30,10 +33,15 @@ import java.lang.ref.WeakReference
  * can be analyzed. All host ABI access lives here because the embeddable compiler relocates
  * IntelliJ types, while the IDE compiler uses their original names.
  */
-internal fun KtPsiSourceElement.generatedNavigationFile(name: String, text: String, context: Boolean): KtFile {
+internal fun KtPsiSourceElement.generatedNavigationFile(
+    name: String,
+    text: String,
+    context: Boolean,
+    qualifiedName: String,
+): KtFile {
     val original = KtPsiSourceElement::class.java.getMethod("getPsi").callHost(this)!!
     val host = NavigationHost.instance ?: return createNavigationFile(original, name, text)
-    return host.file(original, name, text, context)
+    return host.file(original, name, text, context, qualifiedName)
 }
 
 internal fun hasProjectionNavigationHost(): Boolean = NavigationHost.instance != null
@@ -64,7 +72,7 @@ private class NavigationHost(private val loader: ClassLoader) {
         .getMethod("getApplication").callHost(null)!!
     private val projects = mutableMapOf<Any, ProjectSources>()
 
-    fun file(original: Any, name: String, text: String, context: Boolean): KtFile {
+    fun file(original: Any, name: String, text: String, context: Boolean, qualifiedName: String): KtFile {
         val project = psiElement.getMethod("getProject").callHost(original)!!
         val moduleContext = sourceModule(original, project)
         val origin = sourceOrigin(original)
@@ -72,7 +80,7 @@ private class NavigationHost(private val loader: ClassLoader) {
         val file = psiElement.getMethod("getContainingFile").callHost(original)!!
         val copied = moduleContext.dangling || file !== origin.file || !origin.physical
         val state = synchronized(projects) { projects.getOrPut(project) { ProjectSources(project) } }
-        return state.file(origin, SourceSlot(offset, context), name, text, original, moduleContext.module, copied)
+        return state.file(origin, SourceSlot(offset, context), name, text, qualifiedName, original, moduleContext.module, copied)
     }
 
     private fun sourceOrigin(original: Any): SourceOrigin {
@@ -115,6 +123,9 @@ private class NavigationHost(private val loader: ClassLoader) {
 
     private inner class ProjectSources(private val project: Any) {
         private val origins = linkedMapOf<Any, SourceGeneration>()
+        // A documentation popup can outlive the FIR session that produced its PSI. Keep only
+        // the small source recipe so its class link remains resolvable after a module refresh.
+        private val documentationSources = linkedMapOf<String, NavigationRecipe>()
         private val pendingModules = linkedMapOf<Any, Long>()
         private var revision = 0L
         private var queued = false
@@ -128,6 +139,7 @@ private class NavigationHost(private val loader: ClassLoader) {
                 disposed = true
                 origins.values.forEach(::releaseGeneration)
                 origins.clear()
+                documentationSources.clear()
                 pendingModules.clear()
             }
             synchronized(projects) { projects.remove(project) }
@@ -141,9 +153,12 @@ private class NavigationHost(private val loader: ClassLoader) {
             // installed the dynamic scope. Scope membership never replaces lifetime hooks.
             registerSourceChanges()
             registerModuleChanges()
+            // A later KEFS classloader can reuse an existing content scope without calling
+            // register(). Its own documentation links still need an application handler.
+            registerDocumentationLinks()
         }
 
-        fun file(origin: SourceOrigin, slot: SourceSlot, name: String, text: String, original: Any,
+        fun file(origin: SourceOrigin, slot: SourceSlot, name: String, text: String, qualifiedName: String, original: Any,
                  module: Any, copied: Boolean): KtFile {
             val result: KtFile
             val needsUpdate: Boolean
@@ -162,17 +177,13 @@ private class NavigationHost(private val loader: ClassLoader) {
                         generation?.copies?.apply { removeIf { it.get() == null }; add(WeakReference(generated)) }
                     }
                 } else {
-                    val current = requireNotNull(generation)
-                    val previous = current.files[slot]
-                    if (previous != null && previous.name == name && previous.text == text) previous.file else {
-                        previous?.let { clearAssociation(it.file) }
-                        createNavigationFile(original, name, text).also {
-                            current.files[slot] = SourceFile(it, name, text)
-                        }
-                    }
+                    reuseOrCreateFile(requireNotNull(generation), slot, original, name, text, qualifiedName)
                 }
                 val virtualFile = KtFile::class.java.getMethod("getVirtualFile").callHost(result)!!
                 association.callHost(null, virtualFile, module)
+                documentationSources.remove(qualifiedName)
+                documentationSources[qualifiedName] = NavigationRecipe(name, text)
+                if (documentationSources.size > 64) documentationSources.remove(documentationSources.keys.first())
                 val companion = resolutionScopeType.getField("Companion").get(null)
                 val scope = companion.javaClass.methods.single { it.name == "forModule" && it.parameterCount == 1 }
                     .callHost(companion, module)!!
@@ -185,6 +196,22 @@ private class NavigationHost(private val loader: ClassLoader) {
             // dynamic scope is present, all newly tagged files are immediately analyzable.
             if (needsUpdate) cancelAnalysis()
             return result
+        }
+
+        private fun reuseOrCreateFile(
+            generation: SourceGeneration,
+            slot: SourceSlot,
+            original: Any,
+            name: String,
+            text: String,
+            qualifiedName: String,
+        ): KtFile {
+            val previous = generation.files[slot]
+            if (previous != null && previous.name == name && previous.text == text) return previous.file
+            previous?.let { clearAssociation(it.file) }
+            return createNavigationFile(original, name, text).also {
+                generation.files[slot] = SourceFile(it, name, text, qualifiedName)
+            }
         }
 
         private fun queueUpdate() {
@@ -248,6 +275,82 @@ private class NavigationHost(private val loader: ClassLoader) {
             type("com.intellij.openapi.extensions.ExtensionPoint").getMethod("registerExtension", Any::class.java, disposableType)
                 .callHost(point, refiner, disposable)
             registered = true
+        }
+
+        /** Stock Kotlin documentation links use the real FIR class ID, while the readable PSI
+         * lives in a separate navigation package to avoid duplicate declarations. Resolve only
+         * our generated class links back to that PSI. */
+        private fun registerDocumentationLinks() {
+            val handlerType = type("com.intellij.platform.backend.documentation.DocumentationLinkHandler")
+            val targetType = type("com.intellij.lang.documentation.psi.PsiElementDocumentationTarget")
+            val targetInterface = type("com.intellij.platform.backend.documentation.DocumentationTarget")
+            val linkResult = type("com.intellij.platform.backend.documentation.LinkResolveResult")
+            val resultFactory = linkResult.getField("Companion").get(null)
+            val resolvedTarget = resultFactory.javaClass.getMethod("resolvedTarget", targetInterface)
+            val targetConstructor = targetType.getConstructor(projectType, psiElement)
+            val handler = hostProxy(handlerType, "Kronos projection documentation links") { method, arguments ->
+                if (method != "resolveLink") return@hostProxy null
+                val source = arguments!![0]
+                val url = arguments[1] as String
+                val qualifiedName = projectionLinkName(url) ?: return@hostProxy null
+                val sourceElement = when {
+                    targetType.isInstance(source) -> targetType.getMethod("getTargetElement").callHost(source)
+                    source.javaClass.name == "org.jetbrains.kotlin.idea.k2.codeinsight.quickDoc.KotlinDocumentationTarget" ->
+                        source.javaClass.getMethod("getElement").callHost(source)
+                    else -> null
+                }
+                if (sourceElement == null || psiElement.getMethod("getProject").callHost(sourceElement) !== project) return@hostProxy null
+                val live = synchronized(this) {
+                    origins.values.asSequence().flatMap { it.files.values.asSequence() }
+                        .firstOrNull { it.qualifiedName == qualifiedName && sourceValid(it.file) }
+                        ?.file?.declarations?.singleOrNull()
+                }
+                val declaration = live ?: synchronized(this) { documentationSources[qualifiedName] }?.let { recipe ->
+                    val file = createNavigationFile(sourceElement, recipe.name, recipe.text)
+                    val module = sourceModule(sourceElement, project).module
+                    association.callHost(null, KtFile::class.java.getMethod("getVirtualFile").callHost(file), module)
+                    file.declarations.singleOrNull()
+                } ?: return@hostProxy null
+                val destination = targetConstructor.newInstance(project, declaration)
+                resolvedTarget.callHost(resultFactory, documentedTarget(destination, qualifiedName, declaration.text))
+            }
+            val pointName = handlerType.getField("EP_NAME").get(null)
+            val point = type("com.intellij.openapi.extensions.ExtensionPointName")
+                .methods.single { it.name == "getPoint" && it.parameterCount == 1 }.callHost(pointName, application)!!
+            type("com.intellij.openapi.extensions.ExtensionPoint").getMethod("registerExtension", Any::class.java, disposableType)
+                .callHost(point, handler, disposable)
+        }
+
+        private fun documentedTarget(delegate: Any, qualifiedName: String, source: String): Any {
+            val targetType = type("com.intellij.platform.backend.documentation.DocumentationTarget")
+            val pointerType = type("com.intellij.model.Pointer")
+            val resultType = type("com.intellij.platform.backend.documentation.DocumentationResult")
+            val resultFactory = resultType.getField("Companion").get(null)
+            val shortName = qualifiedName.substringAfterLast('.')
+            val fields = source.lineSequence().map(String::trim)
+                .filter { it.startsWith("var `") || it.startsWith("val `") }
+                .map { it.removePrefix("var ").removePrefix("val ").replace("`", "") }
+                .joinToString("\n")
+            val html = "<div class='definition'><pre>class ${shortName.escapeHtml()}</pre></div>" +
+                "<div class='content'><pre>${fields.escapeHtml()}</pre></div>"
+            return hostProxy(targetType, "Kronos projection documentation") { method, _ ->
+                when (method) {
+                    "createPointer" -> {
+                        val pointer = targetType.getMethod("createPointer").callHost(delegate)!!
+                        hostProxy(pointerType, "Kronos projection documentation pointer") { pointerMethod, _ ->
+                            if (pointerMethod == "dereference") {
+                                pointerType.getMethod("dereference").callHost(pointer)
+                                    ?.let { documentedTarget(it, qualifiedName, source) }
+                            } else null
+                        }
+                    }
+                    "computePresentation", "getNavigatable", "computeDocumentationHint" ->
+                        targetType.getMethod(method).callHost(delegate)
+                    "computeDocumentation" -> resultFactory.javaClass.getMethod("documentation", String::class.java)
+                        .callHost(resultFactory, html)
+                    else -> null
+                }
+            }
         }
 
         private fun registerSourceChanges() {
@@ -382,8 +485,21 @@ private class SourceGeneration(val origin: SourceOrigin, var module: Any) {
     val files = linkedMapOf<SourceSlot, SourceFile>()
     val copies = mutableListOf<WeakReference<KtFile>>()
 }
-private data class SourceFile(val file: KtFile, val name: String, val text: String)
+private data class SourceFile(val file: KtFile, val name: String, val text: String, val qualifiedName: String)
+private data class NavigationRecipe(val name: String, val text: String)
 private data class Publication(val revision: Long, val modules: List<Any>)
+
+/** Only claim links to generated classes. Leave unrelated PSI links to the IDE. */
+private fun projectionLinkName(url: String): String? {
+    val prefix = "psi_element://$GeneratedProjectionPackageFqName."
+    if (!url.startsWith(prefix)) return null
+    val className = url.substring(prefix.length).removePrefix("navigation.")
+    if (!className.startsWith(GeneratedProjectionClassPrefix) && !className.startsWith(GeneratedContextClassPrefix)) return null
+    if (className.any { !it.isLetterOrDigit() && it != '_' }) return null
+    return "$GeneratedProjectionPackageFqName.$className"
+}
+
+private fun String.escapeHtml(): String = replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 /** In particular, preserve the IDE's cancellation exception instead of wrapping control flow. */
 private fun Method.callHost(receiver: Any?, vararg arguments: Any?): Any? = try {

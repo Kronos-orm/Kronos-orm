@@ -19,6 +19,7 @@
 package com.kotlinorm.compiler.fir
 
 import com.kotlinorm.compiler.fir.ide.generatedNavigationFile
+import com.kotlinorm.compiler.fir.ide.hasProjectionNavigationHost
 import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
 import com.kotlinorm.compiler.utils.KPojoClassId
 import org.jetbrains.kotlin.GeneratedDeclarationKey
@@ -58,7 +59,7 @@ import org.jetbrains.kotlin.fir.scopes.FirKotlinScopeProvider
 import org.jetbrains.kotlin.fir.renderer.ConeTypeRendererForReadability
 import org.jetbrains.kotlin.fir.renderer.ConeFullyQualifiedIdRenderer
 import org.jetbrains.kotlin.psi.KtClass
-import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.ConeClassLikeLookupTagImpl
 import org.jetbrains.kotlin.fir.symbols.impl.ConeClassLikeLookupTagWithFixedSymbol
@@ -192,7 +193,7 @@ class KronosProjectionDeclarationGenerationExtension(
             model: KronosProjectionModel,
             classId: ClassId
         ) = buildRegularClass {
-            source = model.generatedDeclarationSource()
+            source = model.generatedClassSource(classId)
             resolvePhase = FirResolvePhase.BODY_RESOLVE
             moduleData = session.moduleData
             origin = projectionOriginForIde()
@@ -380,15 +381,20 @@ private fun KronosProjectionModel.symbolFor(classId: ClassId): FirRegularClassSy
 private fun KronosProjectionModel.generatedDeclarationSource(): KtSourceElement? =
     sourceDeclaration.fakeElement(KtFakeSourceElementKind.PluginGenerated.Custom(classId))
 
-/** Supplies stock editor navigation and documentation with a readable generated declaration. */
-private fun KronosProjectionModel.generatedMemberSources(ownerClassId: ClassId): Map<Name, KtSourceElement?> {
-    val fields = fieldsFor(ownerClassId)
-    val original = anchor as? KtPsiSourceElement
-    if (original == null) return fields.associate { field ->
-        field.name to generatedMemberAnchor(field, ownerClassId)
+private fun KronosProjectionModel.generatedClassSource(ownerClassId: ClassId): KtSourceElement? =
+    if (hasProjectionNavigationHost()) {
+        generatedNavigationClass(ownerClassId)?.declarationSource() ?: generatedDeclarationSource()
+    } else {
+        generatedDeclarationSource()
     }
+
+/** Supplies stock editor navigation and documentation with a readable generated declaration. */
+private fun KronosProjectionModel.generatedNavigationClass(ownerClassId: ClassId): KtClass? {
+    val fields = fieldsFor(ownerClassId)
+    val original = anchor as? KtPsiSourceElement ?: return null
     val text = buildString {
-        appendLine("package ${ownerClassId.packageFqName.asString()}")
+        appendLine("// IDE view of ${ownerClassId.asSingleFqName().asString()}; not a compiled source file.")
+        appendLine("package ${ownerClassId.packageFqName.asString()}.navigation")
         appendLine("class ${nameFor(ownerClassId).asString()} {")
         fields.forEach { field ->
             val owner = field.sourceClassId?.asFqNameString()
@@ -402,8 +408,19 @@ private fun KronosProjectionModel.generatedMemberSources(ownerClassId: ClassId):
         }
         appendLine("}")
     }
-    val file = original.generatedNavigationFile("${nameFor(ownerClassId).asString()}.kt", text, ownerClassId == contextClassId)
-    return (file.declarations.single() as KtClass).getProperties().associate { property ->
+    val file = original.generatedNavigationFile(
+        "${nameFor(ownerClassId).asString()}.kt", text, ownerClassId == contextClassId,
+        ownerClassId.asSingleFqName().asString()
+    )
+    return file.declarations.single() as KtClass
+}
+
+private fun KronosProjectionModel.generatedMemberSources(ownerClassId: ClassId): Map<Name, KtSourceElement?> {
+    val declaration = generatedNavigationClass(ownerClassId)
+    if (declaration == null) return fieldsFor(ownerClassId).associate { field ->
+        field.name to generatedMemberAnchor(field, ownerClassId)
+    }
+    return declaration.getProperties().associate { property ->
         property.nameAsName!! to property.declarationSource()
     }
 }
@@ -418,6 +435,6 @@ private fun ConeKotlinType.declarationTypeText(): String = StringBuilder().also 
     ConeTypeRendererForReadability(result, idRendererCreator = ::ConeFullyQualifiedIdRenderer).render(this)
 }.toString()
 
-private fun KtProperty.declarationSource(): KtSourceElement =
+private fun KtElement.declarationSource(): KtSourceElement =
     KtRealPsiSourceElement::class.java.constructors.single { it.parameterCount == 1 }
         .newInstance(this) as KtSourceElement

@@ -389,6 +389,9 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
             assertNotNull("Generated class did not open in an editor", editor)
             assertTrue(editor!!.document.text.contains("var `id`: kotlin.Int?"))
             assertTrue(editor.document.text.contains("var `name`: kotlin.String?"))
+            myFixture.configureFromExistingVirtualFile(targetFile)
+            val errors = editorErrors()
+            assertTrue("Generated navigation source has editor errors: $errors", errors.isEmpty())
         } finally {
             FileEditorManager.getInstance(project).closeFile(targetFile)
         }

@@ -45,7 +45,8 @@ val ideRequiredTests = setOf(
     "testNonphysicalPreviewsKeepPhysicalNavigationStable", "testExternalModuleUpdateRebuildsNavigationSources",
     "testClosingIndependentProjectReleasesNavigationSources",
     "testSourcePropertyQuickDocumentation", "testProjectionReceiverQuickDocumentation", "testProjectionPropertyGoToDeclaration",
-    "testWindowAliasPropertyGoToDeclaration", "testWindowAliasPropertyQuickDocumentation", "testGenericProjectionPropertyType",
+    "testWindowAliasPropertyGoToDeclaration", "testProjectedReceiverTypeOpensGeneratedClass",
+    "testWindowAliasPropertyQuickDocumentation", "testGenericProjectionPropertyType",
 )
 
 fun ideDigest(file: Path, algorithm: String = "SHA-256"): String = Files.newInputStream(file).use { input ->

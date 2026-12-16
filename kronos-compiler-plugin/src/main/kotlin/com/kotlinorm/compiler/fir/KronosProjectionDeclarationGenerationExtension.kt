@@ -393,7 +393,8 @@ private fun KronosProjectionModel.generatedNavigationClass(ownerClassId: ClassId
     val fields = fieldsFor(ownerClassId)
     val original = anchor as? KtPsiSourceElement ?: return null
     val text = buildString {
-        appendLine("package ${ownerClassId.packageFqName.asString()}")
+        appendLine("// IDE view of ${ownerClassId.asSingleFqName().asString()}; not a compiled source file.")
+        appendLine("package ${ownerClassId.packageFqName.asString()}.navigation")
         appendLine("class ${nameFor(ownerClassId).asString()} {")
         fields.forEach { field ->
             appendLine("    var `${field.name.asString()}`: ${field.type.declarationTypeText()}")

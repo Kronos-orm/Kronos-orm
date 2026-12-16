@@ -27,6 +27,8 @@ import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirFunctionCallChecker
 import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
@@ -65,6 +67,8 @@ private fun FirFunctionCall.isOrmCall() =
     functionSymbol?.callableId?.packageName?.asString()?.startsWith("com.kotlinorm.orm.") == true
 
 internal object SqlFunctionChecker : FirFunctionCallChecker(MppCheckerKind.Common) {
+    private val terminals = setOf("build", "toList", "toMapList", "toMap", "toMapOrNull", "first", "firstOrNull")
+
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(expression: FirFunctionCall) {
         if (!expression.isOrmCall()) return
@@ -72,6 +76,7 @@ internal object SqlFunctionChecker : FirFunctionCallChecker(MppCheckerKind.Commo
         val report: (FirElement, KtDiagnosticFactory0) -> Unit = { element, diagnostic ->
             reporter.reportOn(element.source, diagnostic)
         }
+        if (clause in terminals) checkQueryShape(expression, report)
         expression.argumentList.arguments.filterIsInstance<FirAnonymousFunctionExpression>().forEach {
             it.anonymousFunction.body?.accept(FunctionVisitor(clause, report))
         }
@@ -98,7 +103,13 @@ private class FunctionVisitor(
             functionCall.isSqlOver() -> visitOver(functionCall)
             functionCall.isSqlAggregate() -> visitAggregate(functionCall)
             functionCall.isWindowFunction() && clause in windowClauses -> report(functionCall, Diagnostics.WINDOW_REQUIRES_OVER)
-            else -> functionCall.acceptChildren(this)
+            else -> {
+                if (functionCall.functionSymbol?.callableId?.classId?.asFqNameString() ==
+                    "com.kotlinorm.functions.bundled.exts.PostgresFunctions") {
+                    report(functionCall, Diagnostics.POSTGRES_FUNCTION)
+                }
+                functionCall.acceptChildren(this)
+            }
         }
     }
 
@@ -106,6 +117,11 @@ private class FunctionVisitor(
         when {
             aggregateDepth > 0 -> report(call, Diagnostics.NESTED_AGGREGATE)
             clause in forbiddenAggregates -> report(call, Diagnostics.AGGREGATE_POSITION)
+        }
+        val column = call.argumentList.arguments.singleOrNull() as? FirPropertyAccessExpression
+        if (call.calleeReference.name.asString() == "count" && column != null &&
+            (column.resolvedType as? ConeClassLikeType)?.isMarkedNullable == true && clause == "select") {
+            report(call, Diagnostics.NULLABLE_COUNT)
         }
         aggregateDepth++
         call.acceptChildren(this)
@@ -131,5 +147,73 @@ private class FunctionVisitor(
     private companion object {
         val forbiddenAggregates = setOf("where", "filter", "on", "groupBy", "leftJoin", "rightJoin", "innerJoin", "fullJoin", "set")
         val windowClauses = setOf("select", "orderBy")
+    }
+}
+
+/** Check only an uninterrupted chain at consumption. A stored or mutated query may
+ * acquire GROUP BY later. Derived SELECTs start a fresh column namespace. */
+private fun checkQueryShape(terminal: FirFunctionCall, report: (FirElement, KtDiagnosticFactory0) -> Unit) {
+    val clauses = mutableMapOf<String, FirFunctionCall>()
+    var current = terminal.explicitReceiver as? FirFunctionCall
+    while (current != null && current.isOrmCall()) {
+        val name = current.calleeReference.name.asString()
+        clauses[name] = current
+        if (name == "select") break
+        current = current.explicitReceiver as? FirFunctionCall
+    }
+    val selected = clauses["select"]?.columns() ?: return
+    val grouped = clauses["groupBy"]?.columns()
+    val having = clauses["having"]?.columns()
+    if (grouped != null || selected.aggregate || having?.aggregate == true) {
+        val keys = grouped?.references?.keys.orEmpty()
+        for ((name, element) in selected.references + having?.references.orEmpty()) {
+            if (name !in keys) report(element, Diagnostics.UNGROUPED_COLUMN)
+        }
+    }
+    if ("distinct" in clauses) {
+        val visible = selected.outputs + selected.references.keys
+        for ((name, element) in clauses["orderBy"]?.columns()?.references.orEmpty()) {
+            if (name !in visible) report(element, Diagnostics.DISTINCT_ORDER)
+        }
+    }
+}
+
+private fun FirFunctionCall.columns(): ColumnVisitor? {
+    val body = argumentList.arguments.filterIsInstance<FirAnonymousFunctionExpression>()
+        .singleOrNull()?.anonymousFunction ?: return null
+    val expression = body.body?.lastExpression() ?: return null
+    val visitor = ColumnVisitor(body.valueParameters.projectionSourceValueAccessors())
+    expression.accept(visitor)
+    return visitor
+}
+
+private class ColumnVisitor(private val source: ProjectionSourceValueAccessors) : FirDefaultVisitorVoid() {
+    val references = linkedMapOf<String, FirPropertyAccessExpression>()
+    val outputs = mutableSetOf<String>()
+    var aggregate = false
+
+    override fun visitElement(element: FirElement) = element.acceptChildren(this)
+
+    override fun visitAnonymousFunctionExpression(anonymousFunctionExpression: FirAnonymousFunctionExpression) = Unit
+
+    override fun visitFunctionCall(functionCall: FirFunctionCall) {
+        if (functionCall.isSqlOver()) return
+        if (functionCall.isSqlAggregate()) {
+            aggregate = true
+            return
+        }
+        if (functionCall.calleeReference.name.asString() == "alias") {
+            functionCall.argumentList.arguments.firstOrNull()?.stringLiteralValue()?.let(outputs::add)
+        }
+        functionCall.acceptChildren(this)
+    }
+
+    override fun visitPropertyAccessExpression(propertyAccessExpression: FirPropertyAccessExpression) {
+        val receiver = propertyAccessExpression.explicitReceiver as? FirPropertyAccessExpression
+        val symbol = (receiver?.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol
+        if (symbol != null && source.symbols.any { it == symbol }) {
+            references[propertyAccessExpression.calleeReference.name.asString()] = propertyAccessExpression
+        }
+        propertyAccessExpression.acceptChildren(this)
     }
 }

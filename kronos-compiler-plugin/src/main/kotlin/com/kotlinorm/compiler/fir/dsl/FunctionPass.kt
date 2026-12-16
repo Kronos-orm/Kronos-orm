@@ -20,6 +20,7 @@ package com.kotlinorm.compiler.fir.dsl
 
 import com.kotlinorm.compiler.utils.FunctionKind
 import com.kotlinorm.compiler.utils.KotlinSqlFunctionKind
+import com.kotlinorm.compiler.utils.KotlinSqlFunctionRule
 import com.kotlinorm.compiler.utils.KotlinSqlFunctionRules
 import com.kotlinorm.compiler.utils.KronosFunctionAnnotationFqName
 import org.jetbrains.kotlin.fir.declarations.findArgumentByName
@@ -44,19 +45,38 @@ internal class FunctionPass(private val scalar: ScalarPass) {
 
     fun resolve(call: FirFunctionCall): Scalar? {
         val symbol = call.callable() as? FirNamedFunctionSymbol ?: return null
-        val declaration = symbol.fir
-        val receiver = (declaration.receiverParameter?.typeRef as? FirResolvedTypeRef)?.coneType
-        val receiverName = (receiver as? ConeClassLikeType)?.lookupTag?.classId?.asFqNameString()
+        val receiverName = symbol.extensionClassId()?.asFqNameString()
         val args = call.argumentList.arguments.flatMap {
             if (it is FirVarargArgumentsExpression) it.arguments else listOf(it)
         }
         if (FunctionKind.resolve(receiverName) != FunctionKind.OTHER) {
-            val annotation = declaration.getAnnotationByClassId(ClassId.topLevel(KronosFunctionAnnotationFqName), calls.session)
-            val annotationName = annotation?.findArgumentByName(Name.identifier("name")) as? FirLiteralExpression
-            val name = (annotationName?.value as? String)?.takeIf { it.isNotBlank() } ?: symbol.name.asString()
-            val values = args.map { scalar.read(it)?.expression ?: return null }
-            return Scalar(calls.function(call, name, values) ?: return null, true)
+            return scopedFunction(call, symbol, args)
         }
+        return receiverFunction(call, symbol, args)
+    }
+
+    private fun FirNamedFunctionSymbol.extensionClassId(): ClassId? {
+        val receiver = (fir.receiverParameter?.typeRef as? FirResolvedTypeRef)?.coneType
+        return (receiver as? ConeClassLikeType)?.lookupTag?.classId
+    }
+
+    private fun scopedFunction(
+        call: FirFunctionCall,
+        symbol: FirNamedFunctionSymbol,
+        args: List<FirExpression>
+    ): Scalar? {
+        val annotation = symbol.fir.getAnnotationByClassId(ClassId.topLevel(KronosFunctionAnnotationFqName), calls.session)
+        val annotationName = annotation?.findArgumentByName(Name.identifier("name")) as? FirLiteralExpression
+        val name = (annotationName?.value as? String)?.takeIf { it.isNotBlank() } ?: symbol.name.asString()
+        val values = args.map { scalar.read(it)?.expression ?: return null }
+        return Scalar(calls.function(call, name, values) ?: return null, true)
+    }
+
+    private fun receiverFunction(
+        call: FirFunctionCall,
+        symbol: FirNamedFunctionSymbol,
+        args: List<FirExpression>
+    ): Scalar? {
         val owner = call.explicitReceiver ?: return null
         val left = scalar.read(owner) ?: return null
         val id = symbol.callableId
@@ -74,47 +94,56 @@ internal class FunctionPass(private val scalar: ScalarPass) {
         args: List<FirExpression>,
         left: Scalar
     ): Scalar? {
-        val right = scalar.read(args.singleOrNull() ?: return null) ?: return null
+        val argument = args.singleOrNull() ?: return null
+        val right = scalar.read(argument) ?: return null
         if (!left.column && !right.column) return null
-        val name = when (operator.asString()) {
-            "plus" -> if ((listOf(owner) + args).any {
-                    (it.coneTypeOrNull as? ConeClassLikeType)?.lookupTag?.classId?.asFqNameString() in stringTypes
-                }) "concat" else "add"
-            "minus" -> "sub"
-            "times" -> "mul"
-            "div" -> "div"
-            "rem" -> "mod"
-            else -> return null
-        }
+        val name = operatorName(operator, owner, argument) ?: return null
         return Scalar(calls.function(call, name, listOf(left.expression, right.expression)) ?: return null, true)
     }
 
+    private fun operatorName(operator: Name, left: FirExpression, right: FirExpression): String? {
+        val name = operator.asString()
+        if (name == "plus" && (left.isStringType() || right.isStringType())) return "concat"
+        return arithmeticNames[name]
+    }
+
+    private fun FirExpression.isStringType(): Boolean =
+        (coneTypeOrNull as? ConeClassLikeType)?.lookupTag?.classId?.asFqNameString() in stringTypes
+
     fun kotlin(selector: FirQualifiedAccessExpression, receiver: Scalar): Scalar? {
         if (!receiver.column) return null
-        val symbol = selector.callable() ?: return null
-        val id = symbol.callableId ?: return null
-        val declaration = (symbol as? FirNamedFunctionSymbol)?.fir
-        val extension = (declaration?.receiverParameter?.typeRef as? FirResolvedTypeRef)?.coneType
-        val owner = (extension as? ConeClassLikeType)?.lookupTag?.classId ?: id.classId
+        val rule = kotlinRule(selector) ?: return null
         val args = (selector as? FirFunctionCall)?.argumentList?.arguments.orEmpty()
-        val rule = KotlinSqlFunctionRules.singleOrNull {
-            it.callableFqName == id.asSingleFqName() && it.receiverFqName == owner?.asSingleFqName() &&
-                it.valueParameterCount == (declaration?.valueParameters?.size ?: 0) &&
-                it.propertyGetter == (selector is FirPropertyAccessExpression)
-        } ?: return null
-        if (args.size != rule.sqlValueArgumentCount) {
-            if (!rule.requiresFalseTrailingArgument || (args.lastOrNull() as? FirLiteralExpression)?.value != false) return null
-        }
+        if (!rule.acceptsArguments(args)) return null
         val values = args.take(rule.sqlValueArgumentCount).map { scalar.read(it)?.expression ?: return null }
-        val name = when (rule.kind) {
-            KotlinSqlFunctionKind.Direct -> rule.sqlFunctionName
-            KotlinSqlFunctionKind.SubstringFrom -> "kotlin.substringFrom"
-            KotlinSqlFunctionKind.SubstringRange -> "kotlin.substringRange"
-        }
+        val name = rule.emittedName()
         return Scalar(calls.function(selector, name, listOf(receiver.expression) + values) ?: return null, true)
     }
 
+    private fun kotlinRule(selector: FirQualifiedAccessExpression): KotlinSqlFunctionRule? {
+        val symbol = selector.callable() ?: return null
+        val id = symbol.callableId ?: return null
+        val function = symbol as? FirNamedFunctionSymbol
+        val owner = function?.extensionClassId() ?: id.classId
+        val parameterCount = function?.fir?.valueParameters?.size ?: 0
+        return KotlinSqlFunctionRules.singleOrNull {
+            it.callableFqName == id.asSingleFqName() && it.receiverFqName == owner?.asSingleFqName() &&
+                it.valueParameterCount == parameterCount && it.propertyGetter == (selector is FirPropertyAccessExpression)
+        }
+    }
+
+    private fun KotlinSqlFunctionRule.acceptsArguments(args: List<FirExpression>): Boolean =
+        args.size == sqlValueArgumentCount ||
+            (requiresFalseTrailingArgument && (args.lastOrNull() as? FirLiteralExpression)?.value == false)
+
+    private fun KotlinSqlFunctionRule.emittedName(): String = when (kind) {
+        KotlinSqlFunctionKind.Direct -> sqlFunctionName
+        KotlinSqlFunctionKind.SubstringFrom -> "kotlin.substringFrom"
+        KotlinSqlFunctionKind.SubstringRange -> "kotlin.substringRange"
+    }
+
     private companion object {
+        val arithmeticNames = mapOf("plus" to "add", "minus" to "sub", "times" to "mul", "div" to "div", "rem" to "mod")
         val stringTypes = setOf("kotlin.String", "kotlin.CharSequence")
     }
 }

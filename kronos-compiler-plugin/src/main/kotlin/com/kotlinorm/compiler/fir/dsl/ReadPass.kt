@@ -83,36 +83,45 @@ internal class ReadPass(
     private fun reference(value: FirExpression): FirFunctionCall? {
         val ref = value as? FirCallableReferenceAccess ?: return null
         val property = ref.callable() as? FirPropertySymbol ?: return null
-        val source = when (val receiver = ref.explicitReceiver) {
-            is FirPropertyAccessExpression -> receiver.takeIf { it.isRow() } ?: return null
-            is FirResolvedQualifier -> {
-                val parameter = row ?: return null
-                val type = (parameter.returnTypeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return null
-                if (property.callableId?.classId != type.lookupTag.classId) return cascadeReference(ref, property)
-                buildPropertyAccessExpression {
-                    source = ref.source
-                    coneTypeOrNull = type
-                    calleeReference = buildResolvedNamedReference {
-                        source = ref.source
-                        name = parameter.name
-                        resolvedSymbol = parameter.symbol
-                    }
-                }
+        return when (val receiver = ref.explicitReceiver) {
+            is FirPropertyAccessExpression -> {
+                if (!receiver.isRow()) return null
+                calls.emit(ref, "compiledReference", scope(), receiver, calls.text(property.name.asString()))
             }
-            else -> return null
+            is FirResolvedQualifier -> qualifiedReference(ref, property)
+            else -> null
         }
-        return calls.emit(ref, "compiledReference", scope(), source, calls.text(property.name.asString()))
+    }
+
+    private fun qualifiedReference(ref: FirCallableReferenceAccess, property: FirPropertySymbol): FirFunctionCall? {
+        val parameter = row ?: return null
+        val type = (parameter.returnTypeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return null
+        if (property.callableId?.classId != type.lookupTag.classId) return cascadeReference(ref, property)
+        val owner = buildPropertyAccessExpression {
+            source = ref.source
+            coneTypeOrNull = type
+            calleeReference = buildResolvedNamedReference {
+                source = ref.source
+                name = parameter.name
+                resolvedSymbol = parameter.symbol
+            }
+        }
+        return calls.emit(ref, "compiledReference", scope(), owner, calls.text(property.name.asString()))
     }
 
     // A class-qualified reference has type KProperty1<Owner, Value>. Resolve the owner here,
     // before FIR2IR erases it into a property reference. Never search by field name across tables.
-    private fun cascadeReference(ref: FirCallableReferenceAccess, property: FirPropertySymbol): FirFunctionCall? {
+    private fun cascadeOwner(ref: FirCallableReferenceAccess, property: FirPropertySymbol): ConeClassLikeType? {
         val owner = (ref.resolvedType.typeArguments.firstOrNull() as? ConeKotlinTypeProjection)?.type
             as? ConeClassLikeType ?: return null
         if (owner.lookupTag.classId != property.callableId?.classId) return null
         val model = owner.toClassSymbol(calls.session)?.fir as? FirRegularClass ?: return null
         // Without a provider we must leave the whole callback intact for the literal field emitter.
-        if (!model.hasCascadeReferenceFactory(calls.session)) return null
+        return owner.takeIf { model.hasCascadeReferenceFactory(calls.session) }
+    }
+
+    private fun cascadeReference(ref: FirCallableReferenceAccess, property: FirPropertySymbol): FirFunctionCall? {
+        val owner = cascadeOwner(ref, property) ?: return null
         val symbol = calls.session.symbolProvider.getTopLevelFunctionSymbols(
             FqName("com.kotlinorm.functions"), Name.identifier("compiledCascadeReference")
         ).singleOrNull() ?: return null
@@ -137,7 +146,7 @@ internal class ReadPass(
         }
     }
 
-    private fun FirPropertyAccessExpression.isRow() = scalar.rows.contains(this)
+    private fun FirExpression.isRow() = this is FirPropertyAccessExpression && scalar.rows.contains(this)
 
     private fun FirExpression.modifier(vararg names: String): FirFunctionCall? {
         val call = this as? FirFunctionCall ?: return null
@@ -146,32 +155,44 @@ internal class ReadPass(
         return call.takeIf { id.callableName.asString() in names }
     }
 
-    private fun projection(value: FirExpression): FirFunctionCall? {
-        val aliasCall = value.modifier("alias") ?: (value as? FirFunctionCall)?.takeIf { it.isProjectionPair() }
-        val alias = if (aliasCall == null) "" else
-            aliasCall.argumentList.arguments.singleOrNull()?.stringLiteralValue() ?: return null
-        val operand = aliasCall?.explicitReceiver ?: value
-        if (operand is FirPropertyAccessExpression && operand.isRow()) {
-            return calls.emit(value, "compiledAll", scope(), operand)
-        }
+    private fun scalarItem(operand: FirExpression): FirExpression? {
         val result = scalar.read(operand) ?: return null
         if (!result.column && operand.stringLiteralValue() == null) return null
-        if (aliasCall == null && operand is FirFunctionCall && operand.calleeReference.name.asString() == "minus") return null
-        return calls.emit(value, "compiledProject", scope(), result.expression, calls.text(alias))
+        return result.expression
+    }
+
+    private fun FirFunctionCall?.projectionAlias(): String? {
+        if (this == null) return ""
+        return argumentList.arguments.singleOrNull()?.stringLiteralValue()
+    }
+
+    private fun FirExpression.aliasCall(): FirFunctionCall? =
+        modifier("alias") ?: (this as? FirFunctionCall)?.takeIf { it.isProjectionPair() }
+
+    private fun projection(value: FirExpression): FirFunctionCall? {
+        val aliasCall = value.aliasCall()
+        val alias = aliasCall.projectionAlias() ?: return null
+        val operand = aliasCall?.explicitReceiver ?: value
+        if (operand.isRow()) {
+            return calls.emit(value, "compiledAll", scope(), operand)
+        }
+        val item = scalarItem(operand) ?: return null
+        if (aliasCall == null && operand.isSubtraction()) return null
+        return calls.emit(value, "compiledProject", scope(), item, calls.text(alias))
+    }
+
+    private fun FirExpression.isSubtraction(): Boolean =
+        this is FirFunctionCall && calleeReference.name.asString() == "minus"
+
+    private fun sortItem(operand: FirExpression): FirExpression? = when {
+        operand.isRow() -> operand
+        (operand.resolvedType as? ConeClassLikeType)?.lookupTag?.classId in selectableTypes -> operand
+        else -> scalarItem(operand)
     }
 
     private fun ordering(value: FirExpression): FirFunctionCall? {
         val direction = value.modifier("asc", "desc")
-        val operand = direction?.explicitReceiver ?: value
-        val item = when {
-            operand is FirPropertyAccessExpression && operand.isRow() -> operand
-            (operand.resolvedType as? ConeClassLikeType)?.lookupTag?.classId in selectableTypes -> operand
-            else -> {
-                val result = scalar.read(operand) ?: return null
-                if (!result.column && operand.stringLiteralValue() == null) return null
-                result.expression
-            }
-        }
+        val item = sortItem(direction?.explicitReceiver ?: value) ?: return null
         return calls.emit(value, "compiledSort", scope(), item,
             calls.text(direction?.calleeReference?.name?.asString() ?: "asc"))
     }

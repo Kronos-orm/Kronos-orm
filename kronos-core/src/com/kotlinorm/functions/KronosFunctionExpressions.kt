@@ -58,25 +58,30 @@ object KronosFunctionExpressions {
                 args.dropLast(1).chunked(2) { SqlCaseBranch(it[0], it[1]) },
                 args.last()
             )
-            "NULL_SAFE_EQ", "NULL_SAFE_NE" -> {
-                val equal = kind == "NULL_SAFE_EQ"
-                if (SqlExpr.NullLiteral in args) {
-                    val operand = if (args.first() == SqlExpr.NullLiteral) args.last() else args.first()
-                    SqlExpr.Binary(operand, SqlBinaryOperator.Is(withNot = !equal), SqlExpr.NullLiteral)
-                } else {
-                    SqlExpr.Binary(args.first(), SqlBinaryOperator.IsDistinctFrom(withNot = equal), args.last())
-                }
-            }
+            "NULL_SAFE_EQ", "NULL_SAFE_NE" -> nullableEquality(args, kind == "NULL_SAFE_EQ")
+            "EQ", "NOT_EQ" -> SqlExpr.Binary(args.first(), equalityOperator(kind, args.last()), args.last())
             "COALESCE" -> SqlExpr.Coalesce(args)
             "VALUE" -> args.single()
-            else -> SqlExpr.Binary(args.first(), comparisonOperator(kind, args.last()), args.last())
+            else -> SqlExpr.Binary(args.first(), binaryOperator(kind), args.last())
         }
         return KronosFunctionExpr(expr, kind)
     }
 
-    private fun comparisonOperator(kind: String, right: SqlExpr): SqlBinaryOperator = when (kind) {
-        "EQ" -> if (right == SqlExpr.NullLiteral) SqlBinaryOperator.Is() else SqlBinaryOperator.Equal
-        "NOT_EQ" -> if (right == SqlExpr.NullLiteral) SqlBinaryOperator.Is(true) else SqlBinaryOperator.NotEqual
+    private fun nullableEquality(args: List<SqlExpr>, equal: Boolean): SqlExpr.Binary {
+        if (SqlExpr.NullLiteral in args) {
+            val operand = if (args.first() == SqlExpr.NullLiteral) args.last() else args.first()
+            return SqlExpr.Binary(operand, SqlBinaryOperator.Is(withNot = !equal), SqlExpr.NullLiteral)
+        }
+        return SqlExpr.Binary(args.first(), SqlBinaryOperator.IsDistinctFrom(withNot = equal), args.last())
+    }
+
+    private fun equalityOperator(kind: String, right: SqlExpr): SqlBinaryOperator = when {
+        right == SqlExpr.NullLiteral -> SqlBinaryOperator.Is(withNot = kind == "NOT_EQ")
+        kind == "EQ" -> SqlBinaryOperator.Equal
+        else -> SqlBinaryOperator.NotEqual
+    }
+
+    private fun binaryOperator(kind: String): SqlBinaryOperator = when (kind) {
         "LT" -> SqlBinaryOperator.LessThan
         "LT_EQ" -> SqlBinaryOperator.LessThanEqual
         "GT" -> SqlBinaryOperator.GreaterThan
@@ -100,10 +105,8 @@ object KronosFunctionExpressions {
         is KronosFunctionExpr -> expr
         is Field -> toSqlExpr(useTableAlias = qualifyFieldArgs.get())
         null -> SqlExpr.NullLiteral
-        is String -> SqlExpr.StringLiteral(this)
         is Boolean -> SqlExpr.BooleanLiteral(this)
         is Number -> SqlExpr.NumberLiteral(toString())
-        is Char -> SqlExpr.StringLiteral(toString())
         else -> SqlExpr.StringLiteral(toString())
     }
 

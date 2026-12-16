@@ -91,34 +91,52 @@ fun compiledFilterEquality(scope: KTableForCondition<*>, kind: String, lhs: Any?
 }
 
 fun compiledPredicate(scope: KTableForCondition<*>, kind: String, lhs: Any?, rhs: Any?): SqlExpr? {
-    val function = lhs as? KronosFunctionExpr
-    val field = lhs as? Field ?: function?.let { Field(it.functionName, it.functionName) }
-    val left = function?.expr
     return when (kind) {
-        "LIKE", "NOT_LIKE" -> scope.likeConditionExpr(field, left, kind == "NOT_LIKE", rhs)
-        "REGEXP", "NOT_REGEXP" -> scope.regexpConditionExpr(field, left, kind == "NOT_REGEXP", rhs)
-        "CONTAINS" -> scope.containsConditionExpr(field, left, false, rhs)
-        "STARTS" -> scope.startsWithConditionExpr(field, left, false, rhs)
-        "ENDS" -> scope.endsWithConditionExpr(field, left, false, rhs)
-        "BETWEEN", "NOT_BETWEEN" -> scope.betweenConditionExpr(field, left, kind == "NOT_BETWEEN", rhs)
-        "IN" -> scope.inConditionExpr(field, left, false, rhs)
         "AND" -> scope.andExpr(listOf(lhs as SqlExpr?, rhs as SqlExpr?))
         "OR" -> scope.orExpr(listOf(lhs as SqlExpr?, rhs as SqlExpr?))
-        "NULL", "NOT_NULL" -> scope.isNullConditionExpr(field, left, kind == "NOT_NULL", null)
-        "NULL_SAFE_EQ", "NULL_SAFE_NE" -> {
-            val equal = kind == "NULL_SAFE_EQ"
-            if (rhs == null) return scope.equalConditionExpr(field, left, !equal, null)
-            val comparison = scope.equalConditionExpr(field, left, !equal, rhs) as? SqlExpr.Binary
-                ?: error("Expected binary equality for a nullable SQL operand")
-            comparison.copy(operator = SqlBinaryOperator.IsDistinctFrom(withNot = equal))
+        else -> {
+            val function = lhs as? KronosFunctionExpr
+            val field = lhs as? Field ?: function?.let { Field(it.functionName, it.functionName) }
+            scope.valuePredicate(kind, field, function?.expr, rhs)
         }
-        "EQ", "NOT_EQ" -> scope.equalConditionExpr(field, left, kind == "NOT_EQ", rhs)
-        "LT" -> scope.lessThanConditionExpr(field, left, false, rhs)
-        "LT_EQ" -> scope.lessThanOrEqualConditionExpr(field, left, false, rhs)
-        "GT" -> scope.greaterThanConditionExpr(field, left, false, rhs)
-        "GT_EQ" -> scope.greaterThanOrEqualConditionExpr(field, left, false, rhs)
+    }
+}
+
+private fun KTableForCondition<*>.valuePredicate(kind: String, field: Field?, left: SqlExpr?, rhs: Any?): SqlExpr? =
+    when (kind) {
+        "BETWEEN", "NOT_BETWEEN" -> betweenConditionExpr(field, left, kind == "NOT_BETWEEN", rhs)
+        "IN" -> inConditionExpr(field, left, false, rhs)
+        "NULL", "NOT_NULL" -> isNullConditionExpr(field, left, kind == "NOT_NULL", null)
+        "NULL_SAFE_EQ", "NULL_SAFE_NE" -> nullableEquality(field, left, kind == "NULL_SAFE_EQ", rhs)
+        "EQ", "NOT_EQ" -> equalConditionExpr(field, left, kind == "NOT_EQ", rhs)
+        "LT", "LT_EQ", "GT", "GT_EQ" -> orderingPredicate(kind, field, left, rhs)
+        else -> textPredicate(kind, field, left, rhs)
+    }
+
+private fun KTableForCondition<*>.textPredicate(kind: String, field: Field?, left: SqlExpr?, rhs: Any?): SqlExpr? =
+    when (kind) {
+        "LIKE", "NOT_LIKE" -> likeConditionExpr(field, left, kind == "NOT_LIKE", rhs)
+        "REGEXP", "NOT_REGEXP" -> regexpConditionExpr(field, left, kind == "NOT_REGEXP", rhs)
+        "CONTAINS" -> containsConditionExpr(field, left, false, rhs)
+        "STARTS" -> startsWithConditionExpr(field, left, false, rhs)
+        "ENDS" -> endsWithConditionExpr(field, left, false, rhs)
         else -> error("Unknown SQL predicate $kind")
     }
+
+private fun KTableForCondition<*>.orderingPredicate(kind: String, field: Field?, left: SqlExpr?, rhs: Any?): SqlExpr? =
+    when (kind) {
+        "LT" -> lessThanConditionExpr(field, left, false, rhs)
+        "LT_EQ" -> lessThanOrEqualConditionExpr(field, left, false, rhs)
+        "GT" -> greaterThanConditionExpr(field, left, false, rhs)
+        "GT_EQ" -> greaterThanOrEqualConditionExpr(field, left, false, rhs)
+        else -> error("Unknown SQL ordering predicate $kind")
+    }
+
+private fun KTableForCondition<*>.nullableEquality(field: Field?, left: SqlExpr?, equal: Boolean, rhs: Any?): SqlExpr? {
+    val comparison = equalConditionExpr(field, left, !equal, rhs)
+    if (rhs == null) return comparison
+    check(comparison is SqlExpr.Binary) { "Expected binary equality for a nullable SQL operand" }
+    return comparison.copy(operator = SqlBinaryOperator.IsDistinctFrom(withNot = equal))
 }
 
 fun compiledFilter(scope: KTableForCondition<*>, predicate: SqlExpr?): Boolean? {

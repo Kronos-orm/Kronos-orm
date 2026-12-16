@@ -79,33 +79,47 @@ internal class FirSqlPasses(private val calls: FirRuntimeCalls) {
         val type = (receiver.typeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return
         // IDE navigation and quick documentation must see the user's property symbols.
         // Assignment callbacks still need rewriting to enforce scoped writes to val fields.
-        if (type.lookupTag.classId != KTableForSetClassId && hasProjectionNavigationHost()) return
+        if (preserveSource(type.lookupTag.classId)) return
         val body = lambda.body ?: return
         fun scope() = buildThisReceiverExpression {
             coneTypeOrNull = type
             isImplicit = true
             calleeReference = buildImplicitThisReference { boundSymbol = receiver.symbol }
         }
-        val isUpdate = type.lookupTag.classId == KTableForSetClassId && call.calleeReference.name.asString() == "update"
-        val local = lambda.valueParameters.map { it.symbol }
-        val join = lambda.joinRows
+        val rewritten = rewriteBody(lambda, type.lookupTag.classId, body, call.calleeReference.name.asString(), ::scope)
+            ?: return
+        lambda.originalDslBody = body
+        lambda.replaceBody(rewritten)
+    }
+
+    private fun preserveSource(receiver: ClassId): Boolean =
+        receiver != KTableForSetClassId && hasProjectionNavigationHost()
+
+    private fun FirAnonymousFunction.rowBindings(isUpdate: Boolean): RowBindings {
+        val local = valueParameters.map { it.symbol }
+        val join = joinRows
         val optional = join?.optional?.mapNotNullTo(mutableSetOf()) { join.sources.getOrNull(it) }
         if (join != null && 0 in join.optional) optional?.addAll(local)
-        val rows = RowBindings(local + join?.sources.orEmpty(), isUpdate && local.size == 2, optional.orEmpty())
-        val scalar = ScalarPass(calls, rows)
-        if (type.lookupTag.classId == KTableForSetClassId) {
-            val rewritten = WritePass(scalar, ::scope).assignments(body, isUpdate) ?: return
-            lambda.originalDslBody = body
-            lambda.replaceBody(rewritten)
-            return
+        return RowBindings(local + join?.sources.orEmpty(), isUpdate && local.size == 2, optional.orEmpty())
+    }
+
+    private fun rewriteBody(
+        lambda: FirAnonymousFunction,
+        receiver: ClassId,
+        body: FirBlock,
+        operation: String,
+        scope: () -> FirExpression
+    ): FirBlock? {
+        val isUpdate = receiver == KTableForSetClassId && operation == "update"
+        val scalar = ScalarPass(calls, lambda.rowBindings(isUpdate))
+        if (receiver == KTableForSetClassId) {
+            return WritePass(scalar, scope).assignments(body, isUpdate)
         }
-        val tail = body.statements.singleOrNull() ?: return
-        val expr = body.lastExpression() as? FirExpression ?: return
-        val replacements = expressionCalls(
-            type.lookupTag.classId, expr, scalar, ::scope, lambda, call.calleeReference.name.asString() == "filter"
-        )?.takeIf { it.isNotEmpty() } ?: return
-        lambda.originalDslBody = body
-        lambda.replaceBody(buildBlock {
+        val tail = body.statements.singleOrNull() ?: return null
+        val expr = body.lastExpression() as? FirExpression ?: return null
+        val replacements = expressionCalls(receiver, expr, scalar, scope, lambda, operation == "filter")
+            ?.takeIf { it.isNotEmpty() } ?: return null
+        return buildBlock {
             source = body.source
             coneTypeOrNull = body.coneTypeOrNull
             statements.addAll(replacements.dropLast(1))
@@ -114,7 +128,7 @@ internal class FirSqlPasses(private val calls: FirRuntimeCalls) {
                 target = tail.target
                 result = replacements.last()
             } else replacements.last()
-        })
+        }
     }
 
     private fun expressionCalls(

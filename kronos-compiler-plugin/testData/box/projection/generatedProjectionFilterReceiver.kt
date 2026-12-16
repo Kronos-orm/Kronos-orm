@@ -35,8 +35,8 @@ data class ProjectionFilterReceiverUser(
     var username: String? = null,
 ) : KPojo
 
-private fun conditionalProjection(): String? {
-    val statement = ProjectionFilterReceiverUser().map {
+private fun conditionalQuery(): SqlQuery.Select =
+    ProjectionFilterReceiverUser().map {
         [
             (it.username?.lowercase() ?: "guest") to "display",
             (if (it.id == null) 0 else 1).alias("present"),
@@ -47,6 +47,9 @@ private fun conditionalProjection(): String? {
             }).alias("category"),
         ]
     }.filter { it.display == "ada" }.toSqlQuery() as SqlQuery.Select
+
+private fun conditionalProjection(): String? {
+    val statement = conditionalQuery()
     val source = statement.from.singleOrNull() as? SqlTable.Subquery
         ?: return "Fail: expected a derived filter source, got ${statement.from}"
     val inner = source.query as SqlQuery.Select

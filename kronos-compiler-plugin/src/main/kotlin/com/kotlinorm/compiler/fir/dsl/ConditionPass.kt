@@ -27,6 +27,7 @@ import org.jetbrains.kotlin.fir.expressions.FirWrappedExpression
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import com.kotlinorm.compiler.utils.KTableForConditionClassId
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+import org.jetbrains.kotlin.name.CallableId
 
 /** Keep column ownership, comparison direction and literal null separate from runtime values. */
 internal class ConditionPass(
@@ -49,25 +50,34 @@ internal class ConditionPass(
     private fun comparisonPredicate(expr: FirExpression, op: Comparison): FirExpression? {
         val first = scalar.read(op.left) ?: return null
         val second = scalar.read(op.right) ?: return null
-        if (!first.column && !second.column) return null
-        val (column, value) = if (first.column) first to second else second to first
-        val kind = when {
-            value.expression is FirLiteralExpression && value.expression.value == null -> when (op.kind) {
-                "EQ" -> "NULL"
-                "NOT_EQ" -> "NOT_NULL"
-                else -> return null
-            }
-            op.kind == "EQ" || op.kind == "NOT_EQ" -> {
-                val comparison = op.sqlKind(scalar.rows, predicate = true)
-                // Preserve the optional-parameter contract of where. In filter null is data.
-                if (kotlinFilter && !value.column) {
-                    return calls.emit(expr, "compiledFilterEquality", scope(), calls.text(comparison),
-                        column.expression, value.expression)
-                }
-                comparison
-            }
-            first.column -> op.kind
-            else -> reversed[op.kind] ?: return null
+        return when {
+            first.column -> columnComparison(expr, op, first, second, reverse = false)
+            second.column -> columnComparison(expr, op, second, first, reverse = true)
+            else -> null
+        }
+    }
+
+    private fun columnComparison(
+        expr: FirExpression,
+        op: Comparison,
+        column: Scalar,
+        value: Scalar,
+        reverse: Boolean
+    ): FirExpression? {
+        if (value.expression is FirLiteralExpression && value.expression.value == null) {
+            val kind = equalityNullChecks[op.kind] ?: return null
+            return emit(expr, kind, column.expression, value.expression)
+        }
+        if (op.kind in equalityNullChecks) return equality(expr, op, column, value)
+        val kind = (if (reverse) reversed[op.kind] else op.kind) ?: return null
+        return emit(expr, kind, column.expression, value.expression)
+    }
+
+    private fun equality(expr: FirExpression, op: Comparison, column: Scalar, value: Scalar): FirExpression? {
+        val kind = op.sqlKind(scalar.rows, predicate = true)
+        // Preserve the optional-parameter contract of where. In filter null is data.
+        if (kotlinFilter && !value.column) {
+            return calls.emit(expr, "compiledFilterEquality", scope(), calls.text(kind), column.expression, value.expression)
         }
         return emit(expr, kind, column.expression, value.expression)
     }
@@ -86,58 +96,67 @@ internal class ConditionPass(
     private fun method(call: FirFunctionCall): FirExpression? {
         val id = call.callable()?.callableId ?: return null
         val receiver = call.explicitReceiver ?: return null
-        val args = call.argumentList.arguments
         val method = id.callableName.asString()
-        val dsl = id.classId == KTableForConditionClassId
-        val text = id.packageName.asString() == "kotlin.text"
         if (method == "contains") closedRange(call, false)?.let { return it }
-        if (method == "not" && id.classId?.asFqNameString() == "kotlin.Boolean" && receiver is FirFunctionCall) {
+        if (id.isBooleanNot() && receiver is FirFunctionCall) {
             return closedRange(receiver, true)
         }
-        if (!dsl && !text) return null
-        if (args.size != 1 && !(text && args.size == 2 && (args.last() as? FirLiteralExpression)?.value == false)) return null
-        return methodPredicate(call, method, dsl, receiver, args.first())
+        val argument = methodArgument(id, call.argumentList.arguments) ?: return null
+        return methodPredicate(call, id, receiver, argument)
     }
+
+    private fun methodArgument(id: CallableId, args: List<FirExpression>): FirExpression? {
+        val text = id.packageName.asString() == "kotlin.text"
+        if (id.classId != KTableForConditionClassId && !text) return null
+        if (args.size == 1) return args.first()
+        // Kotlin text operations also accept an explicit ignoreCase = false.
+        if (!text || args.size != 2) return null
+        return if ((args.last() as? FirLiteralExpression)?.value == false) args.first() else null
+    }
+
+    private fun predicateKind(dsl: Boolean, name: String) = (if (dsl) dslMethods else textMethods)[name]
 
     private fun methodPredicate(
         call: FirFunctionCall,
-        method: String,
-        dsl: Boolean,
+        id: CallableId,
         receiver: FirExpression,
         argument: FirExpression
     ): FirExpression? {
         val source = scalar.read(receiver) ?: return null
         val value = scalar.read(argument) ?: return null
-        if (method == "contains" && dsl && !source.column && value.column) {
+        if (source.column == value.column) return null
+        val dsl = id.classId == KTableForConditionClassId
+        val name = id.callableName.asString()
+        if (value.column) {
+            if (!dsl || name != "contains") return null
             return emit(call, "IN", value.expression, source.expression)
         }
-        if (!source.column || value.column) return null
-        val kind = when (method) {
-            "between" -> if (dsl) "BETWEEN" else return null
-            "like" -> if (dsl) "LIKE" else return null
-            "regexp" -> if (dsl) "REGEXP" else return null
-            "contains" -> "CONTAINS"
-            "startsWith" -> "STARTS"
-            "endsWith" -> "ENDS"
-            else -> return null
-        }
+        val kind = predicateKind(dsl, name) ?: return null
         return emit(call, kind, source.expression, value.expression)
     }
 
     // A progression or an open-ended range may have a different upper bound or step.
     private fun closedRange(call: FirFunctionCall, negated: Boolean): FirExpression? {
         val range = closedRangeReceiver(call) ?: return null
-        val start = scalar.read(range.explicitReceiver ?: return null) ?: return null
-        val end = scalar.read(range.argumentList.arguments.singleOrNull() ?: return null) ?: return null
-        if (start.column || end.column) return null
+        if (!hasValueBounds(range)) return null
         val value = scalar.read(call.argumentList.arguments.singleOrNull() ?: return null)?.takeIf { it.column } ?: return null
         return emit(call, if (negated) "NOT_BETWEEN" else "BETWEEN", value.expression, range)
     }
 
+    private fun hasValueBounds(range: FirFunctionCall): Boolean {
+        val start = scalar.read(range.explicitReceiver ?: return false) ?: return false
+        val end = scalar.read(range.argumentList.arguments.singleOrNull() ?: return false) ?: return false
+        return !start.column && !end.column
+    }
+
+    private fun isRangeContains(call: FirFunctionCall): Boolean {
+        val id = call.callable()?.callableId ?: return false
+        return id.callableName.asString() == "contains" &&
+            (id.classId == KTableForConditionClassId || id.packageName.asString() == "kotlin.ranges")
+    }
+
     private fun closedRangeReceiver(call: FirFunctionCall): FirFunctionCall? {
-        val contains = call.callable()?.callableId ?: return null
-        if (contains.callableName.asString() != "contains") return null
-        if (contains.classId != KTableForConditionClassId && contains.packageName.asString() != "kotlin.ranges") return null
+        if (!isRangeContains(call)) return null
         val range = call.explicitReceiver as? FirFunctionCall ?: return null
         val id = range.callable()?.callableId ?: return null
         if (id.callableName.asString() != "rangeTo" || id.packageName.asString() !in setOf("kotlin", "kotlin.ranges")) return null
@@ -148,6 +167,9 @@ internal class ConditionPass(
         calls.emit(origin, "compiledPredicate", scope(), calls.text(kind), left, right)
 
     private companion object {
+        val textMethods = mapOf("contains" to "CONTAINS", "startsWith" to "STARTS", "endsWith" to "ENDS")
+        val dslMethods = textMethods + mapOf("between" to "BETWEEN", "like" to "LIKE", "regexp" to "REGEXP")
+        val equalityNullChecks = mapOf("EQ" to "NULL", "NOT_EQ" to "NOT_NULL")
         val shorthandKinds = mapOf(
             "eq" to "EQ", "neq" to "NOT_EQ", "gt" to "GT", "lt" to "LT", "ge" to "GT_EQ", "le" to "LT_EQ",
             "like" to "LIKE", "notLike" to "NOT_LIKE", "contains" to "CONTAINS", "regexp" to "REGEXP",

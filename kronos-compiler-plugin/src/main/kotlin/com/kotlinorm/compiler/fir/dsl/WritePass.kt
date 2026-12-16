@@ -51,14 +51,18 @@ internal class WritePass(private val scalar: ScalarPass, private val scope: () -
         return scalar.calls.emit(target, "compiledColumn", target.explicitReceiver ?: return null, scalar.calls.text(name))
     }
 
-    private fun increment(call: FirFunctionCall): FirFunctionCall? {
+    private fun incrementOperator(call: FirFunctionCall): String? {
         val id = call.callable()?.callableId ?: return null
         if (id.classId != KTableForSetClassId) return null
-        val op = when (id.callableName.asString()) {
+        return when (id.callableName.asString()) {
             "plusAssign" -> "add"
             "minusAssign" -> "sub"
-            else -> return null
+            else -> null
         }
+    }
+
+    private fun increment(call: FirFunctionCall): FirFunctionCall? {
+        val op = incrementOperator(call) ?: return null
         val target = call.explicitReceiver as? FirPropertyAccessExpression ?: return null
         val field = targetField(target) ?: return null
         val current = scalar.read(target)?.expression ?: return null

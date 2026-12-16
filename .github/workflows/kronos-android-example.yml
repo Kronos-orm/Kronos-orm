@@ -43,12 +43,8 @@ jobs:
       working-directory: kronos-orm
       run: |
         set -euo pipefail
-        version=$(scripts/run version show)
-        echo "KRONOS_EXAMPLE_VERSION=${version}" >> "$GITHUB_ENV"
-        kotlin_version=$(scripts/run version json | jq -er .kotlin)
-        test -n "$version"
-        test -n "$kotlin_version"
-        echo "KRONOS_EXAMPLE_KOTLIN_VERSION=${kotlin_version}" >> "$GITHUB_ENV"
+        echo "KRONOS_EXAMPLE_VERSION=${KRONOS_CI_VERSION:?}" >> "$GITHUB_ENV"
+        echo "KRONOS_EXAMPLE_KOTLIN_VERSION=${KRONOS_CI_KOTLIN_VERSION:?}" >> "$GITHUB_ENV"
     - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
@@ -56,7 +52,12 @@ jobs:
         path: kronos-orm/build/android-publications
     - name: Verify the JVM candidate
       working-directory: kronos-orm
-      run: scripts/run release check-candidate --repository build/android-publications
+      run: |
+        set -eo pipefail
+        scripts/run release check-candidate --repository build/android-publications 2>&1 | tee "$RUNNER_TEMP/check-candidate.log" || {
+          grep -Ei 'exception|error:|failed|could not|mismatch' "$RUNNER_TEMP/check-candidate.log" | head -5 | sed 's/^/::error::/' || true
+          exit 1
+        }
     - name: Select the Toolchain-built Maven repository
       run: echo "JAVA_TOOL_OPTIONS=-Dmaven.repo.local=$GITHUB_WORKSPACE/kronos-orm/build/android-publications" >> "$GITHUB_ENV"
     - name: Point Android example to current Kronos version

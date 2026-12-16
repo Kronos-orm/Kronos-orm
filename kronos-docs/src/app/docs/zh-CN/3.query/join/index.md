@@ -57,12 +57,12 @@ val rows = User().join(Order()) { user, order ->
         .select {
             [
                 user.id.alias("userId"),
-                f.count(order.id).alias("orderCount")
+                count(order.id).alias("orderCount")
             ]
         }
         .where { user.enabled == true }
         .groupBy { user.id }
-        .having { f.count(order.id) > 0 }
+        .having { count(order.id) > 0 }
         .orderBy { it.orderCount.desc() }
 }.toList()
 ```

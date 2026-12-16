@@ -506,7 +506,7 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
 
     private fun Field.resolvedCursorKey(): String = "${qualifierFor(tableName)}.$columnName"
 
-    private fun mergeParameters(
+    internal fun mergeParameters(
         expr: SqlExpr?,
         parameters: Map<String, Any?>,
         fields: Map<String, Field>

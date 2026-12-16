@@ -16,10 +16,10 @@
 
 package com.kotlinorm.functions.bundled.exts
 
-import com.kotlinorm.functions.FunctionHandler
+import com.kotlinorm.functions.SqlWindowScope
 
 @Suppress("unused")
 object WindowFunctions {
     @Suppress("unused", "UnusedReceiverParameter")
-    fun FunctionHandler.rowNumber(): Int? = null
+    fun SqlWindowScope.rowNumber(): Int? = null
 }

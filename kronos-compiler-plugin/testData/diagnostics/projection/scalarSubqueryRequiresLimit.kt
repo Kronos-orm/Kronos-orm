@@ -105,7 +105,7 @@ fun validAggregateScalarSubqueryWithoutLimit() {
         .select()
         .where {
             it.status > ProjectionLimitOrder()
-                .select { other -> f.max(other.status).alias("maxStatus") }
+                .select { other -> max(other.status).alias("maxStatus") }
                 .where { other -> other.userId == it.userId }
         }
 }
@@ -115,7 +115,7 @@ fun invalidGroupedAggregateScalarSubqueryWithoutLimit() {
         .select()
         .where {
             it.status > <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>ProjectionLimitOrder()
-                .select { other -> f.max(other.status).alias("maxStatus") }
+                .select { other -> max(other.status).alias("maxStatus") }
                 .where { other -> other.userId == it.userId }
                 .groupBy { other -> other.userId }<!>
         }

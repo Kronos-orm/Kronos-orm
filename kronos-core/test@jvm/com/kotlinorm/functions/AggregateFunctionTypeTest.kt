@@ -30,6 +30,7 @@ import kotlin.test.assertTrue
  * Verifies aggregate function Kotlin signatures used by IDE type inference and FIR projection generation.
  */
 class AggregateFunctionTypeTest {
+    private val scope = object : SqlAggregateScope {}
     @Test
     fun `aggregate functions expose precise kotlin result types`() {
         val byteValue: Byte? = 1
@@ -40,19 +41,19 @@ class AggregateFunctionTypeTest {
         val doubleValue: Double? = 1.0
         val decimalValue: BigDecimal? = BigDecimal.ONE
 
-        val count: Long? = FunctionHandler.count(1)
-        val sumByte: Long? = FunctionHandler.sum(byteValue)
-        val sumShort: Long? = FunctionHandler.sum(shortValue)
-        val sumInt: Long? = FunctionHandler.sum(intValue)
-        val sumLong: Long? = FunctionHandler.sum(longValue)
-        val sumFloat: Double? = FunctionHandler.sum(floatValue)
-        val sumDouble: Double? = FunctionHandler.sum(doubleValue)
-        val sumDecimal: BigDecimal? = FunctionHandler.sum(decimalValue)
-        val avg: BigDecimal? = FunctionHandler.avg(intValue)
-        val avgFloat: BigDecimal? = FunctionHandler.avg(floatValue)
-        val avgDouble: Double? = FunctionHandler.avgDouble(intValue)
-        val max: Int? = FunctionHandler.max(intValue)
-        val min: Int? = FunctionHandler.min(intValue)
+        val count: Long? = scope.count(1)
+        val sumByte: Long? = scope.sum(byteValue)
+        val sumShort: Long? = scope.sum(shortValue)
+        val sumInt: Long? = scope.sum(intValue)
+        val sumLong: Long? = scope.sum(longValue)
+        val sumFloat: Double? = scope.sum(floatValue)
+        val sumDouble: Double? = scope.sum(doubleValue)
+        val sumDecimal: BigDecimal? = scope.sum(decimalValue)
+        val avg: BigDecimal? = scope.avg(intValue)
+        val avgFloat: BigDecimal? = scope.avg(floatValue)
+        val avgDouble: Double? = scope.avgDouble(intValue)
+        val max: Int? = scope.max(intValue)
+        val min: Int? = scope.min(intValue)
 
         @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
         assertTrue(

@@ -56,7 +56,7 @@ val rows = User()
         [
             it.id,
             it.name.alias("username"),
-            f.length(it.name).alias("nameLength"),
+            length(it.name).alias("nameLength"),
             "1".alias("constantValue")
         ]
     }
@@ -120,7 +120,7 @@ Kronos 会先保留全部显式请求名，再分配后缀。因此 `id`、`id`�
 ```kotlin group="Context shadow" name="opt-in" icon="kotlin"
 @OptIn(UnsafeProjectionOverride::class)
 val ordered = User()
-    .select { [it.id, f.length(it.name).alias("name")] }
+    .select { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }       // Source.name
     .orderBy { it.name.desc() }      // 选中的 Int? name
 ```
@@ -129,7 +129,7 @@ val ordered = User()
 
 ```kotlin group="Context shadow" name="source minus" icon="kotlin"
 val replaced = User()
-    .select { [it - it.name, f.length(it.name).alias("name")] }
+    .select { [it - it.name, length(it.name).alias("name")] }
     .orderBy { it.name.desc() }
 ```
 
@@ -176,7 +176,7 @@ val username = first["username"]
 
 ```kotlin group="Consume projection 2" name="generated" icon="kotlin"
 val rows = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val nameLength: Int? = rows.first().nameLength
@@ -334,7 +334,7 @@ val nameLengths = User()
         [
             it.id,
             it.name,
-            f.length(it.name).alias("nameLength")
+            length(it.name).alias("nameLength")
         ]
     }
 

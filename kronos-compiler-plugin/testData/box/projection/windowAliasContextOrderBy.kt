@@ -43,7 +43,7 @@ fun box(): String {
         .select {
             [
                 it.id,
-                f.rowNumber()
+                rowNumber()
                     .over {
                         partitionBy(it.userId)
                         orderBy(it.status.desc())

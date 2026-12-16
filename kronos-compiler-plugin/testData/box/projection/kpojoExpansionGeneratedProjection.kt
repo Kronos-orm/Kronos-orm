@@ -112,7 +112,7 @@ fun box(): String {
     val namedExcluded = source.select { row -> row - [row.id, row.status] }
     val propertyNamedIt = source.select { it.it }
     val arithmeticMinus = source.select { (it.id - 1).alias("previousId") }
-    val functionMinus = source.select { (f.length(it.name) - 1).alias("shorterLength") }
+    val functionMinus = source.select { (length(it.name) - 1).alias("shorterLength") }
     val excludedNonColumn = source.select { it - KPojoExpansionProjectionUser::ignored }
 
     @Suppress("UNREACHABLE_CODE")

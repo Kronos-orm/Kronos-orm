@@ -20,7 +20,7 @@ abstract class OracleCompatibleFunctionSemanticsIntegrationSuite(
         profile.seedUsersAndOrders()
 
         val zeroRepeatValues = IntegrationUser()
-            .select { f.repeat("x", 0).alias("repeatValue") }
+            .select { repeat("x", 0).alias("repeatValue") }
             .toMapList()
             .map { it.value("repeatValue") }
 
@@ -28,7 +28,7 @@ abstract class OracleCompatibleFunctionSemanticsIntegrationSuite(
         assertEquals(List(zeroRepeatValues.size) { null }, zeroRepeatValues)
 
         val positiveRepeatValues = IntegrationUser()
-            .select { f.repeat("x", 3).alias("repeatValue") }
+            .select { repeat("x", 3).alias("repeatValue") }
             .toMapList()
             .map { it.value("repeatValue") }
 

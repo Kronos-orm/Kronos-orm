@@ -32,7 +32,7 @@ fun AverageReading.averageItems(block: ToSelect<AverageReading, Any?>): List<Sql
 }
 
 fun box(): String {
-    val item = AverageReading().averageItems { [f.avgDouble(it.score).alias("averageScore")] }.single()
+    val item = AverageReading().averageItems { [avgDouble(it.score).alias("averageScore")] }.single()
     val function = (item as? SqlSelectItem.Expr)?.expr as? SqlExpr.Function
     return when {
         function?.name?.last != "AVG" -> "Fail: AVG name was ${function?.name}"

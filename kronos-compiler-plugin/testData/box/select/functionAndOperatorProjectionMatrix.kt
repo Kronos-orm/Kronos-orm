@@ -67,8 +67,8 @@ fun box(): String {
             it.score * 3,
             it.score / 4,
             it.name + "-x",
-            f.upper(it.name).alias("upperName"),
-            f.concat(it.name, "-", it.name).alias("joined")
+            upper(it.name).alias("upperName"),
+            concat(it.name, "-", it.name).alias("joined")
         ]
     }
     val sub = binaryAt(items, 0)

@@ -75,7 +75,7 @@ open class StandardSqlRenderer(
         }
         is SqlExpr.Grouping -> expr.items.joinToString(", ", "GROUPING(", ")") { renderExpr(it) }
         is SqlExpr.IdentFunc -> safeUnquotedIdent(expr.name)
-        is SqlExpr.Function -> renderFunction(expr)
+        is SqlExpr.Function -> renderCheckedFunction(expr)
         is SqlExpr.ExcludedColumn -> "EXCLUDED.${renderIdentifier(expr.identifier)}"
         is SqlExpr.SourceColumn -> renderQualifiedIdentifier(expr.qualifier, expr.identifier)
         is SqlExpr.SubstringFunc -> renderSubstring(expr)
@@ -605,6 +605,20 @@ open class StandardSqlRenderer(
         expr.nullsMode?.let { append(" ${renderWindowNullsMode(it)}") }
     }
 
+    private fun renderCheckedFunction(expr: SqlExpr.Function): String {
+        if (expr.filter != null && dialect.family in setOf(
+                SqlDialectFamily.MySql, SqlDialectFamily.Oracle, SqlDialectFamily.SqlServer
+            )) {
+            throw UnsupportedOperationException("FILTER is not supported by ${dialect.family}.")
+        }
+        if (expr.name.last.equals("PERCENTILE_CONT", ignoreCase = true) && dialect.family in setOf(
+                SqlDialectFamily.MySql, SqlDialectFamily.SQLite, SqlDialectFamily.SqlServer
+            )) {
+            throw UnsupportedOperationException("Ordered-set PERCENTILE_CONT is not supported by ${dialect.family}.")
+        }
+        return renderFunction(expr)
+    }
+
     protected open fun renderFunction(expr: SqlExpr.Function): String {
         if (
             expr.builtinFunction in setOf(SqlBuiltinFunction.Any, SqlBuiltinFunction.All) &&
@@ -619,6 +633,7 @@ open class StandardSqlRenderer(
                 append(renderQuantifier(it))
                 if (expr.args.isNotEmpty()) append(" ")
             }
+            if (expr.builtinFunction == SqlBuiltinFunction.Count && expr.args.isEmpty()) append("*")
             append(expr.args.joinToString(", ") { renderExpr(it) })
             if (expr.orderBy.isNotEmpty()) {
                 append(expr.orderBy.joinToString(", ", " ORDER BY ") { renderOrderingItem(it) })

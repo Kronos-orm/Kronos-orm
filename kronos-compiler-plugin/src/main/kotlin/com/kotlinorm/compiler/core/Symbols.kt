@@ -315,8 +315,8 @@ val kronosFunctionExpressionsSymbol: IrClassSymbol
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
-val kronosFunctionCallWindowArgsSymbol: IrSimpleFunctionSymbol
-    get() = kronosFunctionExpressionsSymbol.requiredFunction("callWindowArgs", "KronosFunctionExpressions.callWindowArgs method not found")
+val kronosFunctionCallArgsSymbol: IrSimpleFunctionSymbol
+    get() = kronosFunctionExpressionsSymbol.requiredFunction("callArgs", "KronosFunctionExpressions.callArgs method not found")
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
@@ -546,6 +546,11 @@ val addScalarSubqueryMethodSymbol: IrSimpleFunctionSymbol
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
+val applySqlModifiersSymbol: IrSimpleFunctionSymbol
+    get() = kTableForSelectSymbol.requiredFunction("applySqlModifiers", "KTableForSelect.applySqlModifiers not found")
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+context(context: IrPluginContext)
 val addFunctionMethodSymbol: IrSimpleFunctionSymbol
     get() = kTableForSelectSymbol.requiredFunction("addFunction", "addFunction method not found in KTableForSelect")
 
@@ -711,7 +716,7 @@ val addSortFieldMethodSymbol: IrSimpleFunctionSymbol
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
 val ascMethodSymbol: IrSimpleFunctionSymbol
-    get() = kTableForSortSymbol.requiredFunction("asc", "asc method not found in KTableForSort")
+    get() = kTableForSelectSymbol.requiredFunction("asc", "asc method not found in KTableForSelect")
 
 /**
  * desc method symbol from KTableForSort
@@ -719,7 +724,7 @@ val ascMethodSymbol: IrSimpleFunctionSymbol
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
 val descMethodSymbol: IrSimpleFunctionSymbol
-    get() = kTableForSortSymbol.requiredFunction("desc", "desc method not found in KTableForSort")
+    get() = kTableForSelectSymbol.requiredFunction("desc", "desc method not found in KTableForSelect")
 
 /**
  * String class symbol

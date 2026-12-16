@@ -21,6 +21,9 @@ import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForSort
 import com.kotlinorm.beans.dsl.KTableForSort.Companion.afterSort
+import com.kotlinorm.functions.bundled.exts.MathFunctions.abs
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
+import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.order.SqlOrdering
@@ -54,6 +57,14 @@ fun box(): String {
     val bare = user.collectItems { it }
     val list = user.collectItems { listOf(it.id.desc(), "score + 1".asc()) }
     val array = user.collectItems { arrayOf<Any?>(it.name.asc(), it.score.desc()) }
+
+    val expressions = user.collectItems {
+        listOf(abs(it.score).desc(), count(), rowNumber().over { orderBy(it.id) }.asc())
+    }.map { it as KTableForSort.SortItem.ExpressionItem }
+    check(expressions.map { it.ordering } == listOf(SqlOrdering.Desc, SqlOrdering.Asc, SqlOrdering.Asc))
+    check((expressions[0].expression as SqlExpr.Function).args.single() is SqlExpr.Column)
+    check((expressions[1].expression as SqlExpr.Function).args.isEmpty())
+    check((expressions[2].expression as SqlExpr.Window).window.orderBy.single().expr is SqlExpr.Column)
 
     val bareFields = bare.mapNotNull { (it as? KTableForSort.SortItem.FieldItem)?.field?.name }
     val listFirst = list.getOrNull(0) as? KTableForSort.SortItem.FieldItem

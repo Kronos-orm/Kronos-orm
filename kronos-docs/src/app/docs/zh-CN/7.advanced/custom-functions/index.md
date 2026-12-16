@@ -3,39 +3,47 @@
 
 ## 自定义函数
 
-Kronos 的函数 DSL 通过 `FunctionHandler` 扩展声明。声明后的函数可以在 `select`、`where`、`orderBy` 等 DSL 中通过句柄 `f` 调用，并生成 SQL 函数表达。
+将标量函数声明为 `SqlScalarScope` 的扩展即可使用简写。聚合函数用 `SqlAggregateScope`，需要搭配 `over` 的窗口函数用 `SqlWindowScope`。
+
+编译器根据扩展函数声明的接收者判断允许的修饰符。使用 `SqlOrderedAggregateScope` 支持可选的 `orderBy` 和 `filter`，使用 `SqlOrderedSetScope` 要求先指定 `withinGroup`，再按需添加 `filter`。这两种接收者都不接受 `over`。自定义函数需要目标数据库支持对应的 SQL 语法。
 
 ### 步骤一：声明自定义函数
 
 扩展函数只需要描述函数名、参数类型和返回值类型。函数体不会在运行时执行，通常返回 `null`。
 
 ```kotlin
+package example
+
 import com.kotlinorm.annotations.KronosFunction
-import com.kotlinorm.functions.FunctionHandler
+
+import com.kotlinorm.functions.SqlScalarScope
 
 @Suppress("unused")
 object CustomerFunctions {
     @KronosFunction("json_extract")
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.jsonExtract(payload: String?, path: String?): String? = null
+    fun SqlScalarScope.jsonExtract(payload: String?, path: String?): String? = null
 
     @KronosFunction("regexp_replace")
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.regexpReplace(value: String?, pattern: String?, replacement: String?): String? = null
+    fun SqlScalarScope.regexpReplace(value: String?, pattern: String?, replacement: String?): String? = null
 }
 ```
 
 ### 步骤二：使用自定义函数
 
 ```kotlin
+import example.CustomerFunctions.jsonExtract
+import example.CustomerFunctions.regexpReplace
+
 User().select {
     [
         it.id,
-        f.jsonExtract(it.payload, "$.name").alias("nameValue"),
-        f.regexpReplace(it.name, "\\s+", "_").alias("normalizedName")
+        jsonExtract(it.payload, "$.name").alias("nameValue"),
+        regexpReplace(it.name, "\\s+", "_").alias("normalizedName")
     ]
 }.where {
-    f.jsonExtract(it.payload, "$.status") == "enabled"
+    jsonExtract(it.payload, "$.status") == "enabled"
 }.toList()
 ```
 

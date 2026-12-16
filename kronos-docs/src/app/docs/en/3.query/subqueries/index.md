@@ -15,7 +15,7 @@ val nameLengths = User()
     .select {
         [
             it.id,
-            f.length(it.name).alias("nameLength")
+            length(it.name).alias("nameLength")
         ]
     }
 
@@ -324,7 +324,7 @@ ORDER BY (
 
 ```kotlin group="Sort subquery 2" name="selected alias" icon="kotlin"
 val rows = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .orderBy { it.nameLength.desc() }
     .toList()
 ```
@@ -341,7 +341,7 @@ ORDER BY `nameLength` DESC
 
 ```kotlin group="Paged source" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
 
 val page = nameLengths
     .filter { it.nameLength > 8 }
@@ -388,7 +388,7 @@ val ranked = Order()
             it.id,
             it.userId,
             it.status,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     partitionBy(it.userId)
                     orderBy(it.status.asc())
@@ -754,7 +754,7 @@ ON CONFLICT ("id") DO UPDATE SET "name" = (
 
 ```kotlin group="Rules 1" name="next layer" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
     .filter { it.nameLength > 8 }

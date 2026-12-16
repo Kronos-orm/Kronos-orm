@@ -220,7 +220,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
 
     fun testDerivedWindowAliasTypes() = assertNoEditorErrors("WindowTypes.kt", """
         val ranked = Person().select {
-            [it.id, f.rowNumber().over { partitionBy(it.age); orderBy(it.createdAt.desc()) }.alias("rn")]
+            [it.id, rowNumber().over { partitionBy(it.age); orderBy(it.createdAt.desc()) }.alias("rn")]
         }
         val row = ranked.select().where { it.rn == 1 }.first()
         val rank: Int? = row.rn
@@ -228,7 +228,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
 
     fun testWindowAliasEmptySelectorCompletion() = assertCompletion("WindowCompletion.kt", """
         val ranked = Person().select {
-            [it.id, f.rowNumber().over { partitionBy(it.age); orderBy(it.createdAt.desc()) }.alias("rn")]
+            [it.id, rowNumber().over { partitionBy(it.age); orderBy(it.createdAt.desc()) }.alias("rn")]
         }
         ranked.select().where { it.<caret> }
     """, setOf("id", "rn"))
@@ -268,20 +268,20 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
     """)
 
     fun testFunctionProjectionRequiresAliasDiagnostic() = assertEditorDiagnostic("MissingAlias.kt", """
-        Person().select { [it.id, f.length(it.name)] }
-    """, "Non-field select item must declare .alias", "f.length(it.name)")
+        Person().select { [it.id, length(it.name)] }
+    """, "Non-field select item must declare .alias", "length(it.name)")
 
     fun testScalarSubqueryRequiresLimitDiagnostic() = assertEditorDiagnostic("MissingLimit.kt", """
         Person().select { [it.id, Company().select { company -> company.id }.alias("companyKey")] }
     """, "Scalar subquery must explicitly use limit(1)", "Company().select")
 
     fun testContextAliasShadowRequiresOptInDiagnostic() = assertEditorDiagnostic("ContextShadow.kt", """
-        Person().select { [it.id, f.length(it.name).alias("name")] }.orderBy { it.name.desc() }
+        Person().select { [it.id, length(it.name).alias("name")] }.orderBy { it.name.desc() }
     """, "Projection output names conflict", "name.desc()")
 
     fun testSameLayerWhereCannotReadWindowAlias() = assertEditorDiagnostic("WindowLayer.kt", """
         Person().select {
-            [it.id, f.rowNumber().over { orderBy(it.id.asc()) }.alias("rn")]
+            [it.id, rowNumber().over { orderBy(it.id.asc()) }.alias("rn")]
         }.where { it.rn == 1 }
     """, "Unresolved reference 'rn'", "rn == 1")
 
@@ -292,7 +292,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
 
     fun testWindowAliasPropertyQuickDocumentation() = assertPropertyDocumentation("WindowAliasDocumentation.kt", """
         Person().select {
-            [it.id, f.rowNumber().over { orderBy(it.id.asc()) }.alias("rn")]
+            [it.id, rowNumber().over { orderBy(it.id.asc()) }.alias("rn")]
         }.orderBy { it.r<caret>n.asc() }
     """, "rn")
 
@@ -401,7 +401,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
 
     fun testWindowAliasPropertyGoToDeclaration() = assertDeclarationNavigation("WindowAliasNavigation.kt", """
         Person().select {
-            [it.id, f.rowNumber().over { orderBy(it.id.asc()) }.alias("rn")]
+            [it.id, rowNumber().over { orderBy(it.id.asc()) }.alias("rn")]
         }.orderBy { it.r<caret>n.asc() }
     """, "rn")
 

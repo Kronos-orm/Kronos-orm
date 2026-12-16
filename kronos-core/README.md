@@ -11,7 +11,7 @@ Multiplatform ORM runtime for JVM, Android and Kotlin/Native. Provides the share
 - **Interfaces** — `KPojo`, `KronosDataSourceWrapper`, `KronosExecutionDataSource`, `KLogger`, `KronosNamingStrategy`
 - **Annotations** — `@Table`, `@PrimaryKey`, `@Column`, `@ColumnType`, `@CreateTime`, `@UpdateTime`, `@LogicDelete`, `@Version`, `@Cascade`, `@TableIndex`, `@Serialize`, `@KronosFunction`, etc.
 - **Built-in strategies** — primary key generation, logical deletion, optimistic lock, timestamps, naming
-- **Functions system** — `FunctionHandler` DSL extensions and dialect-specific SQL rendering
+- **Functions system** — `SqlScalarScope` DSL extensions and dialect-specific SQL rendering
 - **Task system** — `KronosQueryTask`, `KronosActionTask`, `KronosAtomicBatchTask`, `TransactionScope`
 - **Plugins** — `DataGuardPlugin` prevents full-table UPDATE/DELETE
 - **Global config** — `Kronos.kt` singleton

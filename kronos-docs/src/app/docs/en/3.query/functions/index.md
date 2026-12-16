@@ -3,18 +3,36 @@
 
 ## Use Built-In Functions
 
-Kronos exposes built-in functions through the `f` receiver inside query DSL blocks. Use them in `select`, `where`, `having`, `orderBy`, and join `on` conditions.
+Import the function and call it directly in a query block. Calls require a compatible query DSL receiver. To avoid a naming conflict, use `import com.kotlinorm.functions.bundled.exts.MathFunctions.abs as sqlAbs` and call `sqlAbs(it.score)`.
+
+Use scalar functions in projections and filters. Filter rows with `where` and groups with `having { count() > 1 }`. The compiler rejects same-level `sum(count())`, `count(count())` and bare `rowNumber()`. To sum group sizes, alias the count and sum it in an outer query. To keep each group as a separate row, use `sum(count()).over { }`.
+
+On continuous chains that build or execute a query, the compiler also flags missing grouping keys and DISTINCT ordering issues. Check the rendered SQL for dynamic queries and chains split across variables.
+
+| Family | Import from an object under `com.kotlinorm.functions.bundled.exts` | Example |
+|---|---|---|
+| Math and strings | `MathFunctions`, `StringFunctions` | `abs(it.score)`, `upper(it.name)` |
+| Aggregates | `PolymerizationFunctions` | `sum(it.amount)`, `count()` |
+| Windows | `WindowFunctions` | `rowNumber().over { orderBy(it.id) }` |
+| PostgreSQL arrays | `PostgresFunctions` | `it.id == any(ids)` |
+
+When both projections are known, the compiler checks column counts and obvious numeric, text and boolean mismatches by position in `union` and `unionAll`. A scalar subquery in a condition should select one column and return at most one row through aggregation or a row limit.
 
 ```kotlin group="Function entry 1" name="kotlin" icon="kotlin"
+import com.kotlinorm.functions.bundled.exts.MathFunctions.abs
+import com.kotlinorm.functions.bundled.exts.StringFunctions.length
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
+
 val rows = User()
     .select {
         [
             it.id,
-            f.length(it.name).alias("nameLength"),
-            f.abs(it.score).alias("absoluteScore")
+            length(it.name).alias("nameLength"),
+            abs(it.score).alias("absoluteScore")
         ]
     }
-    .where { f.length(it.name) > 3 && f.abs(it.score) > 10 }
+    .where { length(it.name) > 3 && abs(it.score) > 10 }
     .orderBy { it.nameLength.desc() }
     .toList()
 ```
@@ -34,10 +52,42 @@ Function expressions in `select { ... }` should usually use `.alias("name")`. Th
 ```kotlin group="Function entry 2" name="consume result" icon="kotlin"
 val first = rows.first()
 val nameLength: Int? = first.nameLength
-val absoluteScore: Int? = first.absoluteScore
+val absoluteScore: Number? = first.absoluteScore
 ```
 
 Function SQL is rendered by the active database dialect. The complete built-in dialect list is covered in {{ $.keyword("database/dialect-support", ["Dialect Support"]) }}.
+
+## Function modifiers
+
+In `select`, apply each modifier at most once in the order shown. Put `alias` last. Brackets mark optional calls.
+
+| Function | Allowed sequence |
+|---|---|
+| Scalar functions | None |
+| Ordinary aggregates such as `count`, `sum`, `avgDouble`, `min` and `max` | [`filter`] → [`over`] |
+| `groupConcat` | [`orderBy`] → [`filter`] |
+| `percentileCont` | `withinGroup` → [`filter`] |
+| `rowNumber` | `over` |
+
+`filter` restricts rows for one aggregate. Aggregate `orderBy` sorts concatenated values. `withinGroup` supplies the percentile sort key. Ordering inside `over` controls the window. The compiler rejects duplicates, reversed order, missing required modifiers and unsupported combinations such as `count().withinGroup(it.id)`.
+
+```kotlin
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
+import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
+
+User().select {
+    count().filter { it.age == 18 }.over { orderBy(it.id) }.alias("runningCount")
+}
+User().select {
+    groupConcat(it.username).orderBy(it.id.desc()).alias("names")
+}
+User().select {
+    percentileCont(0.5).withinGroup(it.age).alias("medianAge")
+}
+```
+
+The dialect is resolved at rendering time. MySQL, Oracle and SQL Server reject `filter`. MySQL, SQLite and SQL Server reject this ordered-set form of `percentileCont`. Aggregate ordering requires a SQLite version that supports it.
 
 ## Aggregate Functions
 
@@ -48,12 +98,12 @@ val rows = Order()
     .select {
         [
             it.userId,
-            f.count(it.id).alias("orderCount"),
-            f.sum(it.amount).alias("totalAmount")
+            count(it.id).alias("orderCount"),
+            sum(it.amount).alias("totalAmount")
         ]
     }
     .groupBy { it.userId }
-    .having { f.count(it.id) > 1 }
+    .having { count(it.id) > 1 }
     .toList()
 ```
 
@@ -69,24 +119,25 @@ HAVING COUNT(`id`) > :orderCount
 ```kotlin group="Aggregate functions" name="consume result" icon="kotlin"
 val first = rows.first()
 val userId: Int? = first.userId
-val orderCount: Int? = first.orderCount
+val orderCount: Long? = first.orderCount
 val totalAmount: java.math.BigDecimal? = first.totalAmount
 ```
 
 | Function | Kotlin entry | Common use |
 |----------|--------------|------------|
-| `count` | `f.count(x)` | Count rows or non-null values. |
-| `sum` | `f.sum(x)` | Sum numeric values. |
-| `avg` | `f.avg(x)` | Average value. |
-| `max` | `f.max(x)` | Maximum value. |
-| `min` | `f.min(x)` | Minimum value. |
-| `groupConcat` | `f.groupConcat(x)` | Concatenate grouped values; SQL rendering is dialect-specific. |
+| `count` | `count()`, `count(x)` | COUNT(*) counts rows. COUNT(x) skips nulls. |
+| `sum` | `sum(x)` | Sum numeric values. |
+| `avgDouble` | `avgDouble(x)` | Double? |
+| `avg` | `avg(x)` (JVM, BigDecimal?) | Average value. |
+| `max` | `max(x)` | Maximum value. |
+| `min` | `min(x)` | Minimum value. |
+| `groupConcat` | `groupConcat(x)` | Concatenate grouped values; SQL rendering is dialect-specific. |
 
 Use `groupConcat` for grouped display values when their sequence is not part of the result contract. Do not rely on a cross-database result order; Oracle and DM8 order the supported simple form by the aggregated expression in ascending order.
 
 ## Math Functions And Operators
 
-Use Kotlin operators for addition, subtraction, multiplication, division, and modulo. Use `f` for the other math functions.
+Use Kotlin operators for addition, subtraction, multiplication, division, and modulo. Call other math functions by name.
 
 ```kotlin group="Math functions" name="kotlin" icon="kotlin"
 val rows = User()
@@ -95,8 +146,8 @@ val rows = User()
             it.id,
             (it.score + 10).alias("scorePlus"),
             (it.score % 2).alias("scoreMod"),
-            f.ceil(it.score).alias("scoreCeil"),
-            f.trunc(it.score, 2).alias("scoreTrunc")
+            ceil(it.score).alias("scoreCeil"),
+            trunc(it.score, 2).alias("scoreTrunc")
         ]
     }
     .toList()
@@ -113,28 +164,28 @@ FROM `user`
 
 | Function | Kotlin entry |
 |----------|--------------|
-| Addition | `it.score + 1` or `f.add(...)` |
-| Subtraction | `it.score - 1` or `f.sub(...)` |
-| Multiplication | `it.score * 2` or `f.mul(...)` |
-| Division | `it.score / 2` or `f.div(...)` |
-| Modulo | `it.score % 2` or `f.mod(x, y)` |
-| Absolute value | `f.abs(x)` |
-| Binary representation | `f.bin(x)` (MySQL) |
-| Ceiling | `f.ceil(x)` |
-| Exponent | `f.exp(x)` |
-| Floor | `f.floor(x)` |
-| Greatest value | `f.greatest(x, y, ...)` |
-| Least value | `f.least(x, y, ...)` |
-| Natural logarithm | `f.ln(x)` |
-| Logarithm | `f.log(value, base)` |
-| Pi | `f.pi()` |
-| Random value | `f.rand()` |
-| Round | `f.round(x, scale)` |
-| Sign | `f.sign(x)` |
-| Square root | `f.sqrt(x)` |
-| Truncate | `f.trunc(x, scale)` |
+| Addition | `it.score + 1` or `add(...)` |
+| Subtraction | `it.score - 1` or `sub(...)` |
+| Multiplication | `it.score * 2` or `mul(...)` |
+| Division | `it.score / 2` or `div(...)` |
+| Modulo | `it.score % 2` or `mod(x, y)` |
+| Absolute value | `abs(x)` |
+| Binary representation | `bin(x)` (MySQL) |
+| Ceiling | `ceil(x)` |
+| Exponent | `exp(x)` |
+| Floor | `floor(x)` |
+| Greatest value | `greatest(x, y, ...)` |
+| Least value | `least(x, y, ...)` |
+| Natural logarithm | `ln(x)` |
+| Logarithm | `log(value, base)` |
+| Pi | `pi()` |
+| Random value | `rand()` |
+| Round | `round(x, scale)` |
+| Sign | `sign(x)` |
+| Square root | `sqrt(x)` |
+| Truncate | `trunc(x, scale)` |
 
-`f.log(value, base)` keeps the value-first Kotlin call shape across the supported dialects. `f.bin(x)` is available for MySQL expressions.
+`log(value, base)` keeps the value-first Kotlin call shape across the supported dialects. `bin(x)` is available for MySQL expressions.
 
 ## String Functions
 
@@ -145,11 +196,11 @@ val users = User()
     .select {
         [
             it.id,
-            f.upper(it.name).alias("upperName"),
-            f.concat(it.name, "-", it.status).alias("displayName")
+            upper(it.name).alias("upperName"),
+            concat(it.name, "-", it.status).alias("displayName")
         ]
     }
-    .where { f.length(it.name) > 3 }
+    .where { length(it.name) > 3 }
     .toList()
 ```
 
@@ -163,38 +214,38 @@ WHERE LENGTH(`name`) > :nameLength
 
 | Function | Kotlin entry |
 |----------|--------------|
-| Length | `f.length(x)` |
-| Uppercase | `f.upper(x)` |
-| Lowercase | `f.lower(x)` |
-| Substring | `f.substr(x, start, length)` |
-| Replace | `f.replace(x, old, new)` |
-| Left substring | `f.left(x, length)` |
-| Right substring | `f.right(x, length)` |
-| Repeat | `f.repeat(x, times)` |
-| Reverse | `f.reverse(x)` |
-| Trim | `f.trim(x)` |
-| Left trim | `f.ltrim(x)` |
-| Right trim | `f.rtrim(x)` |
-| Concatenate | `f.concat(x, y, ...)` |
-| Join with separator | `f.join(separator, x, y, ...)` |
+| Length | `length(x)` |
+| Uppercase | `upper(x)` |
+| Lowercase | `lower(x)` |
+| Substring | `substr(x, start, length)` |
+| Replace | `replace(x, old, new)` |
+| Left substring | `left(x, length)` |
+| Right substring | `right(x, length)` |
+| Repeat | `repeat(x, times)` |
+| Reverse | `reverse(x)` |
+| Trim | `trim(x)` |
+| Left trim | `ltrim(x)` |
+| Right trim | `rtrim(x)` |
+| Concatenate | `concat(x, y, ...)` |
+| Join with separator | `join(separator, x, y, ...)` |
 
-`f.join(separator, x, y, ...)` joins the provided values and skips null arguments. H2 applications that need reverse text can expose a custom database function; the built-in H2 dialect reports `f.reverse` as unavailable.
+`join(separator, x, y, ...)` joins the provided values and skips null arguments. H2 applications that need reverse text can expose a custom database function; the built-in H2 dialect reports `reverse` as unavailable.
 
 ## Function Availability
 
 | API | Supported use |
 |-----|---------------|
-| `f.log(value, base)`, `f.trunc(x, scale)`, `f.right(x, length)` | The same Kotlin call works across MySQL, PostgreSQL, SQLite, H2, SQL Server, Oracle, and DM8. |
-| `f.join(separator, x, y, ...)` | Joins present values across the seven built-in dialects. |
-| `f.groupConcat(x)` | Available across the seven built-in dialects. Do not depend on one result order across dialects; Oracle and DM8 order the supported simple form by the aggregated expression in ascending order. |
-| `f.bin(x)` | MySQL only. |
-| `f.repeat(x, 0)` | Oracle and DM8 return `NULL`; other dialects use their native database semantics. |
-| `f.reverse(x)` | The built-in H2 dialect does not support it. For other databases, use it only when the target database supports `REVERSE`. |
-| `f.any(...)`, `f.all(...)` | PostgreSQL array comparisons. |
+| `log(value, base)`, `trunc(x, scale)`, `right(x, length)` | The same Kotlin call works across MySQL, PostgreSQL, SQLite, H2, SQL Server, Oracle, and DM8. |
+| `join(separator, x, y, ...)` | Joins present values across the seven built-in dialects. |
+| `groupConcat(x)` | Available across the seven built-in dialects. Do not depend on one result order across dialects; Oracle and DM8 order the supported simple form by the aggregated expression in ascending order. |
+| `bin(x)` | MySQL only. |
+| `repeat(x, 0)` | Oracle and DM8 return `NULL`; other dialects use their native database semantics. |
+| `reverse(x)` | The built-in H2 dialect does not support it. For other databases, use it only when the target database supports `REVERSE`. |
+| `any(...)`, `all(...)` | PostgreSQL array comparisons. |
 
 ### Native Kotlin case calls in conditions
 
-For a source `String` field in a condition, the no-argument Kotlin calls `lowercase()` and `uppercase()` use the same SQL `LOWER` and `UPPER` expressions as `f.lower(...)` and `f.upper(...)`.
+For a source `String` field in a condition, the no-argument Kotlin calls `lowercase()` and `uppercase()` use the same SQL `LOWER` and `UPPER` expressions as `lower(...)` and `upper(...)`.
 
 ```kotlin group="Native string case equality" name="kotlin" icon="kotlin"
 val name = "Ada"
@@ -245,7 +296,7 @@ Non-null source `String` fields can also use these Kotlin calls directly in `sel
 | `field.substring(start)`, `field.substring(start, end)`, `field.subSequence(start, end)` | substring |
 | `field.take(count)`, `field.takeLast(count)` | left or right substring |
 
-`count()` is the length of the current string, not aggregate `f.count(...)`. `substring` keeps Kotlin indexing: `start` is zero-based and `end` is exclusive.
+`field.count()` measures string length. A standalone `count()` counts rows. `substring` keeps Kotlin indexing: `start` is zero-based and `end` is exclusive.
 
 ```kotlin group="Native string receiver functions" name="kotlin" icon="kotlin"
 val rows = User()
@@ -269,7 +320,7 @@ See {{ $.keyword("query/conditions", ["Conditions"]) }} for condition matching r
 
 ## Use Window Functions
 
-Kronos currently exposes `f.rowNumber()` for window queries. Import `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber` before using it and include an `orderBy(...)` clause in `over { ... }`.
+Kronos currently exposes `rowNumber()` for window queries. Import `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber` before using it and include an `orderBy(...)` clause in `over { ... }`.
 
 ```kotlin group="Window function 1" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
@@ -280,7 +331,7 @@ val ranked = Order()
             it.id,
             it.userId,
             it.status,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     partitionBy(it.userId)
                     orderBy(it.status.desc())
@@ -330,9 +381,9 @@ WHERE `q`.`rn` = :rn
 
 ## PostgreSQL Array Helpers
 
-Use `f.any(...)` and `f.all(...)` for PostgreSQL array comparisons. Import the helpers before using them.
+Use `any(...)` and `all(...)` for PostgreSQL array comparisons. Import the helpers before using them.
 
-These `f` receiver functions render PostgreSQL array comparison expressions.
+These functions render PostgreSQL array comparison expressions.
 
 ```kotlin group="PostgreSQL functions" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.PostgresFunctions.all
@@ -344,8 +395,8 @@ val blockedIds = intArrayOf(8, 9)
 val rows = User()
     .select()
     .where {
-        it.id == f.any(acceptedIds) &&
-            it.id != f.all(blockedIds)
+        it.id == any(acceptedIds) &&
+            it.id != all(blockedIds)
     }
     .toList()
 ```

@@ -17,7 +17,7 @@
 package com.kotlinorm.annotations
 
 /**
- * Overrides the SQL function identifier used for a FunctionHandler extension.
+ * Overrides the SQL function identifier used for a SqlScalarScope extension.
  */
 @Retention(AnnotationRetention.BINARY)
 @Target(AnnotationTarget.FUNCTION)

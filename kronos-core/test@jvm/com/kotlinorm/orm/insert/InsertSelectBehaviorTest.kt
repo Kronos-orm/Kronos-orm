@@ -16,6 +16,7 @@
 
 package com.kotlinorm.orm.insert
 
+import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.beans.subquery.SubqueryOrder
 import com.kotlinorm.beans.subquery.SubqueryOrderArchive
 import com.kotlinorm.orm.select.select
@@ -45,11 +46,12 @@ class InsertSelectBehaviorTest : MysqlTestBase() {
     @Test
     fun `union source branch column count mismatch is rejected`() {
         val error = assertFailsWith<IllegalArgumentException> {
+            // Dynamic projections still need runtime validation after FIR checks static unions.
+            val dynamicBranch: KSelectable<*> = SubqueryOrder().select { [it.id, it.userId] }
             union(
                 SubqueryOrder()
                     .select { [it.id, it.userId, it.status] },
-                SubqueryOrder()
-                    .select { [it.id, it.userId] }
+                dynamicBranch
             )
                 .insert<SubqueryOrderArchive>()
                 .build()

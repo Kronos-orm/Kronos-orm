@@ -7,6 +7,12 @@
 
 ## Update Logs
 
+### Unreleased
+
+- Aggregate filters, input ordering, ordered sets and window functions share compile-time modifier checks.
+- **Breaking change** SQL functions no longer use the `f.` receiver. Keep the built-in imports and change `f.sum(it.amount)` to `sum(it.amount)`. Replace the `FunctionHandler` receiver on custom extensions with `SqlScalarScope`, `SqlAggregateScope` or `SqlWindowScope` according to the function kind, then recompile.
+- Use `count()` to count all rows. Compiler checks cover nested aggregates at the same query level, window placement and statically known union projections.
+
 ### 0.4.0
 
 - Fix the SLF4J adapter API class name and verify levels, messages, exceptions and the global switch against the real SLF4J facade and Logback backend.

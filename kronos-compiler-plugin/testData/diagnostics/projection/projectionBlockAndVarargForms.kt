@@ -37,13 +37,13 @@ fun invalidDuplicateInBlockProjection() {
 fun invalidFunctionWithoutAliasInArrayBlockProjection() {
     ProjectionBlockDiagUser()
         .select {
-            arrayOf<Any?>(it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>f.length(it.username)<!>)
+            arrayOf<Any?>(it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username)<!>)
         }
 }
 
 fun invalidAliasConflictInListBlockProjection() {
     ProjectionBlockDiagUser()
         .select {
-            listOf(it.id, f.length(it.username).alias("username"))
+            listOf(it.id, length(it.username).alias("username"))
         }
 }

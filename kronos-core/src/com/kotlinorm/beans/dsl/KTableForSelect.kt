@@ -16,9 +16,12 @@
 
 package com.kotlinorm.beans.dsl
 
-import com.kotlinorm.functions.FunctionHandler
+import com.kotlinorm.functions.SqlWindowScope
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlWindow
+import com.kotlinorm.syntax.order.SqlOrdering
+import com.kotlinorm.syntax.order.SqlOrderingItem
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
 import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
@@ -38,11 +41,10 @@ import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
  */
 open class KTableForSelect<T : KPojo>(
     val sourceBinding: SourceBinding? = null
-) {
+) : SqlWindowScope {
     val fields: MutableList<Field> = mutableListOf()
     val selectItems: MutableList<SqlSelectItem> = mutableListOf()
     internal val projectionItems: MutableList<ProjectionItem> = mutableListOf()
-    val f: FunctionHandler = FunctionHandler
 
     @Suppress("UNUSED_PARAMETER")
     operator fun get(vararg fields: Any?): Unit = Unit
@@ -90,6 +92,52 @@ open class KTableForSelect<T : KPojo>(
     fun <R> R.over(block: KTableForWindow<T>.() -> Unit): R {
         KTableForWindow<T>(sourceBinding).block()
         return this
+    }
+
+    @Suppress("UNUSED")
+    fun Any?.desc(): Pair<Any?, SqlOrdering> =
+        sortPair(SqlOrdering.Desc)
+
+    @Suppress("UNUSED")
+    fun Any?.asc(): Pair<Any?, SqlOrdering> =
+        sortPair(SqlOrdering.Asc)
+
+    private fun Any?.sortPair(ordering: SqlOrdering): Pair<Any?, SqlOrdering> {
+        return (this.takeUnless { it is String } ?: this.toString().toRawSqlExpr()) to ordering
+    }
+
+    /** Keep the result type while FIR validates and IR lowers each modifier. */
+    @Suppress("UNUSED_PARAMETER")
+    fun <R> R.filter(predicate: KTableForCondition<T>.() -> Boolean?): R = this
+
+    @Suppress("UNUSED_PARAMETER")
+    fun <R> R.orderBy(first: Any?, vararg rest: Any?): R = this
+
+    @Suppress("UNUSED_PARAMETER")
+    fun <R> R.withinGroup(first: Any?, vararg rest: Any?): R = this
+
+    internal var bindAggregateFilter: ((SqlExpr?, Map<String, Any?>, Map<String, Field>) -> SqlExpr?)? = null
+
+    fun applySqlModifiers(
+        function: KronosFunctionExpr,
+        predicate: (KTableForCondition<T>.() -> Boolean?)?,
+        ordering: List<SqlOrderingItem>,
+        withinGroup: List<SqlOrderingItem>,
+        window: SqlWindow?
+    ): KronosFunctionExpr {
+        val aggregate = function.expr as SqlExpr.Function
+        val filter = predicate?.let {
+            val condition = KTableForCondition<T>(sourceBinding)
+            it.invoke(condition)
+            requireNotNull(condition.sqlExpr) { "Aggregate filter requires a SQL predicate" }
+            val bind = bindAggregateFilter
+            if (bind != null) requireNotNull(bind(condition.sqlExpr, condition.parameterValues, condition.parameterFields)) else {
+                require(condition.parameterValues.isEmpty()) { "Aggregate filter needs a query parameter context" }
+                condition.sqlExpr
+            }
+        }
+        val modified = aggregate.copy(filter = filter, orderBy = ordering, withinGroup = withinGroup)
+        return function.copy(expr = window?.let { SqlExpr.Window(modified, it) } ?: modified)
     }
 
     fun column(field: Field, tableName: String? = field.tableName): SqlExpr.Column =

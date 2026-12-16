@@ -38,13 +38,13 @@ data class ProjectionDiagOrder(
 
 fun invalidContextConflict() {
     ProjectionDiagUser()
-        .select { [it.id, f.length(it.username).alias("username")] }
+        .select { [it.id, length(it.username).alias("username")] }
         .orderBy { it.<!OPT_IN_USAGE_ERROR!>username<!>.desc() }
 }
 
 fun harmlessSelectedShadow() {
     ProjectionDiagUser()
-        .select { [it.id, f.length(it.username).alias("username")] }
+        .select { [it.id, length(it.username).alias("username")] }
         .where { it.username == "source-value" }
         .groupBy { it.username }
         .having { it.username != null }
@@ -52,28 +52,28 @@ fun harmlessSelectedShadow() {
 
 fun unshadowedContextReadDoesNotRequireOptIn() {
     ProjectionDiagUser()
-        .select { [it.id, f.length(it.username).alias("usernameLength")] }
+        .select { [it.id, length(it.username).alias("usernameLength")] }
         .orderBy { [it.username.asc(), it.usernameLength.desc()] }
 }
 
 @OptIn(UnsafeProjectionOverride::class)
 fun optedInContextConflict() {
     ProjectionDiagUser()
-        .select { [it.id, f.length(it.username).alias("username")] }
+        .select { [it.id, length(it.username).alias("username")] }
         .orderBy { it.username.desc() }
 }
 
 fun expressionOptedInContextConflict() {
     @Suppress("UNUSED_VARIABLE")
     val query = @OptIn(UnsafeProjectionOverride::class) ProjectionDiagUser()
-        .select { [it.id, f.length(it.username).alias("username")] }
+        .select { [it.id, length(it.username).alias("username")] }
         .orderBy { it.username.desc() }
 }
 
 fun invalidJoinContextConflict() {
     ProjectionDiagUser().join(ProjectionDiagOrder()) { user, order ->
         innerJoin { user.id == order.userId }
-            .select { [user.id, f.length(order.username).alias("username")] }
+            .select { [user.id, length(order.username).alias("username")] }
             .orderBy { [it.id.asc(), it.<!OPT_IN_USAGE_ERROR!>username<!>.desc()] }
     }
 }
@@ -82,7 +82,7 @@ fun invalidJoinContextConflict() {
 fun optedInJoinContextConflict() {
     ProjectionDiagUser().join(ProjectionDiagOrder()) { user, order ->
         innerJoin { user.id == order.userId }
-            .select { [user.id, f.length(order.username).alias("username")] }
+            .select { [user.id, length(order.username).alias("username")] }
             .orderBy { [it.id.asc(), it.username.desc()] }
     }
 }
@@ -90,7 +90,7 @@ fun optedInJoinContextConflict() {
 fun unshadowedJoinContextReadDoesNotRequireOptIn() {
     ProjectionDiagUser().join(ProjectionDiagOrder()) { user, order ->
         innerJoin { user.id == order.userId }
-            .select { [user.id, f.length(order.username).alias("usernameLength")] }
+            .select { [user.id, length(order.username).alias("usernameLength")] }
             .orderBy { [it.username.asc(), it.usernameLength.desc()] }
     }
 }

@@ -33,7 +33,7 @@ fun invalidWindowWhereAlias() {
         .select {
             [
                 it.id,
-                f.rowNumber()
+                rowNumber()
                     .over {
                         partitionBy(it.userId)
                         orderBy(it.status.asc())
@@ -49,7 +49,7 @@ fun invalidWindowGroupByAlias() {
         .select {
             [
                 it.id,
-                f.rowNumber()
+                rowNumber()
                     .over {
                         partitionBy(it.userId)
                         orderBy(it.status.asc())
@@ -65,7 +65,7 @@ fun invalidWindowHavingAlias() {
         .select {
             [
                 it.id,
-                f.rowNumber()
+                rowNumber()
                     .over {
                         partitionBy(it.userId)
                         orderBy(it.status.asc())

@@ -168,15 +168,15 @@ private val functionBuilders = mutableListOf(
 )
 ```
 
-### Option B: Extension function on FunctionHandler
+### Option B: Extension function on SqlScalarScope
 Add to `functions/bundled/exts/`:
 ```kotlin
-fun FunctionHandler.myFunc(field: Field): FunctionField {
+fun SqlScalarScope.myFunc(field: Field): FunctionField {
     return FunctionField("my_func", listOf(field to null))
 }
 ```
 
-Usage: `User().select { f.myFunc(it.name) }.queryList()`
+Usage: `User().select { myFunc(it.name) }.queryList()`
 
 ---
 

@@ -95,12 +95,12 @@ abstract class DslEdgeCaseIntegrationSuite(
             .select {
                 [
                     it.userId,
-                    f.sum(it.amount).alias("totalAmount"),
-                    f.count(1).alias("orderCount"),
+                    sum(it.amount).alias("totalAmount"),
+                    count(1).alias("orderCount"),
                 ]
             }
             .groupBy { it.userId }
-            .having { f.sum(it.amount) > 30 }
+            .having { sum(it.amount) > 30 }
             .orderBy { it.userId.asc() }
             .toList<IntegrationDslEdgeProjection>()
 
@@ -118,12 +118,12 @@ abstract class DslEdgeCaseIntegrationSuite(
             .select {
                 [
                     it.userId,
-                    f.sum(it.amount).alias("totalAmount"),
-                    f.count(1).alias("orderCount"),
+                    sum(it.amount).alias("totalAmount"),
+                    count(1).alias("orderCount"),
                 ]
             }
             .groupBy { it.userId }
-            .having { f.sum(it.amount) > 30 }
+            .having { sum(it.amount) > 30 }
             .orderBy { it.userId.asc() }
             .page(pageIndex = 1, pageSize = 1)
             .withTotal()
@@ -147,12 +147,12 @@ abstract class DslEdgeCaseIntegrationSuite(
                         [
                             user.id.alias("userId"),
                             user.name,
-                            f.sum(order.amount).alias("totalAmount"),
-                            f.count(order.id).alias("orderCount"),
+                            sum(order.amount).alias("totalAmount"),
+                            count(order.id).alias("orderCount"),
                         ]
                     }
                     .groupBy { [user.id, user.name] }
-                    .having { f.sum(order.amount) > 30 }
+                    .having { sum(order.amount) > 30 }
                     .orderBy { user.id.asc() }
             }
             .page(pageIndex = 1, pageSize = 1)
@@ -308,7 +308,7 @@ abstract class DslEdgeCaseIntegrationSuite(
                     it.userId,
                     it.status,
                     it.amount,
-                    f.rowNumber()
+                    rowNumber()
                         .over {
                             partitionBy(it.userId)
                             orderBy(it.amount.desc())
@@ -339,7 +339,7 @@ abstract class DslEdgeCaseIntegrationSuite(
                     it.id,
                     it.userId,
                     it.amount,
-                    f.rowNumber()
+                    rowNumber()
                         .over {
                             partitionBy(it.userId)
                             orderBy(it.amount.desc())
@@ -397,7 +397,7 @@ abstract class DslEdgeCaseIntegrationSuite(
                     it.age,
                     it.createTime,
                     it.updateTime,
-                    f.rowNumber()
+                    rowNumber()
                         .over {
                             partitionBy(it.age)
                             orderBy(it.createTime.desc())
@@ -430,7 +430,7 @@ abstract class DslEdgeCaseIntegrationSuite(
             .select {
                 [
                     it,
-                    f.rowNumber()
+                    rowNumber()
                         .over {
                             partitionBy(it.age)
                             orderBy(it.createTime.desc())
@@ -485,11 +485,11 @@ abstract class DslEdgeCaseIntegrationSuite(
                 [
                     it.userName,
                     it.age,
-                    f.count(it.id).alias("orderCount"),
+                    count(it.id).alias("orderCount"),
                 ]
             }
             .groupBy { [it.userName, it.age] }
-            .having { f.count(it.id) > 0 }
+            .having { count(it.id) > 0 }
             .orderBy { [it.userName.asc(), it.age.asc()] }
             .toList<IntegrationDslEdgeProjection>()
 

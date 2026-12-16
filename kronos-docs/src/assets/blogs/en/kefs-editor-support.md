@@ -56,7 +56,7 @@ val query = User()
     .select {
         // it: User
         // Generates UserNameLengthRow(id, nameLength)
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
     .where {
         // it: User
@@ -82,7 +82,7 @@ The `where` in the same query reads input fields. An alias selected in that quer
 User()
     .select {
         // it: User
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
     .where {
         // it: User
@@ -97,7 +97,7 @@ When the query result is used as input, `it` is the generated result row:
 val q = User()
     .select {
         // it: User
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
 
 q.select { [it.id, it.nameLength] }
@@ -119,7 +119,7 @@ val ranked = Order()
         [
             it.id,
             it.userId,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     // Still references fields from the outer it: Order
                     partitionBy(it.userId)
@@ -149,7 +149,7 @@ Order()
         // it: Order
         [
             it.id,
-            f.rowNumber()
+            rowNumber()
                 .over { orderBy(it.createTime.desc()) }
                 .alias("rn")
         ]
@@ -163,21 +163,21 @@ Direct fields can inherit their field names. Functions, aggregates, window funct
 
 ```kotlin
 User()
-    .select { [it.id, f.length(it.name)] }
+    .select { [it.id, length(it.name)] }
 ```
 
 IDEA reports that the non-field select item needs `.alias("name")`.
 
 ```kotlin
 User()
-    .select { [it.id, f.length(it.name).alias("id")] }
+    .select { [it.id, length(it.name).alias("id")] }
 ```
 
 This reports a duplicate selected field name. The next example also fails because the new alias conflicts with an original field, making the ordering context ambiguous:
 
 ```kotlin
 User()
-    .select { [it.id, f.length(it.name).alias("name")] }
+    .select { [it.id, length(it.name).alias("name")] }
 ```
 
 ## Scalar subquery diagnostics
@@ -279,7 +279,7 @@ data class UserOrderSummary(
 ) : KPojo
 
 Order()
-    .select { [it.userId, f.count(it.id).alias("orderCount")] }
+    .select { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
     .insert<UserOrderSummary> { [it.userId, it.orderCount] }
     .execute()
@@ -289,7 +289,7 @@ If you provide too few fields, or if the order maps fields to the wrong types, t
 
 ```kotlin
 val orderCounts = Order()
-    .select { [it.userId, f.count(it.id).alias("orderCount")] }
+    .select { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
 
 orderCounts.insert<UserOrderSummary> {

@@ -26,7 +26,6 @@ import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
 import com.kotlinorm.compiler.utils.KSelectableClassId
 import com.kotlinorm.compiler.utils.CursorPageQueryClassId
 import com.kotlinorm.compiler.utils.OffsetPageQueryClassId
-import com.kotlinorm.compiler.utils.PlainAggregateFunctionNames
 import com.kotlinorm.compiler.utils.PrimaryKeyAnnotationClassId
 import com.kotlinorm.compiler.utils.SelectAliasFunctionName
 import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
@@ -137,8 +136,45 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         if (name == SelectOrderByFunctionName) {
             checkOrderByProjectionOverride(expression)
         }
+        if (name.asString() == "union" || name.asString() == "unionAll") checkUnion(expression)
         if (!expression.isKronosSelectCall()) return
         checkSelectProjection(expression)
+    }
+
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    private fun checkUnion(call: FirFunctionCall) {
+        val symbol = (call.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirNamedFunctionSymbol
+        if (symbol?.callableId?.packageName?.asString() != "com.kotlinorm.orm.union") return
+        val operands = listOfNotNull(call.explicitReceiver) + call.argumentList.arguments.flatMap {
+            if (it is FirVarargArgumentsExpression) it.arguments else listOf(it)
+        }
+        fun fields(expression: FirExpression): List<KronosProjectionField>? {
+            val type = expression.safeResolvedType() as? ConeClassLikeType ?: return null
+            val selected = type.selectedTypeArgumentOrNull() as? ConeClassLikeType ?: return null
+            return KronosProjectionRegistry.find(context.session, selected.lookupTag.classId)?.fields
+        }
+        val expected = operands.firstOrNull()?.let(::fields) ?: return
+        for (operand in operands.drop(1)) {
+            val actual = fields(operand) ?: continue
+            if (actual.size != expected.size) {
+                reporter.reportOn(operand.source, KronosConditionDiagnostics.UNION_ARITY)
+            } else if (expected.zip(actual).any { (a, b) -> incompatibleColumns(a.type, b.type) }) {
+                reporter.reportOn(operand.source, KronosConditionDiagnostics.UNION_TYPE)
+            }
+        }
+    }
+
+    private fun incompatibleColumns(left: ConeKotlinType, right: ConeKotlinType): Boolean {
+        fun family(type: ConeKotlinType) = when ((type as? ConeClassLikeType)?.lookupTag?.classId?.asFqNameString()) {
+            "kotlin.Byte", "kotlin.Short", "kotlin.Int", "kotlin.Long", "kotlin.Float", "kotlin.Double",
+            "java.math.BigDecimal", "java.math.BigInteger" -> "number"
+            "kotlin.String", "kotlin.Char" -> "text"
+            "kotlin.Boolean" -> "boolean"
+            else -> null
+        }
+        val a = family(left) ?: return false
+        val b = family(right) ?: return false
+        return a != b
     }
 
     context(context: CheckerContext, reporter: DiagnosticReporter)
@@ -414,8 +450,8 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
             is FirCollectionLiteral -> statement.argumentList.arguments.any { it.containsPlainAggregateCall() }
             is FirVarargArgumentsExpression -> statement.arguments.any { it.containsPlainAggregateCall() }
             is FirFunctionCall -> {
-                val functionName = statement.calleeReference.name.asString().lowercase()
-                functionName in PlainAggregateFunctionNames ||
+                if (statement.isSqlOver()) return false
+                statement.isSqlAggregate() ||
                     statement.receiverCandidates().any { it.containsPlainAggregateCall() } ||
                     statement.argumentList.arguments.any { it.containsPlainAggregateCall() }
             }

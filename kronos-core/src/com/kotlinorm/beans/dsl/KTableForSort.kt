@@ -71,18 +71,6 @@ class KTableForSort<T : KPojo>(
         addSelectableSort(query, ordering)
     }
 
-    @Suppress("UNUSED")
-    fun Any?.desc(): Pair<Any?, SqlOrdering> =
-        sortPair(SqlOrdering.Desc)
-
-    @Suppress("UNUSED")
-    fun Any?.asc(): Pair<Any?, SqlOrdering> =
-        sortPair(SqlOrdering.Asc)
-
-    private fun Any?.sortPair(ordering: SqlOrdering): Pair<Any?, SqlOrdering> {
-        return (this.takeUnless { it is String } ?: this.toString().toRawSqlExpr()) to ordering
-    }
-
     private fun addFieldSort(field: Field, ordering: SqlOrdering) {
         sortedItems.add(SortItem.FieldItem(field, ordering, column(field)))
     }

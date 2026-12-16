@@ -112,7 +112,7 @@ val rankedOrders = Order()
             it.id,
             it.userId,
             it.amount,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     partitionBy(it.userId)
                     orderBy(it.createTime.desc())
@@ -129,7 +129,7 @@ val latestOrders = rankedOrders
 // result: List<{ id: Int?, userId: Int?, amount: BigDecimal? }>
 
 val orderCounts = Order()
-    .select { [it.userId, f.count(it.id).alias("orderCount")] }
+    .select { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
 // projection: { userId: Int?, orderCount: Long? }
 
@@ -478,7 +478,7 @@ val usersWithRoles = User().join(UserRelation(), UserRole()) { user, relation, r
         .leftJoin { user.id == role.userId }
         .select {
             [user.id, user.username, relation.id.alias("relationId"),
-                    role.role, f.count(1).alias("count")]
+                    role.role, count(1).alias("count")]
         }
         .where { user.id < 10 }
 }.toList()

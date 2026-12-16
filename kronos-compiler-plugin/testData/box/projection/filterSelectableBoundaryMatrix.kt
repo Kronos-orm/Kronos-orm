@@ -43,7 +43,7 @@ data class FilterBoundaryOrder(
 
 fun box(): String {
     val projected = FilterBoundaryUser()
-        .select { [it.id.alias("userId"), f.length(it.name).alias("nameLength")] }
+        .select { [it.id.alias("userId"), length(it.name).alias("nameLength")] }
     val joined = FilterBoundaryUser().join(FilterBoundaryOrder()) { user, order ->
         innerJoin { user.id == order.userId }
             .select { [user.id.alias("joinedUserId"), order.status.alias("orderStatus")] }

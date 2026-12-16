@@ -119,7 +119,7 @@ Handles `KTableForSelect<T>` lambdas (used in `select { }` blocks).
 - On `visitReturn`, analyzes the return expression via `FieldAnalysis.analyzeAndBuildFieldList()`
 - Converts `[it.name, it.age]` into `listOf(Field("name"), Field("age"))`
 - Handles aliasing: `it.name.alias("n")` → `Field("name", alias="n")`
-- Handles functions: `f.count(it.id)` → `FunctionField("count", [Field("id")])`
+- Handles functions: `count(it.id)` → `FunctionField("count", [Field("id")])`
 
 ### SetTransformer
 Handles `KTableForSet<T>` lambdas (used in `set { }` blocks for updates).
@@ -152,7 +152,7 @@ Handles:
 - **Collection literal**: `[it.name, it.age]` → two selected fields
 - **Single expression**: `it.name` → single selected field
 - **Aliasing**: `it.name.alias("alias")` → field with alias set
-- **Function calls**: `f.count(it.id)` → `FunctionField("count", [(Field("id"), null)])`
+- **Function calls**: `count(it.id)` → `FunctionField("count", [(Field("id"), null)])`
 - **Minus operator**: `it - it.id` → all fields except id (exclusion)
 - **All fields**: `it.eq` → all columns of the entity
 

@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.KronosFunction
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
-import com.kotlinorm.functions.FunctionHandler
+import com.kotlinorm.functions.SqlScalarScope
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlSelectItem
@@ -32,7 +32,7 @@ data class KronosFunctionAnnotationUser(
 ) : KPojo
 
 @KronosFunction("json_extract")
-fun FunctionHandler.jsonExtract(payload: String?, path: String?): String? = null
+fun SqlScalarScope.jsonExtract(payload: String?, path: String?): String? = null
 
 fun KronosFunctionAnnotationUser.collectSelectItems(
     block: ToSelect<KronosFunctionAnnotationUser, Any?>
@@ -47,7 +47,7 @@ fun KronosFunctionAnnotationUser.collectSelectItems(
 
 fun box(): String {
     val items = KronosFunctionAnnotationUser()
-        .collectSelectItems { [f.jsonExtract(it.payload, "$.name").alias("nameValue")] }
+        .collectSelectItems { [jsonExtract(it.payload, "$.name").alias("nameValue")] }
     val item = items.singleOrNull() as? SqlSelectItem.Expr
     val function = item?.expr as? SqlExpr.Function
 

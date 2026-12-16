@@ -145,7 +145,7 @@ Write a projection and access its result fields using ordinary Kotlin completion
 
 ```kotlin name="projection" icon="kotlin"
 val rows = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val length: Int? = rows.first().nameLength
@@ -193,7 +193,7 @@ val query = User()
     .select {
         // it: User
         // Reads table fields and generates UserNameLengthRow(id, nameLength)
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
     .where {
         // it: User
@@ -222,7 +222,7 @@ The `where { ... }` in the same query reads input fields. `nameLength` is a resu
 User()
     .select {
         // it: User
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
     .where {
         // it: User
@@ -240,7 +240,7 @@ When `query` is used as the input of another query, the new lambdas read `UserNa
 val query = User()
     .select {
         // it: User
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
 
 val filtered = query
@@ -280,7 +280,7 @@ val ranked = Order()
             it.id,
             it.userId,
             it.amount,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     // Still references fields from the outer it: Order
                     partitionBy(it.userId)
@@ -338,7 +338,7 @@ A `KSelectable` can be used as the right side of a join. The right parameter is 
 val orderTotals = Order()
     .select {
         // it: Order
-        [it.userId, f.sum(it.amount).alias("totalAmount")]
+        [it.userId, sum(it.amount).alias("totalAmount")]
     }
     .groupBy {
         // it: Order
@@ -379,7 +379,7 @@ data class UserOrderSummary(
 val orderCounts = Order()
     .select {
         // it: Order
-        [it.userId, f.count(it.id).alias("orderCount")]
+        [it.userId, count(it.id).alias("orderCount")]
     }
     .groupBy {
         // it: Order
@@ -559,13 +559,13 @@ data class UserIdNameRow(
 Functions and computed expressions do not have a natural property name:
 
 ```kotlin name="missing-alias" icon="kotlin"
-User().select { [it.id, f.length(it.name)] }
+User().select { [it.id, length(it.name)] }
 ```
 
 Kronos cannot decide whether the second property should be called `length`, `nameLength`, or something else, so IDEA asks you to write an alias:
 
 ```kotlin name="valid-alias" icon="kotlin"
-User().select { [it.id, f.length(it.name).alias("nameLength")] }
+User().select { [it.id, length(it.name).alias("nameLength")] }
 ```
 
 Duplicate requested output names require the standard Kotlin `UnsafeProjectionOverride` opt-in. Without opt-in, IDEA reports the conflicting projection item:
@@ -595,7 +595,7 @@ An alias may reuse an input field name. The alias itself, and Source clauses suc
 
 ```kotlin name="source-conflict" icon="kotlin"
 User()
-    .select { [it.id, f.length(it.name).alias("name")] }
+    .select { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }
 ```
 
@@ -604,11 +604,11 @@ User()
 ```kotlin name="opted-in-context-shadow" icon="kotlin"
 @OptIn(UnsafeProjectionOverride::class)
 val ordered = User()
-    .select { [it.id, f.length(it.name).alias("name")] }
+    .select { [it.id, length(it.name).alias("name")] }
     .orderBy { it.name.desc() }
 ```
 
-When replacement is intentional, remove the Source field before restoring the name. `select { [it - it.name, f.length(it.name).alias("name")] }` does not require opt-in. See {{ $.keyword("query/projection", ["Projection"]) }} for the complete allocation and Context rules.
+When replacement is intentional, remove the Source field before restoring the name. `select { [it - it.name, length(it.name).alias("name")] }` does not require opt-in. See {{ $.keyword("query/projection", ["Projection"]) }} for the complete allocation and Context rules.
 
 ## Receiver quick reference
 

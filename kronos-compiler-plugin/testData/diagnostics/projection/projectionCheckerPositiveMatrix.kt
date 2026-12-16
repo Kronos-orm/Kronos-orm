@@ -110,7 +110,7 @@ fun validScalarAggregateAndLimitedCandidateForms() {
         .select()
         .where {
             ProjectionCheckerPositiveOrder()
-                .select { other -> f.max(other.status).alias("maxStatus") }
+                .select { other -> max(other.status).alias("maxStatus") }
                 .where { other -> other.userId == it.userId }
                 .contains(it.status)
         }
@@ -130,7 +130,7 @@ fun validScalarAggregateAndLimitedCandidateForms() {
         .select()
         .where {
             it.status > ProjectionCheckerPositiveOrder()
-                .select { other -> f.abs(f.max(other.status)).alias("maxStatusAbs") }
+                .select { other -> abs(max(other.status)).alias("maxStatusAbs") }
                 .where { other -> other.userId == it.userId }
         }
 
@@ -138,7 +138,7 @@ fun validScalarAggregateAndLimitedCandidateForms() {
         .select()
         .where {
             it.status > ProjectionCheckerPositiveOrder()
-                .select { other -> f.add(f.max(other.status), 1).alias("maxStatusPlusOne") }
+                .select { other -> add(max(other.status), 1).alias("maxStatusPlusOne") }
                 .where { other -> other.userId == it.userId }
         }
 }

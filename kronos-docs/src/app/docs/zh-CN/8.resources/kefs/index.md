@@ -145,7 +145,7 @@ settings:
 
 ```kotlin name="projection" icon="kotlin"
 val rows = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val length: Int? = rows.first().nameLength
@@ -193,7 +193,7 @@ val query = User()
     .select {
         // it: User
         // 这里读取用户表字段，并生成 UserNameLengthRow(id, nameLength)
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
     .where {
         // it: User
@@ -222,7 +222,7 @@ rows.first().nameLength
 User()
     .select {
         // it: User
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
     .where {
         // it: User
@@ -240,7 +240,7 @@ User()
 val query = User()
     .select {
         // it: User
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
 
 val filtered = query
@@ -280,7 +280,7 @@ val ranked = Order()
             it.id,
             it.userId,
             it.amount,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     // 这里继续引用外层 it: Order 的字段组织窗口表达式
                     partitionBy(it.userId)
@@ -338,7 +338,7 @@ data class RankedOrderContext(
 val orderTotals = Order()
     .select {
         // it: Order
-        [it.userId, f.sum(it.amount).alias("totalAmount")]
+        [it.userId, sum(it.amount).alias("totalAmount")]
     }
     .groupBy {
         // it: Order
@@ -379,7 +379,7 @@ data class UserOrderSummary(
 val orderCounts = Order()
     .select {
         // it: Order
-        [it.userId, f.count(it.id).alias("orderCount")]
+        [it.userId, count(it.id).alias("orderCount")]
     }
     .groupBy {
         // it: Order
@@ -559,13 +559,13 @@ data class UserIdNameRow(
 函数和表达式没有天然属性名：
 
 ```kotlin name="missing-alias" icon="kotlin"
-User().select { [it.id, f.length(it.name)] }
+User().select { [it.id, length(it.name)] }
 ```
 
 Kronos 无法判断第二个字段应该生成成 `length`、`nameLength` 还是其他名字，所以 IDEA 会提示你写 alias：
 
 ```kotlin name="valid-alias" icon="kotlin"
-User().select { [it.id, f.length(it.name).alias("nameLength")] }
+User().select { [it.id, length(it.name).alias("nameLength")] }
 ```
 
 重复请求输出名需要使用 Kotlin 标准 `UnsafeProjectionOverride` opt-in。没有 opt-in 时，IDEA 会在冲突投影项上报错：
@@ -595,7 +595,7 @@ alias 可以复用输入字段名。alias 本身以及 `where`、`groupBy`、`ha
 
 ```kotlin name="source-conflict" icon="kotlin"
 User()
-    .select { [it.id, f.length(it.name).alias("name")] }
+    .select { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }
 ```
 
@@ -604,11 +604,11 @@ User()
 ```kotlin name="opted-in-context-shadow" icon="kotlin"
 @OptIn(UnsafeProjectionOverride::class)
 val ordered = User()
-    .select { [it.id, f.length(it.name).alias("name")] }
+    .select { [it.id, length(it.name).alias("name")] }
     .orderBy { it.name.desc() }
 ```
 
-如果本意就是替换字段，可以先移除 Source 字段再恢复名称。`select { [it - it.name, f.length(it.name).alias("name")] }` 不需要 opt-in。完整分配和 Context 规则见 {{ $.keyword("query/projection", ["投影"]) }}。
+如果本意就是替换字段，可以先移除 Source 字段再恢复名称。`select { [it - it.name, length(it.name).alias("name")] }` 不需要 opt-in。完整分配和 Context 规则见 {{ $.keyword("query/projection", ["投影"]) }}。
 
 ## receiver 速查
 

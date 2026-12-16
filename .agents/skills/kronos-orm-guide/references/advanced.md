@@ -88,39 +88,39 @@ director.delete().cascade(enabled = true).where { it.id == 1 }.execute()
 
 ## 内置函数
 
-Kronos 提供数据库函数的类型安全调用，通过 `f` 对象访问：
+导入对应的扩展函数后，在查询 DSL 中直接调用。
 
 ```kotlin
 // 聚合函数
-User().select { f.count(it.id) }.first<Int>()
-User().select { f.sum(it.age) }.first<Int>()
-User().select { f.avg(it.age) }.first<Double>()
-User().select { f.max(it.age) }.first<Int>()
-User().select { f.min(it.age) }.first<Int>()
+User().select { count(it.id) }.first<Int>()
+User().select { sum(it.age) }.first<Int>()
+User().select { avg(it.age) }.first<Double>()
+User().select { max(it.age) }.first<Int>()
+User().select { min(it.age) }.first<Int>()
 
 // 字符串函数
-User().select { f.upper(it.name) }.toList()
-User().select { f.lower(it.name) }.toList()
-User().select { f.length(it.name) }.toList()
-User().select { f.concat(it.name, it.age) }.toList()
+User().select { upper(it.name) }.toList()
+User().select { lower(it.name) }.toList()
+User().select { length(it.name) }.toList()
+User().select { concat(it.name, it.age) }.toList()
 
 // 数学函数
-User().select { f.abs(it.age) }.toList()
-User().select { f.ceil(it.score) }.toList()
-User().select { f.round(it.score, 2) }.toList()
-User().select { f.trunc(it.score, 2) }.toList()
+User().select { abs(it.age) }.toList()
+User().select { ceil(it.score) }.toList()
+User().select { round(it.score, 2) }.toList()
+User().select { trunc(it.score, 2) }.toList()
 
 // 在条件中使用函数
-User().select().where { f.length(it.name) > 5 }.toList()
+User().select().where { length(it.name) > 5 }.toList()
 
 // 在分组中使用
-User().select { [it.age, f.count(it.id)] }
+User().select { [it.age, count(it.id)] }
     .groupBy { it.age }
-    .having { f.count(it.id) > 5 }
+    .having { count(it.id) > 5 }
     .toList()
 ```
 
-函数表达式用于 `select { ... }` 结果时要使用 `.alias("name")`，alias 会成为 `toMapList()` 的 Map key 和生成投影属性名。窗口函数当前入口是 `f.rowNumber()`，需要导入 `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber`：
+函数表达式用于 `select { ... }` 结果时要使用 `.alias("name")`，alias 会成为 `toMapList()` 的 Map key 和生成投影属性名。窗口函数当前入口是 `rowNumber()`，需要导入 `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber`：
 
 ```kotlin
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
@@ -130,7 +130,7 @@ val ranked = Order()
         [
             it.id,
             it.userId,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     partitionBy(it.userId)
                     orderBy(it.status.desc())
@@ -150,11 +150,11 @@ val firstPerUser = ranked
 val rowNumber: Int? = rows.first().rn
 ```
 
-函数 SQL 由当前数据库方言渲染。`f.log(value, base)` 保持 value 在前、base 在后，`f.join(separator, ...)` 会拼接存在的值并跳过 `null` 参数。`f.bin(x)` 用于 MySQL；H2 应用需要文本反转时可以通过自定义函数提供实现。窗口 alias 可以在同层 `orderBy` 中使用；谓词需要读取窗口 alias 时，先生成投影，再使用 `filter` 建立派生查询。`filter` receiver 只有当前 `Selected` 字段，并保持该投影作为结果类型。
+函数 SQL 由当前数据库方言渲染。`log(value, base)` 保持 value 在前、base 在后，`join(separator, ...)` 会拼接存在的值并跳过 `null` 参数。`bin(x)` 用于 MySQL；H2 应用需要文本反转时可以通过自定义函数提供实现。窗口 alias 可以在同层 `orderBy` 中使用；谓词需要读取窗口 alias 时，先生成投影，再使用 `filter` 建立派生查询。`filter` receiver 只有当前 `Selected` 字段，并保持该投影作为结果类型。
 
 ### PostgreSQL 数组比较
 
-PostgreSQL 数组比较使用 `f.any(...)` 和 `f.all(...)`。导入对应函数后，把数组表达式放在比较右侧：
+PostgreSQL 数组比较使用 `any(...)` 和 `all(...)`。导入对应函数后，把数组表达式放在比较右侧：
 
 ```kotlin
 import com.kotlinorm.functions.bundled.exts.PostgresFunctions.all
@@ -166,8 +166,8 @@ val blockedIds = intArrayOf(8, 9)
 val rows = User()
     .select()
     .where {
-        it.id == f.any(acceptedIds) &&
-            it.id != f.all(blockedIds)
+        it.id == any(acceptedIds) &&
+            it.id != all(blockedIds)
     }
     .toList()
 ```
@@ -455,7 +455,7 @@ Selected alias 遮蔽 Source 名称时，只有同层 `orderBy` Context 实际�
 
 ```kotlin
 val nameLengths = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
 
 val generatedRows = nameLengths.toList()
 val firstLength: Int? = generatedRows.first().nameLength
@@ -492,7 +492,7 @@ val ranked = Order()
             it.id,
             it.userId,
             it.status,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     partitionBy(it.userId)
                     orderBy(it.status.asc())
@@ -510,9 +510,9 @@ val firstOrders = ranked
 
 ```kotlin
 val page = User()
-    .select { [it.id, it.name, f.count(it.id).alias("orderCount")] }
+    .select { [it.id, it.name, count(it.id).alias("orderCount")] }
     .groupBy { [it.id, it.name] }
-    .having { f.count(it.id) > 0 }
+    .having { count(it.id) > 0 }
     .orderBy { it.id.desc() }
     .page(1, 20)
     .withTotal()

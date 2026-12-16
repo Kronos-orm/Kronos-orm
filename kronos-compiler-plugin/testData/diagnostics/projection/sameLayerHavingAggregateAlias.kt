@@ -30,7 +30,7 @@ data class ProjectionDiagOrder(
 
 fun invalidHavingAlias() {
     ProjectionDiagOrder()
-        .select { [it.userId, f.count(it.id).alias("orderCount")] }
+        .select { [it.userId, <!KRONOS_NULLABLE_COUNT!>count(it.id)<!>.alias("orderCount")] }
         .groupBy { it.userId }
         .having { it.<!UNRESOLVED_REFERENCE!>orderCount<!> > 1 }
 }

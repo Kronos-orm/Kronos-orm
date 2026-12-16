@@ -390,9 +390,7 @@ open class PostgresqlSqlRenderer : StandardSqlRenderer(SqlDialect.PostgreSql) {
         return if (
             value != null &&
             expr.quantifier == null &&
-            expr.orderBy.isEmpty() &&
-            expr.withinGroup.isEmpty() &&
-            expr.filter == null
+            expr.withinGroup.isEmpty()
         ) {
             super.renderFunction(
                 expr.copy(
@@ -694,11 +692,9 @@ open class OracleSqlRenderer : StandardSqlRenderer(SqlDialect.Oracle) {
             if (
                 value != null &&
                 expr.quantifier == null &&
-                expr.orderBy.isEmpty() &&
-                expr.withinGroup.isEmpty() &&
-                expr.filter == null
+                expr.withinGroup.isEmpty()
             ) {
-                renderOracleGroupConcat(value)
+                renderOracleGroupConcat(value, expr.orderBy)
             } else {
                 super.renderFunction(expr)
             }
@@ -764,11 +760,11 @@ open class OracleSqlRenderer : StandardSqlRenderer(SqlDialect.Oracle) {
         }
     }
 
-    private fun renderOracleGroupConcat(value: SqlExpr): String = super.renderFunction(
+    private fun renderOracleGroupConcat(value: SqlExpr, order: List<SqlOrderingItem>): String = super.renderFunction(
         SqlExpr.Function(
             name = SqlIdentifier.of("LISTAGG"),
             args = listOf(value, SqlExpr.StringLiteral(",")),
-            withinGroup = listOf(SqlOrderingItem(value, SqlOrdering.Asc))
+            withinGroup = order.ifEmpty { listOf(SqlOrderingItem(value, SqlOrdering.Asc)) }
         )
     )
 
@@ -1043,14 +1039,14 @@ open class SqlServerSqlRenderer : StandardSqlRenderer(SqlDialect.SqlServer) {
         return if (
             value != null &&
             expr.quantifier == null &&
-            expr.orderBy.isEmpty() &&
-            expr.withinGroup.isEmpty() &&
-            expr.filter == null
+            expr.withinGroup.isEmpty()
         ) {
             super.renderFunction(
                 expr.copy(
                     name = SqlIdentifier.of("STRING_AGG"),
-                    args = listOf(SqlExpr.Cast(value, SqlType.Varchar()), SqlExpr.StringLiteral(","))
+                    args = listOf(SqlExpr.Cast(value, SqlType.Varchar()), SqlExpr.StringLiteral(",")),
+                    orderBy = emptyList(),
+                    withinGroup = expr.orderBy
                 )
             )
         } else {

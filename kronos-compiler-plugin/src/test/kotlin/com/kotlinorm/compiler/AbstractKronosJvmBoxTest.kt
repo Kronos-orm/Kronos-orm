@@ -181,6 +181,12 @@ abstract class AbstractKronosJvmDiagnosticsSuite(
         val actualFile = File(projectDir, "build/tmp/kronos-diagnostics-actual/$directory/$name.kt")
         actualFile.parentFile.mkdirs()
         actualFile.writeText(actual)
+        val source = File(testDataDir, "diagnostics/$directory/$name.kt").readLines()
+        actual.lines().forEachIndexed { index, line ->
+            if (source.getOrNull(index) != line) {
+                println("Diagnostic mismatch $name.kt:${index + 1} expected ${source.getOrNull(index)} actual $line")
+            }
+        }
     }
 }
 

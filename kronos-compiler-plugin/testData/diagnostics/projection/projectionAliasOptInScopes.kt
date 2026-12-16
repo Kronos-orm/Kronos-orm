@@ -32,13 +32,13 @@ data class ProjectionOptInUser(
 class ProjectionOptInScopeHolder {
     fun classScope() {
         ProjectionOptInUser().select {
-            [f.length(it.username).alias("username"), f.length(it.username).alias("username")]
+            [length(it.username).alias("username"), length(it.username).alias("username")]
         }
     }
 
     fun functionScope() {
         ProjectionOptInUser().select {
-            [f.length(it.username).alias("username"), f.length(it.username).alias("username")]
+            [length(it.username).alias("username"), length(it.username).alias("username")]
         }
     }
 }
@@ -46,19 +46,19 @@ class ProjectionOptInScopeHolder {
 fun propertyScope() {
     @OptIn(UnsafeProjectionOverride::class)
     val query = ProjectionOptInUser().select {
-        [f.length(it.username).alias("username"), f.length(it.username).alias("username")]
+        [length(it.username).alias("username"), length(it.username).alias("username")]
     }
 }
 
 fun sourceMinusThenRestore() {
-    ProjectionOptInUser().select { [it - it.username, f.length(it.username).alias("username")] }
+    ProjectionOptInUser().select { [it - it.username, length(it.username).alias("username")] }
 }
 
 fun duplicateRequiresOptIn() {
     ProjectionOptInUser().select {
         [
-            f.length(it.username).alias("username"),
-            f.length(it.username).<!OPT_IN_USAGE_ERROR!>alias<!>("username"),
+            length(it.username).alias("username"),
+            length(it.username).<!OPT_IN_USAGE_ERROR!>alias<!>("username"),
         ]
     }
 }

@@ -136,14 +136,15 @@ fun extractVerifiedArchive(archive: Path, directory: Path, extract: () -> Unit) 
     }
 }
 
-fun downloadVerified(url: String, target: Path, checksumUrl: String? = "$url.sha256", algorithm: String = "sha256"): Path {
+fun downloadVerified(url: String, target: Path, checksumUrl: String? = "$url.sha256", algorithm: String = "sha256", pinnedDigest: String? = null): Path {
     require(algorithm in setOf("sha1", "sha256")) { "Unsupported upstream checksum: $algorithm" }
     target.parent.createDirectories()
     val metadata = target.resolveSibling("${target.fileName}.verified-download.json")
     return withArtifactCacheLock(target) {
         val pattern = Regex(if (algorithm == "sha1") "[0-9a-fA-F]{40}" else "[0-9a-fA-F]{64}")
         val cached = if (metadata.isRegularFile()) runCatching { jsonMapper.readTree(metadata.toFile()) }.getOrNull() else null
-        val trusted = cached?.takeIf { it.path("url").asText() == url && it.path("checksumUrl").asText() == checksumUrl.orEmpty() &&
+        require(pinnedDigest == null || pinnedDigest.matches(pattern)) { "Invalid pinned digest" }
+        val trusted = pinnedDigest ?: cached?.takeIf { it.path("url").asText() == url && it.path("checksumUrl").asText() == checksumUrl.orEmpty() &&
             it.path("algorithm").asText() == algorithm && it.path("expected").asText().matches(pattern) }?.get("expected")?.asText()
         if (trusted != null && target.isRegularFile() && digest(target, algorithm).equals(trusted, ignoreCase = true)) return@withArtifactCacheLock target
         val temporary = Files.createTempFile(target.parent, "${target.fileName}.", ".part")
@@ -152,7 +153,7 @@ fun downloadVerified(url: String, target: Path, checksumUrl: String? = "$url.sha
             "--retry-all-errors", "--retry-max-time", "600", "--connect-timeout", "30", "--max-time", "600",
             "--output", temporary.toString(), source))
         try {
-            val expected = if (checksumUrl == null) null else trusted ?: checksumUrl.let { source ->
+            val expected = pinnedDigest ?: if (checksumUrl == null) null else trusted ?: checksumUrl.let { source ->
                 download(source)
                 temporary.text().trim().split(Regex("\\s+")).first().also { require(it.matches(pattern)) { "Invalid upstream checksum: $source" } }
             }
@@ -431,6 +432,18 @@ fun toolchainEnvironment(repository: Path = bootstrapRepository): Map<String, St
         put("KOTLIN_CLI_NO_WELCOME_BANNER", "1")
     }
 
+/** Warnings and stack frames can push the compiler error out of the final log lines. */
+fun reportToolchainFailure(output: String) {
+    val lines = output.lines()
+    val error = Regex("ERROR:|^e: |^Failed |^Failures [(][0-9]+|Exception:|Diagnostic mismatch|Compilation failed", RegexOption.IGNORE_CASE)
+    val mismatch = lines.indexOfFirst { it.contains("Diagnostic mismatch ") }
+    val first = if (mismatch >= 0) mismatch else lines.indexOfFirst { error.containsMatchIn(it) && !it.contains("WARNING:") }
+    val excerpt = if (first < 0) lines.takeLast(60) else lines.drop(first).take(60)
+    val message = excerpt.joinToString("\n").take(3800)
+        .replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    println("::error title=Kotlin Toolchain failed::$message")
+}
+
 fun runToolchain(
     arguments: List<String>,
     check: Boolean = true,
@@ -460,19 +473,9 @@ fun runToolchain(
         Thread.sleep(delay * 1000)
         attempt++
     }
-    if (check && result.exitCode != 0) {
-        if (System.getenv("GITHUB_ACTIONS") == "true")
-            println(
-                "::error title=Kotlin Toolchain failed::" +
-                    result.output
-                        .lines()
-                        .takeLast(80)
-                        .joinToString("\n")
-                        .replace("%", "%25")
-                        .replace("\r", "%0D")
-                        .replace("\n", "%0A")
-            )
-        error("Kotlin Toolchain exited ${result.exitCode}")
+    if (result.exitCode != 0) {
+        if (System.getenv("GITHUB_ACTIONS") == "true") reportToolchainFailure(result.output)
+        if (check) error("Kotlin Toolchain exited ${result.exitCode}")
     }
     return result
 }

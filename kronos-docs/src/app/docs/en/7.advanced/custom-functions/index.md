@@ -3,39 +3,47 @@
 
 ## Custom Functions
 
-Kronos function DSL is declared with `FunctionHandler` extensions. Once declared, the function can be called through `f` in `select`, `where`, `orderBy`, and related DSL blocks. Kronos generates a SQL function expression for the call.
+Extend `SqlScalarScope` for scalar shorthand, `SqlAggregateScope` for aggregates or `SqlWindowScope` for functions requiring `over`.
+
+The declared extension receiver determines modifier support. Choose `SqlOrderedAggregateScope` for optional `orderBy` and `filter`, or `SqlOrderedSetScope` for mandatory `withinGroup` followed by optional `filter`. Both reject `over`. The target database must support the SQL emitted for your custom function.
 
 ### Step 1: Declare a Custom Function
 
 The extension function only describes the function name, parameter types, and return type. The body is not executed at runtime, so it normally returns `null`.
 
 ```kotlin
+package example
+
 import com.kotlinorm.annotations.KronosFunction
-import com.kotlinorm.functions.FunctionHandler
+
+import com.kotlinorm.functions.SqlScalarScope
 
 @Suppress("unused")
 object CustomerFunctions {
     @KronosFunction("json_extract")
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.jsonExtract(payload: String?, path: String?): String? = null
+    fun SqlScalarScope.jsonExtract(payload: String?, path: String?): String? = null
 
     @KronosFunction("regexp_replace")
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.regexpReplace(value: String?, pattern: String?, replacement: String?): String? = null
+    fun SqlScalarScope.regexpReplace(value: String?, pattern: String?, replacement: String?): String? = null
 }
 ```
 
 ### Step 2: Use the Custom Function
 
 ```kotlin
+import example.CustomerFunctions.jsonExtract
+import example.CustomerFunctions.regexpReplace
+
 User().select {
     [
         it.id,
-        f.jsonExtract(it.payload, "$.name").alias("nameValue"),
-        f.regexpReplace(it.name, "\\s+", "_").alias("normalizedName")
+        jsonExtract(it.payload, "$.name").alias("nameValue"),
+        regexpReplace(it.name, "\\s+", "_").alias("normalizedName")
     ]
 }.where {
-    f.jsonExtract(it.payload, "$.status") == "enabled"
+    jsonExtract(it.payload, "$.status") == "enabled"
 }.toList()
 ```
 

@@ -234,6 +234,9 @@ class ProjectionDiagnosticsTest : AbstractKronosJvmDiagnosticsSuite("projection"
     @Test
     fun windowFunctionInvalidClausePosition() = diagnostics("windowFunctionInvalidClausePosition")
 
+    @Test
+    fun sqlFunctionScope() = diagnostics("sqlFunctionScope")
+
     /**
      * Verifies same-layer having cannot access aggregate aliases.
      */

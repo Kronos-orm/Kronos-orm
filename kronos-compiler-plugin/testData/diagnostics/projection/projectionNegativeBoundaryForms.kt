@@ -31,13 +31,13 @@ data class ProjectionNegativeBoundarySource(
 fun invalidNonIdentifierAliasStillRequiresUsableAlias() {
     ProjectionNegativeBoundarySource()
         .select {
-            [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>f.length(it.username).alias("not-valid-sql-field")<!>]
+            [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username).alias("not-valid-sql-field")<!>]
         }
 }
 
 fun invalidListOfAliasStillRequiresUsableAlias() {
     ProjectionNegativeBoundarySource()
         .select {
-            listOf(it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>f.length(it.username).alias("also-invalid")<!>)
+            listOf(it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username).alias("also-invalid")<!>)
         }
 }

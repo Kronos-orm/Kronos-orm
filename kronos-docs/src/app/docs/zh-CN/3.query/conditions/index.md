@@ -28,7 +28,7 @@ val rows = Order()
     .select {
         [
             it.id,
-            f.rowNumber()
+            rowNumber()
                 .over { orderBy(it.id.asc()) }
                 .alias("rn")
         ]
@@ -455,7 +455,7 @@ SQLite 应用可以通过{{ $.keyword("advanced/custom-functions", ["自定义�
 
 ## 归一化文本匹配
 
-`f.lower(x)` 和 `f.upper(x)` 返回可空 `String?` 表达式，可以用于相等比较、`contains`、`like`、`startsWith`、`endsWith` 和集合成员条件。
+`lower(x)` 和 `upper(x)` 返回可空 `String?` 表达式，可以用于相等比较、`contains`、`like`、`startsWith`、`endsWith` 和集合成员条件。
 
 ```kotlin group="Normalized string functions" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.StringFunctions.lower
@@ -467,18 +467,18 @@ val allowedNames = listOf("ada", "grace")
 val users = User()
     .select()
     .where {
-        f.lower(it.userName) == normalizedName ||
-            f.lower(it.userName).contains(normalizedName) ||
-            normalizedName in f.lower(it.userName) ||
-            f.lower(it.userName) like "ada%" ||
-            f.lower(it.userName).startsWith("a") ||
-            f.lower(it.userName).endsWith("a") ||
-            f.lower(it.userName) in allowedNames
+        lower(it.userName) == normalizedName ||
+            lower(it.userName).contains(normalizedName) ||
+            normalizedName in lower(it.userName) ||
+            lower(it.userName) like "ada%" ||
+            lower(it.userName).startsWith("a") ||
+            lower(it.userName).endsWith("a") ||
+            lower(it.userName) in allowedNames
     }
     .toList()
 ```
 
-`f.upper(...)` 使用大写值时也支持同样的条件辅助函数。`in` 支持文本包含、集合成员和单列子查询。
+`upper(...)` 使用大写值时也支持同样的条件辅助函数。`in` 支持文本包含、集合成员和单列子查询。
 
 ### 使用 Kotlin 原生大小写调用
 
@@ -614,7 +614,7 @@ val users = User()
     .select { [it.id, it.name] }
     .where {
         it.score + 10 > it.score - 10 &&
-            f.length(it.name) > 5
+            length(it.name) > 5
     }
     .toList()
 ```
@@ -744,9 +744,9 @@ val users = User()
 
 ```kotlin group="Having" name="kotlin" icon="kotlin"
 val rows: List<Map<String, Any?>> = Order()
-    .select { [it.userId, f.count(1).alias("orderCount")] }
+    .select { [it.userId, count(1).alias("orderCount")] }
     .groupBy { it.userId }
-    .having { f.count(1) > 3 }
+    .having { count(1) > 3 }
     .toMapList()
 ```
 

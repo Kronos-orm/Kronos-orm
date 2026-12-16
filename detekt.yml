@@ -346,7 +346,7 @@ naming:
     minimumFunctionNameLength: 3
   FunctionNaming:
     active: true
-    excludes: ['**/test/**', '**/test@*/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**', "**/com/kotlinorm/beans/dsl/KTableForSelect.kt", "**/com/kotlinorm/functions/FunctionHandler.kt", "**/com/kotlinorm/compiler/backend/transformers/SelectTransformer.kt"]
+    excludes: ['**/test/**', '**/test@*/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**', "**/com/kotlinorm/beans/dsl/KTableForSelect.kt", "**/com/kotlinorm/compiler/backend/transformers/SelectTransformer.kt"]
     functionPattern: '[a-z][a-zA-Z0-9]*'
     excludeClassPattern: '$^'
   FunctionParameterNaming:

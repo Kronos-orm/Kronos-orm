@@ -41,7 +41,7 @@ fun box(): String {
 
     val statement = FilterFunctionOperatorUser()
         .select { [it.id.alias("uid"), it.username.alias("displayName")] }
-        .filter { f.length(it.displayName) > 2 && it.uid + 1 > 7 }
+        .filter { length(it.displayName) > 2 && it.uid + 1 > 7 }
         .toSqlQuery() as SqlQuery.Select
 
     val source = statement.from.singleOrNull() as? SqlTable.Subquery

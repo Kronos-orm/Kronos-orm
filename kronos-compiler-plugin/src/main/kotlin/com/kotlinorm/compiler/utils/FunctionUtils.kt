@@ -40,7 +40,7 @@ internal val IrCall.correspondingName
 fun IrCall.funcName() = correspondingName?.asString() ?: this.symbol.owner.name.asString()
 
 /**
- * Gets the SQL function identifier for a FunctionHandler extension.
+ * Gets the SQL function identifier for a SqlScalarScope extension.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 fun IrFunction.kronosFunctionName(): String {
@@ -52,14 +52,9 @@ fun IrFunction.kronosFunctionName(): String {
 fun IrCall.kronosFunctionName(): String =
     correspondingName?.asString() ?: symbol.owner.kronosFunctionName()
 
-/**
- * Checks if an IrExpression is a Kronos function call (FunctionHandler extension)
- * 
- * Example: f.rand(), f.trunc(it.score, 2)
- * where f is an instance of FunctionHandler
- */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 fun IrExpression?.isKronosFunction(): Boolean {
     val call = this as? IrCall ?: return false
-    return call.extensionReceiverArgument?.type?.classFqName == FunctionHandlerFqName
+    val receiver = call.symbol.owner.parameters.extensionReceiver ?: return false
+    return FunctionKind.resolve(receiver.type.classFqName?.asString()) != FunctionKind.OTHER
 }

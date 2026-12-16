@@ -262,11 +262,11 @@ class SelectSubquerySqlTest : MysqlTestBase() {
             .select {
                 [
                     it.status,
-                    f.count(it.id).alias("total"),
+                    count(it.id).alias("total"),
                 ]
             }
             .groupBy { it.status }
-            .having { f.count(it.id) > 1 }
+            .having { count(it.id) > 1 }
             .orderBy { it.status.asc() }
             .page(2, 3)
             .filter { it.total > 2 }
@@ -392,7 +392,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
                     it.id,
                     it.userId,
                     it.status,
-                    f.rowNumber()
+                    rowNumber()
                         .over {
                             partitionBy(it.userId)
                             orderBy(it.status.asc())
@@ -419,7 +419,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
             .select {
                 [
                     it.id,
-                    f.rowNumber()
+                    rowNumber()
                         .over {
                             partitionBy(it.userId)
                             orderBy(it.status.desc())
@@ -461,7 +461,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
             .select {
                 [
                     it,
-                    f.rowNumber()
+                    rowNumber()
                         .over {
                             partitionBy(it.age)
                             orderBy(it.createTime.desc())
@@ -493,12 +493,12 @@ class SelectSubquerySqlTest : MysqlTestBase() {
                 [
                     it.userName,
                     it.age,
-                    f.count(it.id).alias("total"),
+                    count(it.id).alias("total"),
                 ]
             }
             .where { it.createTime > 0 }
             .groupBy { [it.userName, it.age] }
-            .having { f.count(it.id) > 1 }
+            .having { count(it.id) > 1 }
             .orderBy { [it.userName.asc(), it.age.asc()] }
             .build()
 

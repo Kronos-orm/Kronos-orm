@@ -7,10 +7,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class BundledFunctionStubTest {
+    private val scope = object : SqlScalarScope {}
 
     @Test
     fun `bin stub has a binary text result type`() {
-        val value: String? = with(MathFunctions) { FunctionHandler.bin(1) }
+        val value: String? = with(MathFunctions) { scope.bin(1) }
 
         assertEquals(null, value)
     }
@@ -19,26 +20,26 @@ class BundledFunctionStubTest {
     fun `math function runtime stubs return null`() {
         val values = with(MathFunctions) {
             listOf(
-                FunctionHandler.abs(1),
-                FunctionHandler.bin(1),
-                FunctionHandler.ceil(1),
-                FunctionHandler.exp(1),
-                FunctionHandler.floor(1),
-                FunctionHandler.greatest(1, 2, 3),
-                FunctionHandler.least(1, 2, 3),
-                FunctionHandler.ln(1),
-                FunctionHandler.log(10, 2),
-                FunctionHandler.mod(10, 3),
-                FunctionHandler.pi(),
-                FunctionHandler.rand(),
-                FunctionHandler.round(10, 2),
-                FunctionHandler.sign(-1),
-                FunctionHandler.sqrt(4),
-                FunctionHandler.trunc(10, 2),
-                FunctionHandler.add(1, 2, 3),
-                FunctionHandler.sub(1, 2, 3),
-                FunctionHandler.mul(1, 2, 3),
-                FunctionHandler.div(1, 2, 3)
+                scope.abs(1),
+                scope.bin(1),
+                scope.ceil(1),
+                scope.exp(1),
+                scope.floor(1),
+                scope.greatest(1, 2, 3),
+                scope.least(1, 2, 3),
+                scope.ln(1),
+                scope.log(10, 2),
+                scope.mod(10, 3),
+                scope.pi(),
+                scope.rand(),
+                scope.round(10, 2),
+                scope.sign(-1),
+                scope.sqrt(4),
+                scope.trunc(10, 2),
+                scope.add(1, 2, 3),
+                scope.sub(1, 2, 3),
+                scope.mul(1, 2, 3),
+                scope.div(1, 2, 3)
             )
         }
 
@@ -49,20 +50,20 @@ class BundledFunctionStubTest {
     fun `string function runtime stubs return null`() {
         val values = with(StringFunctions) {
             listOf(
-                FunctionHandler.length("abc"),
-                FunctionHandler.upper("abc"),
-                FunctionHandler.lower("ABC"),
-                FunctionHandler.substr("abc", 1, 2),
-                FunctionHandler.replace("abc", "a", "b"),
-                FunctionHandler.left("abc", 1),
-                FunctionHandler.right("abc", 1),
-                FunctionHandler.repeat("abc", 2),
-                FunctionHandler.reverse("abc"),
-                FunctionHandler.trim(" abc "),
-                FunctionHandler.ltrim(" abc"),
-                FunctionHandler.rtrim("abc "),
-                FunctionHandler.concat("a", "b", "c"),
-                FunctionHandler.join(",", "a", "b", "c")
+                scope.length("abc"),
+                scope.upper("abc"),
+                scope.lower("ABC"),
+                scope.substr("abc", 1, 2),
+                scope.replace("abc", "a", "b"),
+                scope.left("abc", 1),
+                scope.right("abc", 1),
+                scope.repeat("abc", 2),
+                scope.reverse("abc"),
+                scope.trim(" abc "),
+                scope.ltrim(" abc"),
+                scope.rtrim("abc "),
+                scope.concat("a", "b", "c"),
+                scope.join(",", "a", "b", "c")
             )
         }
 
@@ -73,24 +74,24 @@ class BundledFunctionStubTest {
     fun `postgres any all runtime stubs return null`() {
         val values = with(PostgresFunctions) {
             listOf(
-                FunctionHandler.any(listOf(1)),
-                FunctionHandler.all(listOf(1)),
-                FunctionHandler.any(arrayOf(1)),
-                FunctionHandler.all(arrayOf(1)),
-                FunctionHandler.any(intArrayOf(1)),
-                FunctionHandler.all(intArrayOf(1)),
-                FunctionHandler.any(longArrayOf(1L)),
-                FunctionHandler.all(longArrayOf(1L)),
-                FunctionHandler.any(shortArrayOf(1)),
-                FunctionHandler.all(shortArrayOf(1)),
-                FunctionHandler.any(1.toByte()),
-                FunctionHandler.all(1.toByte()),
-                FunctionHandler.any(floatArrayOf(1f)),
-                FunctionHandler.all(floatArrayOf(1f)),
-                FunctionHandler.any(doubleArrayOf(1.0)),
-                FunctionHandler.all(doubleArrayOf(1.0)),
-                FunctionHandler.any(booleanArrayOf(true)),
-                FunctionHandler.all(booleanArrayOf(true))
+                scope.any(listOf(1)),
+                scope.all(listOf(1)),
+                scope.any(arrayOf(1)),
+                scope.all(arrayOf(1)),
+                scope.any(intArrayOf(1)),
+                scope.all(intArrayOf(1)),
+                scope.any(longArrayOf(1L)),
+                scope.all(longArrayOf(1L)),
+                scope.any(shortArrayOf(1)),
+                scope.all(shortArrayOf(1)),
+                scope.any(1.toByte()),
+                scope.all(1.toByte()),
+                scope.any(floatArrayOf(1f)),
+                scope.all(floatArrayOf(1f)),
+                scope.any(doubleArrayOf(1.0)),
+                scope.all(doubleArrayOf(1.0)),
+                scope.any(booleanArrayOf(true)),
+                scope.all(booleanArrayOf(true))
             )
         }
 

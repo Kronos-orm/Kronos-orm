@@ -51,7 +51,7 @@ data class FilterCustomProjectionRow(
 
 fun box(): String {
     val aggregateProjection = FilterAliasUser()
-        .select { [it.id, count(it.id).alias("totalCount")] }
+        .select { [it.id, <!KRONOS_NULLABLE_COUNT!>count(it.id)<!>.alias("totalCount")] }
     val scalarProjection = FilterAliasUser()
         .select {
             [

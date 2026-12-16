@@ -431,6 +431,18 @@ fun toolchainEnvironment(repository: Path = bootstrapRepository): Map<String, St
         put("KOTLIN_CLI_NO_WELCOME_BANNER", "1")
     }
 
+/** Warnings and stack frames can push the compiler error out of the final log lines. */
+fun reportToolchainFailure(output: String) {
+    val lines = output.lines()
+    val error = Regex("ERROR:|^e: |^Failed |^Failures [(][0-9]+|Exception:|Diagnostic mismatch|Compilation failed", RegexOption.IGNORE_CASE)
+    val mismatch = lines.indexOfFirst { it.contains("Diagnostic mismatch ") }
+    val first = if (mismatch >= 0) mismatch else lines.indexOfFirst { error.containsMatchIn(it) && !it.contains("WARNING:") }
+    val excerpt = if (first < 0) lines.takeLast(60) else lines.drop(first).take(60)
+    val message = excerpt.joinToString("\n").take(3800)
+        .replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    println("::error title=Kotlin Toolchain failed::$message")
+}
+
 fun runToolchain(
     arguments: List<String>,
     check: Boolean = true,
@@ -460,19 +472,9 @@ fun runToolchain(
         Thread.sleep(delay * 1000)
         attempt++
     }
-    if (check && result.exitCode != 0) {
-        if (System.getenv("GITHUB_ACTIONS") == "true")
-            println(
-                "::error title=Kotlin Toolchain failed::" +
-                    result.output
-                        .lines()
-                        .takeLast(80)
-                        .joinToString("\n")
-                        .replace("%", "%25")
-                        .replace("\r", "%0D")
-                        .replace("\n", "%0A")
-            )
-        error("Kotlin Toolchain exited ${result.exitCode}")
+    if (result.exitCode != 0) {
+        if (System.getenv("GITHUB_ACTIONS") == "true") reportToolchainFailure(result.output)
+        if (check) error("Kotlin Toolchain exited ${result.exitCode}")
     }
     return result
 }

@@ -42,7 +42,7 @@ fun box(): String {
             [
                 it.id,
                 length(it.username).alias("nameLength"),
-                count(it.id).alias("totalCount")
+                <!KRONOS_NULLABLE_COUNT!>count(it.id)<!>.alias("totalCount")
             ]
         }
         .orderBy { it.nameLength.desc() }

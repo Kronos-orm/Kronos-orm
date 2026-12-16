@@ -403,7 +403,14 @@ fun ideRunEditorTests(arguments: List<String>, coverage: Path? = null) {
     require(version.isNotBlank()) { "JUnit console version is missing from catalog" }
     val console = ideBuild.resolve("runner/$artifact-$version.jar")
     val url = "https://repo.maven.apache.org/maven2/${group.replace('.', '/')}/$artifact/$version/${console.name}"
-    downloadVerified(url, console)
+    try {
+        downloadVerified(url, console)
+    } catch (failure: IllegalStateException) {
+        if (failure.message?.startsWith("Command failed (22): curl ") != true) throw failure
+        val mirror = url.replace("https://repo.maven.apache.org/maven2/", "https://repo1.maven.org/maven2/")
+        println("JUnit download failed over HTTP. Trying Maven Central's alternate host with SHA-256 verification.")
+        downloadVerified(mirror, console)
+    }
     // IDEA's PathClassLoader does not expand agent manifest Class-Path entries.
     // Keep the exact catalogued Kover runtime ahead of bundled SDK dependencies.
     val coverageRuntime = if (coverage != null) listOf(coverageAgent()) else emptyList()

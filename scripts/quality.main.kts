@@ -148,6 +148,9 @@ fun coverage(modules: List<String>, deferCompilerMinimums: Boolean = false): Boo
                 ),
                 check = false,
             )
+        check(completed.exitCode == 0 || Files.isDirectory(junit)) {
+            "Toolchain failed before producing JVM test reports for $module (exit ${completed.exitCode})"
+        }
         val counts = testCounts(junit)
         val runFailed =
             completed.exitCode != 0 ||

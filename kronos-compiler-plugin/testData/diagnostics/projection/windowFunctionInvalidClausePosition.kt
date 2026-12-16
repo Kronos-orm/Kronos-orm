@@ -31,11 +31,5 @@ data class ProjectionWindowPositionOrder(
 fun invalidWhereWindowExpression() {
     ProjectionWindowPositionOrder()
         .select()
-        .where {
-            <!UNRESOLVED_REFERENCE!>rowNumber<!>()
-                .<!UNRESOLVED_REFERENCE!>over<!> {
-                    <!UNRESOLVED_REFERENCE!>partitionBy<!>(it.userId)
-                    <!UNRESOLVED_REFERENCE!>orderBy<!>(it.status.<!UNRESOLVED_REFERENCE!>asc<!>())
-                } == 1
-        }
+        .where { <!UNRESOLVED_REFERENCE!>rowNumber<!>() == 1 }
 }

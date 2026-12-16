@@ -31,5 +31,5 @@ data class ProjectionWindowPositionOrder(
 fun invalidWhereWindowExpression() {
     ProjectionWindowPositionOrder()
         .select()
-        .where { <!UNRESOLVED_REFERENCE!>rowNumber<!>() == 1 }
+        .where { <!UNRESOLVED_REFERENCE_WRONG_RECEIVER!>rowNumber<!>() == 1 }
 }

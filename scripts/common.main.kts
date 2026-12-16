@@ -136,14 +136,15 @@ fun extractVerifiedArchive(archive: Path, directory: Path, extract: () -> Unit) 
     }
 }
 
-fun downloadVerified(url: String, target: Path, checksumUrl: String? = "$url.sha256", algorithm: String = "sha256"): Path {
+fun downloadVerified(url: String, target: Path, checksumUrl: String? = "$url.sha256", algorithm: String = "sha256", pinnedDigest: String? = null): Path {
     require(algorithm in setOf("sha1", "sha256")) { "Unsupported upstream checksum: $algorithm" }
     target.parent.createDirectories()
     val metadata = target.resolveSibling("${target.fileName}.verified-download.json")
     return withArtifactCacheLock(target) {
         val pattern = Regex(if (algorithm == "sha1") "[0-9a-fA-F]{40}" else "[0-9a-fA-F]{64}")
         val cached = if (metadata.isRegularFile()) runCatching { jsonMapper.readTree(metadata.toFile()) }.getOrNull() else null
-        val trusted = cached?.takeIf { it.path("url").asText() == url && it.path("checksumUrl").asText() == checksumUrl.orEmpty() &&
+        require(pinnedDigest == null || pinnedDigest.matches(pattern)) { "Invalid pinned digest" }
+        val trusted = pinnedDigest ?: cached?.takeIf { it.path("url").asText() == url && it.path("checksumUrl").asText() == checksumUrl.orEmpty() &&
             it.path("algorithm").asText() == algorithm && it.path("expected").asText().matches(pattern) }?.get("expected")?.asText()
         if (trusted != null && target.isRegularFile() && digest(target, algorithm).equals(trusted, ignoreCase = true)) return@withArtifactCacheLock target
         val temporary = Files.createTempFile(target.parent, "${target.fileName}.", ".part")
@@ -152,7 +153,7 @@ fun downloadVerified(url: String, target: Path, checksumUrl: String? = "$url.sha
             "--retry-all-errors", "--retry-max-time", "600", "--connect-timeout", "30", "--max-time", "600",
             "--output", temporary.toString(), source))
         try {
-            val expected = if (checksumUrl == null) null else trusted ?: checksumUrl.let { source ->
+            val expected = pinnedDigest ?: if (checksumUrl == null) null else trusted ?: checksumUrl.let { source ->
                 download(source)
                 temporary.text().trim().split(Regex("\\s+")).first().also { require(it.matches(pattern)) { "Invalid upstream checksum: $source" } }
             }

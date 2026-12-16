@@ -41,8 +41,13 @@ internal class ProjectionCascadePass(private val session: FirSession) {
         val keys = mutableMapOf<Name, List<KronosProjectionField>>()
         for (field in fields) {
             if (field.sourceClassId == null && !field.isSourceAlias) continue
-            val owner = field.sourceClassId?.let { session.symbolProvider.getClassLikeSymbolByClassId(it) as? FirClassSymbol<*> }
-                ?: root
+            // Anonymous and local classes are only reachable through their resolved symbol.
+            val ownerId = field.sourceClassId
+            val owner = when {
+                ownerId == null || ownerId == root.classId -> root
+                ownerId.isLocal -> continue
+                else -> session.symbolProvider.getClassLikeSymbolByClassId(ownerId) as? FirClassSymbol<*> ?: continue
+            }
             val sourceMembers = members(owner)
             val relation = sourceMembers[field.sourceName] ?: continue
             val local = relation.keys("properties").toMutableSet()

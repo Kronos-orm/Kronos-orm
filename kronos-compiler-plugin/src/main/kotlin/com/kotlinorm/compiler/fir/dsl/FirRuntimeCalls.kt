@@ -77,6 +77,8 @@ internal class FirRuntimeCalls(val session: FirSession) {
             }
             argumentList = buildResolvedArgumentList(raw, args.zip(parameters).toMap(linkedMapOf()))
             calleeReference = buildResolvedNamedReference {
+                // FIR2IR takes the start from the callee and the end from the whole call.
+                source = origin.source
                 name = symbol.name
                 resolvedSymbol = symbol
             }

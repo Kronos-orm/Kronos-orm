@@ -43,10 +43,10 @@ fun box(): String {
     }
 
     val literalClause = ProjectionLiteralListReceiverUser()
-        .select { [it.id.alias("uid"), f.length(it.username).alias("nameLength")] }
+        .select { [it.id.alias("uid"), length(it.username).alias("nameLength")] }
         .orderBy { it.nameLength.desc() }
     val listClause = ProjectionLiteralListReceiverUser()
-        .select { listOf<Any?>(it.status.alias("statusCode"), f.length(it.username).alias("listLength")) }
+        .select { listOf<Any?>(it.status.alias("statusCode"), length(it.username).alias("listLength")) }
         .orderBy { it.listLength.asc() }
 
     @Suppress("UNREACHABLE_CODE")

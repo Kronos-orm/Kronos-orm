@@ -54,9 +54,9 @@ fun box(): String {
     }
 
     val item = WindowMatrixOrder().collectWindowMatrixItems {
-        f.rowNumber()
+        rowNumber()
             .over {
-                partitionBy(it.userId, f.abs(it.amount))
+                partitionBy(it.userId, abs(it.amount))
                 orderBy(it.createdAt.asc(), it.id)
             }
             .alias("rn")

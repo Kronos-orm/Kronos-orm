@@ -100,8 +100,8 @@ When adding function modifiers, prefer a reusable expression mechanism instead o
 
 Examples:
 
-- `f.rowNumber().over(...)`
-- future `f.count(...).filter(...)`
+- `rowNumber().over(...)`
+- future `count(...).filter(...)`
 - future aggregate ordering or `withinGroup(...)`
 
 The design should let other functions use the same modifier capability rather than adding one-off parser rules for `rowNumber`.

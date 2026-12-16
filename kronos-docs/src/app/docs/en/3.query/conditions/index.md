@@ -28,7 +28,7 @@ val rows = Order()
     .select {
         [
             it.id,
-            f.rowNumber()
+            rowNumber()
                 .over { orderBy(it.id.asc()) }
                 .alias("rn")
         ]
@@ -455,7 +455,7 @@ SQLite applications can register a regular-expression function through {{ $.keyw
 
 ## Match normalized text
 
-`f.lower(x)` and `f.upper(x)` return nullable `String?` expressions. Use them with equality, `contains`, `like`, `startsWith`, `endsWith`, and membership conditions.
+`lower(x)` and `upper(x)` return nullable `String?` expressions. Use them with equality, `contains`, `like`, `startsWith`, `endsWith`, and membership conditions.
 
 ```kotlin group="Normalized string functions" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.StringFunctions.lower
@@ -467,18 +467,18 @@ val allowedNames = listOf("ada", "grace")
 val users = User()
     .select()
     .where {
-        f.lower(it.userName) == normalizedName ||
-            f.lower(it.userName).contains(normalizedName) ||
-            normalizedName in f.lower(it.userName) ||
-            f.lower(it.userName) like "ada%" ||
-            f.lower(it.userName).startsWith("a") ||
-            f.lower(it.userName).endsWith("a") ||
-            f.lower(it.userName) in allowedNames
+        lower(it.userName) == normalizedName ||
+            lower(it.userName).contains(normalizedName) ||
+            normalizedName in lower(it.userName) ||
+            lower(it.userName) like "ada%" ||
+            lower(it.userName).startsWith("a") ||
+            lower(it.userName).endsWith("a") ||
+            lower(it.userName) in allowedNames
     }
     .toList()
 ```
 
-`f.upper(...)` accepts the same condition helpers with uppercase values. `in` supports text containment, collection membership, and single-column subqueries.
+`upper(...)` accepts the same condition helpers with uppercase values. `in` supports text containment, collection membership, and single-column subqueries.
 
 ### Use native Kotlin case calls
 
@@ -614,7 +614,7 @@ val users = User()
     .select { [it.id, it.name] }
     .where {
         it.score + 10 > it.score - 10 &&
-            f.length(it.name) > 5
+            length(it.name) > 5
     }
     .toList()
 ```
@@ -744,9 +744,9 @@ Default no-value handling for `null` values and empty collections is described i
 
 ```kotlin group="Having" name="kotlin" icon="kotlin"
 val rows: List<Map<String, Any?>> = Order()
-    .select { [it.userId, f.count(1).alias("orderCount")] }
+    .select { [it.userId, count(1).alias("orderCount")] }
     .groupBy { it.userId }
-    .having { f.count(1) > 3 }
+    .having { count(1) > 3 }
     .toMapList()
 ```
 

@@ -40,7 +40,7 @@ fun invalidExpandedDuplicateProjection() {
 
 fun invalidDuplicateAliasProjection() {
     ProjectionDiagUser()
-        .select { [it.id, f.length(it.username).<!OPT_IN_USAGE_ERROR!>alias<!>("id")] }
+        .select { [it.id, length(it.username).<!OPT_IN_USAGE_ERROR!>alias<!>("id")] }
 }
 
 @OptIn(UnsafeProjectionOverride::class)
@@ -49,7 +49,7 @@ fun optedInDuplicateProjection() {
         .select {
             [
                 it.id,
-                f.length(it.username).alias("id"),
+                length(it.username).alias("id"),
                 it.username.alias("id_1"),
             ]
         }

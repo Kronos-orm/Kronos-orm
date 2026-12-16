@@ -46,7 +46,7 @@ fun box(): String {
             [
                 it.id,
                 it.age,
-                f.rowNumber()
+                rowNumber()
                     .over {
                         partitionBy(it.age)
                         orderBy(it.createdAt.desc())

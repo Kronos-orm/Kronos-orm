@@ -29,5 +29,5 @@ data class ProjectionAggregateDiagOrder(
 
 fun invalidAggregateProjection() {
     ProjectionAggregateDiagOrder()
-        .select { [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>f.sum(it.amount)<!>] }
+        .select { [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>sum(it.amount)<!>] }
 }

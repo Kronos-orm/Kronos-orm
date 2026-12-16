@@ -174,7 +174,7 @@ Generated projections can be returned directly by no-argument `toList()` or `fir
 
 ```kotlin group="Case 1-4" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
     .filter { it.nameLength > 8 }
@@ -588,7 +588,7 @@ Selected aliases and scalar subqueries can also be used as sort items.
 
 ```kotlin group="Case 5-1" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .orderBy { it.nameLength.desc() }
     .toList()
 ```
@@ -793,7 +793,7 @@ Generated projections can be filtered through a derived query and then paged.
 
 ```kotlin group="Case 8-1" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
 
 val page = nameLengths
     .filter { it.nameLength > 8 }

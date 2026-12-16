@@ -20,7 +20,6 @@ package com.kotlinorm.beans.dsl
 import com.kotlinorm.annotations.UnsafeCondition
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.NoValueStrategyType
-import com.kotlinorm.functions.FunctionHandler
 import com.kotlinorm.functions.SqlAggregateScope
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.sql.materializeSqlQuery
@@ -53,7 +52,6 @@ open class KTableForCondition<T : KPojo>(
     val parameterValues: MutableMap<String, Any?> = mutableMapOf()
     val parameterFields: MutableMap<String, Field> = mutableMapOf()
     private val parameterNameCounter: MutableMap<String, Int> = mutableMapOf()
-    val f: FunctionHandler = FunctionHandler
 
     fun addCondition(expr: SqlExpr?) {
         if (expr == null) return

@@ -30,9 +30,7 @@ fun box(): String {
         tableNamingStrategy = lineHumpNamingStrategy
     }
 
-    val items = FunctionSelectUser().collectSelectItems { [f.count(it.id).alias("cnt"), f.sum(it.age).alias("sumAge")] }
-    val shorthand = FunctionSelectUser().collectSelectItems { [count(it.id).alias("cnt"), sum(it.age).alias("sumAge")] }
-    if (items != shorthand) return "Fail: shorthand produced $shorthand instead of $items"
+    val items = FunctionSelectUser().collectSelectItems { [count(it.id).alias("cnt"), sum(it.age).alias("sumAge")] }
     val count = items.getOrNull(0) as? SqlSelectItem.Expr
     val sum = items.getOrNull(1) as? SqlSelectItem.Expr
 

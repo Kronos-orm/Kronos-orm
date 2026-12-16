@@ -164,7 +164,7 @@ class MysqlJoinSqlTest : MysqlTestBase() {
             UserRelation(1, "123", 1, 1),
         ) { user, relation ->
             leftJoin { user.id == relation.id2 }
-                .select { f.count(1).alias("count") }
+                .select { count(1).alias("count") }
                 .where { user.id == 1 }
         }.build()
 
@@ -189,11 +189,11 @@ class MysqlJoinSqlTest : MysqlTestBase() {
                 .select {
                     [
                         user.id,
-                        f.count(relation.id).alias("relationCount"),
+                        count(relation.id).alias("relationCount"),
                     ]
                 }
                 .groupBy { user.id }
-                .having { f.count(relation.id) > 0 }
+                .having { count(relation.id) > 0 }
                 .where { user.id == 1 }
         }.build()
 

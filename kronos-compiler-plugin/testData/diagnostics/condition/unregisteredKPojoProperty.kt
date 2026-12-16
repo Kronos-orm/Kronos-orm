@@ -72,7 +72,7 @@ fun invalidSelectWhereAndHaving() {
 
     ConditionDiagnosticUser()
         .select()
-        .where { it.id == f.length(<!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.name<!>) }
+        .where { it.id == length(<!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.name<!>) }
 
     ConditionDiagnosticUser()
         .select()

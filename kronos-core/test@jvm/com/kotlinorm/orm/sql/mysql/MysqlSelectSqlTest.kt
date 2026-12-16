@@ -333,9 +333,9 @@ class MysqlSelectSqlTest : MysqlTestBase() {
     @Test
     fun testSelectBuiltInFunctionCount() {
         val (sql, paramMap) = user.select {
-            [f.count(1).alias("count"), it.id, f.avg(it.id).alias("avg"), it.username, f.sum(it.id).alias("sum")]
+            [count(1).alias("count"), it.id, avg(it.id).alias("avg"), it.username, sum(it.id).alias("sum")]
         }.where {
-            it.id + 1 > it.id - 1 && f.length(it.username) > 5 && it.username like ("%" + it.username + "%")
+            it.id + 1 > it.id - 1 && length(it.username) > 5 && it.username like ("%" + it.username + "%")
         }.build()
 
         assertEquals(

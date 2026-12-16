@@ -32,7 +32,7 @@ fun invalidWhereWindowExpression() {
     ProjectionWindowPositionOrder()
         .select()
         .where {
-            f.rowNumber()
+            rowNumber()
                 .<!UNRESOLVED_REFERENCE!>over<!> {
                     <!UNRESOLVED_REFERENCE!>partitionBy<!>(it.userId)
                     <!UNRESOLVED_REFERENCE!>orderBy<!>(it.status.<!UNRESOLVED_REFERENCE!>asc<!>())

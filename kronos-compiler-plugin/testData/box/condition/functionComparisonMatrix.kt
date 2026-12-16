@@ -106,31 +106,31 @@ fun box(): String {
 
     val user = FunctionMatrixUser(name = "Ada", score = 7)
     val failures = listOfNotNull(
-        expectFunctionMatrix("functionGtLeft", functionMatrixWhere(user) { f.length(it.name) > 2 }, SqlBinaryOperator.GreaterThan, 2),
+        expectFunctionMatrix("functionGtLeft", functionMatrixWhere(user) { length(it.name) > 2 }, SqlBinaryOperator.GreaterThan, 2),
         expectFunctionMatrix(
             "functionGeLeft",
-            functionMatrixWhere(user) { f.length(it.name) >= 3 },
+            functionMatrixWhere(user) { length(it.name) >= 3 },
             SqlBinaryOperator.GreaterThanEqual,
             3
         ),
-        expectFunctionMatrix("functionLtLeft", functionMatrixWhere(user) { f.length(it.name) < 4 }, SqlBinaryOperator.LessThan, 4),
+        expectFunctionMatrix("functionLtLeft", functionMatrixWhere(user) { length(it.name) < 4 }, SqlBinaryOperator.LessThan, 4),
         expectFunctionMatrix(
             "functionLeLeft",
-            functionMatrixWhere(user) { f.length(it.name) <= 5 },
+            functionMatrixWhere(user) { length(it.name) <= 5 },
             SqlBinaryOperator.LessThanEqual,
             5
         ),
-        expectFunctionMatrix("functionGtRight", functionMatrixWhere(user) { 2 > f.length(it.name) }, SqlBinaryOperator.LessThan, 2),
+        expectFunctionMatrix("functionGtRight", functionMatrixWhere(user) { 2 > length(it.name) }, SqlBinaryOperator.LessThan, 2),
         expectFunctionMatrix(
             "functionGeRight",
-            functionMatrixWhere(user) { 3 >= f.length(it.name) },
+            functionMatrixWhere(user) { 3 >= length(it.name) },
             SqlBinaryOperator.LessThanEqual,
             3
         ),
-        expectFunctionMatrix("functionLtRight", functionMatrixWhere(user) { 4 < f.length(it.name) }, SqlBinaryOperator.GreaterThan, 4),
+        expectFunctionMatrix("functionLtRight", functionMatrixWhere(user) { 4 < length(it.name) }, SqlBinaryOperator.GreaterThan, 4),
         expectFunctionMatrix(
             "functionLeRight",
-            functionMatrixWhere(user) { 5 <= f.length(it.name) },
+            functionMatrixWhere(user) { 5 <= length(it.name) },
             SqlBinaryOperator.GreaterThanEqual,
             5
         ),

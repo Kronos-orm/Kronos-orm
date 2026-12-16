@@ -68,7 +68,7 @@ fun box(): String {
             [
                 it.id.alias("uid"),
                 it.tags.alias("labels"),
-                f.rowNumber().over { orderBy(it.id.asc()) }.alias("rn"),
+                rowNumber().over { orderBy(it.id.asc()) }.alias("rn"),
             ]
         }.orderBy { [it.uid.asc(), it.rn.desc()] }
         val row = query.first(wrapper)

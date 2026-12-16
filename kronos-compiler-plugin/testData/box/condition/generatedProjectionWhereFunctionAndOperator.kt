@@ -41,7 +41,7 @@ fun box(): String {
     val query = GeneratedProjectionWhereUser()
         .select { [it.id.alias("uid"), it.username.alias("displayName")] }
         .select { [it.uid, it.displayName] }
-        .where { f.length(it.displayName) > 2 && it.uid + 1 > 7 }
+        .where { length(it.displayName) > 2 && it.uid + 1 > 7 }
         .toSqlQuery() as SqlQuery.Select
 
     val source = query.from.singleOrNull() as? SqlTable.Subquery

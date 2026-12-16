@@ -16,7 +16,6 @@
 
 package com.kotlinorm.beans.dsl
 
-import com.kotlinorm.functions.FunctionHandler
 import com.kotlinorm.functions.SqlWindowScope
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -43,7 +42,6 @@ open class KTableForSelect<T : KPojo>(
     val fields: MutableList<Field> = mutableListOf()
     val selectItems: MutableList<SqlSelectItem> = mutableListOf()
     internal val projectionItems: MutableList<ProjectionItem> = mutableListOf()
-    val f: FunctionHandler = FunctionHandler
 
     @Suppress("UNUSED_PARAMETER")
     operator fun get(vararg fields: Any?): Unit = Unit

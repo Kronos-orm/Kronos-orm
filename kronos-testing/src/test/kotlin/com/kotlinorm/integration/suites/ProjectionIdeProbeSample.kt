@@ -32,7 +32,7 @@ fun projectionIdeProbeRows() =
         .select {
             [
                 it.id,
-                f.rowNumber()
+                rowNumber()
                     .over {
                         orderBy(it.createdAt.desc())
                     }
@@ -50,7 +50,7 @@ fun projectionIdeProbeLocalRows(): Int? {
         .select {
             [
                 it.id,
-                f.rowNumber()
+                rowNumber()
                     .over {
                         orderBy(it.createdAt.desc())
                     }

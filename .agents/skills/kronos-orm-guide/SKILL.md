@@ -191,7 +191,7 @@ Place portable KPojo models and queries in shared sources (`src/` for Toolchain,
 
 Call `com.kotlinorm.utils.initializeKronosMetadata()` in the final Kotlin application/framework before database operations. Connect an application-owned `KronosExecutionDataSource` through `com.kotlinorm.wrappers.KronosExecutionWrapper`, then set `Kronos.dataSource = { wrapper }`. The Native reference application supplies SQLite drivers; its AndroidX Apple/Linux and SQLite C API Windows adapters belong to the application.
 
-Use Kotlin primitives, enums, byte arrays and `kotlin.time.Instant` in portable models. Keep Java types and JDBC in JVM source sets. Use `f.avgDouble(number)` for a portable SQL AVG scalar; the JVM `f.avg(...)` decimal API remains available in JVM code. Shared `Kronos.timeZone` accepts an IANA string.
+Use Kotlin primitives, enums, byte arrays and `kotlin.time.Instant` in portable models. Keep Java types and JDBC in JVM source sets. Use `avgDouble(number)` for a portable SQL AVG scalar; the JVM `avg(...)` decimal API remains available in JVM code. Shared `Kronos.timeZone` accepts an IANA string.
 
 Source chapters: `getting-started/kmp` and `database/native-sqlite`. The [iOS and Native example](https://github.com/Kronos-orm/kronos-example-ios) contains a SwiftUI app that calls shared Kotlin SQLite CRUD; its README describes XcodeGen setup and the `KronosIosApp` scheme.
 
@@ -1157,9 +1157,9 @@ val page = User().select()
 val users = page.records
 
 // having 筛选同层聚合；filter 通过派生查询筛选聚合 alias
-val grouped = User().select { [it.age, f.count(it.id).alias("userCount")] }
+val grouped = User().select { [it.age, count(it.id).alias("userCount")] }
     .groupBy { it.age }
-    .having { f.count(it.id) > 5 }
+    .having { count(it.id) > 5 }
 
 val result = grouped
     .filter { it.userCount > 10 }
@@ -1171,13 +1171,13 @@ User().select { it.name }.distinct().toList()
 
 `having` 的 receiver 使用当前聚合层的 Source 表达式；`filter` 的 receiver 只有 `grouped` 的 `Selected` 字段 `age` 和 `userCount`，并始终建立外层派生查询。`filter` 没有无参 query-by-example 形式，必须传入 predicate lambda。
 
-内置函数通过查询 DSL 中的 `f` 访问。函数表达式用于投影结果时要使用 `.alias("name")`，alias 会成为 `toMapList()` 的 Map key 和生成投影属性名。常用数学函数包括 `f.abs(...)`、`f.ceil(...)`、`f.round(...)`、`f.trunc(...)`；向上取整和截断分别使用 `ceil`、`trunc` 这两个函数名。
+在查询 DSL 中直接调用已导入的内置函数。函数表达式用于投影结果时要使用 `.alias("name")`，alias 会成为 `toMapList()` 的 Map key 和生成投影属性名。常用数学函数包括 `abs(...)`、`ceil(...)`、`round(...)`、`trunc(...)`；向上取整和截断分别使用 `ceil`、`trunc` 这两个函数名。
 
 函数 SQL 由当前数据库方言渲染。回答跨数据库输出时，优先链接或参考 docs 的 `database/dialect-support` 口径。
 
-跨数据库函数调用使用统一语义：`f.log(value, base)` 保持 value 在前、base 在后，`f.join(separator, ...)` 会拼接存在的值并跳过 `null` 参数。`f.bin(x)` 用于 MySQL；H2 需要文本反转时可以通过自定义函数提供实现。正则谓词的方言语法和扩展方式见 docs 的 `query/conditions`。
+跨数据库函数调用使用统一语义：`log(value, base)` 保持 value 在前、base 在后，`join(separator, ...)` 会拼接存在的值并跳过 `null` 参数。`bin(x)` 用于 MySQL；H2 需要文本反转时可以通过自定义函数提供实现。正则谓词的方言语法和扩展方式见 docs 的 `query/conditions`。
 
-窗口函数当前入口是 `f.rowNumber()`。使用前导入 `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber`，再通过 `.over { partitionBy(...); orderBy(...) }` 定义窗口，并给结果设置 alias：
+窗口函数当前入口是 `rowNumber()`。使用前导入 `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber`，再通过 `.over { partitionBy(...); orderBy(...) }` 定义窗口，并给结果设置 alias：
 
 ```kotlin
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
@@ -1188,7 +1188,7 @@ val ranked = Order()
             it.id,
             it.userId,
             it.status,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     partitionBy(it.userId)
                     orderBy(it.status.desc())
@@ -1297,15 +1297,15 @@ import com.kotlinorm.annotations.UnsafeProjectionOverride
 
 @OptIn(UnsafeProjectionOverride::class)
 val replacedName = User()
-    .select { [it.id, f.length(it.name).alias("name")] }
+    .select { [it.id, length(it.name).alias("name")] }
 
 val restoredName = User()
-    .select { [it - it.name, f.length(it.name).alias("name")] }
+    .select { [it - it.name, length(it.name).alias("name")] }
 ```
 
 ```kotlin
 val nameLengths = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
 
 val generatedRows = nameLengths.toList()
 val firstLength: Int? = generatedRows.first().nameLength
@@ -1327,7 +1327,7 @@ data class UserSummary(
 
 val summaries: List<UserSummary> = User()
     .select(UserSummary::class) {
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
     .toList()
 ```
@@ -1357,7 +1357,7 @@ val ranked = Order()
             it.id,
             it.userId,
             it.status,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     partitionBy(it.userId)
                     orderBy(it.status.asc())
@@ -1375,9 +1375,9 @@ val firstOrders = ranked
 
 ```kotlin
 val activeUsers = User()
-    .select { [it.id, it.name, f.count(it.id).alias("orderCount")] }
+    .select { [it.id, it.name, count(it.id).alias("orderCount")] }
     .groupBy { [it.id, it.name] }
-    .having { f.count(it.id) > 0 }
+    .having { count(it.id) > 0 }
 
 val page = activeUsers
     .orderBy { it.orderCount.desc() }
@@ -1707,7 +1707,7 @@ val rankedOrders = Order()
     .select {
         [
             it.id,
-            f.rowNumber()
+            rowNumber()
                 .over { orderBy(it.id.asc()) }
                 .alias("rn")
         ]
@@ -1825,7 +1825,7 @@ where {
 
 ### 大小写归一化字符串条件
 
-`f.lower(x)` 和 `f.upper(x)` 返回可空 `String?` 条件表达式。它们可以用于相等比较、`contains`、`like`、`startsWith`、`endsWith` 和集合成员条件：
+`lower(x)` 和 `upper(x)` 返回可空 `String?` 条件表达式。它们可以用于相等比较、`contains`、`like`、`startsWith`、`endsWith` 和集合成员条件：
 
 ```kotlin
 import com.kotlinorm.functions.bundled.exts.StringFunctions.lower
@@ -1836,17 +1836,17 @@ val normalizedName = userName.lowercase()
 val allowedNames = listOf("ada", "grace")
 
 User().select().where {
-    f.lower(it.userName) == normalizedName ||
-        f.lower(it.userName).contains(normalizedName) ||
-        normalizedName in f.lower(it.userName) ||
-        f.lower(it.userName) like "ada%" ||
-        f.lower(it.userName).startsWith("a") ||
-        f.lower(it.userName).endsWith("a") ||
-        f.lower(it.userName) in allowedNames
+    lower(it.userName) == normalizedName ||
+        lower(it.userName).contains(normalizedName) ||
+        normalizedName in lower(it.userName) ||
+        lower(it.userName) like "ada%" ||
+        lower(it.userName).startsWith("a") ||
+        lower(it.userName).endsWith("a") ||
+        lower(it.userName) in allowedNames
 }
 ```
 
-`f.upper(...)` 使用大写值时也支持相同的条件辅助函数。`in` 支持文本包含、集合成员和单列子查询。
+`upper(...)` 使用大写值时也支持相同的条件辅助函数。`in` 支持文本包含、集合成员和单列子查询。
 
 source `String` 字段上的无参 `lowercase()` 和 `uppercase()` 会在条件中生成 SQL `LOWER` 和 `UPPER`，并使用同一组条件运算符：
 

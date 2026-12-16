@@ -119,7 +119,7 @@ private fun verifyMixedSourceAndExpressionAliases(): String? {
         "username_1" to 6,
     )
     val mixed = DuplicateProjectionUser().select {
-        [it.username, f.length(it.username).alias("username")]
+        [it.username, length(it.username).alias("username")]
     }
     val mixedTyped = mixed.toList(DuplicateProjectionWrapper(mixedRow)).single()
 
@@ -139,7 +139,7 @@ private fun verifyRepeatedExplicitAliases(): String? {
         "value_1" to "source",
     )
     val sameAlias = DuplicateProjectionUser().select {
-        [f.length(it.username).alias("value"), it.username.alias("value")]
+        [length(it.username).alias("value"), it.username.alias("value")]
     }
     val sameAliasTyped = sameAlias.toList(DuplicateProjectionWrapper(sameAliasRow)).single()
 

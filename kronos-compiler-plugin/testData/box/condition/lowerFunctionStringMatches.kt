@@ -135,75 +135,75 @@ fun box(): String {
     val wildcardPattern = "A%_\\"
 
     val equality = lowerFunctionStringMatchWhere(user) {
-        f.lower(it.userName) == userName.lowercase()
+        lower(it.userName) == userName.lowercase()
     }
     val equalityExpr = equality.expr as? SqlExpr.Binary
 
     val contains = lowerFunctionStringMatchWhere(user) {
-        f.lower(it.userName).contains(userName.lowercase())
+        lower(it.userName).contains(userName.lowercase())
     }
     val containsExpr = contains.expr as? SqlExpr.Like
 
     val like = lowerFunctionStringMatchWhere(user) {
-        f.lower(it.userName) like wildcardPattern
+        lower(it.userName) like wildcardPattern
     }
     val likeExpr = like.expr as? SqlExpr.Like
 
     val startsWith = lowerFunctionStringMatchWhere(user) {
-        f.lower(it.userName).startsWith(userName.lowercase())
+        lower(it.userName).startsWith(userName.lowercase())
     }
     val startsWithExpr = startsWith.expr as? SqlExpr.Like
 
     val lowerEndsWith = lowerFunctionStringMatchWhere(user) {
-        f.lower(it.userName).endsWith(userName.lowercase())
+        lower(it.userName).endsWith(userName.lowercase())
     }
     val lowerEndsWithExpr = lowerEndsWith.expr as? SqlExpr.Like
 
     val lowerStringContains = lowerFunctionStringMatchWhere(user) {
-        userName.lowercase() in f.lower(it.userName)
+        userName.lowercase() in lower(it.userName)
     }
     val lowerStringContainsExpr = lowerStringContains.expr as? SqlExpr.Like
 
     val upperEquality = lowerFunctionStringMatchWhere(user) {
-        f.upper(it.userName) == userName.uppercase()
+        upper(it.userName) == userName.uppercase()
     }
     val upperEqualityExpr = upperEquality.expr as? SqlExpr.Binary
 
     val upperContains = lowerFunctionStringMatchWhere(user) {
-        f.upper(it.userName).contains(userName.uppercase())
+        upper(it.userName).contains(userName.uppercase())
     }
     val upperContainsExpr = upperContains.expr as? SqlExpr.Like
 
     val upperLike = lowerFunctionStringMatchWhere(user) {
-        f.upper(it.userName) like wildcardPattern
+        upper(it.userName) like wildcardPattern
     }
     val upperLikeExpr = upperLike.expr as? SqlExpr.Like
 
     val upperStartsWith = lowerFunctionStringMatchWhere(user) {
-        f.upper(it.userName).startsWith(userName.uppercase())
+        upper(it.userName).startsWith(userName.uppercase())
     }
     val upperStartsWithExpr = upperStartsWith.expr as? SqlExpr.Like
 
     val upperEndsWith = lowerFunctionStringMatchWhere(user) {
-        f.upper(it.userName).endsWith(userName.uppercase())
+        upper(it.userName).endsWith(userName.uppercase())
     }
     val upperEndsWithExpr = upperEndsWith.expr as? SqlExpr.Like
 
     val upperStringContains = lowerFunctionStringMatchWhere(user) {
-        userName.uppercase() in f.upper(it.userName)
+        userName.uppercase() in upper(it.userName)
     }
     val upperStringContainsExpr = upperStringContains.expr as? SqlExpr.Like
 
     val lowerValues = listOf("ada", "bob")
     val lowerCollectionIn = lowerFunctionStringMatchWhere(user) {
-        f.lower(it.userName) in lowerValues
+        lower(it.userName) in lowerValues
     }
     val upperValues = listOf("ADA", "BOB")
     val upperCollectionContains = lowerFunctionStringMatchWhere(user) {
-        upperValues.contains(f.upper(it.userName))
+        upperValues.contains(upper(it.userName))
     }
     val lowerSelectableIn = lowerFunctionStringMatchWhere(user) {
-        f.lower(it.userName) in LowerFunctionStringMatchLookup().select { lookup -> lookup.userName }
+        lower(it.userName) in LowerFunctionStringMatchLookup().select { lookup -> lookup.userName }
     }
 
     val failures = listOfNotNull(

@@ -256,7 +256,7 @@ For a floating-point SQL average, use `avgDouble`:
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.avgDouble
 
 val average = Person()
-    .select { f.avgDouble(it.age).alias("average") }
+    .select { avgDouble(it.age).alias("average") }
     .first<Double>()
 ```
 

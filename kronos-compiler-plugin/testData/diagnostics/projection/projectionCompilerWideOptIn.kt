@@ -34,6 +34,6 @@ fun compilerWideDuplicateIsAccepted() {
 
 fun compilerWideContextShadowIsAccepted() {
     ProjectionCompilerOptInUser()
-        .select { [it.id, f.length(it.username).alias("username")] }
+        .select { [it.id, length(it.username).alias("username")] }
         .orderBy { it.username.desc() }
 }

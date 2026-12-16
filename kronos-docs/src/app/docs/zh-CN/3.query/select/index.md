@@ -174,7 +174,7 @@ WHERE `user`.`id` IN (
 
 ```kotlin group="Case 1-4" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
     .filter { it.nameLength > 8 }
@@ -588,7 +588,7 @@ selected alias 和标量子查询也可以作为排序项。
 
 ```kotlin group="Case 5-1" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .orderBy { it.nameLength.desc() }
     .toList()
 ```
@@ -793,7 +793,7 @@ WHERE ROWNUM <= 10
 
 ```kotlin group="Case 8-1" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
 
 val page = nameLengths
     .filter { it.nameLength > 8 }

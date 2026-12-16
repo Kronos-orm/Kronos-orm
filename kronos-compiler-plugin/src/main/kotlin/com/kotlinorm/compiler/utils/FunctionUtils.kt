@@ -40,7 +40,7 @@ internal val IrCall.correspondingName
 fun IrCall.funcName() = correspondingName?.asString() ?: this.symbol.owner.name.asString()
 
 /**
- * Gets the SQL function identifier for a FunctionHandler extension.
+ * Gets the SQL function identifier for a SqlScalarScope extension.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 fun IrFunction.kronosFunctionName(): String {
@@ -52,22 +52,15 @@ fun IrFunction.kronosFunctionName(): String {
 fun IrCall.kronosFunctionName(): String =
     correspondingName?.asString() ?: symbol.owner.kronosFunctionName()
 
-/**
- * Checks if an IrExpression is a Kronos function call (FunctionHandler extension)
- * 
- * Example: f.rand(), f.trunc(it.score, 2)
- * where f is an instance of FunctionHandler
- */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 fun IrExpression?.isKronosFunction(): Boolean {
     val call = this as? IrCall ?: return false
     val receiver = call.symbol.owner.parameters.extensionReceiver ?: return false
-    return receiver.type.classFqName in sqlFunctionReceivers
+    return receiver.type.classFqName?.asString() in sqlFunctionReceivers
 }
 
 private val sqlFunctionReceivers = setOf(
-    FunctionHandlerFqName,
-    FunctionHandlerFqName.parent().child(org.jetbrains.kotlin.name.Name.identifier("SqlScalarScope")),
-    FunctionHandlerFqName.parent().child(org.jetbrains.kotlin.name.Name.identifier("SqlAggregateScope")),
-    FunctionHandlerFqName.parent().child(org.jetbrains.kotlin.name.Name.identifier("SqlWindowScope")),
+    "com.kotlinorm.functions.SqlScalarScope",
+    "com.kotlinorm.functions.SqlAggregateScope",
+    "com.kotlinorm.functions.SqlWindowScope",
 )

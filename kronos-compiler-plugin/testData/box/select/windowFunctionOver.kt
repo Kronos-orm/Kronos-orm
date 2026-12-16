@@ -49,7 +49,7 @@ fun box(): String {
     }
 
     val item = WindowSelectOrder().collectItems {
-        f.rowNumber()
+        rowNumber()
             .over {
                 partitionBy(it.userId)
                 orderBy(it.createdAt.desc())

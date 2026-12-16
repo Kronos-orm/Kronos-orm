@@ -16,7 +16,6 @@
 
 package com.kotlinorm.compiler.fir
 
-import com.kotlinorm.compiler.utils.PlainAggregateFunctionNames
 import com.kotlinorm.compiler.fir.KronosConditionDiagnostics as Diagnostics
 import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticFactory0
@@ -45,19 +44,11 @@ private fun FirFunctionCall.sqlReceiver(): String? {
     return (ref.coneType as? ConeClassLikeType)?.lookupTag?.classId?.asSingleFqName()?.asString()
 }
 
-internal fun FirFunctionCall.isSqlAggregate(): Boolean = when (sqlReceiver()) {
-    "com.kotlinorm.functions.SqlAggregateScope" -> true
-    "com.kotlinorm.functions.FunctionHandler" ->
-        functionSymbol?.callableId?.classId?.asFqNameString() ==
-            "com.kotlinorm.functions.bundled.exts.PolymerizationFunctions" &&
-            calleeReference.name.asString().lowercase() in PlainAggregateFunctionNames
-    else -> false
-}
+internal fun FirFunctionCall.isSqlAggregate(): Boolean =
+    sqlReceiver() == "com.kotlinorm.functions.SqlAggregateScope"
 
 private fun FirFunctionCall.isWindowFunction() =
-    sqlReceiver() == "com.kotlinorm.functions.SqlWindowScope" ||
-        functionSymbol?.callableId?.classId?.asFqNameString() ==
-            "com.kotlinorm.functions.bundled.exts.WindowFunctions"
+    sqlReceiver() == "com.kotlinorm.functions.SqlWindowScope"
 
 internal fun FirFunctionCall.isSqlOver() =
     calleeReference.name.asString() == "over" &&

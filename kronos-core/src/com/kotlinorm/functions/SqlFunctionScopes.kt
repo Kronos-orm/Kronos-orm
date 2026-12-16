@@ -16,10 +16,6 @@
 
 package com.kotlinorm.functions
 
-object FunctionHandler{
-    fun alias(alias: String): String = throw UnsupportedOperationException("You will never want to alias an empty function handle.")
-}
-
 /** SQL shorthand is available only on a Kronos expression receiver. */
 @DslMarker
 annotation class KronosSqlDsl
@@ -28,7 +24,7 @@ annotation class KronosSqlDsl
 interface SqlScalarScope
 
 /** Conditions share this scope because HAVING supports aggregate expressions.
- * FIR checks the enclosing clause, including calls through the legacy handler. */
+ * FIR checks the enclosing clause. */
 interface SqlAggregateScope : SqlScalarScope
 
 interface SqlWindowScope : SqlAggregateScope

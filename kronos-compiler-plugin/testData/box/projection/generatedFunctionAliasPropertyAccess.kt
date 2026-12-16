@@ -69,7 +69,7 @@ fun box(): String {
     Kronos.dataSource = { wrapper }
 
     val row = GeneratedFunctionAliasUser()
-        .select { [it.id, f.length(it.username).alias("nameLength")] }
+        .select { [it.id, length(it.username).alias("nameLength")] }
         .first(wrapper)
     val fieldNames = row.__columns.map { it.name }.toSet()
     val mappedType = wrapper.mappedTypes.singleOrNull()

@@ -254,7 +254,7 @@ changed == true   // Kronos 按差异同步已有表
 
 ```kotlin group="Functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { f.rand().alias("rand") }
+    .select { rand().alias("rand") }
     .toList()
 ```
 

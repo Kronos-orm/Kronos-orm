@@ -70,7 +70,7 @@ abstract class SerializedListProjectionIntegrationSuite(
                         it.userName,
                         it.age,
                         it.list,
-                        f.rowNumber()
+                        rowNumber()
                             .over {
                                 partitionBy(it.age)
                                 orderBy(it.id.desc())

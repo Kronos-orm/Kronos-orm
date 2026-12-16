@@ -63,8 +63,8 @@ fun box(): String {
 
     val user = ReversedEqualityUser(id = 3, name = "Ada")
     val reversedValue = reversedEqualityWhere(user) { "Ada" == it.name }
-    val reversedFunction = reversedEqualityWhere(user) { 3 == f.length(it.name) }
-    val fieldToFunction = reversedEqualityWhere(user) { it.id == f.length(it.name) }
+    val reversedFunction = reversedEqualityWhere(user) { 3 == length(it.name) }
+    val fieldToFunction = reversedEqualityWhere(user) { it.id == length(it.name) }
 
     val valueBinary = reversedValue.expr as? SqlExpr.Binary
     val functionBinary = reversedFunction.expr as? SqlExpr.Binary

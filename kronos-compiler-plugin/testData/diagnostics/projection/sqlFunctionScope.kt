@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-// SQL aggregate and window restrictions apply equally to both entry points.
+// SQL aggregate and window restrictions are checked on SQL receivers.
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.MathFunctions.abs
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
@@ -28,9 +28,9 @@ data class Sale(var id: Int? = null) : KPojo
 
 fun invalidCalls() {
     Sale().select().where { <!KRONOS_AGGREGATE_POSITION!>count()<!> == 1L }
-    Sale().select().groupBy { <!KRONOS_AGGREGATE_POSITION!>f.sum(it.id)<!> }
-    Sale().select { sum(<!KRONOS_NESTED_AGGREGATE!>f.count()<!>).alias("total") }
-    Sale().select { f.count(<!KRONOS_NESTED_AGGREGATE!>count()<!>).alias("total") }
+    Sale().select().groupBy { <!KRONOS_AGGREGATE_POSITION!>sum(it.id)<!> }
+    Sale().select { sum(<!KRONOS_NESTED_AGGREGATE!>count()<!>).alias("total") }
+    Sale().select { count(<!KRONOS_NESTED_AGGREGATE!>count()<!>).alias("total") }
     Sale().select { <!KRONOS_WINDOW_REQUIRES_OVER!>rowNumber()<!>.alias("rn") }
     Sale().select { <!KRONOS_INVALID_OVER!>abs(it.id).over { }<!>.alias("bad") }
     Sale().select { sum(<!KRONOS_NESTED_WINDOW!>rowNumber().over { }<!>).alias("bad") }

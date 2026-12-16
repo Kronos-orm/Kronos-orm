@@ -56,7 +56,7 @@ val query = User()
     .select {
         // it: User
         // 生成结果行 UserNameLengthRow(id, nameLength)
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
     .where {
         // it: User
@@ -82,7 +82,7 @@ rows.first().nameLength
 User()
     .select {
         // it: User
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
     .where {
         // it: User
@@ -97,7 +97,7 @@ User()
 val q = User()
     .select {
         // it: User
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
 
 q.select { [it.id, it.nameLength] }
@@ -119,7 +119,7 @@ val ranked = Order()
         [
             it.id,
             it.userId,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     // 这里继续引用外层 it: Order 的字段组织窗口表达式
                     partitionBy(it.userId)
@@ -149,7 +149,7 @@ Order()
         // it: Order
         [
             it.id,
-            f.rowNumber()
+            rowNumber()
                 .over { orderBy(it.createTime.desc()) }
                 .alias("rn")
         ]
@@ -163,21 +163,21 @@ Order()
 
 ```kotlin
 User()
-    .select { [it.id, f.length(it.name)] }
+    .select { [it.id, length(it.name)] }
 ```
 
 IDEA 会提示：非直接字段投影需要 `.alias("name")`。
 
 ```kotlin
 User()
-    .select { [it.id, f.length(it.name).alias("id")] }
+    .select { [it.id, length(it.name).alias("id")] }
 ```
 
 这里会提示投影字段名重复。下面这种 alias 和原始字段冲突的写法也会报错，因为排序上下文无法区分两个 `name`：
 
 ```kotlin
 User()
-    .select { [it.id, f.length(it.name).alias("name")] }
+    .select { [it.id, length(it.name).alias("name")] }
 ```
 
 ## 标量子查询报错
@@ -279,7 +279,7 @@ data class UserOrderSummary(
 ) : KPojo
 
 Order()
-    .select { [it.userId, f.count(it.id).alias("orderCount")] }
+    .select { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
     .insert<UserOrderSummary> { [it.userId, it.orderCount] }
     .execute()
@@ -289,7 +289,7 @@ Order()
 
 ```kotlin
 val orderCounts = Order()
-    .select { [it.userId, f.count(it.id).alias("orderCount")] }
+    .select { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
 
 orderCounts.insert<UserOrderSummary> {

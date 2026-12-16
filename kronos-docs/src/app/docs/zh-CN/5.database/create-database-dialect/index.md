@@ -352,7 +352,7 @@ created == true   // 表已存在，已执行同步
 
 ```kotlin group="Verify Function" name="kotlin" icon="kotlin"
 val (sql, _) = User()
-    .select { f.rand().alias("rand") }
+    .select { rand().alias("rand") }
     .build(wrapper)
 
 check(sql.contains("RAND()") || sql.contains("RANDOM()"))

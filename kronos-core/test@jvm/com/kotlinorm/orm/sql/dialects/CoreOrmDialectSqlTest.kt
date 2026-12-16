@@ -39,7 +39,7 @@ class CoreOrmDialectSqlTest {
         initializeCoreSqlTestDefaults()
 
         val mysqlTask = DialectUser()
-            .select { f.bin(10).alias("bin") }
+            .select { bin(10).alias("bin") }
             .build(CapturingDialectWrapper(DBType.Mysql))
             .atomicTask
 
@@ -53,7 +53,7 @@ class CoreOrmDialectSqlTest {
             .forEach { dbType ->
                 val error = assertFailsWith<UnsupportedOperationException> {
                     DialectUser()
-                        .select { f.bin(10).alias("bin") }
+                        .select { bin(10).alias("bin") }
                         .build(CapturingDialectWrapper(dbType))
                 }
                 assertEquals(
@@ -76,7 +76,7 @@ class CoreOrmDialectSqlTest {
         listOf(DBType.Oracle, DBType.DM8).forEach { dbType ->
             expected.forEach { (times, expectedTask) ->
                 val task = DialectUser()
-                    .select { f.repeat("x", times).alias("repeat") }
+                    .select { repeat("x", times).alias("repeat") }
                     .build(CapturingDialectWrapper(dbType))
                     .atomicTask
 

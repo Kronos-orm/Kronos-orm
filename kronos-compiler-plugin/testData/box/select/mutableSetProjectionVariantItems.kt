@@ -63,7 +63,7 @@ fun box(): String {
 
     val source = MutableSetProjectionUser()
     val mutableList = source.collectMutableSetProjection {
-        mutableListOf<Any?>(it.id.alias("uid"), f.length(it.name).alias("nameLength"), "current_date")
+        mutableListOf<Any?>(it.id.alias("uid"), length(it.name).alias("nameLength"), "current_date")
     }
     val set = source.collectMutableSetProjection {
         setOf<Any?>(it.status, "count(*)".alias("total"))

@@ -63,13 +63,13 @@ fun box(): String {
 
     val source = ProjectionCollectionVariantUser()
     val literal = source.collectProjectionVariants {
-        [it.id.alias("uid"), f.length(it.name).alias("nameLength"), "count(*)".alias("total")]
+        [it.id.alias("uid"), length(it.name).alias("nameLength"), "count(*)".alias("total")]
     }
     val list = source.collectProjectionVariants {
-        listOf<Any?>(it.score, f.length(it.name).alias("listLength"), "now()")
+        listOf<Any?>(it.score, length(it.name).alias("listLength"), "now()")
     }
     val array = source.collectProjectionVariants {
-        arrayOf<Any?>(it.name.alias("arrayName"), "1".alias("one"), f.length(it.name))
+        arrayOf<Any?>(it.name.alias("arrayName"), "1".alias("one"), length(it.name))
     }
 
     val literalFunction = selectExprAt(literal.items, 0)

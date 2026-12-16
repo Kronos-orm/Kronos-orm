@@ -29,6 +29,6 @@ data class ProjectionDiagUser(
 
 fun invalidWhereAlias() {
     ProjectionDiagUser()
-        .select { [it.id, f.length(it.username).alias("nameLength")] }
+        .select { [it.id, length(it.username).alias("nameLength")] }
         .where { it.<!UNRESOLVED_REFERENCE!>nameLength<!> > 8 }
 }

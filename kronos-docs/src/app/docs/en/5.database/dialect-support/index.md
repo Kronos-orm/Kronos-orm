@@ -254,7 +254,7 @@ The function DSL keeps the same Kotlin call shape while the active dialect selec
 
 ```kotlin group="Functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { f.rand().alias("rand") }
+    .select { rand().alias("rand") }
     .toList()
 ```
 

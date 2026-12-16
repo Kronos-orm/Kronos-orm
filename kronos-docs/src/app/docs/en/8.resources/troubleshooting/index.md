@@ -64,7 +64,7 @@ Projection result fields need stable names. Give function, aggregate, window, ra
 
 ```kotlin group="Projection 1" name="alias" icon="kotlin"
 User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 ```
 

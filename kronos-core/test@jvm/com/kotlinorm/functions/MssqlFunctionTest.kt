@@ -23,37 +23,37 @@ class MssqlFunctionTest : MssqlTestBase() {
     // Math functions with MSSQL-specific behavior
     @Test
     fun testCeilInSelect() {
-        val (sql, _) = user.select { f.ceil(it.score).alias("ceil") }.build()
+        val (sql, _) = user.select { ceil(it.score).alias("ceil") }.build()
         assertEquals("SELECT CEILING([score]) AS ceil FROM [tb_user] WHERE [deleted] = 0", sql)
     }
 
     @Test
     fun testCeilInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.ceil(it.score) > 50 }.build()
+        val (sql, _) = user.select { it.id }.where { ceil(it.score) > 50 }.build()
         assertEquals("SELECT [id] FROM [tb_user] WHERE CEILING([score]) > :ceilMin AND [deleted] = 0", sql)
     }
 
     @Test
     fun testLnInSelect() {
-        val (sql, _) = user.select { f.ln(it.score).alias("ln") }.build()
+        val (sql, _) = user.select { ln(it.score).alias("ln") }.build()
         assertEquals("SELECT LOG([score], EXP(1)) AS ln FROM [tb_user] WHERE [deleted] = 0", sql)
     }
 
     @Test
     fun testLnInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.ln(it.score) > 2 }.build()
+        val (sql, _) = user.select { it.id }.where { ln(it.score) > 2 }.build()
         assertEquals("SELECT [id] FROM [tb_user] WHERE LOG([score], EXP(1)) > :lnMin AND [deleted] = 0", sql)
     }
 
     @Test
     fun testRandInSelect() {
-        val (sql, _) = user.select { f.rand().alias("rand") }.build()
+        val (sql, _) = user.select { rand().alias("rand") }.build()
         assertEquals("SELECT RAND() AS rand FROM [tb_user] WHERE [deleted] = 0", sql)
     }
 
     @Test
     fun testRandInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.rand() > 0.5 }.build()
+        val (sql, _) = user.select { it.id }.where { rand() > 0.5 }.build()
         assertEquals("SELECT [id] FROM [tb_user] WHERE RAND() > :randMin AND [deleted] = 0", sql)
     }
 
@@ -71,38 +71,38 @@ class MssqlFunctionTest : MssqlTestBase() {
 
     @Test
     fun testTruncInSelect() {
-        val (sql, _) = user.select { f.trunc(it.score, 2).alias("trunc") }.build()
+        val (sql, _) = user.select { trunc(it.score, 2).alias("trunc") }.build()
         assertEquals("SELECT ROUND([score], 2, 1) AS trunc FROM [tb_user] WHERE [deleted] = 0", sql)
     }
 
     @Test
     fun testTruncInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.trunc(it.score, 0) > 50 }.build()
+        val (sql, _) = user.select { it.id }.where { trunc(it.score, 0) > 50 }.build()
         assertEquals("SELECT [id] FROM [tb_user] WHERE ROUND([score], 0, 1) > :truncMin AND [deleted] = 0", sql)
     }
 
     // String functions with MSSQL-specific behavior
     @Test
     fun testLengthInSelect() {
-        val (sql, _) = user.select { f.length(it.username).alias("length") }.build()
+        val (sql, _) = user.select { length(it.username).alias("length") }.build()
         assertEquals("SELECT LEN([username]) AS length FROM [tb_user] WHERE [deleted] = 0", sql)
     }
 
     @Test
     fun testLengthInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.length(it.username) > 5 }.build()
+        val (sql, _) = user.select { it.id }.where { length(it.username) > 5 }.build()
         assertEquals("SELECT [id] FROM [tb_user] WHERE LEN([username]) > :lengthMin AND [deleted] = 0", sql)
     }
 
     @Test
     fun testRepeatInSelect() {
-        val (sql, _) = user.select { f.repeat(it.username, 3).alias("repeat") }.build()
+        val (sql, _) = user.select { repeat(it.username, 3).alias("repeat") }.build()
         assertEquals("SELECT REPLICATE([username], 3) AS repeat FROM [tb_user] WHERE [deleted] = 0", sql)
     }
 
     @Test
     fun testRepeatInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.repeat("x", 3) == "xxx" }.build()
+        val (sql, _) = user.select { it.id }.where { repeat("x", 3) == "xxx" }.build()
         assertEquals("SELECT [id] FROM [tb_user] WHERE REPLICATE(N'x', 3) = :repeat AND [deleted] = 0", sql)
     }
 }

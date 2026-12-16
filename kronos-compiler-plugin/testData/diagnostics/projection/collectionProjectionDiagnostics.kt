@@ -34,10 +34,10 @@ fun invalidDuplicateInListProjection() {
 
 fun invalidFunctionWithoutAliasInArrayProjection() {
     ProjectionCollectionDiagUser()
-        .select { arrayOf<Any?>(it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>f.length(it.username)<!>) }
+        .select { arrayOf<Any?>(it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username)<!>) }
 }
 
 fun invalidAliasConflictInListProjection() {
     ProjectionCollectionDiagUser()
-        .select { listOf(it.id, f.length(it.username).alias("username")) }
+        .select { listOf(it.id, length(it.username).alias("username")) }
 }

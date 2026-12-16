@@ -22,13 +22,13 @@ class PostgresFunctionTest : PostgresTestBase() {
     // Math functions with PostgreSQL-specific behavior
     @Test
     fun testRandInSelect() {
-        val (sql, _) = user.select { f.rand().alias("rand") }.build()
+        val (sql, _) = user.select { rand().alias("rand") }.build()
         assertEquals("""SELECT RANDOM() AS "rand" FROM "tb_user" WHERE "deleted" = FALSE""", sql)
     }
 
     @Test
     fun testRandInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.rand() > 0.5 }.build()
+        val (sql, _) = user.select { it.id }.where { rand() > 0.5 }.build()
         assertEquals("""SELECT "id" FROM "tb_user" WHERE RANDOM() > :randMin AND "deleted" = FALSE""", sql)
     }
 
@@ -46,50 +46,50 @@ class PostgresFunctionTest : PostgresTestBase() {
 
     @Test
     fun testTruncInSelect() {
-        val (sql, _) = user.select { f.trunc(it.score, 2).alias("trunc") }.build()
+        val (sql, _) = user.select { trunc(it.score, 2).alias("trunc") }.build()
         assertEquals("""SELECT TRUNC("score", 2) AS "trunc" FROM "tb_user" WHERE "deleted" = FALSE""", sql)
     }
 
     @Test
     fun testTruncInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.trunc(it.score, 0) > 50 }.build()
+        val (sql, _) = user.select { it.id }.where { trunc(it.score, 0) > 50 }.build()
         assertEquals("""SELECT "id" FROM "tb_user" WHERE TRUNC("score", 0) > :truncMin AND "deleted" = FALSE""", sql)
     }
 
     // String functions with PostgreSQL-specific behavior
     @Test
     fun testSubstrInSelect() {
-        val (sql, _) = user.select { f.substr(it.username, 1, 5).alias("substr") }.build()
+        val (sql, _) = user.select { substr(it.username, 1, 5).alias("substr") }.build()
         assertEquals("""SELECT SUBSTRING("username" FROM 1 FOR 5) AS "substr" FROM "tb_user" WHERE "deleted" = FALSE""", sql)
     }
 
     @Test
     fun testSubstrInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.substr(it.username, 1, 3) == "adm" }.build()
+        val (sql, _) = user.select { it.id }.where { substr(it.username, 1, 3) == "adm" }.build()
         assertEquals("""SELECT "id" FROM "tb_user" WHERE SUBSTRING("username" FROM 1 FOR 3) = :substr AND "deleted" = FALSE""", sql)
     }
 
     @Test
     fun testLeftInSelect() {
-        val (sql, _) = user.select { f.left(it.username, 5).alias("left") }.build()
+        val (sql, _) = user.select { left(it.username, 5).alias("left") }.build()
         assertEquals("""SELECT LEFT("username", 5) AS "left" FROM "tb_user" WHERE "deleted" = FALSE""", sql)
     }
 
     @Test
     fun testLeftInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.left(it.username, 3) == "adm" }.build()
+        val (sql, _) = user.select { it.id }.where { left(it.username, 3) == "adm" }.build()
         assertEquals("""SELECT "id" FROM "tb_user" WHERE LEFT("username", 3) = :left AND "deleted" = FALSE""", sql)
     }
 
     @Test
     fun testRightInSelect() {
-        val (sql, _) = user.select { f.right(it.username, 5).alias("right") }.build()
+        val (sql, _) = user.select { right(it.username, 5).alias("right") }.build()
         assertEquals("""SELECT RIGHT("username", 5) AS "right" FROM "tb_user" WHERE "deleted" = FALSE""", sql)
     }
 
     @Test
     fun testRightInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.right(it.username, 3) == "min" }.build()
+        val (sql, _) = user.select { it.id }.where { right(it.username, 3) == "min" }.build()
         assertEquals("""SELECT "id" FROM "tb_user" WHERE RIGHT("username", 3) = :right AND "deleted" = FALSE""", sql)
     }
 }

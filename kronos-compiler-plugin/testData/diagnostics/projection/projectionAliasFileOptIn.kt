@@ -31,8 +31,8 @@ data class ProjectionFileOptInUser(
 fun fileScopeCollisionIsAccepted() {
     ProjectionFileOptInUser().select {
         [
-            f.length(it.username).alias("username"),
-            f.length(it.username).alias("username"),
+            length(it.username).alias("username"),
+            length(it.username).alias("username"),
         ]
     }
 }

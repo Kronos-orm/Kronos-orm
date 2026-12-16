@@ -16,89 +16,67 @@
 
 package com.kotlinorm.functions.bundled.exts
 
-import com.kotlinorm.functions.FunctionHandler
 import com.kotlinorm.functions.SqlScalarScope
 
 @Suppress("unused")
 object MathFunctions {
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.abs(x: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.bin(x: Number?): String? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.ceil(x: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.exp(x: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.floor(x: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.greatest(vararg x: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.least(vararg x: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.ln(x: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.log(x: Number?, y: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.mod(x: Number?, y: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter")
-    fun FunctionHandler.pi(): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter")
-    fun FunctionHandler.rand(): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.round(x: Number?, y: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.sign(x: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.sqrt(x: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.trunc(x: Number?, y: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.add(vararg x: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.sub(vararg x: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.mul(vararg x: Number?): Number? = null
-
-    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun FunctionHandler.div(vararg x: Number?): Number? = null
-
     fun SqlScalarScope.abs(x: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.bin(x: Number?): String? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.ceil(x: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.exp(x: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.floor(x: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.greatest(vararg x: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.least(vararg x: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.ln(x: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.log(x: Number?, y: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.mod(x: Number?, y: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter")
     fun SqlScalarScope.pi(): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter")
     fun SqlScalarScope.rand(): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.round(x: Number?, y: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.sign(x: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.sqrt(x: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.trunc(x: Number?, y: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.add(vararg x: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.sub(vararg x: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.mul(vararg x: Number?): Number? = null
+
+    @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.div(vararg x: Number?): Number? = null
 }

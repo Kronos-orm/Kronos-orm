@@ -254,7 +254,7 @@ val task = User()
         [
             it.id,
             it.name.alias("username"),
-            f.length(it.name).alias("nameLength")
+            length(it.name).alias("nameLength")
         ]
     }
     .where { (it.id in listOf(1, 2, 3)) && it.name like "A%" }
@@ -275,7 +275,7 @@ WHERE `tb_user`.`id` IN (:idList) AND `tb_user`.`name` LIKE :name
 
 ```kotlin group="Syntax 2" name="derived projection" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
     .select { [it.id, it.nameLength] }
@@ -293,7 +293,7 @@ Kronos 诊断会出现在 IDE 和构建输出中。`KRONOS_` 代码用于定位 
 import com.kotlinorm.orm.select.select
 
 User()
-    .select { [it.id, f.length(it.name)] }
+    .select { [it.id, length(it.name)] }
 ```
 
 这个选择项是函数表达式，因此诊断会要求显式设置别名。
@@ -307,7 +307,7 @@ KRONOS_SELECT_ITEM_REQUIRES_ALIAS
 
 ```kotlin group="Diagnostics 3" name="fixed select" icon="kotlin"
 User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
 ```
 
 Kronos 发出的编译插件错误也会以 `[Kronos]` 开头，并可能带有 `Fix:` 行。
@@ -341,13 +341,13 @@ User.kt:12:13: error: [Kronos] Unsupported field
 import com.kotlinorm.annotations.UnsafeProjectionOverride
 
 @OptIn(UnsafeProjectionOverride::class)
-val query = User().select { [it.id, f.length(it.name).alias("name")] }
+val query = User().select { [it.id, length(it.name).alias("name")] }
 ```
 
 先移除字段再恢复同名 alias 时，不需要 opt-in：
 
 ```kotlin
-val query = User().select { [it - it.name, f.length(it.name).alias("name")] }
+val query = User().select { [it - it.name, length(it.name).alias("name")] }
 ```
 
 构建配置从 {{ $.keyword("getting-started/quick-start", ["Quick Start"]) }} 开始。数据库执行和 SQL 日志请参考 {{ $.keyword("database/connect-to-db", ["连接到数据库"]) }} 和 {{ $.keyword("configuration/logging", ["日志"]) }}。IDE 检查行为请参考 {{ $.keyword("resources/kefs", ["KEFS 编辑器支持"]) }}。

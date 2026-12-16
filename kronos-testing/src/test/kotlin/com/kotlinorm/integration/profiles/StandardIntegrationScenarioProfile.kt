@@ -133,7 +133,7 @@ object StandardIntegrationScenarioProfile : BaseIntegrationScenarioProfile() {
 
     override fun countUsersByStatus(status: Int): Int =
         IntegrationUser()
-            .select { f.count(it.id).alias("total") }
+            .select { count(it.id).alias("total") }
             .where { it.status == status }
             .first<Int>()
 
@@ -264,17 +264,17 @@ object StandardIntegrationScenarioProfile : BaseIntegrationScenarioProfile() {
         IntegrationJoinRecord(userId = userId, userName = userName, amount = amount)
 
     private fun IntegrationUser.countRows(): Int =
-        select { f.count(1).alias("total") }
+        select { count(1).alias("total") }
             .first<Long>()
             .toInt()
 
     private fun IntegrationOrder.countRows(): Int =
-        select { f.count(1).alias("total") }
+        select { count(1).alias("total") }
             .first<Long>()
             .toInt()
 
     private fun IntegrationArchive.countRows(): Int =
-        select { f.count(1).alias("total") }
+        select { count(1).alias("total") }
             .first<Long>()
             .toInt()
 }

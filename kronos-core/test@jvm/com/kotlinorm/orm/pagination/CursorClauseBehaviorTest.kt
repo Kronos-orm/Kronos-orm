@@ -321,7 +321,7 @@ class CursorClauseBehaviorTest : MysqlTestBase() {
 
         val aggregateError = assertFailsWith<IllegalArgumentException> {
             TestUser()
-                .select { f.count(it.id).alias("total") }
+                .select { count(it.id).alias("total") }
                 .orderBy { it.id.asc() }
                 .cursor(pageSize = 1)
         }
@@ -487,7 +487,7 @@ class CursorClauseBehaviorTest : MysqlTestBase() {
 
         val aggregateQuery = TestUser().join(UserRelation()) { user, relation ->
             innerJoin { user.id == relation.id2 }
-                .select { f.count(relation.id).alias("total") }
+                .select { count(relation.id).alias("total") }
                 .orderBy { user.id.asc() }
         }
         assertEquals(

@@ -812,7 +812,7 @@ private fun functionMetadataField(
 /**
  * Extracts the table name expression from a field-producing expression.
  * For property access (it.age), gets the table name from the dispatch receiver's class.
- * For Kronos function calls (f.length(it.username)), extracts from the first field argument.
+ * For Kronos function calls (length(it.username)), extracts from the first field argument.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBlockBuilder)

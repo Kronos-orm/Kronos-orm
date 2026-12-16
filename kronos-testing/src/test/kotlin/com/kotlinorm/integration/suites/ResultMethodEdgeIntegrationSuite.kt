@@ -182,8 +182,8 @@ abstract class ResultMethodEdgeIntegrationSuite(
         val projection = IntegrationUser()
             .select {
                 [
-                    f.count(1).alias("total"),
-                    f.sum(it.score).alias("scoreSum")
+                    count(1).alias("total"),
+                    sum(it.score).alias("scoreSum")
                 ]
             }
             .where { it.id == -1 }
@@ -201,8 +201,8 @@ abstract class ResultMethodEdgeIntegrationSuite(
         val projection = IntegrationUser()
             .select {
                 [
-                    f.count(1).alias("total"),
-                    f.sum(it.score).alias("scoreSum")
+                    count(1).alias("total"),
+                    sum(it.score).alias("scoreSum")
                 ]
             }
             .first<IntegrationAggregateProjection>()

@@ -371,13 +371,13 @@ object FunctionManager {
 | `PolymerizationFunctionBuilder` | count, sum, avg, min, max | Standard across dialects |
 | `PostgresFunctionBuilder` | Postgres-specific functions | Only active for Postgres DBType |
 
-### FunctionHandler
-`FunctionHandler` is a marker object used as the receiver (`f`) for DSL function calls:
+### SQL function scopes
+Import functions on `SqlScalarScope`, `SqlAggregateScope` or `SqlWindowScope` and call them in a compatible DSL block.
 ```kotlin
 // User code:
-User().select { [f.count(it.id), f.max(it.age)] }.queryList()
+User().select { [count(it.id).alias("n"), max(it.age).alias("oldest")] }.toList()
 ```
-The compiler plugin transforms `f.count(it.id)` into `FunctionField("count", [(Field("id"), null)])`.
+The compiler plugin transforms `count(it.id)` into `FunctionField("count", [(Field("id"), null)])`.
 
 ### Adding Custom Functions
 ```kotlin

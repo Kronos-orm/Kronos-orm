@@ -19,7 +19,7 @@ class SqliteFunctionTest : SqliteTestBase() {
 
     @Test
     fun portableAverageUsesSqlAverage() {
-        val (sql, parameters) = user.select { f.avgDouble(it.score).alias("average") }.build()
+        val (sql, parameters) = user.select { avgDouble(it.score).alias("average") }.build()
         assertEquals("""SELECT AVG("score") AS average FROM "tb_user" WHERE "deleted" = 0""", sql)
         assertEquals(emptyMap(), parameters)
     }
@@ -27,13 +27,13 @@ class SqliteFunctionTest : SqliteTestBase() {
     // Math functions with SQLite-specific behavior
     @Test
     fun testRandInSelect() {
-        val (sql, _) = user.select { f.rand().alias("rand") }.build()
+        val (sql, _) = user.select { rand().alias("rand") }.build()
         assertEquals("""SELECT (RANDOM() / 9223372036854775808.0 + 0.5) AS rand FROM "tb_user" WHERE "deleted" = 0""", sql)
     }
 
     @Test
     fun testRandInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.rand() > 0.5 }.build()
+        val (sql, _) = user.select { it.id }.where { rand() > 0.5 }.build()
         assertEquals("""SELECT "id" FROM "tb_user" WHERE (RANDOM() / 9223372036854775808.0 + 0.5) > :randMin AND "deleted" = 0""", sql)
     }
 
@@ -51,13 +51,13 @@ class SqliteFunctionTest : SqliteTestBase() {
 
     @Test
     fun testTruncInSelect() {
-        val (sql, _) = user.select { f.trunc(it.score, 2).alias("trunc") }.build()
+        val (sql, _) = user.select { trunc(it.score, 2).alias("trunc") }.build()
         assertEquals("""SELECT CAST("score" * POWER(10, 2) AS INTEGER) / POWER(10, 2) AS trunc FROM "tb_user" WHERE "deleted" = 0""", sql)
     }
 
     @Test
     fun testTruncInWhere() {
-        val (sql, _) = user.select { it.id }.where { f.trunc(it.score, 0) > 50 }.build()
+        val (sql, _) = user.select { it.id }.where { trunc(it.score, 0) > 50 }.build()
         assertEquals("""SELECT "id" FROM "tb_user" WHERE CAST("score" * POWER(10, 0) AS INTEGER) / POWER(10, 0) > :truncMin AND "deleted" = 0""", sql)
     }
 }

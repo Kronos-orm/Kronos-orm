@@ -143,16 +143,16 @@ fun validCurrentAndExplicitValueSources() {
 
     ConditionPositiveUser()
         .select()
-        .where { it.id == f.length(context.name) }
+        .where { it.id == length(context.name) }
 
     ConditionPositiveUser()
         .select()
         .where {
-            it.id == f.length(dataContext.name) &&
-                it.id == f.length(ConditionPositiveObjectContext.name) &&
-                it.id == f.length(ConditionPositiveStaticContext.companionName) &&
-                it.id == f.length(ConditionPositiveStaticContext.staticName) &&
-                it.id == f.length(conditionPositiveTopLevelName)
+            it.id == length(dataContext.name) &&
+                it.id == length(ConditionPositiveObjectContext.name) &&
+                it.id == length(ConditionPositiveStaticContext.companionName) &&
+                it.id == length(ConditionPositiveStaticContext.staticName) &&
+                it.id == length(conditionPositiveTopLevelName)
         }
 
     ConditionPositiveUser()

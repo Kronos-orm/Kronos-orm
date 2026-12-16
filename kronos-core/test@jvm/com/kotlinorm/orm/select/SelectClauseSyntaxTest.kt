@@ -228,7 +228,7 @@ class SelectClauseSyntaxTest : MysqlTestBase() {
     @Test
     fun testAliasMetadataForFunctionSelectItem() {
         val statement = TestUser()
-            .select(fields = { f.count(it.id).alias("total") })
+            .select(fields = { count(it.id).alias("total") })
             .toSqlQuery() as SqlQuery.Select
 
         val total = statement.findSelectOutput("total")

@@ -352,7 +352,7 @@ Function verification covers ordinary function names, database-specific function
 
 ```kotlin group="Verify Function" name="kotlin" icon="kotlin"
 val (sql, _) = User()
-    .select { f.rand().alias("rand") }
+    .select { rand().alias("rand") }
     .build(wrapper)
 
 check(sql.contains("RAND()") || sql.contains("RANDOM()"))

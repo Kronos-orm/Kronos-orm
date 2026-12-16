@@ -66,7 +66,7 @@ Generated projections can also be returned directly.
 
 ```kotlin group="toList projection 1" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val firstLength = rows.first().nameLength
@@ -82,7 +82,7 @@ data class UserSummary(
 
 val summaries: List<UserSummary> = User()
     .select(UserSummary::class) {
-        [it.id, f.length(it.name).alias("nameLength")]
+        [it.id, length(it.name).alias("nameLength")]
     }
     .toList()
 ```

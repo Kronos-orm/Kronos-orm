@@ -126,10 +126,10 @@ fun box(): String {
 
     val user = FunctionComparisonUser(name = "Ada", score = 7)
     val failures = listOfNotNull(
-        expectFunctionBinary("functionEqLeft", functionComparisonWhere(user) { f.length(it.name) == 3 }, SqlBinaryOperator.Equal, 3),
-        expectFunctionBinary("functionEqRight", functionComparisonWhere(user) { 3 == f.length(it.name) }, SqlBinaryOperator.Equal, 3),
-        expectFunctionNullBinary("functionEqNullLeft", functionComparisonWhere(user) { f.length(it.name) == null }, SqlBinaryOperator.Is(withNot = false)),
-        expectFunctionNullBinary("functionNeNullRight", functionComparisonWhere(user) { null != f.length(it.name) }, SqlBinaryOperator.Is(withNot = true)),
+        expectFunctionBinary("functionEqLeft", functionComparisonWhere(user) { length(it.name) == 3 }, SqlBinaryOperator.Equal, 3),
+        expectFunctionBinary("functionEqRight", functionComparisonWhere(user) { 3 == length(it.name) }, SqlBinaryOperator.Equal, 3),
+        expectFunctionNullBinary("functionEqNullLeft", functionComparisonWhere(user) { length(it.name) == null }, SqlBinaryOperator.Is(withNot = false)),
+        expectFunctionNullBinary("functionNeNullRight", functionComparisonWhere(user) { null != length(it.name) }, SqlBinaryOperator.Is(withNot = true)),
         expectOperatorBinary("operatorLeLeft", functionComparisonWhere(user) { it.score + 1 <= 10 }, SqlBinaryOperator.LessThanEqual, 10),
         expectOperatorBinary("operatorGeRight", functionComparisonWhere(user) { 10 <= it.score + 1 }, SqlBinaryOperator.GreaterThanEqual, 10),
     )

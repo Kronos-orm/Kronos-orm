@@ -43,7 +43,7 @@ data class ProjectionLayerMatrixOrder(
 
 fun box(): String {
     val projected = ProjectionLayerMatrixUser()
-        .select { [it.id.alias("userId"), f.length(it.name).alias("nameLength")] }
+        .select { [it.id.alias("userId"), length(it.name).alias("nameLength")] }
     val explicitReceiver = ProjectionLayerMatrixUser()
         .select { source -> [source.id.alias("explicitId"), source.name] }
     val derived = projected.select { [it.userId, it.nameLength] }

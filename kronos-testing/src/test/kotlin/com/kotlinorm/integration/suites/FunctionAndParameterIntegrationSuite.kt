@@ -44,9 +44,9 @@ abstract class FunctionAndParameterIntegrationSuite(
                 .select {
                     [
                         it.id,
-                        f.length(it.name).alias("nameLength"),
-                        f.upper(it.name).alias("upperName"),
-                        f.lower(it.name).alias("lowerName"),
+                        length(it.name).alias("nameLength"),
+                        upper(it.name).alias("upperName"),
+                        lower(it.name).alias("lowerName"),
                         (it.score % 2).alias("scoreMod")
                     ]
                 }
@@ -69,10 +69,10 @@ abstract class FunctionAndParameterIntegrationSuite(
             IntegrationUser()
                 .select {
                     [
-                        f.count(1).alias("total"),
-                        f.sum(it.score).alias("scoreSum"),
-                        f.min(it.score).alias("minScore"),
-                        f.max(it.score).alias("maxScore")
+                        count(1).alias("total"),
+                        sum(it.score).alias("scoreSum"),
+                        min(it.score).alias("minScore"),
+                        max(it.score).alias("maxScore")
                     ]
                 }
                 .toList<IntegrationAggregateProjection>()
@@ -96,7 +96,7 @@ abstract class FunctionAndParameterIntegrationSuite(
         assertEquals(
             listOf(3, 5, 5, 7),
             IntegrationUser()
-                .select { f.length(x = it.name).alias("nameLength") }
+                .select { length(x = it.name).alias("nameLength") }
                 .orderBy { it.nameLength }
                 .toList<IntegrationFunctionProjection>()
                 .map { it.nameLength },
@@ -114,7 +114,7 @@ abstract class FunctionAndParameterIntegrationSuite(
         assertEquals(
             listOf(4, 1, 2, 3),
             IntegrationUser()
-                .select { [it.id, (it.score % 2).alias("scoreMod"), f.length(it.name).alias("nameLength")] }
+                .select { [it.id, (it.score % 2).alias("scoreMod"), length(it.name).alias("nameLength")] }
                 .orderBy { [it.scoreMod.desc(), it.nameLength.asc(), it.id.asc()] }
                 .toList<IntegrationFunctionProjection>()
                 .map { it.id },
@@ -129,25 +129,25 @@ abstract class FunctionAndParameterIntegrationSuite(
         assertEquals(
             4,
             IntegrationUser()
-                .select { f.count(1).alias("total") }
+                .select { count(1).alias("total") }
                 .first<Int>(),
         )
         assertEquals(
             65L,
             IntegrationUser()
-                .select { f.sum(it.score).alias("scoreSum") }
+                .select { sum(it.score).alias("scoreSum") }
                 .first<Long>(),
         )
         assertEquals(
             5,
             IntegrationUser()
-                .select { f.min(it.score).alias("minScore") }
+                .select { min(it.score).alias("minScore") }
                 .first<Int>(),
         )
         assertEquals(
             30,
             IntegrationUser()
-                .select { f.max(it.score).alias("maxScore") }
+                .select { max(it.score).alias("maxScore") }
                 .first<Int>(),
         )
     }
@@ -160,33 +160,33 @@ abstract class FunctionAndParameterIntegrationSuite(
         assertEquals(
             "def",
             IntegrationUser()
-                .select { f.right("abcdef", 3).alias("rightValue") }
+                .select { right("abcdef", 3).alias("rightValue") }
                 .first<String>(),
         )
         assertEquals(
             "a-b",
             IntegrationUser()
-                .select { f.join("-", "a", null, "b").alias("joinedValue") }
+                .select { join("-", "a", null, "b").alias("joinedValue") }
                 .first<String>(),
         )
         assertEquals(
             2.0,
             IntegrationUser()
-                .select { f.log(100, 10).alias("logValue") }
+                .select { log(100, 10).alias("logValue") }
                 .first<Double>(),
             absoluteTolerance = 0.000001,
         )
         assertEquals(
             12.34,
             IntegrationUser()
-                .select { f.trunc(12.349, 2).alias("truncatedValue") }
+                .select { trunc(12.349, 2).alias("truncatedValue") }
                 .first<Double>(),
             absoluteTolerance = 0.000001,
         )
         assertEquals(
             "Ada",
             IntegrationUser()
-                .select { f.groupConcat(it.name).alias("groupedName") }
+                .select { groupConcat(it.name).alias("groupedName") }
                 .where { it.id == 1 }
                 .first<String>(),
         )
@@ -196,7 +196,7 @@ abstract class FunctionAndParameterIntegrationSuite(
                 .select {
                     [
                         it.id,
-                        f.rowNumber()
+                        rowNumber()
                             .over { orderBy(it.id.asc()) }
                             .alias("rn")
                     ]

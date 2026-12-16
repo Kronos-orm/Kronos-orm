@@ -38,13 +38,13 @@ fun invalidDuplicateInMutableListProjection() {
 fun invalidFunctionWithoutAliasInSetProjection() {
     ProjectionMutableSetDiagUser()
         .select {
-            setOf<Any?>(it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>f.length(it.username)<!>)
+            setOf<Any?>(it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username)<!>)
         }
 }
 
 fun invalidAliasConflictInMutableListProjection() {
     ProjectionMutableSetDiagUser()
         .select {
-            mutableListOf(it.id, f.length(it.username).alias("username"))
+            mutableListOf(it.id, length(it.username).alias("username"))
         }
 }

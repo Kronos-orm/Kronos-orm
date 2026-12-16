@@ -33,7 +33,7 @@ data class SourceMinusAliasCoverageUser(
 
 fun box(): String {
     val clause = SourceMinusAliasCoverageUser()
-        .select { [it - it.username, f.length(it.username).alias("username")] }
+        .select { [it - it.username, length(it.username).alias("username")] }
         .orderBy { it.username.desc() }
 
     @Suppress("UNREACHABLE_CODE")

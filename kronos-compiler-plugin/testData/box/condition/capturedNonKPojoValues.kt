@@ -191,27 +191,27 @@ fun box(): String {
     )
     val functionCases = listOf(
         "plain class" to (
-            captureNonKPojoCondition(user) { it.score == f.length(context.name) } to
+            captureNonKPojoCondition(user) { it.score == length(context.name) } to
                 expectedCapturedNonKPojoFunction("Plain")
             ),
         "data class" to (
-            captureNonKPojoCondition(user) { it.score == f.length(dataContext.name) } to
+            captureNonKPojoCondition(user) { it.score == length(dataContext.name) } to
                 expectedCapturedNonKPojoFunction("Data")
             ),
         "object" to (
-            captureNonKPojoCondition(user) { it.score == f.length(CapturedObjectContext.name) } to
+            captureNonKPojoCondition(user) { it.score == length(CapturedObjectContext.name) } to
                 expectedCapturedNonKPojoFunction("Object")
             ),
         "companion" to (
-            captureNonKPojoCondition(user) { it.score == f.length(CapturedStaticContext.companionName) } to
+            captureNonKPojoCondition(user) { it.score == length(CapturedStaticContext.companionName) } to
                 expectedCapturedNonKPojoFunction("Companion")
             ),
         "jvm static" to (
-            captureNonKPojoCondition(user) { it.score == f.length(CapturedStaticContext.staticName) } to
+            captureNonKPojoCondition(user) { it.score == length(CapturedStaticContext.staticName) } to
                 expectedCapturedNonKPojoFunction("Static")
             ),
         "top level" to (
-            captureNonKPojoCondition(user) { it.score == f.length(capturedTopLevelName) } to
+            captureNonKPojoCondition(user) { it.score == length(capturedTopLevelName) } to
                 expectedCapturedNonKPojoFunction("TopLevel")
             ),
     )

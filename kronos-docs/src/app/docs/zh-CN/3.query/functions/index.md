@@ -3,18 +3,36 @@
 
 ## 使用内置函数
 
-Kronos 在查询 DSL 中通过 `f` receiver 提供内置函数。函数可以写在 `select`、`where`、`having`、`orderBy` 和 join `on` 条件中。
+从旧版本迁移时，删除函数调用的 `f.` 前缀，保留原有导入。函数依赖当前查询 DSL 的接收者。遇到同名函数时，可以使用 Kotlin 导入别名，例如 `import com.kotlinorm.functions.bundled.exts.MathFunctions.abs as sqlAbs`，再调用 `sqlAbs(it.score)`。
+
+标量函数可以用于投影和过滤。把分组前的条件放在 `where`，把 `count() > 1` 这样的聚合条件放在 `having`。编译器会拒绝同层的 `sum(count())`、`count(count())` 和缺少 `over` 的 `rowNumber()`。要汇总各组的行数，可以先给计数起别名，再用外层查询求和。要保留每组一行，可以使用 `sum(count()).over { }`。
+
+对于直接构建或执行的连续查询链，编译器还会提示分组遗漏和 DISTINCT 排序列问题。拆成变量或动态拼接时，无法静态判断的部分仍需核对生成的 SQL。
+
+| 函数类别 | 从 `com.kotlinorm.functions.bundled.exts` 下的对象导入 | 示例 |
+|---|---|---|
+| 数学和字符串 | `MathFunctions`、`StringFunctions` | `abs(it.score)`、`upper(it.name)` |
+| 聚合 | `PolymerizationFunctions` | `sum(it.amount)`、`count()` |
+| 窗口 | `WindowFunctions` | `rowNumber().over { orderBy(it.id) }` |
+| PostgreSQL 数组 | `PostgresFunctions` | `it.id == any(ids)` |
+
+`union` 和 `unionAll` 两侧的投影都可推断时，编译器会检查列数，并按位置检查明显不兼容的数字、文本和布尔类型。条件中的标量子查询应只选一列，并用聚合或行数限制保证最多返回一行。
 
 ```kotlin group="Function entry 1" name="kotlin" icon="kotlin"
+import com.kotlinorm.functions.bundled.exts.MathFunctions.abs
+import com.kotlinorm.functions.bundled.exts.StringFunctions.length
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
+
 val rows = User()
     .select {
         [
             it.id,
-            f.length(it.name).alias("nameLength"),
-            f.abs(it.score).alias("absoluteScore")
+            length(it.name).alias("nameLength"),
+            abs(it.score).alias("absoluteScore")
         ]
     }
-    .where { f.length(it.name) > 3 && f.abs(it.score) > 10 }
+    .where { length(it.name) > 3 && abs(it.score) > 10 }
     .orderBy { it.nameLength.desc() }
     .toList()
 ```
@@ -34,7 +52,7 @@ ORDER BY `nameLength` DESC
 ```kotlin group="Function entry 2" name="consume result" icon="kotlin"
 val first = rows.first()
 val nameLength: Int? = first.nameLength
-val absoluteScore: Int? = first.absoluteScore
+val absoluteScore: Number? = first.absoluteScore
 ```
 
 函数 SQL 由当前数据库方言渲染。完整内置方言列表见 {{ $.keyword("database/dialect-support", ["方言支持"]) }}。
@@ -48,12 +66,12 @@ val rows = Order()
     .select {
         [
             it.userId,
-            f.count(it.id).alias("orderCount"),
-            f.sum(it.amount).alias("totalAmount")
+            count(it.id).alias("orderCount"),
+            sum(it.amount).alias("totalAmount")
         ]
     }
     .groupBy { it.userId }
-    .having { f.count(it.id) > 1 }
+    .having { count(it.id) > 1 }
     .toList()
 ```
 
@@ -69,24 +87,25 @@ HAVING COUNT(`id`) > :orderCount
 ```kotlin group="Aggregate functions" name="consume result" icon="kotlin"
 val first = rows.first()
 val userId: Int? = first.userId
-val orderCount: Int? = first.orderCount
+val orderCount: Long? = first.orderCount
 val totalAmount: java.math.BigDecimal? = first.totalAmount
 ```
 
 | 函数 | Kotlin 入口 | 常见用途 |
 |------|-------------|----------|
-| `count` | `f.count(x)` | 统计行数或非空值数量。 |
-| `sum` | `f.sum(x)` | 数值求和。 |
-| `avg` | `f.avg(x)` | 平均值。 |
-| `max` | `f.max(x)` | 最大值。 |
-| `min` | `f.min(x)` | 最小值。 |
-| `groupConcat` | `f.groupConcat(x)` | 分组后拼接值，具体 SQL 按方言渲染。 |
+| `count` | `count()`, `count(x)` | 前者生成 COUNT(*)，后者只统计非空值。 |
+| `sum` | `sum(x)` | 数值求和。 |
+| `avgDouble` | `avgDouble(x)` | Double? |
+| `avg` | `avg(x)` (JVM, BigDecimal?) | 平均值。 |
+| `max` | `max(x)` | 最大值。 |
+| `min` | `min(x)` | 最小值。 |
+| `groupConcat` | `groupConcat(x)` | 分组后拼接值，具体 SQL 按方言渲染。 |
 
 `groupConcat` 适合生成分组展示值，结果顺序不应作为跨数据库契约；Oracle 和 DM8 的受支持简单形式会按聚合表达式升序排列。
 
 ## 数学函数和运算符
 
-加、减、乘、除和取模优先使用 Kotlin 运算符；其他数学函数通过 `f` 调用。
+加、减、乘、除和取模优先使用 Kotlin 运算符。其他数学函数直接使用函数名。
 
 ```kotlin group="Math functions" name="kotlin" icon="kotlin"
 val rows = User()
@@ -95,8 +114,8 @@ val rows = User()
             it.id,
             (it.score + 10).alias("scorePlus"),
             (it.score % 2).alias("scoreMod"),
-            f.ceil(it.score).alias("scoreCeil"),
-            f.trunc(it.score, 2).alias("scoreTrunc")
+            ceil(it.score).alias("scoreCeil"),
+            trunc(it.score, 2).alias("scoreTrunc")
         ]
     }
     .toList()
@@ -113,28 +132,28 @@ FROM `user`
 
 | 函数 | Kotlin 入口 |
 |------|-------------|
-| 加法 | `it.score + 1` 或 `f.add(...)` |
-| 减法 | `it.score - 1` 或 `f.sub(...)` |
-| 乘法 | `it.score * 2` 或 `f.mul(...)` |
-| 除法 | `it.score / 2` 或 `f.div(...)` |
-| 取模 | `it.score % 2` 或 `f.mod(x, y)` |
-| 绝对值 | `f.abs(x)` |
-| 二进制表示 | `f.bin(x)`（MySQL） |
-| 向上取整 | `f.ceil(x)` |
-| 指数 | `f.exp(x)` |
-| 向下取整 | `f.floor(x)` |
-| 多值最大 | `f.greatest(x, y, ...)` |
-| 多值最小 | `f.least(x, y, ...)` |
-| 自然对数 | `f.ln(x)` |
-| 指定底数对数 | `f.log(value, base)` |
-| 圆周率 | `f.pi()` |
-| 随机数 | `f.rand()` |
-| 四舍五入 | `f.round(x, scale)` |
-| 符号 | `f.sign(x)` |
-| 平方根 | `f.sqrt(x)` |
-| 截断 | `f.trunc(x, scale)` |
+| 加法 | `it.score + 1` 或 `add(...)` |
+| 减法 | `it.score - 1` 或 `sub(...)` |
+| 乘法 | `it.score * 2` 或 `mul(...)` |
+| 除法 | `it.score / 2` 或 `div(...)` |
+| 取模 | `it.score % 2` 或 `mod(x, y)` |
+| 绝对值 | `abs(x)` |
+| 二进制表示 | `bin(x)`（MySQL） |
+| 向上取整 | `ceil(x)` |
+| 指数 | `exp(x)` |
+| 向下取整 | `floor(x)` |
+| 多值最大 | `greatest(x, y, ...)` |
+| 多值最小 | `least(x, y, ...)` |
+| 自然对数 | `ln(x)` |
+| 指定底数对数 | `log(value, base)` |
+| 圆周率 | `pi()` |
+| 随机数 | `rand()` |
+| 四舍五入 | `round(x, scale)` |
+| 符号 | `sign(x)` |
+| 平方根 | `sqrt(x)` |
+| 截断 | `trunc(x, scale)` |
 
-`f.log(value, base)` 在已支持方言中保持 value 在前、base 在后的 Kotlin 调用顺序。`f.bin(x)` 用于 MySQL 表达式。
+`log(value, base)` 在已支持方言中保持 value 在前、base 在后的 Kotlin 调用顺序。`bin(x)` 用于 MySQL 表达式。
 
 ## 字符串函数
 
@@ -145,11 +164,11 @@ val users = User()
     .select {
         [
             it.id,
-            f.upper(it.name).alias("upperName"),
-            f.concat(it.name, "-", it.status).alias("displayName")
+            upper(it.name).alias("upperName"),
+            concat(it.name, "-", it.status).alias("displayName")
         ]
     }
-    .where { f.length(it.name) > 3 }
+    .where { length(it.name) > 3 }
     .toList()
 ```
 
@@ -163,38 +182,38 @@ WHERE LENGTH(`name`) > :nameLength
 
 | 函数 | Kotlin 入口 |
 |------|-------------|
-| 长度 | `f.length(x)` |
-| 大写 | `f.upper(x)` |
-| 小写 | `f.lower(x)` |
-| 截取 | `f.substr(x, start, length)` |
-| 替换 | `f.replace(x, old, new)` |
-| 左截取 | `f.left(x, length)` |
-| 右截取 | `f.right(x, length)` |
-| 重复 | `f.repeat(x, times)` |
-| 反转 | `f.reverse(x)` |
-| 去除两端空白 | `f.trim(x)` |
-| 去除左侧空白 | `f.ltrim(x)` |
-| 去除右侧空白 | `f.rtrim(x)` |
-| 拼接 | `f.concat(x, y, ...)` |
-| 使用分隔符拼接 | `f.join(separator, x, y, ...)` |
+| 长度 | `length(x)` |
+| 大写 | `upper(x)` |
+| 小写 | `lower(x)` |
+| 截取 | `substr(x, start, length)` |
+| 替换 | `replace(x, old, new)` |
+| 左截取 | `left(x, length)` |
+| 右截取 | `right(x, length)` |
+| 重复 | `repeat(x, times)` |
+| 反转 | `reverse(x)` |
+| 去除两端空白 | `trim(x)` |
+| 去除左侧空白 | `ltrim(x)` |
+| 去除右侧空白 | `rtrim(x)` |
+| 拼接 | `concat(x, y, ...)` |
+| 使用分隔符拼接 | `join(separator, x, y, ...)` |
 
-`f.join(separator, x, y, ...)` 会拼接传入值并跳过 `null` 参数。H2 应用需要文本反转时，可以注册自定义数据库函数；内置 H2 方言会明确提示 `f.reverse` 不可用。
+`join(separator, x, y, ...)` 会拼接传入值并跳过 `null` 参数。H2 应用需要文本反转时，可以注册自定义数据库函数；内置 H2 方言会明确提示 `reverse` 不可用。
 
 ## 函数可用范围
 
 | API | 可用范围 |
 |-----|----------|
-| `f.log(value, base)`、`f.trunc(x, scale)`、`f.right(x, length)` | MySQL、PostgreSQL、SQLite、H2、SQL Server、Oracle 和 DM8 使用相同的 Kotlin 调用方式。 |
-| `f.join(separator, x, y, ...)` | 七种内置方言都会拼接存在的值。 |
-| `f.groupConcat(x)` | 七种内置方言均可使用，但不要依赖统一结果顺序；Oracle 和 DM8 的受支持简单形式会按聚合表达式升序排列。 |
-| `f.bin(x)` | 仅 MySQL。 |
-| `f.repeat(x, 0)` | Oracle 和 DM8 返回 `NULL`；其他方言使用各自数据库的原生语义。 |
-| `f.reverse(x)` | 内置 H2 方言不支持。其他数据库仅在目标数据库支持 `REVERSE` 时使用。 |
-| `f.any(...)`、`f.all(...)` | PostgreSQL 数组比较。 |
+| `log(value, base)`、`trunc(x, scale)`、`right(x, length)` | MySQL、PostgreSQL、SQLite、H2、SQL Server、Oracle 和 DM8 使用相同的 Kotlin 调用方式。 |
+| `join(separator, x, y, ...)` | 七种内置方言都会拼接存在的值。 |
+| `groupConcat(x)` | 七种内置方言均可使用，但不要依赖统一结果顺序；Oracle 和 DM8 的受支持简单形式会按聚合表达式升序排列。 |
+| `bin(x)` | 仅 MySQL。 |
+| `repeat(x, 0)` | Oracle 和 DM8 返回 `NULL`；其他方言使用各自数据库的原生语义。 |
+| `reverse(x)` | 内置 H2 方言不支持。其他数据库仅在目标数据库支持 `REVERSE` 时使用。 |
+| `any(...)`、`all(...)` | PostgreSQL 数组比较。 |
 
 ### 条件中的 Kotlin 原生大小写调用
 
-在条件中，source `String` 字段的无参 Kotlin `lowercase()` 和 `uppercase()` 与 `f.lower(...)`、`f.upper(...)` 一样生成 SQL `LOWER` 和 `UPPER`。
+在条件中，source `String` 字段的无参 Kotlin `lowercase()` 和 `uppercase()` 与 `lower(...)`、`upper(...)` 一样生成 SQL `LOWER` 和 `UPPER`。
 
 ```kotlin group="Native string case equality" name="kotlin" icon="kotlin"
 val name = "Ada"
@@ -245,7 +264,7 @@ WHERE LOWER(`user_name`) LIKE :userName ESCAPE '\\'
 | `field.substring(start)`、`field.substring(start, end)`、`field.subSequence(start, end)` | 截取文本 |
 | `field.take(count)`、`field.takeLast(count)` | 左侧或右侧截取 |
 
-`count()` 是当前字符串的长度，不是聚合 `f.count(...)`。`substring` 保留 Kotlin 下标规则：`start` 从零开始，`end` 为排他位置。
+`field.count()` 计算字符串长度，`count()` 统计行数。`substring` 保留 Kotlin 下标规则：`start` 从零开始，`end` 为排他位置。
 
 ```kotlin group="Native string receiver functions" name="kotlin" icon="kotlin"
 val rows = User()
@@ -269,7 +288,7 @@ source 字段和普通变量直接使用即可。需要读取 KPojo 属性实际
 
 ## 使用窗口函数
 
-Kronos 当前提供 `f.rowNumber()` 作为窗口函数入口。需要导入 `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber`，并在 `over { ... }` 中提供 `orderBy(...)`。
+Kronos 当前提供 `rowNumber()` 作为窗口函数入口。需要导入 `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber`，并在 `over { ... }` 中提供 `orderBy(...)`。
 
 ```kotlin group="Window function 1" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
@@ -280,7 +299,7 @@ val ranked = Order()
             it.id,
             it.userId,
             it.status,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     partitionBy(it.userId)
                     orderBy(it.status.desc())
@@ -330,9 +349,9 @@ WHERE `q`.`rn` = :rn
 
 ## PostgreSQL 数组辅助函数
 
-PostgreSQL 数组比较使用 `f.any(...)` 和 `f.all(...)`。使用前导入对应函数。
+PostgreSQL 数组比较使用 `any(...)` 和 `all(...)`。使用前导入对应函数。
 
-这些 `f` receiver 函数会渲染 PostgreSQL 数组比较表达式。
+这些函数会渲染 PostgreSQL 数组比较表达式。
 
 ```kotlin group="PostgreSQL functions" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.PostgresFunctions.all
@@ -344,8 +363,8 @@ val blockedIds = intArrayOf(8, 9)
 val rows = User()
     .select()
     .where {
-        it.id == f.any(acceptedIds) &&
-            it.id != f.all(blockedIds)
+        it.id == any(acceptedIds) &&
+            it.id != all(blockedIds)
     }
     .toList()
 ```

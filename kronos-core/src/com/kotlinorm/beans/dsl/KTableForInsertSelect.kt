@@ -16,7 +16,6 @@
 
 package com.kotlinorm.beans.dsl
 
-import com.kotlinorm.functions.FunctionHandler
 import com.kotlinorm.functions.SqlAggregateScope
 import com.kotlinorm.interfaces.KPojo
 
@@ -25,7 +24,6 @@ import com.kotlinorm.interfaces.KPojo
  */
 open class KTableForInsertSelect<T : KPojo> : SqlAggregateScope {
     val values: MutableList<Any?> = mutableListOf()
-    val f: FunctionHandler = FunctionHandler
 
     @Suppress("UNUSED_PARAMETER")
     operator fun get(vararg values: Any?): Unit = Unit

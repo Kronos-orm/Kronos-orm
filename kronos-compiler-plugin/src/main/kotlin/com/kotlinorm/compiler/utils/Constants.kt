@@ -54,7 +54,6 @@ val SqlOrderingFqName = FqName("com.kotlinorm.syntax.order.SqlOrdering")
 val PairFqName = FqName("kotlin.Pair")
 val StringFqName = FqName("kotlin.String")
 val DslCollectionFunctionNames = setOf("get", "of", "listOf", "mutableListOf", "setOf", "arrayOf")
-val FunctionHandlerFqName = FqName("com.kotlinorm.functions.FunctionHandler")
 val KronosFunctionAnnotationFqName = FqName("com.kotlinorm.annotations.KronosFunction")
 
 val InsertFunctionName = Name.identifier("insert")

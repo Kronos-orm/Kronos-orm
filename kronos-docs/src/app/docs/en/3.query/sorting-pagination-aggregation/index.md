@@ -41,7 +41,7 @@ User()
 
 ```kotlin group="Alias sort" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { [it.id, f.length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .orderBy { it.nameLength.desc() }
     .toList()
 ```
@@ -64,7 +64,7 @@ val rows = Order()
         [
             it.id,
             it.userId,
-            f.rowNumber()
+            rowNumber()
                 .over {
                     partitionBy(it.userId)
                     orderBy(it.status.desc())
@@ -200,11 +200,11 @@ Use aggregate functions in `select { ... }`. Add aliases when the result has mor
 val rows = User()
     .select {
         [
-            f.count(1).alias("count"),
-            f.sum(it.score).alias("scoreSum"),
-            f.avg(it.score).alias("scoreAvg"),
-            f.min(it.score).alias("scoreMin"),
-            f.max(it.score).alias("scoreMax")
+            count(1).alias("count"),
+            sum(it.score).alias("scoreSum"),
+            avg(it.score).alias("scoreAvg"),
+            min(it.score).alias("scoreMin"),
+            max(it.score).alias("scoreMax")
         ]
     }
     .toList()
@@ -238,12 +238,12 @@ val rows = User()
     .select {
         [
             it.gender,
-            f.count(1).alias("count"),
-            f.avg(it.score).alias("scoreAvg")
+            count(1).alias("count"),
+            avg(it.score).alias("scoreAvg")
         ]
     }
     .groupBy { it.gender }
-    .having { f.count(1) > 5 && f.avg(it.score) > 50 }
+    .having { count(1) > 5 && avg(it.score) > 50 }
     .orderBy { it.scoreAvg.desc() }
     .toList()
 ```
@@ -274,12 +274,12 @@ val scoredGroups = User()
     .select {
         [
             it.gender,
-            f.count(1).alias("count"),
-            f.avg(it.score).alias("scoreAvg")
+            count(1).alias("count"),
+            avg(it.score).alias("scoreAvg")
         ]
     }
     .groupBy { it.gender }
-    .having { f.count(1) > 5 }
+    .having { count(1) > 5 }
 
 val rows = scoredGroups
     .filter { it.scoreAvg > 80 }
@@ -305,7 +305,7 @@ Use `[]` for multiple group keys.
 
 ```kotlin group="Group having 3" name="multiple keys" icon="kotlin"
 User()
-    .select { [it.gender, it.age, f.count(1).alias("count")] }
+    .select { [it.gender, it.age, count(1).alias("count")] }
     .groupBy { [it.gender, it.age] }
     .toMapList()
 ```
@@ -320,11 +320,11 @@ val rows = User().join(Order()) { user, order ->
         .select {
             [
                 user.id.alias("userId"),
-                f.count(order.id).alias("orderCount")
+                count(order.id).alias("orderCount")
             ]
         }
         .groupBy { user.id }
-        .having { f.count(order.id) > 0 }
+        .having { count(order.id) > 0 }
         .orderBy { it.userId.asc() }
 }.page(1, 20).withTotal().toMapList().records
 ```

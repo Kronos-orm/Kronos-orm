@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-// Verifies PostgreSQL FunctionHandler calls and no-lambda Iterable overloads stay outside Iterable predicate lowering.
+// Verifies PostgreSQL SqlScalarScope calls and no-lambda Iterable overloads stay outside Iterable predicate lowering.
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
@@ -52,10 +52,10 @@ fun box(): String {
 
     val user = IterableAnyCallableBoundaryUser(id = 1)
     val anyActual = iterableAnyCallableBoundaryWhere(user) {
-        it.id == f.any(listOf(1, 2))
+        it.id == any(listOf(1, 2))
     }
     val allActual = iterableAnyCallableBoundaryWhere(user) {
-        it.id == f.all(listOf(1, 2))
+        it.id == all(listOf(1, 2))
     }
     val noLambdaAny = iterableAnyCallableBoundaryWhere(user) { emptyList<Int>().any() }
     val noLambdaNone = iterableAnyCallableBoundaryWhere(user) { emptyList<Int>().none() }

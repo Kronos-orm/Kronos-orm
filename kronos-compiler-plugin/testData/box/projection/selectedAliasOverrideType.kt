@@ -62,7 +62,7 @@ fun box(): String {
     Kronos.dataSource = { wrapper }
 
     val clause = SelectedAliasOverrideUser()
-        .select { [it.id, f.length(it.username).alias("username")] }
+        .select { [it.id, length(it.username).alias("username")] }
         .orderBy { it.username.desc() }
 
     @Suppress("UNREACHABLE_CODE")

@@ -17,6 +17,7 @@
 package com.kotlinorm.interfaces
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueCodecOrigin
@@ -143,6 +144,10 @@ object KronosValueCodecs {
     private var nextId = 0L
     private val codecs = mutableListOf<CodecEntry>()
     private val enumCodecs = mutableListOf<EnumEntry>()
+
+    /** Check at read time so adapters observe registrations made between rows. */
+    @InternalKronosApi
+    fun hasUserCodecs(): Boolean = lock.withLock { codecs.isNotEmpty() }
 
     /** Registers a user codec at the highest current priority. */
     fun register(codec: StaticValueCodec): StaticValueCodecRegistration = lock.withLock {

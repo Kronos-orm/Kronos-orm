@@ -74,17 +74,18 @@ class KronosActionTask {
     // Hooks may replace the entire plan or append further hooks. Keep the original reusable.
     private fun prepare(wrapper: KronosDataSourceWrapper): KronosActionTask {
         val hook = beforeExecute ?: return this
-        return KronosActionTask().also { plan ->
-            plan.atomicTasks.addAll(originalTasks)
-            plan.afterExecute = afterExecute
-            hook.invoke(plan, wrapper)
-        }
+        val plan = KronosActionTask()
+        plan.atomicTasks.addAll(originalTasks)
+        plan.afterExecute = afterExecute
+        hook.invoke(plan, wrapper)
+        return plan
     }
 
-    private fun KronosAtomicActionTask.compatibleWith(first: KronosAtomicActionTask): Boolean =
-        sql == first.sql && operationType == first.operationType &&
+    private fun KronosAtomicActionTask.compatibleWith(first: KronosAtomicActionTask): Boolean {
+        return sql == first.sql && operationType == first.operationType &&
             generatedKeyField == null && first.generatedKeyField == null &&
             listParameterOccurrences == first.listParameterOccurrences && stash == first.stash
+    }
 
     private fun groupEnd(start: Int, first: KronosAtomicActionTask): Int {
         val shape = if (first.listParameterOccurrences.isEmpty()) null else first.parsed()

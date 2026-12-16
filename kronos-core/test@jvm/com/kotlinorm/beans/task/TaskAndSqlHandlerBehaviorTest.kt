@@ -115,7 +115,7 @@ class TaskAndSqlExecutorBehaviorTest {
         ))
         task.execute(wrapper)
         assertEquals(listOf(0, 5), callbacks)
-        assertEquals(task.atomicTasks.toList(), wrapper.actions)
+        assertEquals<List<KAtomicActionTask>>(task.atomicTasks, wrapper.actions)
         assertEquals(emptyList(), wrapper.batchActions)
     }
 

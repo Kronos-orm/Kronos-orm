@@ -2,12 +2,14 @@
 
 package com.kotlinorm.wrappers
 
+import com.kotlinorm.Kronos
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
 import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.enums.KOperationType
+import com.kotlinorm.interfaces.valueCodec
 import org.h2.jdbcx.JdbcDataSource
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
@@ -149,6 +151,40 @@ class JdbcConsistencyTest {
         failing.config.statement.fetchSize = 10
         assertFailsWith<KronosJdbcException> { failing.update(KronosAtomicActionTask("DELETE FROM t")) }
         assertEquals(1, calls.count { it == "statement.close" })
+    }
+
+    @Test
+    fun exactScalarReadsObserveCodecChangesBetweenRows() = withTable { wrapper, _ ->
+        val task = KronosAtomicQueryTask("SELECT id, id AS seq FROM t ORDER BY id", targetType = typeOf<Any?>())
+        var conversions = 0
+        val values = wrapper.toList(task) { row ->
+            if (row.get<Int>("seq") != 2) return@toList row.get<Int>("id")
+            val registration = Kronos.registerValueCodec(valueCodec(
+                supports = { _, context -> context.targetType == typeOf<Int>() },
+                convert = { value, _ -> conversions++; (value as Int) + 10 }
+            ))
+            try {
+                val decoded = row.get<Int>("id")
+                assertEquals(decoded, row.get(1, typeOf<Int>()))
+                decoded
+            } finally {
+                registration.close()
+            }
+        }
+        assertEquals(listOf(1, 12, 3), values)
+        assertEquals(1, conversions)
+    }
+
+    @Test
+    fun scalarReadsPreserveNullableValuesAndDriverNumberConversions() = withTable { wrapper, _ ->
+        val sql = "SELECT id, CAST(id AS BIGINT) AS n, CAST(NULL AS INTEGER) AS missing FROM t ORDER BY id"
+        val task = KronosAtomicQueryTask(sql, targetType = typeOf<Any?>())
+        val values = wrapper.toList(task) { row ->
+            assertNull(row.get<Int?>("missing"))
+            assertEquals(row.get("id", typeOf<Int>()), row.get<Int>("n"))
+            row.get<Int?>("id")
+        }
+        assertEquals(listOf(1, 2, 3), values)
     }
 
     @Test

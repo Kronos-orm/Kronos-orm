@@ -30,6 +30,7 @@ import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
+import com.kotlinorm.interfaces.KronosValueCodecs
 import com.kotlinorm.interfaces.ValueCodec
 import com.kotlinorm.utils.decodeDatabaseValue
 import com.kotlinorm.utils.isKPojoType
@@ -551,16 +552,18 @@ internal object KronosResultMappers {
 
             val label = metaData.getColumnLabel(position)
             val rawValue = rawValue(position)
-            val declaredColumn = resultColumns.columnMetadata(label)
-            val value = if (declaredColumn == null && targetType.isAnyType()) {
-                rawValue
-            } else {
-                val logicalType = if (targetType.isAnyType()) declaredColumn?.type ?: targetType else targetType
-                val column = resultColumnForType(logicalType, declaredColumn, label)
-                if (column == null) rawValue else rawValue.convert(column, context)
-            }
-            decodedValues[key] = requireResultValueType(value, targetType, label)
-            return decodedValues[key]
+            val value = decode(rawValue, targetType, label)
+            val validated = requireResultValueType(value, targetType, label)
+            decodedValues[key] = validated
+            return validated
+        }
+
+        private fun decode(raw: Any?, target: KType, label: String): Any? {
+            val declared = resultColumns.columnMetadata(label)
+            if (declared == null && (target.isAnyType() || raw.isDirectScalar(target))) return raw
+            val logicalType = if (target.isAnyType()) declared?.type ?: target else target
+            val column = resultColumnForType(logicalType, declared, label) ?: return raw
+            return raw.convert(column, context)
         }
 
         override fun get(label: String, targetType: KType): Any? {
@@ -592,6 +595,17 @@ internal object KronosResultMappers {
     }
 }
 
+// Only undeclared columns with exact scalar types can skip the general conversion pipeline.
+// Check the live codec registry for each new cell, never cache its state on the result set.
+private val directScalarTypes = setOf(
+    Int::class, Long::class, Short::class, Byte::class, Float::class, Double::class,
+    String::class, Boolean::class, Char::class
+)
+
+private fun Any?.isDirectScalar(target: KType): Boolean =
+    this != null && this::class == target.classifier && this::class in directScalarTypes &&
+        !KronosValueCodecs.hasUserCodecs()
+
 private fun KType.classifierClass(): KClass<*>? = classifier as? KClass<*>
 
 private fun Map<String, ResultColumnMetadata>.columnMetadata(label: String): ResultColumnMetadata? =
@@ -604,6 +618,7 @@ private fun Map<String, ResultColumnMetadata>.columnMetadata(label: String): Res
  * same case-insensitive label are rejected rather than selecting by map iteration order.
  */
 private fun <T> Map<String, T>.caseInsensitiveEntry(label: String): Map.Entry<String, T>? {
+    if (isEmpty()) return null
     val matches = entries.filter { it.key.equals(label, ignoreCase = true) }
     val distinctValues = matches.map { it.value }.distinct()
     return when (distinctValues.size) {

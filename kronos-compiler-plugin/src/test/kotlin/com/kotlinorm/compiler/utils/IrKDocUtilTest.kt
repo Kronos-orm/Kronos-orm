@@ -27,7 +27,7 @@ class IrKDocUtilTest {
         val lines = listOf("// table description", "@Entity")
         assertEquals("table description", extractDeclarationComment(lines, -1..1))
         assertEquals("table description", extractDeclarationComment(lines, 3..4))
-        assertEquals("table description", extractDeclarationComment(lines, 2..1))
+        assertEquals("table description", extractDeclarationComment(lines, lines.size until lines.size))
         assertNull(extractDeclarationComment(emptyList(), 0..0))
     }
 

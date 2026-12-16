@@ -61,5 +61,13 @@ fun IrCall.kronosFunctionName(): String =
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 fun IrExpression?.isKronosFunction(): Boolean {
     val call = this as? IrCall ?: return false
-    return call.extensionReceiverArgument?.type?.classFqName == FunctionHandlerFqName
+    val receiver = call.symbol.owner.parameters.extensionReceiver ?: return false
+    return receiver.type.classFqName in sqlFunctionReceivers
 }
+
+private val sqlFunctionReceivers = setOf(
+    FunctionHandlerFqName,
+    FunctionHandlerFqName.parent().child(org.jetbrains.kotlin.name.Name.identifier("SqlScalarScope")),
+    FunctionHandlerFqName.parent().child(org.jetbrains.kotlin.name.Name.identifier("SqlAggregateScope")),
+    FunctionHandlerFqName.parent().child(org.jetbrains.kotlin.name.Name.identifier("SqlWindowScope")),
+)

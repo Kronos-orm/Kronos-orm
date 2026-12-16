@@ -17,6 +17,7 @@
 package com.kotlinorm.functions.bundled.exts
 
 import com.kotlinorm.functions.FunctionHandler
+import com.kotlinorm.functions.SqlAggregateScope
 import java.math.BigDecimal
 
 @Suppress("unused")
@@ -26,6 +27,7 @@ actual object PolymerizationFunctions {
 
 
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
+    actual fun FunctionHandler.count(): Long? = null
     actual fun FunctionHandler.count(x: Any?): Long? = null
 
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
@@ -72,4 +74,23 @@ actual object PolymerizationFunctions {
 
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     actual fun FunctionHandler.groupConcat(x: Any?): Any? = null
+
+    actual fun SqlAggregateScope.avgDouble(x: Number?): Double? = null
+    actual fun SqlAggregateScope.count(): Long? = null
+    actual fun SqlAggregateScope.count(x: Any?): Long? = null
+    actual fun SqlAggregateScope.sum(x: Byte?): Long? = null
+    actual fun SqlAggregateScope.sum(x: Short?): Long? = null
+    actual fun SqlAggregateScope.sum(x: Int?): Long? = null
+    actual fun SqlAggregateScope.sum(x: Long?): Long? = null
+    actual fun SqlAggregateScope.sum(x: Float?): Double? = null
+    actual fun SqlAggregateScope.sum(x: Double?): Double? = null
+    fun SqlAggregateScope.sum(x: BigDecimal?): BigDecimal? = null
+    fun SqlAggregateScope.sum(x: Number?): BigDecimal? = null
+    fun SqlAggregateScope.sum(x: Any?): BigDecimal? = null
+    fun SqlAggregateScope.avg(x: Any?): BigDecimal? = null
+    actual fun <T : Comparable<T>> SqlAggregateScope.max(x: T?): T? = null
+    actual fun SqlAggregateScope.max(x: Any?): Any? = null
+    actual fun <T : Comparable<T>> SqlAggregateScope.min(x: T?): T? = null
+    actual fun SqlAggregateScope.min(x: Any?): Any? = null
+    actual fun SqlAggregateScope.groupConcat(x: Any?): Any? = null
 }

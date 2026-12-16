@@ -17,6 +17,7 @@
 package com.kotlinorm.functions.bundled.exts
 
 import com.kotlinorm.functions.FunctionHandler
+import com.kotlinorm.functions.SqlScalarScope
 
 @Suppress("unused")
 object MathFunctions {
@@ -79,4 +80,25 @@ object MathFunctions {
 
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun FunctionHandler.div(vararg x: Number?): Number? = null
+
+    fun SqlScalarScope.abs(x: Number?): Number? = null
+    fun SqlScalarScope.bin(x: Number?): String? = null
+    fun SqlScalarScope.ceil(x: Number?): Number? = null
+    fun SqlScalarScope.exp(x: Number?): Number? = null
+    fun SqlScalarScope.floor(x: Number?): Number? = null
+    fun SqlScalarScope.greatest(vararg x: Number?): Number? = null
+    fun SqlScalarScope.least(vararg x: Number?): Number? = null
+    fun SqlScalarScope.ln(x: Number?): Number? = null
+    fun SqlScalarScope.log(x: Number?, y: Number?): Number? = null
+    fun SqlScalarScope.mod(x: Number?, y: Number?): Number? = null
+    fun SqlScalarScope.pi(): Number? = null
+    fun SqlScalarScope.rand(): Number? = null
+    fun SqlScalarScope.round(x: Number?, y: Number?): Number? = null
+    fun SqlScalarScope.sign(x: Number?): Number? = null
+    fun SqlScalarScope.sqrt(x: Number?): Number? = null
+    fun SqlScalarScope.trunc(x: Number?, y: Number?): Number? = null
+    fun SqlScalarScope.add(vararg x: Number?): Number? = null
+    fun SqlScalarScope.sub(vararg x: Number?): Number? = null
+    fun SqlScalarScope.mul(vararg x: Number?): Number? = null
+    fun SqlScalarScope.div(vararg x: Number?): Number? = null
 }

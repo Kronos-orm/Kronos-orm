@@ -17,12 +17,13 @@
 package com.kotlinorm.beans.dsl
 
 import com.kotlinorm.functions.FunctionHandler
+import com.kotlinorm.functions.SqlAggregateScope
 import com.kotlinorm.interfaces.KPojo
 
 /**
  * Collects values used to rewrite an INSERT SELECT source projection.
  */
-open class KTableForInsertSelect<T : KPojo> {
+open class KTableForInsertSelect<T : KPojo> : SqlAggregateScope {
     val values: MutableList<Any?> = mutableListOf()
     val f: FunctionHandler = FunctionHandler
 

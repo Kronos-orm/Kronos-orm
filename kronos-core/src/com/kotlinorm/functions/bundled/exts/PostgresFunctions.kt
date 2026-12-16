@@ -17,6 +17,7 @@
 package com.kotlinorm.functions.bundled.exts
 
 import com.kotlinorm.functions.FunctionHandler
+import com.kotlinorm.functions.SqlScalarScope
 
 @Suppress("unused")
 object PostgresFunctions {
@@ -74,5 +75,22 @@ object PostgresFunctions {
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun FunctionHandler.all(x: BooleanArray?): Any? = null
 
-
+    fun SqlScalarScope.any(x: Iterable<*>?): Any? = null
+    fun SqlScalarScope.all(x: Iterable<*>?): Any? = null
+    fun SqlScalarScope.any(x: Array<*>?): Any? = null
+    fun SqlScalarScope.all(x: Array<*>?): Any? = null
+    fun SqlScalarScope.any(x: IntArray?): Any? = null
+    fun SqlScalarScope.all(x: IntArray?): Any? = null
+    fun SqlScalarScope.any(x: LongArray?): Any? = null
+    fun SqlScalarScope.all(x: LongArray?): Any? = null
+    fun SqlScalarScope.any(x: ShortArray?): Any? = null
+    fun SqlScalarScope.all(x: ShortArray?): Any? = null
+    fun SqlScalarScope.any(x: Byte?): Any? = null
+    fun SqlScalarScope.all(x: Byte?): Any? = null
+    fun SqlScalarScope.any(x: FloatArray?): Any? = null
+    fun SqlScalarScope.all(x: FloatArray?): Any? = null
+    fun SqlScalarScope.any(x: DoubleArray?): Any? = null
+    fun SqlScalarScope.all(x: DoubleArray?): Any? = null
+    fun SqlScalarScope.any(x: BooleanArray?): Any? = null
+    fun SqlScalarScope.all(x: BooleanArray?): Any? = null
 }

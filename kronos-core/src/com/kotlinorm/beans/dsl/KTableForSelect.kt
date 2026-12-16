@@ -17,6 +17,7 @@
 package com.kotlinorm.beans.dsl
 
 import com.kotlinorm.functions.FunctionHandler
+import com.kotlinorm.functions.SqlWindowScope
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlSelectItem
@@ -38,7 +39,7 @@ import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
  */
 open class KTableForSelect<T : KPojo>(
     val sourceBinding: SourceBinding? = null
-) {
+) : SqlWindowScope {
     val fields: MutableList<Field> = mutableListOf()
     val selectItems: MutableList<SqlSelectItem> = mutableListOf()
     internal val projectionItems: MutableList<ProjectionItem> = mutableListOf()

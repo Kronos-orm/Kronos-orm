@@ -58,7 +58,7 @@ import org.jetbrains.kotlin.name.Name
  */
 class KronosConditionCheckersExtension(session: FirSession) : FirAdditionalCheckersExtension(session) {
     override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {
-        override val functionCallCheckers: Set<FirFunctionCallChecker> = setOf(KronosConditionSourceChecker)
+        override val functionCallCheckers: Set<FirFunctionCallChecker> = setOf(KronosConditionSourceChecker, SqlFunctionChecker)
     }
 }
 

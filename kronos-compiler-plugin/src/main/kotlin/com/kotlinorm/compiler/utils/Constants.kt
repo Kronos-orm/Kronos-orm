@@ -104,7 +104,7 @@ val SortDescendingFunctionName = Name.identifier("desc")
 val WindowOverFunctionName = "over"
 val WindowPartitionByFunctionName = "partitionBy"
 val WindowOrderByFunctionName = "orderBy"
-val PlainAggregateFunctionNames = setOf("count", "sum", "avg", "avgdouble", "min", "max")
+val PlainAggregateFunctionNames = setOf("count", "sum", "avg", "avgdouble", "min", "max", "groupconcat")
 val SubqueryQuantifierFunctionNames = setOf(
     Name.identifier("any"),
     Name.identifier("some"),

@@ -222,6 +222,7 @@ internal fun IrCall.operatorOperands(): List<IrExpression> {
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 internal fun IrCall.operatorFunctionName(): String? {
+    if (isKronosFunction()) return null
     val rawName = symbol.owner.name.asString()
     return when {
         origin == IrStatementOrigin.PLUS || rawName == "plus" -> {

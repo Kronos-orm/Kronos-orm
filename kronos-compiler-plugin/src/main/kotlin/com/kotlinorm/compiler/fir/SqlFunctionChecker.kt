@@ -1,0 +1,135 @@
+/**
+ * Copyright 2022-2026 kronos-orm
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.kotlinorm.compiler.fir
+
+import com.kotlinorm.compiler.utils.PlainAggregateFunctionNames
+import com.kotlinorm.compiler.fir.KronosConditionDiagnostics as Diagnostics
+import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
+import org.jetbrains.kotlin.diagnostics.KtDiagnosticFactory0
+import org.jetbrains.kotlin.diagnostics.reportOn
+import org.jetbrains.kotlin.fir.FirElement
+import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
+import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
+import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirFunctionCallChecker
+import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
+import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
+
+private val FirFunctionCall.functionSymbol: FirNamedFunctionSymbol?
+    get() = (calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirNamedFunctionSymbol
+
+@OptIn(SymbolInternals::class)
+private fun FirFunctionCall.sqlReceiver(): String? {
+    val ref = functionSymbol?.fir?.receiverParameter?.typeRef as? FirResolvedTypeRef ?: return null
+    return (ref.coneType as? ConeClassLikeType)?.lookupTag?.classId?.asSingleFqName()?.asString()
+}
+
+internal fun FirFunctionCall.isSqlAggregate(): Boolean = when (sqlReceiver()) {
+    "com.kotlinorm.functions.SqlAggregateScope" -> true
+    "com.kotlinorm.functions.FunctionHandler" ->
+        functionSymbol?.callableId?.classId?.asFqNameString() ==
+            "com.kotlinorm.functions.bundled.exts.PolymerizationFunctions" &&
+            calleeReference.name.asString().lowercase() in PlainAggregateFunctionNames
+    else -> false
+}
+
+private fun FirFunctionCall.isWindowFunction() =
+    sqlReceiver() == "com.kotlinorm.functions.SqlWindowScope" ||
+        functionSymbol?.callableId?.classId?.asFqNameString() ==
+            "com.kotlinorm.functions.bundled.exts.WindowFunctions"
+
+internal fun FirFunctionCall.isSqlOver() =
+    calleeReference.name.asString() == "over" &&
+        functionSymbol?.callableId?.classId?.asFqNameString() == "com.kotlinorm.beans.dsl.KTableForSelect"
+
+private fun FirFunctionCall.isOrmCall() =
+    functionSymbol?.callableId?.packageName?.asString()?.startsWith("com.kotlinorm.orm.") == true
+
+internal object SqlFunctionChecker : FirFunctionCallChecker(MppCheckerKind.Common) {
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    override fun check(expression: FirFunctionCall) {
+        if (!expression.isOrmCall()) return
+        val clause = expression.calleeReference.name.asString()
+        val report: (FirElement, KtDiagnosticFactory0) -> Unit = { element, diagnostic ->
+            reporter.reportOn(element.source, diagnostic)
+        }
+        expression.argumentList.arguments.filterIsInstance<FirAnonymousFunctionExpression>().forEach {
+            it.anonymousFunction.body?.accept(FunctionVisitor(clause, report))
+        }
+    }
+}
+
+/** A derived SELECT gets its own visitor. An OVER consumes its direct function as
+ * a window operation, so SUM(COUNT(...)) OVER (...) has one ordinary aggregate. */
+private class FunctionVisitor(
+    private val clause: String,
+    private val report: (FirElement, KtDiagnosticFactory0) -> Unit,
+) : FirDefaultVisitorVoid() {
+    private var aggregateDepth = 0
+    private var windowDepth = 0
+
+    override fun visitElement(element: FirElement) = element.acceptChildren(this)
+
+    override fun visitAnonymousFunctionExpression(anonymousFunctionExpression: FirAnonymousFunctionExpression) {
+        // A nested query owns its lambdas. Do not inherit the outer aggregate depth.
+    }
+
+    override fun visitFunctionCall(functionCall: FirFunctionCall) {
+        when {
+            functionCall.isSqlOver() -> visitOver(functionCall)
+            functionCall.isSqlAggregate() -> visitAggregate(functionCall)
+            functionCall.isWindowFunction() && clause in windowClauses -> report(functionCall, Diagnostics.WINDOW_REQUIRES_OVER)
+            else -> functionCall.acceptChildren(this)
+        }
+    }
+
+    private fun visitAggregate(call: FirFunctionCall) {
+        when {
+            aggregateDepth > 0 -> report(call, Diagnostics.NESTED_AGGREGATE)
+            clause in forbiddenAggregates -> report(call, Diagnostics.AGGREGATE_POSITION)
+        }
+        aggregateDepth++
+        call.acceptChildren(this)
+        aggregateDepth--
+    }
+
+    private fun visitOver(call: FirFunctionCall) {
+        val target = call.explicitReceiver as? FirFunctionCall
+        when {
+            windowDepth > 0 || aggregateDepth > 0 -> report(call, Diagnostics.NESTED_WINDOW)
+            clause !in windowClauses -> report(call, Diagnostics.WINDOW_POSITION)
+            target == null || !(target.isSqlAggregate() || target.isWindowFunction()) ->
+                report(call, Diagnostics.INVALID_OVER)
+        }
+        windowDepth++
+        target?.acceptChildren(this)
+        call.argumentList.arguments.filterIsInstance<FirAnonymousFunctionExpression>().forEach {
+            it.anonymousFunction.body?.accept(this)
+        }
+        windowDepth--
+    }
+
+    private companion object {
+        val forbiddenAggregates = setOf("where", "filter", "on", "groupBy", "leftJoin", "rightJoin", "innerJoin", "fullJoin", "set")
+        val windowClauses = setOf("select", "orderBy")
+    }
+}

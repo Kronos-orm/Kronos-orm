@@ -35,6 +35,23 @@ object KronosConditionDiagnostics : KtDiagnosticsContainer() {
         getRendererFactory()
     )
 
+    private fun diagnostic(name: String, severity: Severity = Severity.ERROR) =
+        KtDiagnosticFactory0(name, severity, SourceElementPositioningStrategies.DEFAULT,
+            kronosDiagnosticPsiElementClass(), getRendererFactory())
+
+    val AGGREGATE_POSITION = diagnostic("KRONOS_AGGREGATE_POSITION")
+    val NESTED_AGGREGATE = diagnostic("KRONOS_NESTED_AGGREGATE")
+    val WINDOW_POSITION = diagnostic("KRONOS_WINDOW_POSITION")
+    val WINDOW_REQUIRES_OVER = diagnostic("KRONOS_WINDOW_REQUIRES_OVER")
+    val INVALID_OVER = diagnostic("KRONOS_INVALID_OVER")
+    val NESTED_WINDOW = diagnostic("KRONOS_NESTED_WINDOW")
+    val UNION_ARITY = diagnostic("KRONOS_UNION_ARITY")
+    val UNION_TYPE = diagnostic("KRONOS_UNION_TYPE")
+    val UNGROUPED_COLUMN = diagnostic("KRONOS_UNGROUPED_COLUMN", Severity.WARNING)
+    val DISTINCT_ORDER = diagnostic("KRONOS_DISTINCT_ORDER", Severity.WARNING)
+    val NULLABLE_COUNT = diagnostic("KRONOS_NULLABLE_COUNT", Severity.INFO)
+    val POSTGRES_FUNCTION = diagnostic("KRONOS_POSTGRES_FUNCTION", Severity.INFO)
+
     override fun getRendererFactory(): BaseDiagnosticRendererFactory = KronosConditionDiagnosticMessages
 }
 
@@ -43,6 +60,18 @@ object KronosConditionDiagnostics : KtDiagnosticsContainer() {
  */
 object KronosConditionDiagnosticMessages : BaseDiagnosticRendererFactory() {
     override val MAP by KtDiagnosticFactoryToRendererMap("KronosCondition") { map ->
+        map.put(KronosConditionDiagnostics.AGGREGATE_POSITION, "Aggregate functions are not allowed here. Filter groups in having or select from a derived query.")
+        map.put(KronosConditionDiagnostics.NESTED_AGGREGATE, "Aggregate calls cannot be nested at the same query level. Select the inner aggregate in a derived query.")
+        map.put(KronosConditionDiagnostics.WINDOW_POSITION, "Window functions are allowed only in select and orderBy. Filter their results in an outer query.")
+        map.put(KronosConditionDiagnostics.WINDOW_REQUIRES_OVER, "This window function requires .over { ... }.")
+        map.put(KronosConditionDiagnostics.INVALID_OVER, "Only an aggregate or a window function can be used with over.")
+        map.put(KronosConditionDiagnostics.NESTED_WINDOW, "A window function cannot occur inside an aggregate or another window.")
+        map.put(KronosConditionDiagnostics.UNION_ARITY, "UNION projections must have the same number of columns.")
+        map.put(KronosConditionDiagnostics.UNION_TYPE, "UNION columns at the same position have incompatible types.")
+        map.put(KronosConditionDiagnostics.UNGROUPED_COLUMN, "Check GROUP BY for this non-aggregated column.")
+        map.put(KronosConditionDiagnostics.DISTINCT_ORDER, "Check that this ORDER BY expression is selected when using DISTINCT.")
+        map.put(KronosConditionDiagnostics.NULLABLE_COUNT, "COUNT(column) skips NULL values. Use count() to count rows.")
+        map.put(KronosConditionDiagnostics.POSTGRES_FUNCTION, "SQL array ANY and ALL require PostgreSQL.")
         map.put(
             KronosConditionDiagnostics.UNREGISTERED_CONDITION_SOURCE,
             "KPojo property is not a registered SQL source in this condition; use .value for its Kotlin value"

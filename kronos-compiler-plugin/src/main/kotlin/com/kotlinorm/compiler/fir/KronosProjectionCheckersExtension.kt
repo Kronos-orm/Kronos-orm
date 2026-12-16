@@ -26,7 +26,6 @@ import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
 import com.kotlinorm.compiler.utils.KSelectableClassId
 import com.kotlinorm.compiler.utils.CursorPageQueryClassId
 import com.kotlinorm.compiler.utils.OffsetPageQueryClassId
-import com.kotlinorm.compiler.utils.PlainAggregateFunctionNames
 import com.kotlinorm.compiler.utils.PrimaryKeyAnnotationClassId
 import com.kotlinorm.compiler.utils.SelectAliasFunctionName
 import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
@@ -414,8 +413,8 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
             is FirCollectionLiteral -> statement.argumentList.arguments.any { it.containsPlainAggregateCall() }
             is FirVarargArgumentsExpression -> statement.arguments.any { it.containsPlainAggregateCall() }
             is FirFunctionCall -> {
-                val functionName = statement.calleeReference.name.asString().lowercase()
-                functionName in PlainAggregateFunctionNames ||
+                if (statement.isSqlOver()) return false
+                statement.isSqlAggregate() ||
                     statement.receiverCandidates().any { it.containsPlainAggregateCall() } ||
                     statement.argumentList.arguments.any { it.containsPlainAggregateCall() }
             }

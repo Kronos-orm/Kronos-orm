@@ -619,6 +619,7 @@ open class StandardSqlRenderer(
                 append(renderQuantifier(it))
                 if (expr.args.isNotEmpty()) append(" ")
             }
+            if (expr.builtinFunction == SqlBuiltinFunction.Count && expr.args.isEmpty()) append("*")
             append(expr.args.joinToString(", ") { renderExpr(it) })
             if (expr.orderBy.isNotEmpty()) {
                 append(expr.orderBy.joinToString(", ", " ORDER BY ") { renderOrderingItem(it) })

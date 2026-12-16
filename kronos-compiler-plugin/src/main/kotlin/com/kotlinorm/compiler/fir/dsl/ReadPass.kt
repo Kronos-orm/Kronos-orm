@@ -18,6 +18,7 @@
 
 package com.kotlinorm.compiler.fir.dsl
 
+import com.kotlinorm.compiler.fir.isProjectionPair
 import com.kotlinorm.compiler.fir.projectionItems
 import com.kotlinorm.compiler.fir.projectionStatementOrNull
 import com.kotlinorm.compiler.fir.stringLiteralValue
@@ -62,7 +63,7 @@ internal class ReadPass(private val scalar: ScalarPass, private val scope: () ->
     }
 
     private fun projection(value: FirExpression): FirFunctionCall? {
-        val aliasCall = value.modifier("alias")
+        val aliasCall = value.modifier("alias") ?: (value as? FirFunctionCall)?.takeIf { it.isProjectionPair() }
         val alias = if (aliasCall == null) "" else
             aliasCall.argumentList.arguments.singleOrNull()?.stringLiteralValue() ?: return null
         val operand = aliasCall?.explicitReceiver ?: value

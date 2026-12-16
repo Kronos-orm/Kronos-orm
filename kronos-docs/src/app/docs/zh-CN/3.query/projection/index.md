@@ -48,6 +48,8 @@ val name: String? = first.name
 
 ## 使用 alias 命名结果属性
 
+在字段列表中，`it.id.alias("ID")` 也可以写成 `it.id alias "ID"` 或 `it.id to "ID"`。右侧使用字符串字面量。这里的 `ID` 是结果属性名，属性类型保留 `it.id` 的类型和可空性。
+
 当列、函数、聚合、标量子查询或原生 SQL 表达式需要指定结果名时，使用 `.alias("name")`。
 
 ```kotlin group="Alias projection 1" name="kotlin" icon="kotlin"

@@ -68,6 +68,10 @@ internal class ConditionPass(private val scalar: ScalarPass, private val scope: 
         val method = id.callableName.asString()
         val dsl = id.classId == KTableForConditionClassId
         val text = id.packageName.asString() == "kotlin.text"
+        if (method == "contains") closedRange(call, false)?.let { return it }
+        if (method == "not" && id.classId?.asFqNameString() == "kotlin.Boolean" && receiver is FirFunctionCall) {
+            return closedRange(receiver, true)
+        }
         if (!dsl && !text) return null
         if (args.size != 1 && !(text && args.size == 2 && (args.last() as? FirLiteralExpression)?.value == false)) return null
         val source = scalar.read(receiver) ?: return null
@@ -77,6 +81,7 @@ internal class ConditionPass(private val scalar: ScalarPass, private val scope: 
         }
         if (!source.column || value.column) return null
         val kind = when (method) {
+            "between" -> if (dsl) "BETWEEN" else return null
             "like" -> if (dsl) "LIKE" else return null
             "regexp" -> if (dsl) "REGEXP" else return null
             "contains" -> "CONTAINS"
@@ -85,6 +90,21 @@ internal class ConditionPass(private val scalar: ScalarPass, private val scope: 
             else -> return null
         }
         return emit(call, kind, source.expression, value.expression)
+    }
+
+    // A progression or an open-ended range may have a different upper bound or step.
+    private fun closedRange(call: FirFunctionCall, negated: Boolean): FirExpression? {
+        val contains = call.callable()?.callableId ?: return null
+        if (contains.callableName.asString() != "contains") return null
+        if (contains.classId != KTableForConditionClassId && contains.packageName.asString() != "kotlin.ranges") return null
+        val range = call.explicitReceiver as? FirFunctionCall ?: return null
+        val id = range.callable()?.callableId ?: return null
+        if (id.callableName.asString() != "rangeTo" || id.packageName.asString() !in setOf("kotlin", "kotlin.ranges")) return null
+        val start = scalar.read(range.explicitReceiver ?: return null) ?: return null
+        val end = scalar.read(range.argumentList.arguments.singleOrNull() ?: return null) ?: return null
+        if (start.column || end.column) return null
+        val value = scalar.read(call.argumentList.arguments.singleOrNull() ?: return null)?.takeIf { it.column } ?: return null
+        return emit(call, if (negated) "NOT_BETWEEN" else "BETWEEN", value.expression, range)
     }
 
     private fun emit(origin: FirExpression, kind: String, left: FirExpression, right: FirExpression) =

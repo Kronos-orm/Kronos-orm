@@ -68,14 +68,16 @@ fun compiledSourceValue(scope: KTableForCondition<*>, name: String): Any? =
     scope.sourceValueByFieldName(name)
 
 fun compiledPredicate(scope: KTableForCondition<*>, kind: String, lhs: Any?, rhs: Any?): SqlExpr? {
-    val field = lhs as? Field
-    val left = (lhs as? KronosFunctionExpr)?.expr
+    val function = lhs as? KronosFunctionExpr
+    val field = lhs as? Field ?: function?.let { Field(it.functionName, it.functionName) }
+    val left = function?.expr
     return when (kind) {
         "LIKE", "NOT_LIKE" -> scope.likeConditionExpr(field, left, kind == "NOT_LIKE", rhs)
         "REGEXP", "NOT_REGEXP" -> scope.regexpConditionExpr(field, left, kind == "NOT_REGEXP", rhs)
         "CONTAINS" -> scope.containsConditionExpr(field, left, false, rhs)
         "STARTS" -> scope.startsWithConditionExpr(field, left, false, rhs)
         "ENDS" -> scope.endsWithConditionExpr(field, left, false, rhs)
+        "BETWEEN", "NOT_BETWEEN" -> scope.betweenConditionExpr(field, left, kind == "NOT_BETWEEN", rhs)
         "IN" -> scope.inConditionExpr(field, left, false, rhs)
         "AND" -> scope.andExpr(listOf(lhs as SqlExpr?, rhs as SqlExpr?))
         "OR" -> scope.orExpr(listOf(lhs as SqlExpr?, rhs as SqlExpr?))

@@ -41,3 +41,10 @@ fun invalidFunctionInsideSourceMinusList() {
     ProjectionDiagUser()
         .select { <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>it - listOf(length(it.username))<!> }
 }
+
+fun projectedAliasesKeepTheirTypes() {
+    val row = ProjectionDiagUser().select { [it.id to "ID", it.username alias "label"] }.first()
+    val id: Int? = row.ID
+    val label: String? = row.label
+    println(id to label)
+}

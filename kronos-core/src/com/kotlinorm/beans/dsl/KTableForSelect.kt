@@ -83,7 +83,7 @@ open class KTableForSelect<T : KPojo>(
     fun SqlExpr.alias(alias: String): KronosFunctionExpr = KronosFunctionExpr(this, "expr", alias)
 
     @Suppress("UNUSED")
-    fun <R> R.alias(@Suppress("UNUSED_PARAMETER") alias: String): R = this
+    infix fun <R> R.alias(@Suppress("UNUSED_PARAMETER") alias: String): R = this
 
     /**
      * Adds a SQL window `OVER (...)` clause to a function expression.

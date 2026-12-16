@@ -352,15 +352,19 @@ class KronosProjectionCallRefinementExtension(
     }
 
     /**
-     * Converts `source.property.alias("alias")` into a generated projection field named by the alias.
+     * The lambda may still be unresolved here. ReadPass verifies the Kotlin to symbol before lowering.
      */
+    private fun FirFunctionCall.isAliasCandidate(): Boolean =
+        calleeReference.name.asString() == SelectAliasFunctionName ||
+            (calleeReference.name.asString() == "to" && (calleeReference !is FirResolvedNamedReference || isProjectionPair()))
+
     private fun FirFunctionCall.toAliasProjectionField(
         sourceType: ConeKotlinType,
         receiverBindings: ProjectionReceiverBindings,
         aliasScopeId: Long,
     ): KronosProjectionField? {
-        if (calleeReference.name.asString() != SelectAliasFunctionName) return null
-        val alias = argumentList.arguments.first().stringLiteralValue() ?: return null
+        if (!isAliasCandidate()) return null
+        val alias = argumentList.arguments.singleOrNull()?.stringLiteralValue() ?: return null
         val sourceField = firstAliasProjectionField(sourceType, receiverBindings) ?: return null
         return sourceField.copy(
             name = Name.identifier(alias),
@@ -400,8 +404,8 @@ class KronosProjectionCallRefinementExtension(
      * Converts an `alias("alias")` call into a projection field when FIR has erased the call receiver.
      */
     private fun FirFunctionCall.toAliasCallProjectionField(aliasScopeId: Long): KronosProjectionField? {
-        if (calleeReference.name.asString() != SelectAliasFunctionName) return null
-        val alias = argumentList.arguments.first().stringLiteralValue() ?: return null
+        if (!isAliasCandidate()) return null
+        val alias = argumentList.arguments.singleOrNull()?.stringLiteralValue() ?: return null
         if (!GeneratedProjectionFieldIdentifierRegex.matches(alias)) return null
         val type = aliasReceiverProjectionType()
             ?: aliasReceiverType()
@@ -483,8 +487,10 @@ class KronosProjectionCallRefinementExtension(
      * type while resolving the actual call so the outer projection can still be typed.
      */
     private fun recordAliasedExpressionType(callInfo: CallInfo, symbol: FirNamedFunctionSymbol) {
-        if (symbol.callableId.callableName.asString() != SelectAliasFunctionName) return
-        val alias = callInfo.arguments.first().stringLiteralValue() ?: return
+        val id = symbol.callableId
+        if (id.callableName.asString() != SelectAliasFunctionName &&
+            !(id.callableName.asString() == "to" && id.classId == null && id.packageName.asString() == "kotlin")) return
+        val alias = callInfo.arguments.singleOrNull()?.stringLiteralValue() ?: return
         if (!GeneratedProjectionFieldIdentifierRegex.matches(alias)) return
         val receiverType = callInfo.explicitReceiver?.coneTypeOrNull ?: return
         val aliasType = (receiverType as? ConeClassLikeType)?.scalarSelectProjectionFieldType() ?: receiverType

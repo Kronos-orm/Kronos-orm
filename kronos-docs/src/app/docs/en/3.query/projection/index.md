@@ -48,6 +48,8 @@ The generated class is an internal `KronosSelectResult_...` type at runtime. Tre
 
 ## Use alias for result property names
 
+In a projection list, you can write `it.id.alias("ID")` as `it.id alias "ID"` or `it.id to "ID"`. Use a string literal for the alias. The result property `ID` keeps the type and nullability of `it.id`.
+
 Use `.alias("name")` when the selected column, function, aggregate, scalar subquery, or raw SQL expression should have a specific result name.
 
 ```kotlin group="Alias projection 1" name="kotlin" icon="kotlin"

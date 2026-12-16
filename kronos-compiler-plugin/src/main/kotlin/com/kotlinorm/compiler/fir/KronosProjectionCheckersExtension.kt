@@ -589,7 +589,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
                     }
             }
         }
-        if (call != null && call.calleeReference.name.asString() == SelectAliasFunctionName) {
+        if (call != null && (call.calleeReference.name.asString() == SelectAliasFunctionName || call.isProjectionPair())) {
             val alias = call.argumentList.arguments.firstOrNull()?.stringLiteralValue()
             if (alias != null && GeneratedProjectionFieldIdentifierRegex.matches(alias)) {
                 return listOf(ProjectionItemResult.Named(Name.identifier(alias), ProjectionItemOrigin.ExplicitAlias))

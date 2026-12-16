@@ -12,6 +12,7 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import kotlin.test.assertTrue
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.testutils.PostgresTestBase
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,6 +22,29 @@ import kotlin.test.assertEquals
  * Tests functions that have different SQL generation for PostgreSQL
  */
 class PostgresFunctionTest : PostgresTestBase() {
+    data class Record(var x: Long = 0L, var y: String = "", var z: Int? = null) : KPojo
+    @Test
+    fun projectionAliasSpellingsAgree() {
+        val (sql, _) = Record().select {
+            [it.x to "ID", it.y alias "label", (it.z ?: 0) to "amount"]
+        }.build()
+        assertTrue(sql.contains("""AS "ID""""), sql)
+        assertTrue(sql.contains("""AS "label""""), sql)
+        assertTrue(sql.contains("""COALESCE("z", 0) AS "amount""""), sql)
+        assertEquals(1, mapOf("a" to 1)["a"])
+    }
+
+    @Test
+    fun closedRangesKeepBothBounds() {
+        val min = 1L
+        val max = 5L
+        val (positive, params) = Record().select { it.x }.where { it.y == "abc" && it.x in 1L..5L }.build()
+        assertTrue(positive.contains("BETWEEN 1 AND 5"), positive)
+        assertTrue("abc" in params.values)
+        val (sql, _) = Record().select().where { it.x !in min..max }.build()
+        assertTrue(sql.contains("NOT BETWEEN 1 AND 5"), sql)
+    }
+
     private val user by lazy { TestUser(1) }
 
     @Test

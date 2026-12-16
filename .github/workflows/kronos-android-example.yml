@@ -28,7 +28,7 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         repository: Kronos-orm/kronos-example-android
-        ref: 680c490ea08f9d0a9b07d732ff372b9b87cc654b
+        ref: 3ac0571f75312ce71de9a0696a04318481fb2d74
         path: kronos-example-android
         persist-credentials: false
     - name: Set up JDK 21 for Kronos publication

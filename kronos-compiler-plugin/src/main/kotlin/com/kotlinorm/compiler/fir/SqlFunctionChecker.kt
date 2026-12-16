@@ -16,6 +16,8 @@
 
 package com.kotlinorm.compiler.fir
 
+import com.kotlinorm.compiler.fir.dsl.dslBody
+
 import com.kotlinorm.compiler.utils.FunctionKind
 import com.kotlinorm.compiler.utils.SqlCallChain
 import com.kotlinorm.compiler.utils.SqlModifier
@@ -91,7 +93,7 @@ internal object SqlFunctionChecker : FirFunctionCallChecker(MppCheckerKind.Commo
         }
         if (clause in terminals) checkQueryShape(expression, report)
         expression.argumentList.arguments.filterIsInstance<FirAnonymousFunctionExpression>().forEach {
-            it.anonymousFunction.body?.accept(FunctionVisitor(clause, report))
+            it.anonymousFunction.dslBody?.accept(FunctionVisitor(clause, report))
         }
     }
 }
@@ -147,7 +149,7 @@ private class FunctionVisitor(
 
     private fun visitArguments(call: FirFunctionCall) {
         for (argument in call.argumentList.arguments) {
-            if (argument is FirAnonymousFunctionExpression) argument.anonymousFunction.body?.accept(this)
+            if (argument is FirAnonymousFunctionExpression) argument.anonymousFunction.dslBody?.accept(this)
             else argument.accept(this)
         }
     }

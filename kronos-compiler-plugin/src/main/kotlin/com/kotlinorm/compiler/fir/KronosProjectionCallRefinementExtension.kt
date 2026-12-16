@@ -18,6 +18,10 @@
 
 package com.kotlinorm.compiler.fir
 
+import com.kotlinorm.compiler.fir.dsl.dslBody
+import com.kotlinorm.compiler.fir.dsl.FirSqlPasses
+import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
+
 import com.kotlinorm.compiler.utils.GeneratedProjectionClassPrefix
 import com.kotlinorm.compiler.utils.GeneratedContextClassPrefix
 import com.kotlinorm.compiler.utils.GeneratedProjectionFieldIdentifierRegex
@@ -627,7 +631,7 @@ class KronosProjectionCallRefinementExtension(
         val joinLambda = if (isJoinSelect) callInfo.nearestJoinSourceLambda() else null
         val sourceType = callInfo.selectSourceType(lambda.anonymousFunction, joinLambda) ?: return null
         val sourceDeclaration = sourceType.toClassSymbol(session)?.fir?.source
-        val returned = lambda.anonymousFunction.body?.lastExpression() ?: return null
+        val returned = lambda.anonymousFunction.dslBody?.lastExpression() ?: return null
         val sourceValues = lambda.anonymousFunction.valueParameters.projectionSourceValueAccessors()
         if (returned.isIdentitySourceProjection(sourceType, sourceValues)) return null
         val aliasScopeId = aliasScopeId(lambda.anonymousFunction.symbol)

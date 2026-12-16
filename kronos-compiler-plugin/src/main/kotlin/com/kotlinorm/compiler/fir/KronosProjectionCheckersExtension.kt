@@ -16,6 +16,8 @@
 
 package com.kotlinorm.compiler.fir
 
+import com.kotlinorm.compiler.fir.dsl.dslBody
+
 import com.kotlinorm.compiler.utils.CompareToFunctionName
 import com.kotlinorm.compiler.utils.ContainsFunctionName
 import com.kotlinorm.compiler.utils.EqualsFunctionName
@@ -180,7 +182,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
     context(context: CheckerContext, reporter: DiagnosticReporter)
     private fun checkSelectProjection(expression: FirFunctionCall) {
         val lambda = expression.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
-        val returned = lambda.anonymousFunction.body?.lastExpression()?.projectionExpression() ?: return
+        val returned = lambda.anonymousFunction.dslBody?.lastExpression()?.projectionExpression() ?: return
         val items = returned.projectionItems()
         if (items.isEmpty()) return
         val sourceType = expression.selectSourceType()
@@ -213,7 +215,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         if (model.shadowedSourceNames.isEmpty()) return
         val lambda = call.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
         val accesses = mutableListOf<FirPropertyAccessExpression>()
-        lambda.anonymousFunction.body?.accept(
+        lambda.anonymousFunction.dslBody?.accept(
             ContextProjectionAccessVisitor(
                 model.contextClassId,
                 model.shadowedSourceNames,
@@ -282,7 +284,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
     private fun checkInsertSelectValueCount(call: FirFunctionCall) {
         val targetFieldTypes = call.insertTargetFieldTypes() ?: return
         val lambda = call.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
-        val returned = lambda.anonymousFunction.body?.lastExpression()?.projectionExpression() ?: return
+        val returned = lambda.anonymousFunction.dslBody?.lastExpression()?.projectionExpression() ?: return
         if (returned.hasResolutionError()) return
 
         val values = returned.collectionLiteralItemsOrNull() ?: return
@@ -441,7 +443,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
 
     private fun FirFunctionCall.selectProjectionItems(): List<FirStatement>? {
         val lambda = argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return null
-        val returned = lambda.anonymousFunction.body?.lastExpression()?.projectionExpression() ?: return null
+        val returned = lambda.anonymousFunction.dslBody?.lastExpression()?.projectionExpression() ?: return null
         return returned.projectionItems()
     }
 

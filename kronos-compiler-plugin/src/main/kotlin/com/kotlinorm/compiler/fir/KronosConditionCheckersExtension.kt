@@ -16,6 +16,8 @@
 
 package com.kotlinorm.compiler.fir
 
+import com.kotlinorm.compiler.fir.dsl.dslBody
+
 import com.kotlinorm.compiler.utils.KTableForConditionClassId
 import com.kotlinorm.compiler.utils.KTableForInsertSelectClassId
 import com.kotlinorm.compiler.utils.KTableForReferenceClassId
@@ -107,7 +109,7 @@ private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerK
             .flatMap { it.valueParameters }
             .map { it.symbol }
             .toList()
-        lambda.body?.accept(
+        lambda.dslBody?.accept(
             ConditionSourceVisitor(context.session, sourceSymbols) { access ->
                 reporter.reportOn(
                     access.source,

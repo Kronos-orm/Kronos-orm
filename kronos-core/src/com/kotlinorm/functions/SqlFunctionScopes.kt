@@ -27,4 +27,10 @@ interface SqlScalarScope
  * FIR checks the enclosing clause. */
 interface SqlAggregateScope : SqlScalarScope
 
-interface SqlWindowScope : SqlAggregateScope
+/** Aggregates whose input order matters, such as groupConcat. */
+interface SqlOrderedAggregateScope : SqlAggregateScope
+
+/** Ordered-set aggregates require WITHIN GROUP. */
+interface SqlOrderedSetScope : SqlAggregateScope
+
+interface SqlWindowScope : SqlOrderedAggregateScope, SqlOrderedSetScope

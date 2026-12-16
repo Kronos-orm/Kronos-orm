@@ -315,8 +315,8 @@ val kronosFunctionExpressionsSymbol: IrClassSymbol
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
-val kronosFunctionCallWindowArgsSymbol: IrSimpleFunctionSymbol
-    get() = kronosFunctionExpressionsSymbol.requiredFunction("callWindowArgs", "KronosFunctionExpressions.callWindowArgs method not found")
+val kronosFunctionCallArgsSymbol: IrSimpleFunctionSymbol
+    get() = kronosFunctionExpressionsSymbol.requiredFunction("callArgs", "KronosFunctionExpressions.callArgs method not found")
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
@@ -543,6 +543,11 @@ val addInsertSelectValueMethodSymbol: IrSimpleFunctionSymbol
 context(context: IrPluginContext)
 val addScalarSubqueryMethodSymbol: IrSimpleFunctionSymbol
     get() = kTableForSelectSymbol.requiredFunction("addScalarSubquery", "addScalarSubquery method not found in KTableForSelect")
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+context(context: IrPluginContext)
+val applySqlModifiersSymbol: IrSimpleFunctionSymbol
+    get() = kTableForSelectSymbol.requiredFunction("applySqlModifiers", "KTableForSelect.applySqlModifiers not found")
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)

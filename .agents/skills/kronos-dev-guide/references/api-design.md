@@ -101,8 +101,9 @@ When adding function modifiers, prefer a reusable expression mechanism instead o
 Examples:
 
 - `rowNumber().over(...)`
-- future `count(...).filter(...)`
-- future aggregate ordering or `withinGroup(...)`
+- `count().filter { it.enabled == true }.over { orderBy(it.id) }`
+- `groupConcat(it.name).orderBy(it.id.desc())`
+- `percentileCont(0.5).withinGroup(it.amount)`
 
 The design should let other functions use the same modifier capability rather than adding one-off parser rules for `rowNumber`.
 

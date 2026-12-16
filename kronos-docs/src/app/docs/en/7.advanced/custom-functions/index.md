@@ -5,6 +5,8 @@
 
 Extend `SqlScalarScope` for scalar shorthand, `SqlAggregateScope` for aggregates or `SqlWindowScope` for functions requiring `over`.
 
+The declared extension receiver determines modifier support. Choose `SqlOrderedAggregateScope` for optional `orderBy` and `filter`, or `SqlOrderedSetScope` for mandatory `withinGroup` followed by optional `filter`. Both reject `over`. The target database must support the SQL emitted for your custom function.
+
 ### Step 1: Declare a Custom Function
 
 The extension function only describes the function name, parameter types, and return type. The body is not executed at runtime, so it normally returns `null`.

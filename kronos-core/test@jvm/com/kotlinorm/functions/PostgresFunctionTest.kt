@@ -7,6 +7,10 @@ import com.kotlinorm.functions.bundled.exts.MathFunctions.trunc
 import com.kotlinorm.functions.bundled.exts.StringFunctions.left
 import com.kotlinorm.functions.bundled.exts.StringFunctions.right
 import com.kotlinorm.functions.bundled.exts.StringFunctions.substr
+import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
+import kotlin.test.assertTrue
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.testutils.PostgresTestBase
 import kotlin.test.Test
@@ -18,6 +22,23 @@ import kotlin.test.assertEquals
  */
 class PostgresFunctionTest : PostgresTestBase() {
     private val user by lazy { TestUser(1) }
+
+    @Test
+    fun testAggregateModifiers() {
+        val (sql, params) = user.select {
+            count().filter { it.id == 7 }.over { orderBy(it.id) }.alias("n")
+        }.build()
+        assertTrue(sql.contains("COUNT(*) FILTER (WHERE ") && sql.contains(") OVER (ORDER BY "), sql)
+        assertTrue(7 in params.values)
+        val (ordered, _) = user.select {
+            groupConcat(it.username).orderBy(it.id.desc()).alias("names")
+        }.build()
+        assertTrue(ordered.contains("STRING_AGG(") && ordered.contains("ORDER BY \"id\" DESC"), ordered)
+        val (median, _) = user.select {
+            percentileCont(0.5).withinGroup(it.score).alias("median")
+        }.build()
+        assertTrue(median.contains("PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY "), median)
+    }
 
     // Math functions with PostgreSQL-specific behavior
     @Test

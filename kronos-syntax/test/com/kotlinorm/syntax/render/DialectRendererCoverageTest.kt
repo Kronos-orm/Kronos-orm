@@ -42,6 +42,25 @@ import kotlin.test.assertFailsWith
 
 class DialectRendererCoverageTest {
     @Test
+    fun aggregateModifiersRespectDialect() {
+        val rows = builtin(SqlBuiltinFunction.Count)
+        assertEquals("COUNT(*)", rows.toSql(SqlDialect.SqlServer))
+        assertEquals("COUNT(1)", builtin(SqlBuiltinFunction.Count, num("1")).toSql(SqlDialect.PostgreSql))
+        val filtered = rows.copy(filter = bool(true))
+        assertEquals("COUNT(*) FILTER (WHERE TRUE)", filtered.toSql(SqlDialect.PostgreSql))
+        for (dialect in listOf(SqlDialect.MySql, SqlDialect.Oracle, SqlDialect.SqlServer)) {
+            assertFailsWith<UnsupportedOperationException> { filtered.toSql(dialect) }
+        }
+        val order = listOf(SqlOrderingItem(num("2"), SqlOrdering.Desc))
+        val ordered = builtin(SqlBuiltinFunction.GroupConcat, num("1")).copy(orderBy = order)
+        assertEquals("LISTAGG(1, ',') WITHIN GROUP (ORDER BY 2 DESC)", ordered.toSql(SqlDialect.Oracle))
+        assertEquals("STRING_AGG(CAST(1 AS NVARCHAR(MAX)), N',') WITHIN GROUP (ORDER BY 2 DESC)", ordered.toSql(SqlDialect.SqlServer))
+        val median = SqlExpr.Function(id("PERCENTILE_CONT"), args = listOf(num("0.5")), withinGroup = order)
+        assertEquals("PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY 2 DESC)", median.toSql(SqlDialect.H2))
+        assertFailsWith<UnsupportedOperationException> { median.toSql(SqlDialect.SQLite) }
+    }
+
+    @Test
     fun rendersMysqlSpecificBranches() {
         val upsertDoNothing = SqlDmlStatement.Upsert(
             table = table("user"),

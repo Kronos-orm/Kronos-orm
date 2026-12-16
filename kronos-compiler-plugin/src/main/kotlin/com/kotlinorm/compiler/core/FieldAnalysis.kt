@@ -35,7 +35,9 @@ import com.kotlinorm.compiler.utils.SortAscendingFunctionName
 import com.kotlinorm.compiler.utils.SortDescendingFunctionName
 import com.kotlinorm.compiler.utils.SerializeAnnotationFqName
 import com.kotlinorm.compiler.utils.WindowOrderByFunctionName
-import com.kotlinorm.compiler.utils.WindowOverFunctionName
+import com.kotlinorm.compiler.utils.SqlCallChain
+import com.kotlinorm.compiler.utils.SqlModifier
+import com.kotlinorm.compiler.utils.dispatchReceiver
 import com.kotlinorm.compiler.utils.WindowPartitionByFunctionName
 import com.kotlinorm.compiler.utils.extensionReceiverArgument
 import com.kotlinorm.compiler.utils.dispatchReceiverArgument
@@ -188,7 +190,7 @@ private fun analyzeCallFields(
             when {
                 functionName in DslCollectionFunctionNames -> analyzeFieldProjection(irFunction, call, errorReporter)
                 functionName in ArithmeticOperatorFunctionNames -> emptyList()
-                functionName == WindowOverFunctionName -> emptyList()
+                call.sqlModifier() != null -> emptyList()
                 functionName == "unaryPlus" -> {
                     errorReporter.reportError(
                         call,
@@ -326,7 +328,7 @@ private fun buildInsertSelectValue(
             valueExpression.operatorFunctionName() != null ->
                 buildKronosFunctionExpr(irFunction, valueExpression, errorReporter)
 
-            valueExpression.symbol.owner.name.asString() == WindowOverFunctionName ->
+            valueExpression.sqlModifier() != null ->
                 buildKronosFunctionExpr(irFunction, valueExpression, errorReporter)
 
             valueExpression.isKronosFunction() ->
@@ -856,15 +858,12 @@ fun buildKronosFunctionExpr(
     functionName: String = call.operatorFunctionName() ?: call.kronosFunctionName(),
     receiverOverride: IrExpression? = null
 ): IrExpression {
-    val windowReceiver = call.windowReceiverCall()
-    val sourceCall = windowReceiver ?: call
+    val chain = call.sqlCallChain()
+    val sourceCall = chain.base
     val kotlinSqlFunctionRule = sourceCall.kotlinSqlFunctionRuleOrNull()
-    val effectiveFunctionName = kotlinSqlFunctionRule?.sqlFunctionName ?: windowReceiver?.kronosFunctionName() ?: functionName
-    val window = if (windowReceiver != null) {
-        buildSqlWindow(irFunction, call, errorReporter)
-    } else {
-        builder.irNull()
-    }
+    val effectiveFunctionName = kotlinSqlFunctionRule?.sqlFunctionName ?:
+        if (sourceCall === call) functionName else sourceCall.kronosFunctionName()
+    val window = chain.parts[SqlModifier.OVER]?.let { buildSqlWindow(irFunction, it, errorReporter) }
     val args = mutableListOf<IrExpression>()
 
     fun processArg(arg: IrExpression): IrExpression =
@@ -882,11 +881,21 @@ fun buildKronosFunctionExpr(
         ?: sourceCall.flattenValueArguments()).map(::processArg)
     args += functionArgs
 
-    return builder.irCall(kronosFunctionCallWindowArgsSymbol).apply {
+    val function = builder.irCall(kronosFunctionCallArgsSymbol).apply {
         dispatchReceiver = builder.irGetObject(kronosFunctionExpressionsSymbol)
         arguments[1] = builder.irString(effectiveFunctionName)
         arguments[2] = irListOf(context.irBuiltIns.anyNType, args)
-        arguments[3] = window
+    }
+    if (chain.parts.isEmpty()) return function
+    fun order(kind: SqlModifier) = irListOf(sqlOrderingItemClassSymbol.defaultType,
+        chain.parts[kind]?.flattenValueArguments().orEmpty().map { buildWindowOrderByItem(irFunction, it, errorReporter) })
+    return builder.irCall(applySqlModifiersSymbol).apply {
+        dispatchReceiver = call.dispatchReceiverArgument
+        arguments[1] = function
+        arguments[2] = chain.parts[SqlModifier.FILTER]?.valueArguments?.singleOrNull() ?: builder.irNull()
+        arguments[3] = order(SqlModifier.ORDER)
+        arguments[4] = order(SqlModifier.WITHIN)
+        arguments[5] = window ?: builder.irNull()
     }
 }
 
@@ -905,11 +914,10 @@ private fun buildKotlinSqlFunctionArguments(
     }
 
     fun function(functionName: String, args: List<IrExpression>): IrExpression =
-        builder.irCall(kronosFunctionCallWindowArgsSymbol).apply {
+        builder.irCall(kronosFunctionCallArgsSymbol).apply {
             dispatchReceiver = builder.irGetObject(kronosFunctionExpressionsSymbol)
             arguments[1] = builder.irString(functionName)
             arguments[2] = irListOf(context.irBuiltIns.anyNType, args)
-            arguments[3] = builder.irNull()
         }
 
     return when (rule.kind) {
@@ -942,7 +950,7 @@ private fun buildFunctionAlias(function: IrExpression, alias: String): IrExpress
 context(context: IrPluginContext)
 private fun IrCall.isFunctionProjectionCall(): Boolean =
     (operatorFunctionName() != null && (extensionReceiverArgument ?: dispatchReceiverArgument)?.type?.isKPojoType() != true) ||
-        symbol.owner.name.asString() == WindowOverFunctionName ||
+        sqlModifier() != null ||
         isKronosFunction() ||
         isKotlinSqlFunctionFieldCall()
 
@@ -960,10 +968,11 @@ private fun IrExpression.isKotlinSqlFunctionSource(): Boolean =
     isKronosSourceProperty() || (this is IrCall && isKotlinSqlFunctionFieldCall())
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun IrCall.windowReceiverCall(): IrCall? {
-    if (funcName() != WindowOverFunctionName) return null
-    return (extensionReceiverArgument ?: dispatchReceiverArgument) as? IrCall
-}
+private fun IrCall.sqlModifier(): SqlModifier? =
+    SqlModifier.resolve(symbol.owner.parameters.dispatchReceiver?.type?.classFqName?.asString(), funcName())
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+internal fun IrCall.sqlCallChain() = SqlCallChain(this, { it.sqlModifier() }, { it.extensionReceiverArgument as? IrCall })
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBuilderWithScope)

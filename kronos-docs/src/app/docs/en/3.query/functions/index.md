@@ -57,6 +57,38 @@ val absoluteScore: Number? = first.absoluteScore
 
 Function SQL is rendered by the active database dialect. The complete built-in dialect list is covered in {{ $.keyword("database/dialect-support", ["Dialect Support"]) }}.
 
+## Function modifiers
+
+In `select`, apply each modifier at most once in the order shown. Put `alias` last. Brackets mark optional calls.
+
+| Function | Allowed sequence |
+|---|---|
+| Scalar functions | None |
+| Ordinary aggregates such as `count`, `sum`, `avgDouble`, `min` and `max` | [`filter`] → [`over`] |
+| `groupConcat` | [`orderBy`] → [`filter`] |
+| `percentileCont` | `withinGroup` → [`filter`] |
+| `rowNumber` | `over` |
+
+`filter` restricts rows for one aggregate. Aggregate `orderBy` sorts concatenated values. `withinGroup` supplies the percentile sort key. Ordering inside `over` controls the window. The compiler rejects duplicates, reversed order, missing required modifiers and unsupported combinations such as `count().withinGroup(it.id)`.
+
+```kotlin
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
+import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
+
+User().select {
+    count().filter { it.age == 18 }.over { orderBy(it.id) }.alias("runningCount")
+}
+User().select {
+    groupConcat(it.username).orderBy(it.id.desc()).alias("names")
+}
+User().select {
+    percentileCont(0.5).withinGroup(it.age).alias("medianAge")
+}
+```
+
+The dialect is resolved at rendering time. MySQL, Oracle and SQL Server reject `filter`. MySQL, SQLite and SQL Server reject this ordered-set form of `percentileCont`. Aggregate ordering requires a SQLite version that supports it.
+
 ## Aggregate Functions
 
 Aggregate functions can be used with `groupBy` and `having`. Alias aggregate expressions when they are returned as selected columns.

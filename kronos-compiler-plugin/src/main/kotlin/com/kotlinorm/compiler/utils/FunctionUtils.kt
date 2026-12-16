@@ -56,11 +56,5 @@ fun IrCall.kronosFunctionName(): String =
 fun IrExpression?.isKronosFunction(): Boolean {
     val call = this as? IrCall ?: return false
     val receiver = call.symbol.owner.parameters.extensionReceiver ?: return false
-    return receiver.type.classFqName?.asString() in sqlFunctionReceivers
+    return FunctionKind.resolve(receiver.type.classFqName?.asString()) != FunctionKind.OTHER
 }
-
-private val sqlFunctionReceivers = setOf(
-    "com.kotlinorm.functions.SqlScalarScope",
-    "com.kotlinorm.functions.SqlAggregateScope",
-    "com.kotlinorm.functions.SqlWindowScope",
-)

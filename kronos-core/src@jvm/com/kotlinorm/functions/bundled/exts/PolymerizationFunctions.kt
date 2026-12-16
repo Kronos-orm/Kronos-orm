@@ -17,6 +17,7 @@
 package com.kotlinorm.functions.bundled.exts
 
 import com.kotlinorm.functions.SqlAggregateScope
+import com.kotlinorm.functions.SqlOrderedAggregateScope
 import java.math.BigDecimal
 
 @Suppress("unused")
@@ -71,5 +72,5 @@ actual object PolymerizationFunctions {
     actual fun SqlAggregateScope.min(x: Any?): Any? = null
 
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    actual fun SqlAggregateScope.groupConcat(x: Any?): Any? = null
+    actual fun SqlOrderedAggregateScope.groupConcat(x: Any?): Any? = null
 }

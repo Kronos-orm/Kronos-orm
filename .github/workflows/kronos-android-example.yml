@@ -52,7 +52,12 @@ jobs:
         path: kronos-orm/build/android-publications
     - name: Verify the JVM candidate
       working-directory: kronos-orm
-      run: scripts/run release check-candidate --repository build/android-publications
+      run: |
+        set -eo pipefail
+        scripts/run release check-candidate --repository build/android-publications 2>&1 | tee "$RUNNER_TEMP/check-candidate.log" || {
+          grep -Ei 'exception|error:|failed|could not|mismatch' "$RUNNER_TEMP/check-candidate.log" | head -5 | sed 's/^/::error::/' || true
+          exit 1
+        }
     - name: Select the Toolchain-built Maven repository
       run: echo "JAVA_TOOL_OPTIONS=-Dmaven.repo.local=$GITHUB_WORKSPACE/kronos-orm/build/android-publications" >> "$GITHUB_ENV"
     - name: Point Android example to current Kronos version

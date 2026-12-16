@@ -69,6 +69,9 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
         if (fields != null) {
             context.withSourceScope {
                 pojo.afterSelect {
+                    bindAggregateFilter = { condition ->
+                        context.mergeParameters(condition.sqlExpr, condition.parameterValues, condition.parameterFields)
+                    }
                     withQualifiedFieldArgs { fields.invoke(this@afterSelect, pojo) }
                     if (this.fields.isEmpty() && selectItems.isEmpty()) throw EmptyFieldsException()
                     context.registerProjectionItems(projectionItems.toList(), this.fields)

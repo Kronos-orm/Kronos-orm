@@ -57,6 +57,38 @@ val absoluteScore: Number? = first.absoluteScore
 
 函数 SQL 由当前数据库方言渲染。完整内置方言列表见 {{ $.keyword("database/dialect-support", ["方言支持"]) }}。
 
+## 函数修饰符
+
+在 `select` 中按表中顺序组合，每个修饰符最多使用一次，最后再加 `alias`。方括号表示可选。
+
+| 函数 | 允许的调用顺序 |
+|---|---|
+| 标量函数 | 不接受修饰符 |
+| `count`、`sum`、`avgDouble`、`min`、`max` 等普通聚合 | [`filter`] → [`over`] |
+| `groupConcat` | [`orderBy`] → [`filter`] |
+| `percentileCont` | `withinGroup` → [`filter`] |
+| `rowNumber` | `over` |
+
+`filter` 只筛选当前聚合的输入行。`orderBy` 排列拼接值，`withinGroup` 指定计算分位数的排序列，`over` 内的排序决定窗口顺序。编译器会拒绝重复、逆序、缺少必需修饰符或函数不支持的组合，例如 `count().withinGroup(it.id)`。
+
+```kotlin
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
+import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
+
+User().select {
+    count().filter { it.age == 18 }.over { orderBy(it.id) }.alias("runningCount")
+}
+User().select {
+    groupConcat(it.username).orderBy(it.id.desc()).alias("names")
+}
+User().select {
+    percentileCont(0.5).withinGroup(it.age).alias("medianAge")
+}
+```
+
+数据库方言在渲染时确定。MySQL、Oracle 和 SQL Server 拒绝 `filter`，MySQL、SQLite 和 SQL Server 拒绝此处的有序集 `percentileCont`。使用 SQLite 聚合排序需要数据库版本支持。
+
 ## 聚合函数
 
 聚合函数可以和 `groupBy`、`having` 一起使用。聚合表达式作为返回列时，也要设置 alias。

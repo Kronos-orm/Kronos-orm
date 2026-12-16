@@ -308,7 +308,7 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
             else -> SqlExpr.Binary(left, SqlBinaryOperator.And, right)
         }
 
-    private fun mergeParameters(
+    internal fun mergeParameters(
         expr: SqlExpr?,
         parameters: Map<String, Any?>,
         fields: Map<String, Field>

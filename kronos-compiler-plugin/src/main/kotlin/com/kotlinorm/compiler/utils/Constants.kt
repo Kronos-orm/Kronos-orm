@@ -100,10 +100,54 @@ val ContainsFunctionName = Name.identifier("contains")
 val EqualsFunctionName = Name.identifier("equals")
 val SortAscendingFunctionName = Name.identifier("asc")
 val SortDescendingFunctionName = Name.identifier("desc")
-val WindowOverFunctionName = "over"
+internal enum class SqlModifier(val method: String) {
+    ORDER("orderBy"), WITHIN("withinGroup"), FILTER("filter"), OVER("over");
+
+    companion object {
+        private val names = entries.associateBy { it.method }
+        fun resolve(owner: String?, method: String): SqlModifier? =
+            if (owner == "com.kotlinorm.beans.dsl.KTableForSelect") names[method] else null
+    }
+}
+
+/** Capabilities follow the declared extension receiver, including user-defined functions. */
+internal enum class FunctionKind(
+    scope: String,
+    val allowed: Set<SqlModifier> = emptySet(),
+    val required: SqlModifier? = null
+) {
+    SCALAR("SqlScalarScope"),
+    AGGREGATE("SqlAggregateScope", setOf(SqlModifier.FILTER, SqlModifier.OVER)),
+    ORDERED("SqlOrderedAggregateScope", setOf(SqlModifier.ORDER, SqlModifier.FILTER)),
+    ORDERED_SET("SqlOrderedSetScope", setOf(SqlModifier.WITHIN, SqlModifier.FILTER), SqlModifier.WITHIN),
+    WINDOW("SqlWindowScope", setOf(SqlModifier.OVER), SqlModifier.OVER),
+    OTHER("");
+
+    private val fqName = "com.kotlinorm.functions.$scope"
+
+    companion object {
+        private val byReceiver = entries.associateBy { it.fqName }
+        fun resolve(receiver: String?): FunctionKind = byReceiver[receiver] ?: OTHER
+    }
+}
+
+/** Both FIR and IR read the outside-in chain up to the first non-DSL call. */
+internal class SqlCallChain<C : Any>(call: C, modifier: (C) -> SqlModifier?, receiver: (C) -> C?) {
+    val parts = linkedMapOf<SqlModifier, C>()
+    var duplicate: C? = null
+    val base: C
+    init {
+        var current = call
+        while (true) {
+            val kind = modifier(current) ?: break
+            if (parts.put(kind, current) != null) duplicate = current
+            current = receiver(current) ?: break
+        }
+        base = current
+    }
+}
 val WindowPartitionByFunctionName = "partitionBy"
 val WindowOrderByFunctionName = "orderBy"
-val PlainAggregateFunctionNames = setOf("count", "sum", "avg", "avgdouble", "min", "max", "groupconcat")
 val SubqueryQuantifierFunctionNames = setOf(
     Name.identifier("any"),
     Name.identifier("some"),

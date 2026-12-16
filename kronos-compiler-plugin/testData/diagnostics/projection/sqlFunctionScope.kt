@@ -20,6 +20,8 @@ import com.kotlinorm.functions.bundled.exts.MathFunctions.abs
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
+import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.union.union
@@ -28,6 +30,12 @@ import com.kotlinorm.orm.union.union
 data class Sale(var id: Int? = null, var name: String? = null) : KPojo
 
 fun invalidCalls() {
+    Sale().select { <!KRONOS_INVALID_MODIFIER!>count().withinGroup(it.id)<!>.alias("x") }
+    Sale().select { <!KRONOS_INVALID_MODIFIER!>rowNumber().filter { it.id == 1 }.over { }<!>.alias("x") }
+    Sale().select { <!KRONOS_MODIFIER_ORDER!>count().filter { it.id == 1 }.filter { it.id == 2 }<!>.alias("x") }
+    Sale().select { <!KRONOS_MODIFIER_ORDER!>count().over { }.filter { it.id == 1 }<!>.alias("x") }
+    Sale().select { <!KRONOS_MISSING_WITHIN!>percentileCont(0.5)<!>.alias("x") }
+    Sale().select { <!KRONOS_INVALID_OVER!>groupConcat(it.name).over { }<!>.alias("x") }
     val two = Sale().select { [it.id, it.name] }
     val one = Sale().select { [it.id] }
     union(two, <!KRONOS_UNION_ARITY!>one<!>)
@@ -42,6 +50,9 @@ fun invalidCalls() {
 }
 
 fun validCalls() {
+    Sale().select { count().filter { it.id == 1 }.over { orderBy(it.id) }.alias("n") }
+    Sale().select { groupConcat(it.name).orderBy(it.id.desc()).filter { it.id == 1 }.alias("names") }
+    Sale().select { percentileCont(0.5).withinGroup(it.id).alias("median") }
     Sale().select { sum(count()).over { }.alias("total") }.groupBy { it.id }
         .having { count() == 1L }
     Sale().select { abs(sum(it.id)).alias("total") }

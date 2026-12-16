@@ -1,5 +1,6 @@
 package com.kotlinorm.functions.bundled.exts
 import com.kotlinorm.functions.SqlAggregateScope
+import com.kotlinorm.functions.SqlOrderedAggregateScope
 actual object PolymerizationFunctions {
     /** AVG mapped as Double; floating-point precision applies. */
     actual fun SqlAggregateScope.avgDouble(x: Number?): Double? = null
@@ -16,5 +17,5 @@ actual object PolymerizationFunctions {
     actual fun SqlAggregateScope.max(x: Any?): Any? = null
     actual fun <T : Comparable<T>> SqlAggregateScope.min(x: T?): T? = null
     actual fun SqlAggregateScope.min(x: Any?): Any? = null
-    actual fun SqlAggregateScope.groupConcat(x: Any?): Any? = null
+    actual fun SqlOrderedAggregateScope.groupConcat(x: Any?): Any? = null
 }

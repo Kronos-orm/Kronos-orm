@@ -16,6 +16,9 @@
 
 package com.kotlinorm.compiler.fir
 
+import com.kotlinorm.compiler.utils.FunctionKind
+import com.kotlinorm.compiler.utils.SqlCallChain
+import com.kotlinorm.compiler.utils.SqlModifier
 import com.kotlinorm.compiler.fir.KronosConditionDiagnostics as Diagnostics
 import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticFactory0
@@ -44,15 +47,34 @@ private fun FirFunctionCall.sqlReceiver(): String? {
     return (ref.coneType as? ConeClassLikeType)?.lookupTag?.classId?.asSingleFqName()?.asString()
 }
 
-internal fun FirFunctionCall.isSqlAggregate(): Boolean =
-    sqlReceiver() == "com.kotlinorm.functions.SqlAggregateScope"
+private fun FirFunctionCall.kind() = FunctionKind.resolve(sqlReceiver())
 
-private fun FirFunctionCall.isWindowFunction() =
-    sqlReceiver() == "com.kotlinorm.functions.SqlWindowScope"
+private fun FirFunctionCall.sqlCallChain() =
+    SqlCallChain(this, { it.modifier() }, { it.explicitReceiver as? FirFunctionCall })
 
-internal fun FirFunctionCall.isSqlOver() =
-    calleeReference.name.asString() == "over" &&
-        functionSymbol?.callableId?.classId?.asFqNameString() == "com.kotlinorm.beans.dsl.KTableForSelect"
+internal fun FirFunctionCall.isSqlAggregate() = when (sqlCallChain().base.kind()) {
+    FunctionKind.OTHER, FunctionKind.SCALAR, FunctionKind.WINDOW -> false
+    else -> true
+}
+
+private fun FirFunctionCall.modifier() =
+    SqlModifier.resolve(functionSymbol?.callableId?.classId?.asFqNameString(), calleeReference.name.asString())
+
+internal fun FirFunctionCall.isSqlOver() = modifier() == SqlModifier.OVER
+
+private fun SqlCallChain<FirFunctionCall>.invalidCombination(): KtDiagnosticFactory0? {
+    val kind = base.kind()
+    val keys = parts.keys
+    if (duplicate != null || keys.zipWithNext().any { (outer, inner) -> outer.ordinal <= inner.ordinal })
+        return Diagnostics.MODIFIER_ORDER
+    if (SqlModifier.OVER in keys && SqlModifier.OVER !in kind.allowed) return Diagnostics.INVALID_OVER
+    if (!kind.allowed.containsAll(keys)) return Diagnostics.INVALID_MODIFIER
+    return when (kind.required?.takeUnless { it in keys }) {
+        SqlModifier.OVER -> Diagnostics.WINDOW_REQUIRES_OVER
+        SqlModifier.WITHIN -> Diagnostics.MISSING_WITHIN
+        else -> null
+    }
+}
 
 private fun FirFunctionCall.isOrmCall() =
     functionSymbol?.callableId?.packageName?.asString()?.startsWith("com.kotlinorm.orm.") == true
@@ -90,17 +112,43 @@ private class FunctionVisitor(
     }
 
     override fun visitFunctionCall(functionCall: FirFunctionCall) {
-        when {
-            functionCall.isSqlOver() -> visitOver(functionCall)
-            functionCall.isSqlAggregate() -> visitAggregate(functionCall)
-            functionCall.isWindowFunction() && clause in windowClauses -> report(functionCall, Diagnostics.WINDOW_REQUIRES_OVER)
-            else -> {
-                if (functionCall.functionSymbol?.callableId?.classId?.asFqNameString() ==
-                    "com.kotlinorm.functions.bundled.exts.PostgresFunctions") {
-                    report(functionCall, Diagnostics.POSTGRES_FUNCTION)
-                }
-                functionCall.acceptChildren(this)
-            }
+        if (functionCall.modifier() != null || functionCall.kind().allowed.isNotEmpty()) {
+            visitChain(functionCall)
+            return
+        }
+        if (functionCall.functionSymbol?.callableId?.classId?.asFqNameString() ==
+            "com.kotlinorm.functions.bundled.exts.PostgresFunctions") {
+            report(functionCall, Diagnostics.POSTGRES_FUNCTION)
+        }
+        functionCall.acceptChildren(this)
+    }
+
+    private fun visitChain(call: FirFunctionCall) {
+        val chain = call.sqlCallChain()
+        chain.invalidCombination()?.let {
+            report(call, it)
+            return
+        }
+        val window = SqlModifier.OVER in chain.parts
+        if (window) {
+            checkWindowPosition(call)
+            windowDepth++
+            chain.base.acceptChildren(this)
+        } else {
+            visitAggregate(chain.base)
+        }
+        for ((kind, part) in chain.parts) {
+            if (kind != SqlModifier.OVER) aggregateDepth++
+            visitArguments(part)
+            if (kind != SqlModifier.OVER) aggregateDepth--
+        }
+        if (window) windowDepth--
+    }
+
+    private fun visitArguments(call: FirFunctionCall) {
+        for (argument in call.argumentList.arguments) {
+            if (argument is FirAnonymousFunctionExpression) argument.anonymousFunction.body?.accept(this)
+            else argument.accept(this)
         }
     }
 
@@ -119,20 +167,11 @@ private class FunctionVisitor(
         aggregateDepth--
     }
 
-    private fun visitOver(call: FirFunctionCall) {
-        val target = call.explicitReceiver as? FirFunctionCall
+    private fun checkWindowPosition(call: FirFunctionCall) {
         when {
             windowDepth > 0 || aggregateDepth > 0 -> report(call, Diagnostics.NESTED_WINDOW)
             clause !in windowClauses -> report(call, Diagnostics.WINDOW_POSITION)
-            target == null || !(target.isSqlAggregate() || target.isWindowFunction()) ->
-                report(call, Diagnostics.INVALID_OVER)
         }
-        windowDepth++
-        target?.acceptChildren(this)
-        call.argumentList.arguments.filterIsInstance<FirAnonymousFunctionExpression>().forEach {
-            it.anonymousFunction.body?.accept(this)
-        }
-        windowDepth--
     }
 
     private companion object {

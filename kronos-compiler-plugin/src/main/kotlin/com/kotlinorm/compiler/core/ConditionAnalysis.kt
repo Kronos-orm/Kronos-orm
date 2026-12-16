@@ -20,7 +20,6 @@ package com.kotlinorm.compiler.core
 
 import com.kotlinorm.compiler.utils.ErrorMessages
 import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
-import com.kotlinorm.compiler.utils.WindowOverFunctionName
 import com.kotlinorm.compiler.utils.dispatchReceiverArgument
 import com.kotlinorm.compiler.utils.DslCollectionFunctionNames
 import com.kotlinorm.compiler.utils.extensionReceiver
@@ -800,8 +799,7 @@ private fun functionMetadataField(
         ?.let { extractFieldExpression(irFunction, it.source, errorReporter) }
         ?.let { return it }
     val call = expression as? IrCall ?: return null
-    val receiverCall = (call.extensionReceiverArgument ?: call.dispatchReceiverArgument) as? IrCall
-    val sourceCall = if (call.funcName() == WindowOverFunctionName && receiverCall != null) receiverCall else call
+    val sourceCall = call.sqlCallChain().base
     val functionName = sourceCall.operatorFunctionName() ?: sourceCall.funcName()
     return builder.irCall(fieldConstructorSymbol).apply {
         arguments[0] = builder.irString(functionName)

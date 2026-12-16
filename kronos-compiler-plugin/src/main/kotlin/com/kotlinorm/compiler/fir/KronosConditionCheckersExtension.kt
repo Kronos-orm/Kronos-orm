@@ -82,12 +82,36 @@ private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerK
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(expression: FirFunctionCall) {
         if (!expression.isOrmConditionCall()) return
+        checkIgnoredWriteCondition(expression)
         expression.argumentList.arguments
             .filterIsInstance<FirAnonymousFunctionExpression>()
             .map { it.anonymousFunction }
             .filter { it.isConditionLambda() }
             .forEach { lambda -> checkConditionLambda(lambda) }
     }
+
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    private fun checkIgnoredWriteCondition(expression: FirFunctionCall) {
+        val id = ((expression.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirNamedFunctionSymbol)
+            ?.callableId ?: return
+        if (id.callableName.asString() != "where" || id.classId?.asFqNameString() !in writeClauses) return
+        val argument = expression.argumentList.arguments.singleOrNull() as? FirAnonymousFunctionExpression ?: return
+        val lambda = argument.anonymousFunction
+        if (!lambda.isConditionLambda() || lambda.dslBody?.statements?.size != 1) return
+        val result = lambda.dslBody?.lastExpression() as? FirFunctionCall ?: return
+        val symbol = (result.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirNamedFunctionSymbol ?: return
+        if (symbol.name.asString() !in ignoredComparisons || result.argumentList.arguments.size != 1) return
+        if (symbol.callableId.classId == KTableForConditionClassId) return
+        val field = result.explicitReceiver as? FirPropertyAccessExpression ?: return
+        val owner = field.explicitReceiver as? FirPropertyAccessExpression ?: return
+        val source = (owner.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol ?: return
+        if (lambda.valueParameters.any { it.symbol == source }) {
+            reporter.reportOn(result.source, KronosConditionDiagnostics.IGNORED_WRITE_CONDITION)
+        }
+    }
+
+    private val writeClauses = setOf("com.kotlinorm.orm.update.UpdateClause", "com.kotlinorm.orm.delete.DeleteClause")
+    private val ignoredComparisons = setOf("eq", "neq", "gt", "ge", "lt", "le")
 
     private fun FirFunctionCall.isOrmConditionCall(): Boolean {
         val callableId = ((calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirNamedFunctionSymbol)

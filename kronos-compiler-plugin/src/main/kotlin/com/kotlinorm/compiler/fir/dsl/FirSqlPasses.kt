@@ -19,10 +19,11 @@
 package com.kotlinorm.compiler.fir.dsl
 
 import com.kotlinorm.compiler.fir.lastExpression
-import com.kotlinorm.compiler.fir.projectionItems
-import com.kotlinorm.compiler.fir.projectionStatementOrNull
-import com.kotlinorm.compiler.fir.stringLiteralValue
 import com.kotlinorm.compiler.utils.KTableForSortClassId
+import com.kotlinorm.compiler.utils.KTableForSetClassId
+import com.kotlinorm.compiler.utils.KTableForInsertSelectClassId
+import com.kotlinorm.compiler.utils.KTableForReferenceClassId
+import com.kotlinorm.compiler.utils.KSelectableClassId
 import com.kotlinorm.compiler.utils.KTableForConditionClassId
 import com.kotlinorm.compiler.utils.KTableForSelectClassId
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
@@ -44,10 +45,14 @@ private var FirAnonymousFunction.originalDslBody: FirBlock? by FirDeclarationDat
 internal val FirAnonymousFunction.dslBody: FirBlock? get() = originalDslBody ?: body
 
 internal class FirSqlPasses(private val calls: FirRuntimeCalls) {
-    private val callbacks = setOf("where", "having", "orderBy", "cascade", "leftJoin", "innerJoin", "rightJoin", "fullJoin")
+    private val callbacks = setOf("set", "where", "having", "orderBy", "cascade", "leftJoin", "innerJoin", "rightJoin", "fullJoin")
 
     fun returnType(symbol: FirNamedFunctionSymbol, arguments: List<FirExpression>): FirResolvedTypeRef? {
-        if (symbol.name.asString() !in callbacks || !symbol.callableId.packageName.asString().startsWith("com.kotlinorm.orm.")) return null
+        val id = symbol.callableId
+        val insert = id.classId == KSelectableClassId && symbol.name.asString() == "insert"
+        if (!insert && (symbol.name.asString() !in callbacks || !id.packageName.asString().startsWith("com.kotlinorm.orm."))) {
+            return null
+        }
         if (arguments.singleOrNull() !is FirAnonymousFunctionExpression) return null
         return symbol.fir.returnTypeRef as? FirResolvedTypeRef
     }
@@ -58,36 +63,25 @@ internal class FirSqlPasses(private val calls: FirRuntimeCalls) {
         val receiver = lambda.receiverParameter ?: return
         val type = (receiver.typeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return
         val body = lambda.body ?: return
-        val tail = body.statements.singleOrNull() ?: return
-        val expr = body.lastExpression() as? FirExpression ?: return
         fun scope() = buildThisReceiverExpression {
             coneTypeOrNull = type
             isImplicit = true
             calleeReference = buildImplicitThisReference { boundSymbol = receiver.symbol }
         }
         val scalar = ScalarPass(calls, lambda)
+        val writes = WritePass(scalar, ::scope)
+        if (type.lookupTag.classId == KTableForSetClassId) {
+            val rewritten = writes.assignments(body) ?: return
+            lambda.originalDslBody = body
+            lambda.replaceBody(rewritten)
+            return
+        }
+        val tail = body.statements.singleOrNull() ?: return
+        val expr = body.lastExpression() as? FirExpression ?: return
         val replacements = when (type.lookupTag.classId) {
-            KTableForSelectClassId -> expr.projectionItems().map { item ->
-                val value = item.projectionStatementOrNull() as? FirExpression ?: return
-                val aliasCall = (value as? FirFunctionCall)?.takeIf {
-                    it.callable()?.callableId?.classId == KTableForSelectClassId && it.calleeReference.name.asString() == "alias"
-                }
-                val alias = if (aliasCall == null) "" else
-                    aliasCall.argumentList.arguments.singleOrNull()?.stringLiteralValue() ?: return
-                val result = scalar.read(aliasCall?.explicitReceiver ?: value)?.takeIf { it.column } ?: return
-                if (aliasCall == null && value !is FirPropertyAccessExpression) return
-                calls.emit(value, "compiledProject", scope(), result.expression, calls.text(alias)) ?: return
-            }
-            KTableForSortClassId -> expr.projectionItems().map { item ->
-                val value = item.projectionStatementOrNull() as? FirExpression ?: return
-                val direction = (value as? FirFunctionCall)?.takeIf {
-                    it.callable()?.callableId?.packageName?.asString()?.startsWith("com.kotlinorm.") == true &&
-                        it.calleeReference.name.asString() in setOf("asc", "desc")
-                }
-                val result = scalar.read(direction?.explicitReceiver ?: value)?.takeIf { it.column } ?: return
-                calls.emit(value, "compiledSort", scope(), result.expression,
-                    calls.text(direction?.calleeReference?.name?.asString() ?: "asc")) ?: return
-            }
+            KTableForInsertSelectClassId -> writes.insert(expr) ?: return
+            KTableForReferenceClassId, KTableForSelectClassId, KTableForSortClassId ->
+                ReadPass(scalar, ::scope).collect(type.lookupTag.classId, expr) ?: return
             KTableForConditionClassId -> {
                 val predicate = ConditionPass(scalar, ::scope).predicate(expr) ?: return
                 listOf(calls.emit(expr, "compiledFilter", scope(), predicate) ?: return)

@@ -19,22 +19,67 @@
 package com.kotlinorm.compiler.fir.dsl
 
 import org.jetbrains.kotlin.fir.expressions.*
-import org.jetbrains.kotlin.fir.expressions.builder.*
+import com.kotlinorm.compiler.utils.KTableForConditionClassId
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 
-internal class ConditionPass(val scalar: ScalarPass, val scope: () -> FirExpression) {
+/** Keep column ownership, comparison direction and literal null separate from runtime values. */
+internal class ConditionPass(private val scalar: ScalarPass, private val scope: () -> FirExpression) {
+    private val calls get() = scalar.calls
+
     fun predicate(expr: FirExpression): FirExpression? {
+        if (expr is FirWrappedExpression) return predicate(expr.expression)
+        if (expr is FirFunctionCall) return method(expr)
         val op = expr.comparison() ?: return null
-        val calls = scalar.calls
         if (expr is FirBooleanOperatorExpression) {
-            return calls.emit(expr, "compiledPredicate", scope(), calls.text(op.kind),
-                predicate(op.left) ?: return null, predicate(op.right) ?: return null)
+            return emit(expr, op.kind, predicate(op.left) ?: return null, predicate(op.right) ?: return null)
         }
-        val left = scalar.read(op.left)?.takeIf { it.column } ?: return null
-        val right = scalar.read(op.right)?.takeUnless { it.column } ?: return null
-        val kind = if (op.right is FirLiteralExpression && op.right.value == null) {
-            if (op.kind == "EQ") "NULL" else "NOT_NULL"
-        } else op.kind
-        return calls.emit(expr, "compiledPredicate", scope(), calls.text(kind), left.expression, right.expression)
+        val first = scalar.read(op.left) ?: return null
+        val second = scalar.read(op.right) ?: return null
+        if (!first.column && !second.column) return null
+        val (column, value) = if (first.column) first to second else second to first
+        val kind = when {
+            value.expression is FirLiteralExpression && value.expression.value == null -> when (op.kind) {
+                "EQ" -> "NULL"
+                "NOT_EQ" -> "NOT_NULL"
+                else -> return null
+            }
+            first.column -> op.kind
+            else -> reversed[op.kind] ?: return null
+        }
+        return emit(expr, kind, column.expression, value.expression)
+    }
+
+    private fun method(call: FirFunctionCall): FirExpression? {
+        val id = call.callable()?.callableId ?: return null
+        val receiver = call.explicitReceiver ?: return null
+        val args = call.argumentList.arguments
+        val method = id.callableName.asString()
+        val dsl = id.classId == KTableForConditionClassId
+        val text = id.packageName.asString() == "kotlin.text"
+        if (!dsl && !text) return null
+        if (args.size != 1 && !(text && args.size == 2 && (args.last() as? FirLiteralExpression)?.value == false)) return null
+        val source = scalar.read(receiver) ?: return null
+        val value = scalar.read(args.first()) ?: return null
+        if (method == "contains" && dsl && !source.column && value.column) {
+            return emit(call, "IN", value.expression, source.expression)
+        }
+        if (!source.column || value.column) return null
+        val kind = when (method) {
+            "like" -> if (dsl) "LIKE" else return null
+            "regexp" -> if (dsl) "REGEXP" else return null
+            "contains" -> "CONTAINS"
+            "startsWith" -> "STARTS"
+            "endsWith" -> "ENDS"
+            else -> return null
+        }
+        return emit(call, kind, source.expression, value.expression)
+    }
+
+    private fun emit(origin: FirExpression, kind: String, left: FirExpression, right: FirExpression) =
+        calls.emit(origin, "compiledPredicate", scope(), calls.text(kind), left, right)
+
+    private companion object {
+        val reversed = mapOf("EQ" to "EQ", "NOT_EQ" to "NOT_EQ", "LT" to "GT", "GT" to "LT",
+            "LT_EQ" to "GT_EQ", "GT_EQ" to "LT_EQ")
     }
 }

@@ -20,11 +20,11 @@ package com.kotlinorm.compiler.fir.dsl
 
 import com.kotlinorm.compiler.fir.lastExpression
 import com.kotlinorm.compiler.fir.isKPojoLikeType
-import com.kotlinorm.compiler.utils.KotlinSqlFunctionRules
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
 import org.jetbrains.kotlin.fir.expressions.*
 import org.jetbrains.kotlin.fir.expressions.builder.*
 import org.jetbrains.kotlin.fir.expressions.impl.FirElseIfTrueCondition
+import org.jetbrains.kotlin.fir.references.FirResolvedErrorReference
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
@@ -33,7 +33,8 @@ import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 
 internal fun FirQualifiedAccessExpression.callable() =
-    (calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirCallableSymbol<*>
+    (calleeReference as? FirResolvedNamedReference)?.takeUnless { it is FirResolvedErrorReference }
+        ?.resolvedSymbol as? FirCallableSymbol<*>
 
 internal data class Scalar(val expression: FirExpression, val column: Boolean)
 
@@ -52,6 +53,8 @@ internal fun FirExpression.comparison(): Comparison? = when (this) {
 
 /** SQL control flow is driven by a column. Captured Kotlin values retain their own evaluation rules. */
 internal class ScalarPass(val calls: FirRuntimeCalls, val lambda: FirAnonymousFunction) {
+    private val functions = FunctionPass(this)
+
     fun read(expr: FirExpression, subject: Scalar? = null): Scalar? {
         return when (expr) {
             is FirSmartCastExpression -> read(expr.originalExpression, subject)
@@ -63,13 +66,9 @@ internal class ScalarPass(val calls: FirRuntimeCalls, val lambda: FirAnonymousFu
             is FirSafeCallExpression -> {
                 val receiver = read(expr.receiver)?.takeIf { it.column } ?: return null
                 val selector = expr.selector as? FirQualifiedAccessExpression ?: return null
-                if (selector is FirFunctionCall && selector.argumentList.arguments.isNotEmpty()) return null
-                val id = selector.callable()?.callableId?.asSingleFqName() ?: return null
-                val rule = KotlinSqlFunctionRules.singleOrNull { it.callableFqName == id && it.valueParameterCount == 0 }
-                    ?: return null
-                Scalar(calls.emit(expr, "compiledUnary", calls.text(rule.sqlFunctionName), receiver.expression)
-                    ?: return null, true)
+                functions.kotlin(selector, receiver)
             }
+            is FirFunctionCall -> functions.resolve(expr)
             is FirWhenExpression -> conditional(expr)
             else -> binary(expr, expr.comparison() ?: return null, subject)
         }
@@ -77,6 +76,9 @@ internal class ScalarPass(val calls: FirRuntimeCalls, val lambda: FirAnonymousFu
 
     private fun property(expr: FirPropertyAccessExpression): Scalar? {
         val owner = expr.explicitReceiver ?: return Scalar(expr, false)
+        if (expr.callable()?.callableId?.asSingleFqName()?.asString() == "kotlin.String.length") {
+            return functions.kotlin(expr, read(owner) ?: return null)
+        }
         val access = owner as? FirPropertyAccessExpression ?: return null
         if (lambda.valueParameters.none { it.symbol == access.callable() }) return null
         if (!owner.resolvedType.isKPojoLikeType(calls.session)) return null

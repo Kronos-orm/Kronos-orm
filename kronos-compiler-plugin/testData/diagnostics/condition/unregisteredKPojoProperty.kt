@@ -133,3 +133,12 @@ fun invalidCorrelatedSubqueryAndRealValueField() {
             ) && user.value == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.value<!>
         }
 }
+
+private fun Int?.eq(expected: Int) = this == expected
+
+fun ignoredExtensionMustNotDropWriteFilter(row: ConditionDiagnosticUser) {
+    row.update().where { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(1)<!> }
+    row.delete().where { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(2)<!> }
+    row.update().where { it.id == 1 }
+    row.delete().where { it.id == 2 }
+}

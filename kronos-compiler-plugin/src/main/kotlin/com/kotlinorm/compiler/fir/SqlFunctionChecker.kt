@@ -231,7 +231,7 @@ private fun ColumnVisitor.checkDistinctOrder(
 private fun FirFunctionCall.columns(): ColumnVisitor? {
     val body = argumentList.arguments.filterIsInstance<FirAnonymousFunctionExpression>()
         .singleOrNull()?.anonymousFunction ?: return null
-    val expression = body.body?.lastExpression() ?: return null
+    val expression = body.dslBody?.lastExpression() ?: return null
     val visitor = ColumnVisitor(body.valueParameters.projectionSourceValueAccessors())
     expression.accept(visitor)
     return visitor

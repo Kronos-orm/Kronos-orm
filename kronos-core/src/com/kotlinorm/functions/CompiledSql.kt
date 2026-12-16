@@ -8,6 +8,10 @@
 package com.kotlinorm.functions
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.KTableForSet
+import com.kotlinorm.beans.dsl.KTableForReference
+import com.kotlinorm.beans.dsl.KTableForInsertSelect
+import com.kotlinorm.beans.dsl.toRawSqlExpr
 import com.kotlinorm.beans.dsl.KTableForSort
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.beans.dsl.KTableForCondition
@@ -19,8 +23,18 @@ import com.kotlinorm.syntax.expr.SqlExpr
 /** Compiler entry points. The receiver is the actual source model, never its nullable field value. */
 fun compiledColumn(owner: KPojo, name: String): Field = owner.__columns.first { it.name == name }
 
-fun compiledUnary(name: String, value: Any?): KronosFunctionExpr =
-    KronosFunctionExpressions.callArgs(name, listOf(value))
+fun compiledFunction(name: String, vararg values: Any?): KronosFunctionExpr {
+    if (name != "kotlin.substringFrom" && name != "kotlin.substringRange") {
+        return KronosFunctionExpressions.callArgs(name, values.asList())
+    }
+    val start = KronosFunctionExpressions.callArgs("add", listOf(values[1], 1))
+    val length = if (name == "kotlin.substringFrom") {
+        KronosFunctionExpressions.callArgs("sub", listOf(Int.MAX_VALUE, start))
+    } else {
+        KronosFunctionExpressions.callArgs("sub", listOf(values[2], values[1]))
+    }
+    return KronosFunctionExpressions.callArgs("substr", listOf(values[0], start, length))
+}
 
 fun compiledBinary(kind: String, left: Any?, right: Any?): KronosFunctionExpr =
     KronosFunctionExpressions.conditional(kind, listOf(left, right))
@@ -33,9 +47,20 @@ fun compiledCase(test: Any?, result: Any?, fallback: Any?): KronosFunctionExpr {
     return head.copy(expr = SqlExpr.Case(listOf(branch) + tail.branches, tail.default))
 }
 
+fun compiledAll(scope: KTableForSelect<*>, owner: KPojo): Any? {
+    owner.__columns.filter { it.isColumn }.forEach { field ->
+        if (scope is KTableForSort<*>) scope.addSortField(field) else scope.addField(field)
+    }
+    return null
+}
+
 fun compiledProject(scope: KTableForSelect<*>, value: Any?, alias: String): Any? {
-    if (value is Field && alias.isEmpty()) scope.addField(value)
-    else scope.addFunction(KronosFunctionExpressions.conditional("VALUE", listOf(value)).alias(alias))
+    when (value) {
+        is Field -> scope.addField(if (alias.isEmpty()) value else value.copy(name = alias))
+        is KronosFunctionExpr -> scope.addFunction(if (alias.isEmpty()) value else value.alias(alias))
+        is String -> scope.addRawSql(value, alias.ifEmpty { null })
+        else -> error("Unsupported projection value")
+    }
     return null
 }
 
@@ -43,6 +68,12 @@ fun compiledPredicate(scope: KTableForCondition<*>, kind: String, lhs: Any?, rhs
     val field = lhs as? Field
     val left = (lhs as? KronosFunctionExpr)?.expr
     return when (kind) {
+        "LIKE" -> scope.likeConditionExpr(field, left, false, rhs)
+        "REGEXP" -> scope.regexpConditionExpr(field, left, false, rhs)
+        "CONTAINS" -> scope.containsConditionExpr(field, left, false, rhs)
+        "STARTS" -> scope.startsWithConditionExpr(field, left, false, rhs)
+        "ENDS" -> scope.endsWithConditionExpr(field, left, false, rhs)
+        "IN" -> scope.inConditionExpr(field, left, false, rhs)
         "AND" -> scope.andExpr(listOf(lhs as SqlExpr?, rhs as SqlExpr?))
         "OR" -> scope.orExpr(listOf(lhs as SqlExpr?, rhs as SqlExpr?))
         "NULL", "NOT_NULL" -> scope.isNullConditionExpr(field, left, kind == "NOT_NULL", null)
@@ -62,6 +93,22 @@ fun compiledFilter(scope: KTableForCondition<*>, predicate: SqlExpr?): Boolean? 
 
 fun compiledSort(scope: KTableForSort<*>, value: Any, direction: String): Any? {
     val order = if (direction == "desc") SqlOrdering.Desc else SqlOrdering.Asc
-    scope.addSortField(((value as? KronosFunctionExpr)?.expr ?: value) to order)
+    if (value is String) scope.addSortExpression(value.toRawSqlExpr(), order)
+    else scope.addSortField(((value as? KronosFunctionExpr)?.expr ?: value) to order)
     return null
+}
+
+fun compiledInsert(scope: KTableForInsertSelect<*>, value: Any?): Any? {
+    scope.addValue(value)
+    return null
+}
+
+fun compiledReference(scope: KTableForReference<*>, owner: KPojo, name: String): Any? {
+    scope.addField(compiledColumn(owner, name))
+    return null
+}
+
+fun <T> compiledAssignment(scope: KTableForSet<*>, field: Field, value: T): T {
+    scope.setValue(field, value)
+    return value
 }

@@ -56,6 +56,7 @@ import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
 import org.jetbrains.kotlin.ir.expressions.IrGetValue
+import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrReturn
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperator
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
@@ -360,9 +361,10 @@ class KronosParserTransformer(
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     override fun visitFunctionNew(declaration: IrFunction): IrStatement {
         with(pluginContext) {
-            val tail = declaration.body?.statements?.lastOrNull()
+            val tail = (declaration.body as? IrBlockBody)?.statements?.lastOrNull()
             val emitted = ((tail as? IrReturn)?.value ?: tail) as? IrCall
             when (emitted?.symbol?.owner?.fqNameWhenAvailable?.asString()) {
+                "com.kotlinorm.functions.compiledAll", "com.kotlinorm.functions.compiledInsert", "com.kotlinorm.functions.compiledReference",
                 "com.kotlinorm.functions.compiledSort", "com.kotlinorm.functions.compiledProject", "com.kotlinorm.functions.compiledFilter" ->
                     return super.visitFunctionNew(declaration)
             }

@@ -122,6 +122,24 @@ class JdbcConsistencyTest {
     }
 
     @Test
+    fun connectionResetFailurePreservesBusinessErrorAndSurfacesAfterCommit() = withTable { _, _ ->
+        val calls = mutableListOf<String>()
+        val reset = "setAutoCommit:true"
+        val wrapper = failingWrapper(reset, calls)
+        val failure = assertFailsWith<IllegalStateException> {
+            wrapper.transact { error("business failure") }
+        }
+        assertEquals("business failure", failure.message)
+        assertEquals(reset, failure.suppressed.single().message)
+        assertTrue("rollback" in calls)
+        calls.clear()
+        val cleanup = assertFailsWith<SQLException> { wrapper.transact { Unit } }
+        assertEquals(reset, cleanup.message)
+        assertTrue("commit" in calls)
+        assertEquals(1, calls.count { it == "close" })
+    }
+
+    @Test
     fun initializationFailuresReleaseOwnedResources() = withTable { _, _ ->
         val calls = mutableListOf<String>()
         val wrapper = failingWrapper("getTransactionIsolation", calls)
@@ -153,7 +171,7 @@ class JdbcConsistencyTest {
                     type == PreparedStatement::class.java -> "statement.${method.name}"
                     else -> method.name
                 }
-                if (method.name == fail) throw SQLException(fail)
+                if (method.name == fail || calls.last() == fail) throw SQLException(fail)
                 val result = try {
                     method.invoke(delegate, *(args ?: emptyArray()))
                 } catch (error: InvocationTargetException) {

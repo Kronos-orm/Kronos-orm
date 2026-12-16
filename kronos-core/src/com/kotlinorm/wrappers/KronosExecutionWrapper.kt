@@ -24,6 +24,7 @@ import com.kotlinorm.interfaces.KronosTransactionOptions
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.utils.hasRegisteredKPojoFactory
+import com.kotlinorm.utils.SUCCESS_NO_INFO
 import com.kotlinorm.utils.createKPojo
 import com.kotlinorm.utils.decodeDatabaseValue
 import com.kotlinorm.utils.isKPojoType
@@ -115,7 +116,7 @@ class KronosExecutionWrapper(val execution: KronosExecutionDataSource) : KronosR
                 ))
                 check(results.size == chunk.count()) { "Execution adapter returned an incomplete batch result" }
                 results.forEachIndexed { offset, result ->
-                    check(result.affectedRows >= 0 || result.affectedRows == -2) {
+                    check(result.affectedRows >= 0 || result.affectedRows == SUCCESS_NO_INFO) {
                         "Batch entry ${chunk.first + offset} failed (update count ${result.affectedRows})"
                     }
                     counts[chunk.first + offset] = result.affectedRows

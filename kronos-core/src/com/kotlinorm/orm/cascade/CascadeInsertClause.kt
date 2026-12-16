@@ -22,6 +22,7 @@ import com.kotlinorm.beans.task.KronosActionTask
 import com.kotlinorm.beans.task.KronosActionTask.Companion.merge
 import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
 import com.kotlinorm.beans.task.KronosAtomicActionTask
+import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.PrimaryKeyType
 import com.kotlinorm.orm.cascade.NodeOfKPojo.Companion.toTreeNode
@@ -107,7 +108,7 @@ object CascadeInsertClause {
                 if (parent != null && primaryKey.primaryKey != PrimaryKeyType.IDENTITY &&
                     validCascades.none { dataMap[it.field.name].hasCascadeValue() }) {
                     pending.add(task)
-                    if (pending.size == 512) flush()
+                    if (pending.size == KronosAtomicBatchTask.MAX_ROWS) flush()
                     dataMap[primaryKey.name] = kPojo[primaryKey.name]
                     return@toTreeNode
                 }

@@ -60,7 +60,7 @@ fun KAtomicActionTask.execute(wrapper: KronosDataSourceWrapper?): KronosOperatio
     val started = if (task is KBatchTask) TimeSource.Monotonic.markNow() else null
     val affectRows = if (task is KBatchTask) {
         val counts = dataSource.batchUpdate(task as KronosAtomicBatchTask)
-        unknown = counts.count { it == -2 }
+        unknown = counts.count { it == SUCCESS_NO_INFO }
         counts.knownAffectedRows()
     } else {
         dataSource.update(task)
@@ -173,8 +173,10 @@ fun <T> KAtomicTask.logAndReturn(
     handleLogResult(this, it, queryType)
 }
 
+internal const val SUCCESS_NO_INFO = -2
+
 /** JDBC SUCCESS_NO_INFO contributes no known rows. Never turn an execution failure into success. */
 fun IntArray.knownAffectedRows(): Int = sumOf { count ->
-    check(count >= 0 || count == -2) { "Batch entry failed (update count $count)" }
+    check(count >= 0 || count == SUCCESS_NO_INFO) { "Batch entry failed (update count $count)" }
     count.coerceAtLeast(0)
 }

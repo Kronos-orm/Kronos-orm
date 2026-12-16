@@ -302,6 +302,22 @@ class KronosExecutionWrapperTest {
     }
 
     @Test
+    fun batchPreservesUnknownCountsAndRejectsFailedEntriesBeforePublishingKeys() {
+        val task = KronosAtomicBatchTask("INSERT INTO record VALUES (:id)",
+            arrayOf(mapOf("id" to 1), mapOf("id" to 2)), generatedKeyField = Field("id"))
+        val first = KronosExecutionResult(-2, listOf(11L), 11L)
+        val failed = RecordingSource(batchResults = listOf(first, KronosExecutionResult(-3)))
+        val error = assertFailsWith<IllegalStateException> { KronosExecutionWrapper(failed).batchUpdate(task) }
+        assertEquals("Batch entry 1 failed (update count -3)", error.message)
+        assertEquals(emptyList(), task.generatedKeys)
+        assertNull(task.lastInsertId)
+        val completed = RecordingSource(batchResults = listOf(first, KronosExecutionResult(1, listOf(12L), 12L)))
+        assertContentEquals(intArrayOf(-2, 1), KronosExecutionWrapper(completed).batchUpdate(task))
+        assertEquals(listOf<Any?>(11L, 12L), task.generatedKeys)
+        assertEquals(11L, task.lastInsertId)
+    }
+
+    @Test
     fun batchCardinalityAndGeneratedKeysAreCheckedAndReplacePreviousState() {
         val task = KronosAtomicBatchTask("INSERT INTO record VALUES (:id)",
             arrayOf(mapOf("id" to 1), mapOf("id" to 2)), generatedKeyField = Field("id"),

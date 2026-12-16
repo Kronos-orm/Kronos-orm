@@ -86,6 +86,19 @@ class KronosActionTask {
             generatedKeyField == null && first.generatedKeyField == null &&
             listParameterOccurrences == first.listParameterOccurrences && stash == first.stash
 
+    private fun groupEnd(start: Int, first: KronosAtomicActionTask): Int {
+        val shape = if (first.listParameterOccurrences.isEmpty()) null else first.parsed()
+        var end = start + 1
+        while (end < atomicTasks.size && atomicTasks[end].compatibleWith(first)) {
+            if (shape != null) {
+                val next = atomicTasks[end].parsed()
+                if (next.jdbcSql != shape.jdbcSql || next.jdbcParameterNames != shape.jdbcParameterNames) break
+            }
+            end++
+        }
+        return end
+    }
+
     private fun executeGroups(wrapper: KronosDataSourceWrapper): KronosOperationResult {
         var start = 0
         var total = 0
@@ -93,15 +106,7 @@ class KronosActionTask {
         var last: KronosOperationResult? = null
         while (start < atomicTasks.size) {
             val first = atomicTasks[start]
-            val shape = if (first.listParameterOccurrences.isEmpty()) null else first.parsed()
-            var end = start + 1
-            while (end < atomicTasks.size && atomicTasks[end].compatibleWith(first)) {
-                if (shape != null) {
-                    val next = atomicTasks[end].parsed()
-                    if (next.jdbcSql != shape.jdbcSql || next.jdbcParameterNames != shape.jdbcParameterNames) break
-                }
-                end++
-            }
+            val end = groupEnd(start, first)
             val task = if (end == start + 1) first else KronosAtomicBatchTask(
                 first.sql, Array(end - start) { atomicTasks[start + it].paramMap },
                 first.operationType, first.statement, stash = first.stash.toMutableMap(),

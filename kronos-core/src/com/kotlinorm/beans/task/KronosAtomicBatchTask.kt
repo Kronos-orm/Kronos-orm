@@ -66,7 +66,9 @@ data class KronosAtomicBatchTask(
         throw UnsupportedOperationException("Please use `parsedArr()` instead of `parsed()`")
     }
 
-    private companion object {
+    internal companion object {
+        private const val MAX_UTF8_BYTES_PER_CHAR = 4L
+        private const val ESTIMATED_SCALAR_BYTES = 16L
         const val MAX_ROWS = 512
         const val MAX_BINDINGS = 8192
         const val MAX_ESTIMATED_BYTES = 4L * 1024 * 1024
@@ -96,8 +98,8 @@ data class KronosAtomicBatchTask(
             val size = values.sumOf { value ->
                 when (value) {
                     is ByteArray -> value.size.toLong()
-                    is String -> value.length * 4L
-                    else -> 16L
+                    is String -> value.length * MAX_UTF8_BYTES_PER_CHAR
+                    else -> ESTIMATED_SCALAR_BYTES
                 }
             }
             val rows = index - start

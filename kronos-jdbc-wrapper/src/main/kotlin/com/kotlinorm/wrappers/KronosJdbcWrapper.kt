@@ -251,15 +251,19 @@ class KronosJdbcWrapper private constructor(
             } finally {
                 transactionContext.remove()
                 if (resolved) {
-                    try {
-                        if (isolation != null) connection.transactionIsolation = originalIsolation
-                        connection.autoCommit = originalAutoCommit
-                    } catch (cleanup: Throwable) {
-                        if (failure == null) throw cleanup
-                        failure.addSuppressed(cleanup)
-                    }
+                    restoreConnection(connection, originalIsolation.takeIf { isolation != null }, originalAutoCommit, failure)
                 }
             }
+        }
+    }
+
+    private fun restoreConnection(connection: Connection, isolation: Int?, autoCommit: Boolean, failure: Throwable?) {
+        try {
+            if (isolation != null) connection.transactionIsolation = isolation
+            connection.autoCommit = autoCommit
+        } catch (cleanup: Throwable) {
+            if (failure == null) throw cleanup
+            failure.addSuppressed(cleanup)
         }
     }
 

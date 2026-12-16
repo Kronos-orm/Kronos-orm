@@ -6,7 +6,7 @@ Kronos condition DSL is used in `where`, `having`, `filter`, and `on` blocks. Yo
 
 ```kotlin group="Condition entry" name="kotlin" icon="kotlin"
 val users = User()
-    .select { [it.id, it.name, it.age] }
+    .map { [it.id, it.name, it.age] }
     .where { (it.age >= 18 && it.name like "Ada%") || it.id == 1 }
     .toList()
 ```
@@ -19,13 +19,19 @@ WHERE (`user`.`age` >= :ageMin AND `user`.`name` LIKE :name) OR `user`.`id` = :i
 
 ## Choose the filtering layer
 
-`where` filters the current SQL layer's source fields. `having` filters grouped rows with source expressions and aggregates. Use `filter` after `select { ... }` when the predicate must read the selected result, including generated aliases.
+On an entity, `filter` reads source fields. Follow it with `map`, `update` or `delete` to apply the predicate to the current table without a derived query.
+
+```kotlin
+val rows = User().filter { it.id == 7 }.map { [it.id, it.name] }.toList()
+```
+
+`where` filters the current SQL layer's source fields. `having` filters grouped rows with source expressions and aggregates. Use `filter` after `map { ... }` when the predicate must read the selected result, including generated aliases.
 
 ```kotlin group="Result filter" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 
 val rows = Order()
-    .select {
+    .map {
         [
             it.id,
             rowNumber()
@@ -47,15 +53,15 @@ FROM (
 WHERE `q`.`rn` > :rnMin
 ```
 
-`filter` always creates this derived-query boundary. Its receiver is only the `Selected` result, so this example exposes `id` and `rn`, but no unselected `Order` fields. It preserves that result shape and is equivalent to calling `select().where { ... }` on the selected query explicitly.
+On a projected query, `filter` creates this derived-query boundary. Its receiver is only the `Selected` result, so this example exposes `id` and `rn`, but no unselected `Order` fields. It preserves that result shape and is equivalent to calling `map().where { ... }` on the selected query explicitly.
 
 ## Choose the {{ $.title("where") }} call
 
-`select()` creates a query for the current table. Object property values enter the condition when you call `where()` or `by { ... }`.
+`map()` creates a query for the current table. Object property values enter the condition when you call `where()` or `by { ... }`.
 
 ```kotlin group="Where calls 1" name="select" icon="kotlin"
 val users = User(id = 1)
-    .select()
+    .map()
     .toList()
 ```
 
@@ -68,7 +74,7 @@ An empty `where()` uses the current KPojo's queryable non-null fields as equalit
 
 ```kotlin group="Where calls 2" name="empty where" icon="kotlin"
 val users = User(id = 1)
-    .select()
+    .map()
     .where()
     .toList()
 ```
@@ -83,7 +89,7 @@ Multiple queryable non-null fields participate in the same query-by-example cond
 
 ```kotlin group="Where calls 3" name="dynamic example" icon="kotlin"
 val users = User(id = 1, name = "A", email = null)
-    .select()
+    .map()
     .where()
     .toList()
 ```
@@ -99,7 +105,7 @@ Use `== null` or `isNull` in a lambda when the target value is SQL `NULL`.
 
 ```kotlin group="Where calls 4" name="null value" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.email == null }
     .toList()
 ```
@@ -110,13 +116,13 @@ FROM `user`
 WHERE `user`.`email` IS NULL
 ```
 
-Dynamic nullable values still use the no-value strategy. When `email` is `null`, the default `SELECT` behavior omits this condition.
+In `filter { it.email == email }`, a null argument matches null columns. In `where`, dynamic nullable values still use the no-value strategy. When `email` is `null`, the default `SELECT` behavior omits this condition.
 
 ```kotlin group="Where calls 4b" name="dynamic null" icon="kotlin"
 val email: String? = null
 
 val users = User()
-    .select()
+    .map()
     .where { it.email == email }
     .toList()
 ```
@@ -125,7 +131,7 @@ A `where { ... }` call uses the lambda expression for that condition.
 
 ```kotlin group="Where calls 5" name="lambda where" icon="kotlin"
 val users = User(id = 1)
-    .select()
+    .map()
     .where { it.name == "A" }
     .toList()
 ```
@@ -140,7 +146,7 @@ Multiple `where` calls append conditions with `AND`.
 
 ```kotlin group="Where calls 6" name="append where" icon="kotlin"
 val users = User(id = 1)
-    .select()
+    .map()
     .where()
     .where { it.name == "A" }
     .toList()
@@ -157,7 +163,7 @@ Put complex `OR`, grouping, and function predicates in the same lambda.
 
 ```kotlin group="Where calls 7" name="grouped where" icon="kotlin"
 val users = User(id = 1)
-    .select()
+    .map()
     .where()
     .where { it.name == "A" || it.age > 18 }
     .toList()
@@ -170,11 +176,11 @@ WHERE `user`.`id` = :id
   AND (`user`.`name` = :name OR `user`.`age` > :ageMin)
 ```
 
-`select().where()` keeps the query unconditional when the object has no queryable non-null fields.
+`map().where()` keeps the query unconditional when the object has no queryable non-null fields.
 
 ```kotlin group="Where calls 8" name="empty object" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where()
     .toList()
 ```
@@ -216,7 +222,7 @@ Use Kotlin comparison operators for equality and range comparisons.
 
 ```kotlin group="Compare" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where {
         it.name == "Ada" &&
             it.age >= 18 &&
@@ -239,7 +245,7 @@ Use the no-argument condition properties when the value comes from the current K
 val probe = User(name = "Ada", age = 18)
 
 val users = probe
-    .select()
+    .map()
     .where { it.name.eq && it.age.ge }
     .toList()
 ```
@@ -259,7 +265,7 @@ Use `&&`, `||`, `!`, and parentheses to control boolean composition.
 
 ```kotlin group="Boolean" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where {
         (it.status == 1 || it.status == 2) &&
             !(it.name like "test%")
@@ -282,7 +288,7 @@ Use `in` and `!in` with lists, arrays, or selectable subqueries.
 
 ```kotlin group="In list" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.id in listOf(1, 2, 3) }
     .toList()
 ```
@@ -297,7 +303,7 @@ Arrays use the same `IN` predicate shape.
 
 ```kotlin group="In array" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.id in arrayOf(1, 2, 3) }
     .toList()
 ```
@@ -306,10 +312,10 @@ Use a selectable query on the right side when the set comes from another table.
 
 ```kotlin group="In subquery" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { user ->
         user.id in Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 1 }
     }
     .toList()
@@ -337,7 +343,7 @@ val minimumAges = listOf(18, 21)
 val excludedFragments = listOf("test", "archive")
 
 val users = User()
-    .select()
+    .map()
     .where {
         keywords.any { keyword -> it.name.contains(keyword) } &&
             minimumAges.all { minimumAge -> it.age >= minimumAge } &&
@@ -366,7 +372,7 @@ Use `between` and `notBetween` with Kotlin ranges.
 
 ```kotlin group="Between" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.age between 18..40 }
     .toList()
 ```
@@ -379,7 +385,7 @@ WHERE `user`.`age` BETWEEN 18 AND 40
 
 ```kotlin group="Not between" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.age notBetween 1..17 }
     .toList()
 ```
@@ -396,7 +402,7 @@ Use `like` and `notLike` when the pattern is already prepared.
 
 ```kotlin group="Like" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.name like "Ada%" }
     .toList()
 ```
@@ -411,7 +417,7 @@ Use `startsWith`, `endsWith`, and `contains` to let Kronos build the `%` pattern
 
 ```kotlin group="String helpers" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where {
         it.name.startsWith("A") ||
             it.name.endsWith("son") ||
@@ -432,7 +438,7 @@ Use `regexp` and `notRegexp` for database regular-expression predicates.
 
 ```kotlin group="Regexp" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.name regexp "^A.*" }
     .toList()
 ```
@@ -465,7 +471,7 @@ val normalizedName = "ADA".lowercase()
 val allowedNames = listOf("ada", "grace")
 
 val users = User()
-    .select()
+    .map()
     .where {
         lower(it.userName) == normalizedName ||
             lower(it.userName).contains(normalizedName) ||
@@ -488,7 +494,7 @@ Kronos maps no-argument `lowercase()` and `uppercase()` calls on source `String`
 val normalizedName = "Ada".lowercase()
 
 val users = User()
-    .select()
+    .map()
     .where {
         it.userName?.lowercase() == normalizedName ||
             it.userName?.uppercase().contains("AD") ||
@@ -501,7 +507,7 @@ Other native `String` receiver calls use the same source-field rule in a conditi
 
 ```kotlin group="Native string receiver conditions" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where {
         it.userName?.length == 3 ||
             it.userName?.take(3) == "VIP" ||
@@ -522,7 +528,7 @@ No-argument match helpers read the value from the object that starts the operati
 val probe = User(name = "Ada")
 
 val users = probe
-    .select()
+    .map()
     .where { it.name.startsWith }
     .toList()
 ```
@@ -541,7 +547,7 @@ Use `== null` / `!= null` or `isNull` / `notNull` for SQL null checks.
 
 ```kotlin group="Null" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.deletedAt == null || it.email != null }
     .toList()
 ```
@@ -558,7 +564,7 @@ Use a field on the right side to compare two columns.
 
 ```kotlin group="Field value" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.age == it.otherAge }
     .toList()
 ```
@@ -573,7 +579,7 @@ Relationship field chains should use a safe call. Kronos reads the related field
 
 ```kotlin group="Related field" name="kotlin" icon="kotlin"
 val movies = Movie()
-    .select()
+    .map()
     .where { it.directorId == it.director?.id }
     .toList()
 
@@ -594,7 +600,7 @@ Ordinary variables and current source fields use their direct form.
 val probe = User(otherAge = 40)
 
 val users = User()
-    .select()
+    .map()
     .where { it.age == probe.otherAge.value }
     .toList()
 ```
@@ -611,7 +617,7 @@ Built-in functions and arithmetic expressions can appear inside conditions.
 
 ```kotlin group="Expression" name="kotlin" icon="kotlin"
 val users = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where {
         it.score + 10 > it.score - 10 &&
             length(it.name) > 5
@@ -628,7 +634,7 @@ WHERE (`score` + 10) > (`score` - 10)
 
 Function details are covered in {{ $.keyword("query/functions", ["Built-in Functions"]) }}.
 
-Window functions are selected expressions. Use them in `select { ... }`, then use `filter` to apply a predicate to their aliases through a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
+Window functions are selected expressions. Use them in `map { ... }`, then use `filter` to apply a predicate to their aliases through a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
 
 ## Expand object equality
 
@@ -638,7 +644,7 @@ Use `it.eq` to expand all non-empty fields of the current object into equality c
 val probe = User(id = 1, name = "Ada", age = 36)
 
 val users = probe
-    .select()
+    .map()
     .where { it.eq }
     .toList()
 ```
@@ -657,7 +663,7 @@ Use `-` before `.eq` to exclude fields from the expansion.
 val probe = User(id = 1, name = "Ada", age = 36)
 
 val users = probe
-    .select()
+    .map()
     .where { (it - it.age).eq }
     .toList()
 ```
@@ -675,7 +681,7 @@ Use `.asSql()` when a predicate must be written as SQL text.
 
 ```kotlin group="Raw SQL" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { "`name` = :name AND `age` > :age".asSql() }
     .patch("name" to "Ada", "age" to 18)
     .toList()
@@ -698,7 +704,7 @@ val minAge: Int? = null
 val includeInactive = false
 
 val users = User()
-    .select()
+    .map()
     .where {
         (it.age >= minAge).takeIf(minAge != null) &&
             (it.status == 0).takeUnless(includeInactive)
@@ -719,7 +725,7 @@ data class UserFilter(val id: Int? = null, val name: String? = null)
 
 val filter = UserFilter(id = 7)
 val users = User()
-    .select()
+    .map()
     .where {
         when {
             filter.id != null -> it.id == filter.id
@@ -744,7 +750,7 @@ Default no-value handling for `null` values and empty collections is described i
 
 ```kotlin group="Having" name="kotlin" icon="kotlin"
 val rows: List<Map<String, Any?>> = Order()
-    .select { [it.userId, count(1).alias("orderCount")] }
+    .map { [it.userId, count(1).alias("orderCount")] }
     .groupBy { it.userId }
     .having { count(1) > 3 }
     .toMapList()
@@ -764,7 +770,7 @@ HAVING COUNT(1) > :countMin
 ```kotlin group="On" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId && order.status == 1 }
-        .select { [user.id, user.name, order.status] }
+        .map { [user.id, user.name, order.status] }
 }.toList()
 ```
 

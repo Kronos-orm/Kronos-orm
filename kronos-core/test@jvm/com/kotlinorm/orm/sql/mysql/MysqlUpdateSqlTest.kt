@@ -33,6 +33,17 @@ class MysqlUpdateSqlTest : MysqlTestBase() {
     private val testUser1 = TestUser(1, "test", 1)
 
     @Test
+    fun assignmentBindsTheValuePassedToTheSetterOnce() {
+        var evaluations = 0
+        fun nextName() = "name-${++evaluations}"
+        val row = TestUser(7)
+        val (_, parameters) = row.update().set { it.username = nextName() }.by { it.id }.build()
+        assertEquals(1, evaluations)
+        assertEquals("name-1", row.username)
+        assertEquals(row.username, parameters["usernameNew"])
+    }
+
+    @Test
     fun testUpdateWithSetAndBy() {
         val (sql, paramMap) =
             user.update()
@@ -187,7 +198,7 @@ class MysqlUpdateSqlTest : MysqlTestBase() {
         val (sql, paramMap) = testUser.update { [it.id, it.username] }
             .where { it.id != 1 }.build()
         assertEquals(
-            "UPDATE `tb_user` SET `id` = :idNew, `username` = :usernameNew, `update_time` = :updateTimeNew WHERE `tb_user`.`id` <> :id AND `deleted` = 0",
+            "UPDATE `tb_user` SET `id` = :idNew, `username` = :usernameNew, `update_time` = :updateTimeNew WHERE NOT(`tb_user`.`id` <=> :id) AND `deleted` = 0",
             sql
         )
         assertEquals(

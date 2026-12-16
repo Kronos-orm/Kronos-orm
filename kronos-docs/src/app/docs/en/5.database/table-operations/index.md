@@ -4,7 +4,7 @@
 Make sure each `KPojo` has the table, column, primary key, index, and strategy annotations required by the table operation.
 
 > **Note**
-> Table operations can be invoked through `Kronos.dataSource.table` after configuring the default data source, or through a concrete `KronosDataSourceWrapper.table`.
+> Table operations can be invoked through `Kronos.dataSource.schema` after configuring the default data source, or through a concrete `KronosDataSourceWrapper.schema`.
 > Schema sync and CTAS have dedicated guides: {{ $.keyword("database/schema-sync", ["Schema Sync"]) }} and {{ $.keyword("database/create-table-as-select", ["Create Table As Select"]) }}.
 
 ## Build DDL statements and preview SQL
@@ -12,7 +12,7 @@ Make sure each `KPojo` has the table, column, primary key, index, and strategy a
 `TableOperation` exposes build APIs for dry-run review. Use statement builders when you need a syntax object, and task builders when you need the rendered SQL and parameters for the active dialect.
 
 ```kotlin group="Dry Run 1" name="statement" icon="kotlin"
-val table = Kronos.dataSource.table
+val table = Kronos.dataSource.schema
 
 val createStatement = table.buildCreateTableStatement(User())
 val dropStatement = table.buildDropTableStatement("user", ifExists = true)
@@ -40,7 +40,7 @@ CTAS can also be built before execution.
 
 ```kotlin group="Dry Run 2" name="ctas task" icon="kotlin"
 val paidOrders = Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
 
 val task = table.buildCreateTableAsSelectTask(OrderArchive(), paidOrders)
@@ -60,7 +60,7 @@ Check if the table exists by table name.
 - **Usage Example**
 
     ```kotlin
-    val exists = wrapper.table.exists("user")
+    val exists = wrapper.schema.exists("user")
     ```
 
 - **Parameters**
@@ -92,9 +92,9 @@ Check if the table exists by KPojo.
 - **Usage Example**
 
     ```kotlin
-    val exists = wrapper.table.exists(User())
+    val exists = wrapper.schema.exists(User())
     // or
-    val exists = wrapper.table.exists<User>()
+    val exists = wrapper.schema.exists<User>()
     ```
 
 - **Parameters**
@@ -126,9 +126,9 @@ Create a table by KPojo.
 - **Usage Example**
 
     ```kotlin
-    wrapper.table.createTable(User())
+    wrapper.schema.createTable(User())
     // or
-    wrapper.table.createTable<User>()
+    wrapper.schema.createTable<User>()
     ```
 
 - **Parameters**
@@ -139,7 +139,7 @@ Create a table by KPojo.
 
 ## 4. {{ $.title("createTable(target, query)")}} Create table as select
 
-Create a table from a `KSelectable` or `UnionClause` query by passing the target KPojo and the source query to `wrapper.table.createTable(target, query)`.
+Create a table from a `KSelectable` or `UnionClause` query by passing the target KPojo and the source query to `wrapper.schema.createTable(target, query)`.
 
 - **Function declaration**
 
@@ -159,10 +159,10 @@ Create a table from a `KSelectable` or `UnionClause` query by passing the target
 
     ```kotlin
     val paidOrders = Order()
-        .select { [it.id, it.userId, it.status] }
+        .map { [it.id, it.userId, it.status] }
         .where { it.status == 1 }
 
-    wrapper.table.createTable(OrderArchive(), paidOrders)
+    wrapper.schema.createTable(OrderArchive(), paidOrders)
     ```
 
 - **Generated SQL**
@@ -191,8 +191,8 @@ Clear one or more tables by table name.
 - **Usage Example**
 
     ```kotlin
-    wrapper.table.truncateTable("user")
-    wrapper.table.truncateTable("user", "audit_log", restartIdentity = false)
+    wrapper.schema.truncateTable("user")
+    wrapper.schema.truncateTable("user", "audit_log", restartIdentity = false)
     ```
 
 - **Parameters**
@@ -223,9 +223,9 @@ Clear the table by KPojo.
 - **Usage Example**
 
     ```kotlin
-    wrapper.table.truncateTable(User())
+    wrapper.schema.truncateTable(User())
     // or
-    wrapper.table.truncateTable<User>()
+    wrapper.schema.truncateTable<User>()
     ```
 
 - **Parameters**
@@ -247,8 +247,8 @@ Delete one or more tables by table name.
 - **Usage Example**
 
     ```kotlin
-    wrapper.table.dropTable("user")
-    wrapper.table.dropTable("user", "audit_log")
+    wrapper.schema.dropTable("user")
+    wrapper.schema.dropTable("user", "audit_log")
     ```
 
 - **Parameters**
@@ -274,9 +274,9 @@ Delete one or more tables by table name.
 - **Usage Example**
 
     ```kotlin
-    wrapper.table.dropTable(User())
+    wrapper.schema.dropTable(User())
     // or
-    wrapper.table.dropTable<User>()
+    wrapper.schema.dropTable<User>()
     ```
 
 - **Parameters**
@@ -302,9 +302,9 @@ Delete one or more tables by table name.
 - **Usage Example**
 
     ```kotlin
-    wrapper.table.syncTable(User())
+    wrapper.schema.syncTable(User())
     // or
-    wrapper.table.syncTable<User>()
+    wrapper.schema.syncTable<User>()
     ```
 
 - **Parameters**
@@ -319,3 +319,20 @@ Delete one or more tables by table name.
 
 > **Note**
 > When several table operations use the same object in sequence, keep that object in a local variable and pass it to `exists(instance)`, `createTable(instance)`, `dropTable(instance)`, or `syncTable(instance)`.
+
+## 10. {{ $.title("alterTable(instance, block)")}} Plan explicit column changes
+
+If an existing table lacks the `status` column, select just that column with a property reference. Kronos resolves its database name and type from the model.
+
+```kotlin
+val plan = wrapper.schema.alterTable<User> {
+    addColumn(User::status)
+}
+plan.toSql().forEach(::println)
+```
+
+Review the SQL, then call `plan.execute()`. Operations run in declaration order without inspecting the table or skipping previously applied changes. Use `diff<User>()` to compare the model with the current database.
+
+- `modifyColumn(User::status)` follows dialect rules. PostgreSQL changes only the type. SQLite cannot modify a column in place.
+- `dropColumn(User::status)` deletes the column and its data. Keep the property on the model while planning the change.
+- Property references must apply to the target entity. Planning rejects empty blocks, unmapped properties, primary keys and repeated operations on a column.

@@ -47,7 +47,7 @@ Default values make `User()` and `User(id = 1)` available, and they let `toList<
 
 ```kotlin group="KPojo 2 2" name="query" icon="kotlin"
 val users: List<User> = User()
-    .select()
+    .map()
     .where { it.age > 18 }
     .toList()
 ```
@@ -111,7 +111,7 @@ val runtimeUser = object : KPojo {
 }
 
 val user = runtimeUser
-    .select()
+    .map()
     .where { it.id == 6 }
     .firstOrNull()
 ```
@@ -125,8 +125,8 @@ Code First projects can create a table from KPojo metadata, then use the normal 
 ```kotlin group="KPojo 4" name="create and insert" icon="kotlin"
 val wrapper = Kronos.dataSource()
 
-if (!wrapper.table.exists<User>()) {
-    wrapper.table.createTable(User())
+if (!wrapper.schema.exists<User>()) {
+    wrapper.schema.createTable(User())
 }
 
 User(name = "Ada", age = 20)

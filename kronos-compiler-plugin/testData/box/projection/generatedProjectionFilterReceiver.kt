@@ -18,10 +18,14 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.join.join
 import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.syntax.expr.SqlBuiltinFunction
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
@@ -33,12 +37,54 @@ data class ProjectionFilterReceiverUser(
     var username: String? = null,
 ) : KPojo
 
+private fun conditionalQuery(): SqlQuery.Select =
+    ProjectionFilterReceiverUser().map {
+        [
+            (it.username?.lowercase() ?: "guest") to "display",
+            (if (it.id == null) 0 else 1).alias("present"),
+            (when {
+                it.id == null -> "missing"
+                it.id < 18 -> "young"
+                else -> "older"
+            }).alias("category"),
+        ]
+    }.filter { it.display == "ada" }.toSqlQuery() as SqlQuery.Select
+
+private fun conditionalProjection(): String? {
+    val statement = conditionalQuery()
+    val source = statement.from.singleOrNull() as? SqlTable.Subquery
+        ?: return "Fail: expected a derived filter source, got ${statement.from}"
+    val inner = source.query as SqlQuery.Select
+    val items = inner.select.map { it as SqlSelectItem.Expr }
+    val aliases = items.map { it.metadata?.outputName ?: it.alias }
+    if (aliases != listOf("display", "present", "category")) return "Fail: conditional aliases $aliases"
+    val display = items[0].expr as? SqlExpr.Coalesce ?: return "Fail: expected COALESCE, got ${items[0]}"
+    val lower = display.items.first() as? SqlExpr.Function
+    val present = items[1].expr as? SqlExpr.Case
+    val category = items[2].expr as? SqlExpr.Case
+    val filter = statement.where as? SqlExpr.Binary ?: return "Fail: derived filter was ${statement.where}"
+    return listOfNotNull(
+        expectProjectionFilter(lower?.builtinFunction == SqlBuiltinFunction.Lowercase) { "lower was $lower" },
+        expectProjectionFilter(display.items.last() == SqlExpr.StringLiteral("guest")) { "fallback was $display" },
+        expectProjectionFilter(present?.branches?.size == 1) { "if expression was $present" },
+        expectProjectionFilter(category?.branches?.map { it.then } ==
+            listOf(SqlExpr.StringLiteral("missing"), SqlExpr.StringLiteral("young"))) { "when branches were $category" },
+        expectProjectionFilter(category?.default == SqlExpr.StringLiteral("older")) { "when fallback was $category" },
+        expectProjectionFilter((filter.left as? SqlExpr.Column)?.columnName == "display") { "filter was $filter" },
+        expectProjectionFilter(filter.right is SqlExpr.Parameter) { "filter value was ${filter.right}" },
+    ).firstOrNull()
+}
+
 fun box(): String {
     with(Kronos) {
         fieldNamingStrategy = lineHumpNamingStrategy
         tableNamingStrategy = lineHumpNamingStrategy
     }
 
+    checkSafeStringProjection()
+    checkSubjectProjection()
+    checkJoinedProjection()
+    conditionalProjection()?.let { return it }
     val statement = ProjectionFilterReceiverUser()
         .select { [it.id.alias("uid"), it.username.alias("displayName")] }
         .filter { it.uid == 7 }
@@ -77,3 +123,60 @@ fun box(): String {
 
 inline fun expectProjectionFilter(condition: Boolean, message: () -> String): String? =
     if (condition) null else "Fail: ${message()}"
+
+private fun checkSafeStringProjection() {
+    // No Kotlin substring can be evaluated against the empty model. Both calls must reach SQL.
+    val statement = ProjectionFilterReceiverUser().map {
+        [
+            it.username?.substring(0).alias("tail"),
+            it.username?.substring(1, 4).alias("part"),
+            it.username?.replace("a", "A", false).alias("normalized"),
+            it.username?.length.alias("width"),
+        ]
+    }.toSqlQuery() as SqlQuery.Select
+    val functions = statement.select.map { (it as SqlSelectItem.Expr).expr as SqlExpr.Function }
+    check(functions.map { it.builtinFunction } == listOf(
+        SqlBuiltinFunction.Substring, SqlBuiltinFunction.Substring, SqlBuiltinFunction.Replace, SqlBuiltinFunction.Length
+    )) { functions }
+    check(functions.all { (it.args.first() as SqlExpr.Column).columnName == "username" }) { functions }
+    val tailStart = functions[0].args[1] as SqlExpr.Binary
+    check(tailStart.operator == SqlBinaryOperator.Plus) { tailStart }
+    check(tailStart.left == SqlExpr.NumberLiteral("0")) { tailStart }
+    check(tailStart.right == SqlExpr.NumberLiteral("1")) { tailStart }
+    val width = functions[1].args[2] as SqlExpr.Binary
+    check(width.operator == SqlBinaryOperator.Minus) { width }
+    check(width.left == SqlExpr.NumberLiteral("4") && width.right == SqlExpr.NumberLiteral("1")) { width }
+    check(functions[2].args.drop(1) == listOf(SqlExpr.StringLiteral("a"), SqlExpr.StringLiteral("A")))
+}
+
+private fun checkSubjectProjection() {
+    val statement = ProjectionFilterReceiverUser().map {
+        [
+            (when (it.id) {
+                null -> "missing"
+                0 -> "zero"
+                else -> "other"
+            }).alias("classification"),
+            (!(it.username == "hidden")).alias("visible"),
+        ]
+    }.toSqlQuery() as SqlQuery.Select
+    val category = (statement.select.first() as SqlSelectItem.Expr).expr as SqlExpr.Case
+    check(category.branches.map { it.then } == listOf(SqlExpr.StringLiteral("missing"), SqlExpr.StringLiteral("zero")))
+    check(category.default == SqlExpr.StringLiteral("other"))
+    val visible = (statement.select.last() as SqlSelectItem.Expr).expr as SqlExpr.Binary
+    check(visible.operator == SqlBinaryOperator.IsDistinctFrom()) { visible }
+    check((visible.left as SqlExpr.Column).columnName == "username")
+}
+
+private fun checkJoinedProjection() {
+    val joined = ProjectionFilterReceiverUser().join(ProjectionFilterReceiverUser()) { parent, child ->
+        val source = leftJoin { parent.id == child.id }
+        source.map { [parent.username.alias("parentName"), child.username.alias("childName")] }
+    }
+    val statement = joined.toSqlQuery(CompilerTestDataSourceWrapper) as SqlQuery.Select
+    val output = statement.select.map { it as SqlSelectItem.Expr }
+    check(output.map { it.metadata?.outputName ?: it.alias } == listOf("parentName", "childName")) { output }
+    val columns = output.map { it.expr as SqlExpr.Column }
+    check(columns.map { it.columnName } == listOf("username", "username")) { columns }
+    check(columns.first().tableName != columns.last().tableName) { columns }
+}

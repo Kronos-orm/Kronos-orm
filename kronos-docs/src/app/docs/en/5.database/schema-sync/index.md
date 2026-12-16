@@ -8,6 +8,28 @@
 
 ## Sync a KPojo table
 
+Use a `schema` block to run multiple operations on the same data source in order.
+
+```kotlin
+import com.kotlinorm.orm.ddl.schema
+
+Kronos.dataSource.schema {
+    syncTable<User>()
+    syncTable<Order>()
+}
+```
+
+Calling `diff` reads the current schema. Preview the statements with `toSql()`, then call `execute()` to apply that snapshot.
+
+```kotlin
+val changes = Kronos.dataSource.schema.diff<User>()
+changes.toSql().forEach(::println)
+changes.execute()
+```
+
+To change specific columns, use `alterTable<User> { addColumn(User::status) }`. This also returns a previewable plan. Check that the column is missing before execution.
+
+
 Call `syncTable(User())` or `syncTable<User>()` after configuring the data source.
 
 ```kotlin group="Sync 1" name="kotlin" icon="kotlin"
@@ -30,7 +52,7 @@ data class User(
     var status: String? = null
 ) : KPojo
 
-val existed = Kronos.dataSource.table.syncTable(User())
+val existed = Kronos.dataSource.schema.syncTable(User())
 ```
 
 When the table is missing, Kronos creates it and returns `false`.
@@ -72,7 +94,7 @@ data class User(
     var email: String? = null
 ) : KPojo
 
-Kronos.dataSource.table.syncTable(User())
+Kronos.dataSource.schema.syncTable(User())
 ```
 
 ```sql group="Index 1" name="Mysql" icon="mysql"
@@ -107,7 +129,7 @@ DataGuardPlugin.enable {
     }
 }
 
-Kronos.dataSource.table.syncTable(User())
+Kronos.dataSource.schema.syncTable(User())
 ```
 
 For destructive table operations such as `dropTable()` and `truncateTable()`, see {{ $.keyword("advanced/data-guard", ["DataGuard"]) }}.

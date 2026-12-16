@@ -21,7 +21,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_file_opt_in")
 data class ProjectionFileOptInUser(
@@ -29,7 +29,7 @@ data class ProjectionFileOptInUser(
 ) : KPojo
 
 fun fileScopeCollisionIsAccepted() {
-    ProjectionFileOptInUser().select {
+    ProjectionFileOptInUser().map {
         [
             length(it.username).alias("username"),
             length(it.username).alias("username"),

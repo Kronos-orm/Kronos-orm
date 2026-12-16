@@ -16,6 +16,7 @@
 
 package com.kotlinorm.compiler.fir
 
+import com.kotlinorm.compiler.fir.dsl.callable
 import com.kotlinorm.compiler.utils.DslCollectionFunctionNames
 import com.kotlinorm.compiler.utils.CascadeAnnotationClassId
 import com.kotlinorm.compiler.utils.IgnoreAnnotationClassId
@@ -324,4 +325,11 @@ private fun ConeKotlinType.isKPojoLikeType(
     return symbol.fir.superTypeRefs
         .mapNotNull { ref -> (ref as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType }
         .any { superType -> superType.isKPojoLikeType(session, visitedClassIds) }
+}
+
+/** Only the standard Kotlin pair builder can stand in for an explicit projection alias. */
+internal fun FirFunctionCall.isProjectionPair(): Boolean {
+    if (calleeReference.name.asString() != "to") return false
+    val id = callable()?.callableId ?: return false
+    return id.classId == null && id.packageName.asString() == "kotlin" && id.callableName.asString() == "to"
 }

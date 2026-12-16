@@ -154,6 +154,52 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
             it.severity == com.intellij.lang.annotation.HighlightSeverity.ERROR
         }
         assertTrue("Unexpected stock editor errors: ${errors.map { it.description }}", errors.isEmpty())
+        assertTypedProjectionReplacement()
+    }
+
+    private fun assertTypedProjectionReplacement() {
+        // Deliberately omit the map import. The IDE must supply it for both overloads.
+        val file = myFixture.configureByText("TypedProjectionReplacement.kt", """
+            import com.kotlinorm.interfaces.KPojo
+            import com.kotlinorm.orm.select.db
+            import com.kotlinorm.orm.select.select
+            import kotlin.reflect.typeOf
+            data class SourceRow(var id: Int? = null) : KPojo
+            data class TargetRow(var id: Int? = null) : KPojo
+            fun typedProjection() {
+                val direct = SourceRow().se<caret>lect<SourceRow, TargetRow> { it.id }.first()
+                val named = SourceRow().db("archive").select<SourceRow, TargetRow>(typeOf<TargetRow>()) { it.id }.first()
+                val checked: List<TargetRow> = listOf(direct, named)
+                println(checked)
+            }
+        """.trimIndent()) as KtFile
+        awaitFir(file)
+        val family = org.jetbrains.kotlin.idea.base.resources.KotlinBundle.message("replace.deprecated.symbol.usage")
+        repeat(2) { index ->
+            val document = myFixture.editor.document
+            val start = document.text.indexOf(".select<SourceRow")
+            assertTrue("Missing explicit select before replacement $index", start >= 0)
+            myFixture.editor.caretModel.moveToOffset(start + 3)
+            val errors = editorErrors()
+            assertTrue("Invalid typed projection before replacement $index: $errors\n${document.text}", errors.isEmpty())
+            val actions = myFixture.availableIntentions
+            val fix = actions.singleOrNull { it.familyName == family && it.text.contains("map") }
+                ?: error("Expected one Kotlin replacement at $start, got ${actions.map { it.text }}")
+            myFixture.launchAction(fix)
+            com.intellij.psi.PsiDocumentManager.getInstance(project).commitDocument(document)
+            awaitFir(file)
+            val updated = document.text.filterNot { it.isWhitespace() }
+            assertEquals("Lost explicit projection types: $updated", index + 1,
+                Regex("""[.]map<SourceRow,TargetRow>""").findAll(updated).count())
+        }
+        val text = myFixture.editor.document.text
+        assertTrue("Missing projection map import: $text", text.contains("import com.kotlinorm.orm.select.map"))
+        assertTrue("Explicit KType lost: $text", "typeOf<TargetRow>()" in text.filterNot { it.isWhitespace() })
+        assertFalse("Stale typed select: $text", text.contains(".select<"))
+        assertEquals("Projection field changed: $text", 2, Regex("""[{](?:it->)?it[.]id[}]""").findAll(text.filterNot { it.isWhitespace() }).count())
+        assertTrue("Named database lost: $text", text.contains("""db("archive")"""))
+        val errors = editorErrors()
+        assertTrue("Replacement produced invalid Kotlin: $errors\n$text", errors.isEmpty())
     }
 
     fun testFirDiagnosticIsReportedWithoutKronosEditorExtensions() {
@@ -204,8 +250,9 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
 
     fun testReselectedAliasTypes() = assertNoEditorErrors("Reselected.kt", """
         val row = Person()
-            .select { [it.id.alias("uid"), it.name.alias("displayName"), it.age] }
-            .select { [it.uid.alias("recordId"), it.displayName] }
+            .filter { it.id != null }
+            .map { [it.id.alias("uid"), it.name.alias("displayName"), it.age] }
+            .map { [it.uid.alias("recordId"), it.displayName] }
             .first()
         val id: Int? = row.recordId
         val name: String? = row.displayName
@@ -241,7 +288,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
     """)
 
     fun testFilterSelectedAliasCompletion() = assertCompletion("FilterCompletion.kt", """
-        Person().select { [it.id.alias("uid")] }.filter { it.<caret> }
+        Person().filter { it.id == 1 }.map { [it.id.alias("uid")] }.filter { it.<caret> }
     """, setOf("uid"), setOf("id", "name", "companyId"))
 
     fun testCollectionLiteralsAcrossProjectionGroupingAndSorting() = assertNoEditorErrors("Collections.kt", """
@@ -458,6 +505,9 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         val property = targets.single() as? org.jetbrains.kotlin.psi.KtProperty
             ?: error("Expected a readable Kotlin property, got ${targets.single().javaClass.name}")
         assertEquals(expectedName, property.name)
+        if (file.name == "PropertyNavigation.kt" && expectedName == "uid") {
+            assertTrue("Source field missing from projection documentation", property.docComment?.text?.contains("Person.id") == true)
+        }
         assertEquals(expectedType, property.typeReference?.text?.removePrefix("kotlin."))
         ApplicationManager.getApplication().executeOnPooledThread(Callable {
             ApplicationManager.getApplication().runReadAction(Computable {
@@ -550,13 +600,27 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         }
     }
 
+    private fun assertMappedSource(file: KtFile, source: String) {
+        val property = resolvedProjectionProperty(file, myFixture.caretOffset)
+        val comment = property.docComment?.text.orEmpty()
+        assertTrue("Expected source $source in generated declaration: $comment", comment.contains("`$source`"))
+        val target = property.containingKtFile
+        val owner = (target.declarations.single() as org.jetbrains.kotlin.psi.KtClass).name
+        assertSame("Reference and Go to Declaration disagree", target.virtualFile, navigationFileAtCaret())
+        // The property documentation must link to this declaration, not an obsolete projection.
+        val html = quickDocumentation(file)
+        val link = "psi_element://${target.packageFqName.asString()}.$owner"
+        assertTrue("Expected projection owner link $link in $html", html.contains("href=\"$link\""))
+    }
+
     fun testEditedProjectionIsReanalyzed() {
         val file = sourceFile("EditedProjection.kt", """
-            val row = Person().select { [it.id.alias("uid")] }.first()
+            val row = Person().filter { it.id == 1 }.map { [it.id.alias("uid")] }.first()
             val value: Int? = row.u<caret>id
         """)
         awaitFir(file)
         assertPropertyDocumentation(file, "uid", "Int?")
+        assertMappedSource(file, "Person.id")
         val document = myFixture.editor.document
         val changed = document.text.replace("it.id.alias(\"uid\")", "it.name.alias(\"label\")")
             .replace("val value: Int? = row.uid", "val value: String? = row.label")
@@ -569,6 +633,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         val errors = editorErrors()
         assertTrue("Edited projection has editor errors: $errors", errors.isEmpty())
         assertPropertyDocumentation(file, "label", "String?")
+        assertMappedSource(file, "Person.name")
         assertDeclarationNavigation(file, "label", "String?")
         com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) {
             val start = document.text.lastIndexOf("row.label") + "row.".length
@@ -870,6 +935,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         import com.kotlinorm.interfaces.KPojo
         import com.kotlinorm.orm.select.select
         import com.kotlinorm.orm.select.filter
+        import com.kotlinorm.orm.select.map
         import com.kotlinorm.orm.join.join
         import com.kotlinorm.functions.bundled.exts.StringFunctions.length
         import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber

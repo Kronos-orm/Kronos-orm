@@ -271,6 +271,10 @@ fun ideFrameworkDependencies(build: String, repository: Path, version: String): 
         "<dependency><groupId>$group</groupId><artifactId>$artifact</artifactId><version>$version</version></dependency>"
     }
 }
+// Reproducible archives reuse entry timestamps. Give the IDE a new library URL when bytecode changes.
+fun ideRuntimeJar(module: String, source: Path): Path =
+    ideBuild.resolve("runtime").resolve(ideDigest(source)).resolve("kronos-$module.jar")
+
 fun idePrepare(requested: String?, cliJar: Path, coreJar: Path, syntaxJar: Path): Pair<Path, List<String>> {
     val catalog = tomlMapper.readTree(repositoryRoot.resolve("libs.versions.toml").toFile())
     val ideaVersion = catalog.path("versions").path("idea").asText(); val kefsVersion = catalog.path("versions").path("kefs").asText()
@@ -318,9 +322,13 @@ fun idePrepare(requested: String?, cliJar: Path, coreJar: Path, syntaxJar: Path)
     val originalDirectory = ideBuild.resolve("original-repository/com/kotlinorm/kronos-compiler-plugin/$libraryVersion").createDirectories()
     val original = originalDirectory.resolve("kronos-compiler-plugin-$libraryVersion.jar"); Files.copy(cliJar, original, StandardCopyOption.REPLACE_EXISTING)
     ideStage(original, compat, libraryVersion, compilerVersion)
-    val runtime = ideBuild.resolve("runtime").createDirectories()
-    val core = runtime.resolve("kronos-core.jar"); Files.copy(coreJar, core, StandardCopyOption.REPLACE_EXISTING)
-    val syntax = runtime.resolve("kronos-syntax.jar"); Files.copy(syntaxJar, syntax, StandardCopyOption.REPLACE_EXISTING)
+    fun stageLibrary(module: String, source: Path): Path {
+        val target = ideRuntimeJar(module, source)
+        target.parent.createDirectories()
+        return Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
+    }
+    val core = stageLibrary("core", coreJar)
+    val syntax = stageLibrary("syntax", syntaxJar)
     val sandbox = ideBuild.resolve("sandbox")
     listOf("config", "system", "log").forEach { sandbox.resolve(it).createDirectories() }
     val hostOs = if (System.getProperty("os.name").startsWith("Mac")) "macOS" else if (System.getProperty("os.name").startsWith("Windows")) "Windows" else "Linux"
@@ -406,14 +414,7 @@ fun ideRunEditorTests(arguments: List<String>, coverage: Path? = null) {
     val url = "https://repo.maven.apache.org/maven2/${group.replace('.', '/')}/$artifact/$version/${console.name}"
     // Verified against the Central SHA-256 sidecar. New versions use their own checksum.
     val pinned = if (version == "6.1.3") "e62b96ac475dbcde8599ea905d088f65d90778f86e259b856a49fa5c4ea256ec" else null
-    try {
-        downloadVerified(url, console, pinnedDigest = pinned)
-    } catch (failure: IllegalStateException) {
-        if (failure.message?.startsWith("Command failed (22): curl ") != true) throw failure
-        val mirror = url.replace("https://repo.maven.apache.org/maven2/", "https://repo1.maven.org/maven2/")
-        println("JUnit download failed over HTTP. Trying Maven Central's alternate host with SHA-256 verification.")
-        downloadVerified(mirror, console, pinnedDigest = pinned)
-    }
+    downloadVerified(url, console, pinnedDigest = pinned)
     // IDEA's PathClassLoader does not expand agent manifest Class-Path entries.
     // Keep the exact catalogued Kover runtime ahead of bundled SDK dependencies.
     val coverageRuntime = if (coverage != null) listOf(coverageAgent()) else emptyList()
@@ -490,7 +491,7 @@ fun ideMain(arguments: List<String>): Any {
                 ideSaveJson(output.resolve("manifest.json"), coverageProvenance("ide", output.resolve("compiler.jar"),
                     output.resolve("compiler.ic"), result))
             }
-            recordConsumerArtifacts(listOf(ideBuild.resolve("runtime/kronos-core.jar"), ideBuild.resolve("runtime/kronos-syntax.jar"),
+            recordConsumerArtifacts(listOf(ideRuntimeJar("core", artifacts.getValue("core")), ideRuntimeJar("syntax", artifacts.getValue("syntax")),
                 Path.of(jsonMapper.readTree(ideBuild.resolve("compatibility-repository/compatibility-candidate.json").toFile())["sourceJar"].asText())), "kefs-editor")
             result
         }

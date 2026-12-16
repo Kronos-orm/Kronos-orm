@@ -44,7 +44,7 @@ Use `KSelectable<Selected>.insert<Target>()` to insert rows from a query. Withou
 
 ```kotlin group="INSERT SELECT default 1" name="kotlin" icon="kotlin"
 Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insert<OrderArchive>()
     .execute()
@@ -61,7 +61,7 @@ WHERE `order`.`status` = :status
 
 ```kotlin group="INSERT SELECT default 2" name="result" icon="kotlin"
 val result = Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insert<OrderArchive>()
     .execute()
@@ -73,7 +73,7 @@ The source select list must match the target insertable field count when no expl
 
 ```kotlin group="INSERT SELECT default 3" name="column count" icon="kotlin"
 Order()
-    .select { it.id }
+    .map { it.id }
     .insert<OrderArchive>()
     .build()
 ```
@@ -86,14 +86,14 @@ Use explicit values when inserted values come from source expressions or scalar 
 
 ```kotlin group="INSERT SELECT values" name="kotlin" icon="kotlin"
 Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insert<OrderArchive> {
         [
             it.id,
             it.userId + 1,
             Order()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == 38 }
                 .limit(1)
         ]
@@ -120,7 +120,7 @@ The source can also be a derived selectable. The target field order still comes 
 ```kotlin group="INSERT SELECT source" name="derived source" icon="kotlin"
 val paidOrders = Order()
     .where { it.status == 1 }
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.userId == 42 }
 
 paidOrders
@@ -143,7 +143,7 @@ When the target KPojo uses an identity primary key, Kronos excludes that field f
 
 ```kotlin group="INSERT SELECT identity" name="kotlin" icon="kotlin"
 Order()
-    .select { [it.userId, it.status] }
+    .map { [it.userId, it.status] }
     .where { it.status == 1 }
     .insert<OrderIdentityArchive>()
     .execute()
@@ -172,4 +172,18 @@ val user: User = User(
     )
 
 user.insert().execute(customWrapper)
+```
+
+## Insert from a query
+
+The projected columns must match the insertable columns of UserArchive in order and type.
+
+```kotlin
+import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.map
+
+User().filter { it.id == 7 }
+    .map { [it.id, it.name] }
+    .insertInto<UserArchive>()
+    .execute()
 ```

@@ -167,7 +167,7 @@ data class User(
 
 // :service writes DSL over User and must also compile with Kronos support.
 val names = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where { it.name like "A%" }
     .toList()
 ```
@@ -224,10 +224,10 @@ tb_user
 Use a small `select` query to confirm that Kotlin property access and condition expressions are converted into Kronos SQL.
 
 ```kotlin group="DSL Check 1" name="kotlin" icon="kotlin"
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 val (sql, params) = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where { it.id == 7 }
     .build()
 
@@ -250,7 +250,7 @@ Kronos query, mutation, and DDL APIs all produce an inspectable SQL task before 
 
 ```kotlin group="Syntax 1" name="projection and condition" icon="kotlin"
 val task = User()
-    .select {
+    .map {
         [
             it.id,
             it.name.alias("username"),
@@ -275,10 +275,10 @@ The same rules apply in `where`, `having`, and `on`: Kotlin comparisons become S
 
 ```kotlin group="Syntax 2" name="derived projection" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
-    .select { [it.id, it.nameLength] }
+    .map { [it.id, it.nameLength] }
     .where { it.nameLength > 8 }
     .toList()
 ```
@@ -290,10 +290,10 @@ Projection, subquery, and generated result-shape examples are covered in {{ $.ke
 Kronos diagnostics appear in the IDE and in build output. The `KRONOS_` code identifies the DSL rule, and the message describes the fix.
 
 ```kotlin group="Diagnostics 1" name="invalid select" icon="kotlin"
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 User()
-    .select { [it.id, length(it.name)] }
+    .map { [it.id, length(it.name)] }
 ```
 
 This select item is a function expression, so the diagnostic asks for an explicit alias.
@@ -307,7 +307,7 @@ Add an alias and compile again.
 
 ```kotlin group="Diagnostics 3" name="fixed select" icon="kotlin"
 User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
 ```
 
 Compiler plugin errors emitted by Kronos also start with `[Kronos]` and may include a `Fix:` line.
@@ -325,7 +325,7 @@ Use the diagnostic code to find the DSL shape that needs to change.
 |------------|---------------|-----|
 | `__tableName must be overridden by the compiler plugin` | The source set was compiled without Kronos support | Enable the Gradle or Maven plugin for that module and recompile |
 | `KRONOS_GENERIC_KPOJO_NOT_SUPPORTED` | A KPojo class declares class-level type parameters | Remove the KPojo type parameters and use concrete property types |
-| `KRONOS_SELECT_ITEM_REQUIRES_ALIAS` | Function, aggregate, scalar subquery, window function, or raw SQL in `select { ... }` | Add `.alias("resultName")` |
+| `KRONOS_SELECT_ITEM_REQUIRES_ALIAS` | Function, aggregate, scalar subquery, window function, or raw SQL in `map { ... }` | Add `.alias("resultName")` |
 | `KRONOS_DUPLICATE_PROJECTION_FIELD` | Two selected items produce the same result property | Remove one field or give one item a different alias |
 | `OPT_IN_USAGE_ERROR` | A selected alias replaces a still-present source field with the same logical name | Rename the alias, remove the source field first, or explicitly acknowledge it with `@OptIn(UnsafeProjectionOverride::class)` |
 | `KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT` | A scalar subquery can return more than one row | Add `.limit(1)` before using it as a value |
@@ -341,13 +341,13 @@ An explicit projection alias normally must not replace a source field with the s
 import com.kotlinorm.annotations.UnsafeProjectionOverride
 
 @OptIn(UnsafeProjectionOverride::class)
-val query = User().select { [it.id, length(it.name).alias("name")] }
+val query = User().map { [it.id, length(it.name).alias("name")] }
 ```
 
 Removing a field first makes the replacement intentional without opt-in:
 
 ```kotlin
-val query = User().select { [it - it.name, length(it.name).alias("name")] }
+val query = User().map { [it - it.name, length(it.name).alias("name")] }
 ```
 
 For build setup, start from {{ $.keyword("getting-started/quick-start", ["Quick Start"]) }}. For database execution and SQL logging, see {{ $.keyword("database/connect-to-db", ["Connect to DB"]) }} and {{ $.keyword("configuration/logging", ["Logging"]) }}. For IDE inspection behavior, see {{ $.keyword("resources/kefs", ["IDE Support with KEFS"]) }}.

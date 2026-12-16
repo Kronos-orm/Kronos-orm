@@ -165,13 +165,13 @@ data class Movie(
 
 ```kotlin group="Run 1" name="Main.kt" icon="kotlin"
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 fun main() {
     configureKronos()
 
-    wrapper.table.createTable(Director())
-    wrapper.table.createTable(Movie())
+    wrapper.schema.createTable(Director())
+    wrapper.schema.createTable(Movie())
 
     val result = Director(name = "Kronos")
         .insert()
@@ -180,7 +180,7 @@ fun main() {
     val affectedRows = result.affectedRows
 
     val director = Director(name = "Kronos")
-        .select()
+        .map()
         .where()
         .first()
 }

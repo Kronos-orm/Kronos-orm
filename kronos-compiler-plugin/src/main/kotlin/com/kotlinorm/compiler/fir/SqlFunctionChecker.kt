@@ -16,6 +16,9 @@
 
 package com.kotlinorm.compiler.fir
 
+import com.kotlinorm.compiler.fir.dsl.dslBody
+
+import com.kotlinorm.compiler.utils.FilteredRowsClassId
 import com.kotlinorm.compiler.utils.FunctionKind
 import com.kotlinorm.compiler.utils.SqlCallChain
 import com.kotlinorm.compiler.utils.SqlModifier
@@ -85,19 +88,38 @@ private fun SqlCallChain<FirFunctionCall>.invalidCombination(): KtDiagnosticFact
 private fun FirFunctionCall.isOrmCall() =
     functionSymbol?.callableId?.packageName?.asString()?.startsWith("com.kotlinorm.orm.") == true
 
+private fun FirFunctionCall.clauseName() = when (val name = calleeReference.name.asString()) {
+    "map" -> "select"
+    else -> name
+}
+
 internal object SqlFunctionChecker : FirFunctionCallChecker(MppCheckerKind.Common) {
     private val terminals = setOf("build", "toList", "toMapList", "toMap", "toMapOrNull", "first", "firstOrNull")
 
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(expression: FirFunctionCall) {
         if (!expression.isOrmCall()) return
-        val clause = expression.calleeReference.name.asString()
+        val clause = expression.clauseName()
         val report: (FirElement, KtDiagnosticFactory0) -> Unit = { element, diagnostic ->
             reporter.reportOn(element.source, diagnostic)
         }
         if (clause in terminals) checkQueryShape(expression, report)
+        if (clause == "update") {
+            val owner = expression.functionSymbol?.callableId?.classId
+            val diagnostic = when {
+                owner == FilteredRowsClassId -> Diagnostics.INVALID_FILTERED_UPDATE
+                owner?.asFqNameString() == "com.kotlinorm.orm.upsert.UpsertClause" -> Diagnostics.INVALID_CONFLICT_UPDATE
+                else -> null
+            }
+            // Only a fully lowered callback is safe. A fallback could invoke a real entity setter.
+            if (diagnostic != null) {
+                val argument = expression.argumentList.arguments.singleOrNull()
+                val lambda = (argument as? FirAnonymousFunctionExpression)?.anonymousFunction
+                if (lambda == null || lambda.dslBody === lambda.body) report(argument ?: expression, diagnostic)
+            }
+        }
         expression.argumentList.arguments.filterIsInstance<FirAnonymousFunctionExpression>().forEach {
-            it.anonymousFunction.body?.accept(FunctionVisitor(clause, report))
+            it.anonymousFunction.dslBody?.accept(FunctionVisitor(clause, report))
         }
     }
 }
@@ -154,7 +176,7 @@ private class FunctionVisitor(
 
     private fun visitArguments(call: FirFunctionCall) {
         for (argument in call.argumentList.arguments) {
-            if (argument is FirAnonymousFunctionExpression) argument.anonymousFunction.body?.accept(this)
+            if (argument is FirAnonymousFunctionExpression) argument.anonymousFunction.dslBody?.accept(this)
             else argument.accept(this)
         }
     }
@@ -182,7 +204,7 @@ private class FunctionVisitor(
     }
 
     private companion object {
-        val forbiddenAggregates = setOf("where", "filter", "on", "groupBy", "leftJoin", "rightJoin", "innerJoin", "fullJoin", "set")
+        val forbiddenAggregates = setOf("where", "filter", "on", "groupBy", "leftJoin", "rightJoin", "innerJoin", "fullJoin", "set", "update")
         val windowClauses = setOf("select", "orderBy")
     }
 }
@@ -193,7 +215,7 @@ private fun queryClauses(terminal: FirFunctionCall): Map<String, FirFunctionCall
     val clauses = mutableMapOf<String, FirFunctionCall>()
     var current = terminal.explicitReceiver as? FirFunctionCall
     while (current != null && current.isOrmCall()) {
-        val name = current.calleeReference.name.asString()
+        val name = current.clauseName()
         clauses[name] = current
         if (name == "select") break
         current = current.explicitReceiver as? FirFunctionCall
@@ -236,7 +258,7 @@ private fun ColumnVisitor.checkDistinctOrder(
 private fun FirFunctionCall.columns(): ColumnVisitor? {
     val body = argumentList.arguments.filterIsInstance<FirAnonymousFunctionExpression>()
         .singleOrNull()?.anonymousFunction ?: return null
-    val expression = body.body?.lastExpression() ?: return null
+    val expression = body.dslBody?.lastExpression() ?: return null
     val visitor = ColumnVisitor(body.valueParameters.projectionSourceValueAccessors())
     expression.accept(visitor)
     return visitor

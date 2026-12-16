@@ -145,7 +145,7 @@ settings:
 
 ```kotlin name="projection" icon="kotlin"
 val rows = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val length: Int? = rows.first().nameLength
@@ -190,7 +190,7 @@ data class UserNameLengthOrderContext(
 
 ```kotlin name="receiver-in-simple-query" icon="kotlin"
 val query = User()
-    .select {
+    .map {
         // it: User
         // 这里读取用户表字段，并生成 UserNameLengthRow(id, nameLength)
         [it.id, length(it.name).alias("nameLength")]
@@ -220,7 +220,7 @@ rows.first().nameLength
 
 ```kotlin name="invalid-current-alias-in-where" icon="kotlin"
 User()
-    .select {
+    .map {
         // it: User
         [it.id, length(it.name).alias("nameLength")]
     }
@@ -238,13 +238,13 @@ User()
 
 ```kotlin name="select-from-projection" icon="kotlin"
 val query = User()
-    .select {
+    .map {
         // it: User
         [it.id, length(it.name).alias("nameLength")]
     }
 
 val filtered = query
-    .select {
+    .map {
         // it: UserNameLengthRow
         // Kronos 会为这个 select 再生成一个新的结果行类
         [it.id, it.nameLength]
@@ -256,7 +256,7 @@ val filtered = query
     .toList()
 ```
 
-有子查询、多次 `.select { ... }`、join 子查询或 insert-select 时，也会继续产生更多类似的结果行类和排序上下文类。业务代码不需要引用这些类名，Kotlin 编辑器分析会把它们用于补全和检查。
+有子查询、多次 `.map { ... }`、join 子查询或 insert-select 时，也会继续产生更多类似的结果行类和排序上下文类。业务代码不需要引用这些类名，Kotlin 编辑器分析会把它们用于补全和检查。
 
 ## 窗口函数结果
 
@@ -274,7 +274,7 @@ data class Order(
 ) : KPojo
 
 val ranked = Order()
-    .select {
+    .map {
         // it: Order
         [
             it.id,
@@ -295,7 +295,7 @@ val ranked = Order()
     }
 
 val firstOrders = ranked
-    .select {
+    .map {
         // it: RankedOrderRow
         [it.id, it.userId, it.amount]
     }
@@ -336,7 +336,7 @@ data class RankedOrderContext(
 
 ```kotlin name="join-selectable-source" icon="kotlin"
 val orderTotals = Order()
-    .select {
+    .map {
         // it: Order
         [it.userId, sum(it.amount).alias("totalAmount")]
     }
@@ -350,7 +350,7 @@ User()
         // user: User
         // totals: OrderTotalRow，由 orderTotals 自动生成
         leftJoin { user.id == totals.userId }
-            .select { [user.id, user.name, totals.totalAmount] }
+            .map { [user.id, user.name, totals.totalAmount] }
     }
     .toList()
 ```
@@ -377,7 +377,7 @@ data class UserOrderSummary(
 
 ```kotlin name="insert-select-source" icon="kotlin"
 val orderCounts = Order()
-    .select {
+    .map {
         // it: Order
         [it.userId, count(it.id).alias("orderCount")]
     }
@@ -427,12 +427,12 @@ orderCounts
 
 ```kotlin name="scalar-select-item" icon="kotlin"
 val users = User()
-    .select { u ->
+    .map { u ->
         // u: User
         [
             u.id,
             Order()
-                .select {
+                .map {
                     // it: Order
                     it.amount
                 }
@@ -466,27 +466,27 @@ data class UserLastAmountRow(
 
 ```kotlin name="scalar-invalid-examples" icon="kotlin"
 // 缺少属性名，无法生成结果类字段
-User().select { u ->
-    [u.id, Order().select { it.amount }.where { it.userId == u.id }.limit(1)]
+User().map { u ->
+    [u.id, Order().map { it.amount }.where { it.userId == u.id }.limit(1)]
 }
 
 // 没有 limit(1)，不能保证是单值
-User().select { u ->
+User().map { u ->
     [
         u.id,
         Order()
-            .select { it.amount }
+            .map { it.amount }
             .where { it.userId == u.id }
             .alias("lastAmount")
     ]
 }
 
 // 返回多列，不能放进一个属性
-User().select { u ->
+User().map { u ->
     [
         u.id,
         Order()
-            .select { [it.amount, it.status] }
+            .map { [it.amount, it.status] }
             .where { it.userId == u.id }
             .limit(1)
             .alias("lastOrder")
@@ -500,14 +500,14 @@ User().select { u ->
 
 ```kotlin name="predicate-valid" icon="kotlin"
 User()
-    .select()
+    .map()
     .where { user ->
         // user: User
-        user.id in Order().select {
+        user.id in Order().map {
             // it: Order
             it.userId
         } && exists(
-            Order().select().where {
+            Order().map().where {
                 // it: Order，可以引用外层 user: User
                 it.userId == user.id
             }
@@ -519,23 +519,23 @@ User()
 
 ```kotlin name="predicate-invalid-examples" icon="kotlin"
 // 单值 IN 右侧只能返回一列
-User().select().where {
-    it.id in Order().select { [it.userId, it.status] }
+User().map().where {
+    it.id in Order().map { [it.userId, it.status] }
 }
 
 // row-value tuple 左右列数必须一致
-User().select().where {
-    [it.id, it.status] in Order().select { it.userId }
+User().map().where {
+    [it.id, it.status] in Order().map { it.userId }
 }
 
 // 单元素 tuple 不合法，应该写 it.id in query
-User().select().where {
-    [it.id] in Order().select { it.userId }
+User().map().where {
+    [it.id] in Order().map { it.userId }
 }
 
 // any/some/all 右侧也必须是单列查询
-Order().select().where {
-    it.status > any(Order().select { [it.status, it.amount] })
+Order().map().where {
+    it.status > any(Order().map { [it.status, it.amount] })
 }
 ```
 
@@ -544,7 +544,7 @@ Order().select().where {
 直接字段有天然字段名：
 
 ```kotlin name="direct-field-name" icon="kotlin"
-User().select { [it.id, it.name] }
+User().map { [it.id, it.name] }
 ```
 
 可以生成：
@@ -559,19 +559,19 @@ data class UserIdNameRow(
 函数和表达式没有天然属性名：
 
 ```kotlin name="missing-alias" icon="kotlin"
-User().select { [it.id, length(it.name)] }
+User().map { [it.id, length(it.name)] }
 ```
 
 Kronos 无法判断第二个字段应该生成成 `length`、`nameLength` 还是其他名字，所以 IDEA 会提示你写 alias：
 
 ```kotlin name="valid-alias" icon="kotlin"
-User().select { [it.id, length(it.name).alias("nameLength")] }
+User().map { [it.id, length(it.name).alias("nameLength")] }
 ```
 
 重复请求输出名需要使用 Kotlin 标准 `UnsafeProjectionOverride` opt-in。没有 opt-in 时，IDEA 会在冲突投影项上报错：
 
 ```kotlin name="duplicate-projection-field" icon="kotlin"
-User().select { [it.id, it.id] }
+User().map { [it.id, it.id] }
 ```
 
 opt-in 后，Kronos 会保留全部值。第一次出现保留原名，后续值使用 `_1`、`_2` 等后缀；分配后缀前会先保留全部显式请求名。
@@ -581,7 +581,7 @@ import com.kotlinorm.annotations.UnsafeProjectionOverride
 
 @OptIn(UnsafeProjectionOverride::class)
 val rows = User()
-    .select { [it.id, it.id, it.name.alias("id_1")] }
+    .map { [it.id, it.id, it.name.alias("id_1")] }
     .toList()
 
 rows.first().id
@@ -595,7 +595,7 @@ alias 可以复用输入字段名。alias 本身以及 `where`、`groupBy`、`ha
 
 ```kotlin name="source-conflict" icon="kotlin"
 User()
-    .select { [it.id, length(it.name).alias("name")] }
+    .map { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }
 ```
 
@@ -604,11 +604,11 @@ User()
 ```kotlin name="opted-in-context-shadow" icon="kotlin"
 @OptIn(UnsafeProjectionOverride::class)
 val ordered = User()
-    .select { [it.id, length(it.name).alias("name")] }
+    .map { [it.id, length(it.name).alias("name")] }
     .orderBy { it.name.desc() }
 ```
 
-如果本意就是替换字段，可以先移除 Source 字段再恢复名称。`select { [it - it.name, length(it.name).alias("name")] }` 不需要 opt-in。完整分配和 Context 规则见 {{ $.keyword("query/projection", ["投影"]) }}。
+如果本意就是替换字段，可以先移除 Source 字段再恢复名称。`map { [it - it.name, length(it.name).alias("name")] }` 不需要 opt-in。完整分配和 Context 规则见 {{ $.keyword("query/projection", ["投影"]) }}。
 
 ## receiver 速查
 
@@ -616,12 +616,12 @@ val ordered = User()
 
 | 写法 | lambda 里的 `it` / 参数 |
 |------|------------------------|
-| `User().select { ... }` | `User` |
+| `User().map { ... }` | `User` |
 | `User().where { ... }` | `User` |
 | `User().groupBy { ... }` | `User` |
 | `User().having { ... }` | `User` |
-| `User().select { ... }.orderBy { ... }` | 原始输入字段 + 当前 select alias 组成的排序上下文类 |
-| `query.select { ... }` | `query` 上一次 select 生成的结果行类 |
+| `User().map { ... }.orderBy { ... }` | 原始输入字段 + 当前 select alias 组成的排序上下文类 |
+| `query.map { ... }` | `query` 上一次 select 生成的结果行类 |
 | `query.where { ... }` | `query` 当前输入的结果行类 |
 | `User().join(query) { left, right -> ... }` | `left` 是 `User`，`right` 是 `query` 的结果行类 |
 | `query.insert<Target> { ... }` | `query` 的结果行类 |

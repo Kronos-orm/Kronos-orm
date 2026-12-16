@@ -8,7 +8,7 @@
 
 {{ $.members([
 ["ALL", "将属性作为非数据库列处理，并跳过 map 转换。", "IgnoreAction"],
-["SELECT", "在默认 `select()` 字段列表中跳过该属性。", "IgnoreAction"],
+["SELECT", "在默认 `map()` 字段列表中跳过该属性。", "IgnoreAction"],
 ["CASCADE_SELECT", "在自动级联查询中跳过该关系属性。", "IgnoreAction"],
 ["TO_MAP", "在 `KPojo.toDataMap()` 中跳过该属性。", "IgnoreAction"],
 ["FROM_MAP", "在 `KPojo.fromMapData()` 和 `KPojo.safeFromMapData()` 中跳过该属性。", "IgnoreAction"]
@@ -56,7 +56,7 @@ import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.enums.IgnoreAction
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_user")
 data class User(
@@ -67,7 +67,7 @@ data class User(
 ) : KPojo
 
 val data = User(id = 1, name = "Ada", searchText = "Ada").toDataMap()
-val users = User(searchText = "Ada").select().where().toList()
+val users = User(searchText = "Ada").map().where().toList()
 ```
 
 `toDataMap()` 仍保留本地属性值：
@@ -76,7 +76,7 @@ val users = User(searchText = "Ada").select().where().toList()
 data["searchText"] == "Ada"
 ```
 
-`User(searchText = "Ada").select().where()` 的 SQL 形态会在查询字段和 query-by-example 条件中跳过 `searchText`：
+`User(searchText = "Ada").map().where()` 的 SQL 形态会在查询字段和 query-by-example 条件中跳过 `searchText`：
 
 ```sql group="IgnoreAction 2 3" name="select sql" icon="mysql"
 SELECT `id`, `name`
@@ -93,7 +93,7 @@ import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.enums.IgnoreAction
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_company")
 data class Company(
@@ -111,7 +111,7 @@ data class Employee(
     var name: String? = null
 ) : KPojo
 
-val companies = Company().select().toList()
+val companies = Company().map().toList()
 ```
 
 主查询仍读取公司表：

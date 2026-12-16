@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_filter_excludes_source")
 data class FilterExcludesSourceUser(
@@ -29,6 +29,6 @@ data class FilterExcludesSourceUser(
 
 fun invalidFilterSourceField() {
     FilterExcludesSourceUser()
-        .select { [it.id.alias("uid")] }
+        .map { [it.id.alias("uid")] }
         .filter { it.<!UNRESOLVED_REFERENCE!>username<!> == "Ada" }
 }

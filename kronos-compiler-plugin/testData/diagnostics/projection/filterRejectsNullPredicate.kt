@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_filter_rejects_null")
 data class FilterRejectsNullUser(
@@ -28,6 +28,6 @@ data class FilterRejectsNullUser(
 
 fun invalidNullFilterPredicate() {
     FilterRejectsNullUser()
-        .select()
+        .map()
         .filter(<!NULL_FOR_NONNULL_TYPE!>null<!>)
 }

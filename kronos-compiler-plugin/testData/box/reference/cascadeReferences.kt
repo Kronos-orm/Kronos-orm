@@ -22,7 +22,10 @@ import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.map
+import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.types.ToReference
+import com.kotlinorm.utils.registerKPojo
 import kotlin.reflect.KClass
 
 @Table(name = "tb_ref_carrier")
@@ -63,28 +66,72 @@ fun RefCarrier.collectReference(block: ToReference<RefCarrier, Any?>): List<Fiel
     return result
 }
 
+private fun directCascadeReferences() {
+    val car = registerKPojo { RefCar() }
+    val door = registerKPojo { RefDoor() }
+    try {
+        val carrier = RefCarrier()
+        val clause = carrier.map()
+        val statement = clause.toSqlQuery() as SqlQuery.Select
+        check(statement.select.size == 1)
+        check(clause.cascade { root -> [root::cars, RefCar::door, RefDoor::lock] } === clause)
+        check(clause.cascade { listOf(RefCarrier::cars, RefCar::door, RefDoor::lock) } === clause)
+        check(clause.toSqlQuery() == statement)
+    } finally {
+        door.close()
+        car.close()
+    }
+}
+
+private fun indirectCascadeReferences() {
+    val carrier = RefCarrier()
+    val other = RefCar()
+    val clause = carrier.map()
+    // A captured receiver cannot be rebound to the root. Preserve the complete selector.
+    check(clause.cascade { [it::cars, other::door] } === clause)
+    val callback: ToReference<RefCarrier, Any?> = { RefCarrier::cars }
+    check(clause.cascade(callback) === clause)
+    val cars = carrier.__columns.single { it.name == "cars" }
+    var invoked = 0
+    clause.cascade {
+        invoked++
+        addField(cars)
+    }
+    check(invoked == 1)
+}
+
 fun box(): String {
     with(Kronos) {
         fieldNamingStrategy = lineHumpNamingStrategy
         tableNamingStrategy = lineHumpNamingStrategy
     }
 
+    directCascadeReferences()
+    indirectCascadeReferences()
+
     val result = RefCarrier().collectReference { [RefCarrier::cars, RefCar::door, RefDoor::lock] }
     val names = result.map { it.name }
     val tables = result.map { it.tableName }
     val cascadeColumns = result.map { it.isColumn }
-    val carsKType = result[0].kType
+    when {
+        names != listOf("cars", "door", "lock") -> return "Fail: refs were $names"
+        tables != listOf("tb_ref_carrier", "tb_ref_car", "tb_ref_door") -> return "Fail: tables were $tables"
+        cascadeColumns != listOf(false, false, false) -> return "Fail: cascade column flags were $cascadeColumns"
+        !result[0].cascadeIsCollectionOrArray -> return "Fail: cars should be marked as collection cascade"
+    }
+
+    return verifyCarsType(result.first())
+}
+
+private fun verifyCarsType(cars: Field): String {
+    val carsKType = cars.kType
     val carsClassifier = carsKType?.classifier as? KClass<*>
     val carsElementType = carsKType?.arguments?.singleOrNull()?.type
     val carsElementClassifier = carsElementType?.classifier as? KClass<*>
-    val carsDerivedElementType = result[0].elementKType
+    val carsDerivedElementType = cars.elementKType
     val carsDerivedElementClassifier = carsDerivedElementType?.classifier as? KClass<*>
 
     return when {
-        names != listOf("cars", "door", "lock") -> "Fail: refs were $names"
-        tables != listOf("tb_ref_carrier", "tb_ref_car", "tb_ref_door") -> "Fail: tables were $tables"
-        cascadeColumns != listOf(false, false, false) -> "Fail: cascade column flags were $cascadeColumns"
-        !result[0].cascadeIsCollectionOrArray -> "Fail: cars should be marked as collection cascade"
         carsClassifier != List::class -> "Fail: cars kType classifier was $carsClassifier"
         carsElementClassifier != RefCar::class -> "Fail: cars kType element was $carsElementType"
         carsDerivedElementType != carsElementType -> "Fail: cars elementKType was $carsDerivedElementType, expected $carsElementType"

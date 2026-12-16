@@ -9,7 +9,7 @@ Use `lock(...)` on a select chain when the generated query should include a pess
 import com.kotlinorm.syntax.statement.SqlLock
 
 val user = User()
-    .select()
+    .map()
     .where { it.id == 1 }
     .lock(SqlLock.Update())
     .first()
@@ -30,7 +30,7 @@ Use `SqlLock.Share()` when the generated query should request a shared/read lock
 
 ```kotlin group="Lock 2" name="share lock" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.status == "ACTIVE" }
     .lock(SqlLock.Share())
     .toList()

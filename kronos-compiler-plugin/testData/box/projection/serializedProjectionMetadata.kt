@@ -27,7 +27,8 @@ import com.kotlinorm.interfaces.KAtomicActionTask
 import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.join.join
+import com.kotlinorm.orm.select.map
 import kotlin.reflect.KType
 
 @Table("tb_serialized_projection_metadata")
@@ -35,6 +36,11 @@ data class SerializedProjectionMetadataUser(
     var id: Int? = null,
     @Serialize
     var tags: List<String?>? = null,
+) : KPojo
+
+data class SerializedProjectionMetadataOrder(
+    var userId: Int? = null,
+    @Serialize var tags: List<String?>? = null,
 ) : KPojo
 
 class SerializedProjectionMetadataWrapper : KronosDataSourceWrapper {
@@ -68,14 +74,20 @@ fun box(): String {
         tableNamingStrategy = lineHumpNamingStrategy
     }
 
-    val projected = SerializedProjectionMetadataUser().select { [it.id, it.tags] }
-    val aliased = SerializedProjectionMetadataUser().select { [it.id, it.tags.alias("labels")] }
-    val derived = projected.select()
+    val projected = SerializedProjectionMetadataUser().map { [it.id, it.tags] }
+    val aliased = SerializedProjectionMetadataUser().map { [it.id, it.tags.alias("labels")] }
+    val derived = aliased.map { it.labels.alias("tags") }
+    val joined = SerializedProjectionMetadataUser().join(SerializedProjectionMetadataOrder()) { user, order ->
+        innerJoin { user.id == order.userId }
+            .map { [order.tags.alias("joinedTags"), order.userId.alias("tags")] }
+    }
     val wrapper = SerializedProjectionMetadataWrapper()
 
     projected.toList(wrapper)
     aliased.toList(wrapper)
     derived.toList(wrapper)
+    joined.toList(wrapper)
+    projected.map().toList(wrapper)
 
     val projectedField = wrapper.mappedTypes[0].projectionField("tags")
     val aliasedField = wrapper.mappedTypes[1].projectionField("labels")
@@ -85,6 +97,9 @@ fun box(): String {
         !projectedField.serializable -> "Fail: projected tags serializable was false"
         !aliasedField.serializable -> "Fail: aliased labels serializable was false"
         !derivedField.serializable -> "Fail: derived tags serializable was false"
+        !wrapper.mappedTypes[3].projectionField("joinedTags").serializable -> "Fail: missing JOIN serializer"
+        wrapper.mappedTypes[3].projectionField("tags").serializable -> "Fail: serializer leaked from root"
+        !wrapper.mappedTypes[4].projectionField("tags").serializable -> "Fail: derived identity serializer"
         else -> "OK"
     }
 }

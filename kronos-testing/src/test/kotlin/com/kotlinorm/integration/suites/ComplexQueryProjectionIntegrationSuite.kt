@@ -9,14 +9,17 @@ import com.kotlinorm.integration.fixtures.ComplexCustomerRow
 import com.kotlinorm.integration.fixtures.ComplexCustomerSearchRow
 import com.kotlinorm.integration.fixtures.ComplexInvoice
 import com.kotlinorm.integration.fixtures.ComplexJoinSubqueryRow
+import com.kotlinorm.integration.fixtures.OuterPayment
 import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.join.join
 import com.kotlinorm.orm.pagination.Cursor
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.map
 import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,6 +28,62 @@ abstract class ComplexQueryProjectionIntegrationSuite(
     environment: IntegrationDatabaseEnvironment,
     profile: IntegrationScenarioProfile,
 ) : IntegrationSuiteSupport(environment, profile) {
+    @Test
+    fun leftJoinExtendsNonNullColumnsBeforeWhereAndCase() {
+        requireDatabaseAvailable()
+        configureKronos()
+        wrapper.schema {
+            dropTable(ComplexInvoice())
+            dropTable(ComplexCustomer())
+            dropTable(OuterPayment())
+            createTable(ComplexCustomer())
+            createTable(OuterPayment())
+        }
+        ComplexCustomer(id = 1, age = 1).insert().execute()
+        ComplexCustomer(id = 2).insert().execute()
+        ComplexCustomer(id = 3, age = 3).insert().execute()
+        OuterPayment(id = 1).insert().execute()
+
+        val rows = ComplexCustomer().join(OuterPayment()) { customer, payment ->
+            leftJoin { customer.id == payment.id }
+                .map {
+                    [
+                        customer.id,
+                        payment.id.alias("paymentId"),
+                        (if (payment.id == customer.age) 1 else 0).alias("sameValue"),
+                    ]
+                }
+                .where { payment.id != 1 }
+                .orderBy { customer.id.asc() }
+        }.toList()
+        assertEquals(listOf(2, 3), rows.map { it.id })
+        assertEquals(listOf<Int?>(null, null), rows.map { it.paymentId })
+        assertEquals(listOf(1, 0), rows.map { it.sameValue })
+    }
+
+    @Test
+    fun nullableEqualityMatchesKotlinInPredicatesAndCaseBranches() {
+        requireDatabaseAvailable()
+        configureKronos()
+        wrapper.schema {
+            dropTable(ComplexInvoice())
+            dropTable(ComplexCustomer())
+            createTable(ComplexCustomer())
+        }
+        val pairs = listOf(null to null, null to 1, 1 to null, 1 to 1, 1 to 2)
+        pairs.forEachIndexed { index, (a, b) ->
+            ComplexCustomer(id = index + 1, age = a, score = b).insert().execute()
+        }
+        val equal = ComplexCustomer().filter { it.age == it.score }.map { it.id }.orderBy { it.id.asc() }.toList<Int>()
+        val different = ComplexCustomer().filter { it.age != it.score }.map { it.id }.orderBy { it.id.asc() }.toList<Int>()
+        val branches = ComplexCustomer().map {
+            [it.id, (if (it.age == it.score) 1 else 0).alias("sameValue")]
+        }.orderBy { it.id.asc() }.toList()
+        assertEquals(listOf(1, 4), equal)
+        assertEquals(listOf(2, 3, 5), different)
+        assertEquals(listOf(1, 0, 0, 1, 0), branches.map { it.sameValue })
+    }
+
     @Test
     fun nestedWhereNoValueNullRangeAndMembershipPredicatesExecuteAgainstRealDatabase() {
         recreateComplexTables()
@@ -424,10 +483,10 @@ abstract class ComplexQueryProjectionIntegrationSuite(
     private fun recreateComplexTables() {
         requireDatabaseAvailable()
         configureKronos()
-        wrapper.table.dropTable(ComplexInvoice())
-        wrapper.table.dropTable(ComplexCustomer())
-        wrapper.table.createTable(ComplexCustomer())
-        wrapper.table.createTable(ComplexInvoice())
+        wrapper.schema.dropTable(ComplexInvoice())
+        wrapper.schema.dropTable(ComplexCustomer())
+        wrapper.schema.createTable(ComplexCustomer())
+        wrapper.schema.createTable(ComplexInvoice())
         seedComplexRows()
     }
 

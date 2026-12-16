@@ -20,7 +20,7 @@ import com.kotlinorm.annotations.Table
 import com.kotlinorm.annotations.UnsafeProjectionOverride
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_opt_in_scopes")
 data class ProjectionOptInUser(
@@ -31,13 +31,13 @@ data class ProjectionOptInUser(
 @OptIn(UnsafeProjectionOverride::class)
 class ProjectionOptInScopeHolder {
     fun classScope() {
-        ProjectionOptInUser().select {
+        ProjectionOptInUser().map {
             [length(it.username).alias("username"), length(it.username).alias("username")]
         }
     }
 
     fun functionScope() {
-        ProjectionOptInUser().select {
+        ProjectionOptInUser().map {
             [length(it.username).alias("username"), length(it.username).alias("username")]
         }
     }
@@ -45,17 +45,17 @@ class ProjectionOptInScopeHolder {
 
 fun propertyScope() {
     @OptIn(UnsafeProjectionOverride::class)
-    val query = ProjectionOptInUser().select {
+    val query = ProjectionOptInUser().map {
         [length(it.username).alias("username"), length(it.username).alias("username")]
     }
 }
 
 fun sourceMinusThenRestore() {
-    ProjectionOptInUser().select { [it - it.username, length(it.username).alias("username")] }
+    ProjectionOptInUser().map { [it - it.username, length(it.username).alias("username")] }
 }
 
 fun duplicateRequiresOptIn() {
-    ProjectionOptInUser().select {
+    ProjectionOptInUser().map {
         [
             length(it.username).alias("username"),
             length(it.username).<!OPT_IN_USAGE_ERROR!>alias<!>("username"),

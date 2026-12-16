@@ -18,7 +18,7 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_offset_page_user")
 data class ProjectionOffsetPageUser(
@@ -35,10 +35,10 @@ data class ProjectionOffsetPageOrder(
 
 fun invalidOffsetPageScalarWithoutExplicitLimit() {
     val page = ProjectionOffsetPageOrder()
-        .select { it.status }
+        .map { it.status }
         .page(pageIndex = 1, pageSize = 1)
 
-    ProjectionOffsetPageUser().select {
+    ProjectionOffsetPageUser().map {
         [
             it.id,
             <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>page<!>.alias("pagedStatus"),
@@ -48,10 +48,10 @@ fun invalidOffsetPageScalarWithoutExplicitLimit() {
 
 fun invalidOffsetPageScalarWithMultipleColumns() {
     val page = ProjectionOffsetPageOrder()
-        .select { [it.userId, it.status] }
+        .map { [it.userId, it.status] }
         .page(pageIndex = 1, pageSize = 1)
 
-    ProjectionOffsetPageUser().select {
+    ProjectionOffsetPageUser().map {
         [
             it.id,
             <!KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN!>page<!>.alias("pagedStatus"),
@@ -61,20 +61,20 @@ fun invalidOffsetPageScalarWithMultipleColumns() {
 
 fun validOffsetPagePredicateWithMatchingArity() {
     val page = ProjectionOffsetPageOrder()
-        .select { it.userId }
+        .map { it.userId }
         .page(pageIndex = 1, pageSize = 10)
 
     ProjectionOffsetPageUser()
-        .select()
+        .map()
         .where { it.id in page }
 }
 
 fun invalidOffsetPagePredicateWithMismatchedArity() {
     val page = ProjectionOffsetPageOrder()
-        .select { [it.userId, it.status] }
+        .map { [it.userId, it.status] }
         .page(pageIndex = 1, pageSize = 10)
 
     ProjectionOffsetPageUser()
-        .select()
+        .map()
         .where { it.id in <!KRONOS_PREDICATE_SUBQUERY_COLUMN_COUNT_MISMATCH!>page<!> }
 }

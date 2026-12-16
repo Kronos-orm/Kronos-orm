@@ -8,7 +8,7 @@ package com.kotlinorm.orm
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.orm.join.join
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.pagination.OffsetPageQuery
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.union.union
@@ -138,12 +138,12 @@ class RuntimeTableNamePropagationTest : MysqlTestBase() {
     fun `ddl builder uses runtime table name`() {
         val user = TestUser().apply { __tableName = "tb_user_001" }
 
-        val statement = Kronos.dataSource.table.buildCreateTableStatement(user)
+        val statement = Kronos.dataSource.schema.buildCreateTableStatement(user)
 
         assertEquals("tb_user_001", statement.tableName.last)
 
         val source = TestUser().apply { __tableName = "tb_user_source_001" }
-        val task = Kronos.dataSource.table.buildCreateTableAsSelectTask(
+        val task = Kronos.dataSource.schema.buildCreateTableAsSelectTask(
             TestUser().apply { __tableName = "tb_user_archive_001" },
             source.select { it.id }.where { it.id == 1 }
         ).atomicTasks.single()

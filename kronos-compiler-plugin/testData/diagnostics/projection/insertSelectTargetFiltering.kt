@@ -21,7 +21,7 @@ import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Serialize
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 data class ProjectionInsertFilteredChild(
     var id: Int? = null,
@@ -52,7 +52,7 @@ data class ProjectionInsertFilteredTarget(
 
 fun validTargetFilteringKeepsOnlyInsertableColumns() {
     ProjectionInsertFilteredSource()
-        .select { [it.id, it.userId, it.payload, it.status] }
+        .map { [it.id, it.userId, it.payload, it.status] }
         .insert<ProjectionInsertFilteredTarget> {
             [it.userId, it.payload, it.status]
         }
@@ -60,7 +60,7 @@ fun validTargetFilteringKeepsOnlyInsertableColumns() {
 
 fun invalidTargetFilteringCountMismatch() {
     ProjectionInsertFilteredSource()
-        .select { [it.id, it.userId, it.payload, it.status] }
+        .map { [it.id, it.userId, it.payload, it.status] }
         .insert<ProjectionInsertFilteredTarget> {
             <!KRONOS_INSERT_SELECT_VALUE_COUNT_MISMATCH!>[it.userId, it.payload]<!>
         }
@@ -68,7 +68,7 @@ fun invalidTargetFilteringCountMismatch() {
 
 fun invalidTargetFilteringTypeMismatch() {
     ProjectionInsertFilteredSource()
-        .select { [it.id, it.userId, it.payload, it.status] }
+        .map { [it.id, it.userId, it.payload, it.status] }
         .insert<ProjectionInsertFilteredTarget> {
             [it.userId, <!KRONOS_INSERT_SELECT_VALUE_TYPE_MISMATCH!>it.status<!>, it.status]
         }

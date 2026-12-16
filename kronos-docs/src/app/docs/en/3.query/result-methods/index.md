@@ -13,7 +13,7 @@ Use `toMapList()` when you want each row as `Map<String, Any?>`; it is equivalen
 
 ```kotlin group="toMapList" name="kotlin" icon="kotlin"
 val rows: List<Map<String, Any?>> = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where { it.age >= 18 }
     .toMapList()
 ```
@@ -39,7 +39,7 @@ Use `toList()` when the selected columns map to the query projection type.
 
 ```kotlin group="toList" name="kotlin" icon="kotlin"
 val users: List<User> = User()
-    .select()
+    .map()
     .where { it.age >= 18 }
     .toList()
 ```
@@ -54,11 +54,11 @@ Use a generic argument for scalar or custom row types.
 
 ```kotlin group="toList generic" name="kotlin" icon="kotlin"
 val ids: List<Int> = User()
-    .select { it.id }
+    .map { it.id }
     .toList<Int>()
 
 val rows: List<UserSummary> = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .toList<UserSummary>()
 ```
 
@@ -66,13 +66,13 @@ Generated projections can also be returned directly.
 
 ```kotlin group="toList projection 1" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val firstLength = rows.first().nameLength
 ```
 
-The no-argument call above returns a compiler-generated projection type. Use `select(UserSummary::class) { ... }` when you want a named DTO in your code.
+The no-argument call above returns a compiler-generated projection type. Use `map(UserSummary::class) { ... }` when you want a named DTO in your code.
 
 ```kotlin group="toList projection 2" name="dto" icon="kotlin"
 data class UserSummary(
@@ -81,7 +81,7 @@ data class UserSummary(
 ) : KPojo
 
 val summaries: List<UserSummary> = User()
-    .select(UserSummary::class) {
+    .map(UserSummary::class) {
         [it.id, length(it.name).alias("nameLength")]
     }
     .toList()
@@ -95,7 +95,7 @@ Use `toMap()` when you expect one row as a map; `first<Map<String, Any?>>()` is 
 
 ```kotlin group="toMap" name="kotlin" icon="kotlin"
 val row: Map<String, Any?> = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where { it.id == 1 }
     .toMap()
 ```
@@ -119,7 +119,7 @@ Use `toMapOrNull()` when an empty result is an expected outcome; `firstOrNull<Ma
 
 ```kotlin group="toMapOrNull" name="kotlin" icon="kotlin"
 val row: Map<String, Any?>? = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where { it.id == 404 }
     .toMapOrNull()
 ```
@@ -134,7 +134,7 @@ Use `first()` when you expect one row mapped to a type. Kronos applies `LIMIT 1`
 
 ```kotlin group="first" name="kotlin" icon="kotlin"
 val user: User = User()
-    .select()
+    .map()
     .where { it.id == 1 }
     .first()
 ```
@@ -150,7 +150,7 @@ Use a generic argument for scalar or custom row types.
 
 ```kotlin group="first generic" name="kotlin" icon="kotlin"
 val name: String = User()
-    .select { it.name }
+    .map { it.name }
     .where { it.id == 1 }
     .first<String>()
 ```
@@ -159,7 +159,7 @@ Generated projections work with single-row methods as well.
 
 ```kotlin group="first projection" name="kotlin" icon="kotlin"
 val row = User()
-    .select { [it.id, it.name.alias("username")] }
+    .map { [it.id, it.name.alias("username")] }
     .where { it.id == 1 }
     .first()
 
@@ -174,7 +174,7 @@ Use `firstOrNull()` when an empty result should return `null`.
 
 ```kotlin group="firstOrNull" name="kotlin" icon="kotlin"
 val user: User? = User()
-    .select()
+    .map()
     .where { it.id == 404 }
     .firstOrNull()
 ```
@@ -190,7 +190,7 @@ data class UserRow(
 )
 
 val query = User()
-    .select { [it.id, it.name.alias("displayName")] }
+    .map { [it.id, it.name.alias("displayName")] }
     .where { it.age >= 18 }
 
 val users: List<UserRow> = query.toList<UserRow> { row ->
@@ -218,7 +218,7 @@ Join queries use the same result methods as `select`.
 ```kotlin group="Join result" name="kotlin" icon="kotlin"
 val rows: List<UserOrderRow> = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .select { [user.id, user.name, order.status] }
+        .map { [user.id, user.name, order.status] }
 }.toList<UserOrderRow>()
 ```
 
@@ -235,13 +235,13 @@ ON `user`.`id` = `order`.`user_id`
 
 ```kotlin group="Page query" name="kotlin" icon="kotlin"
 val mapPage: PageResult<Map<String, Any?>> = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .page(1, 20)
     .withTotal()
     .toMapList()
 
 val typedPage: PageResult<User> = User()
-    .select()
+    .map()
     .page(1, 20)
     .withTotal()
     .toList()
@@ -254,7 +254,7 @@ Cursor execution returns `CursorResult<T>` with `hasNext`, `nextCursor`, and `re
 
 ```kotlin group="Cursor query" name="kotlin" icon="kotlin"
 val cursorPage: CursorResult<User> = User()
-    .select()
+    .map()
     .orderBy { it.id.asc() }
     .cursor(pageSize = 20)
     .toList()
@@ -268,7 +268,7 @@ Pass a `KronosDataSourceWrapper` to any terminal method when this query should u
 val customWrapper = CustomWrapper()
 
 val users: List<User> = User()
-    .select()
+    .map()
     .where { it.age >= 18 }
     .toList(customWrapper)
 ```

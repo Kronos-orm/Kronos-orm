@@ -64,7 +64,7 @@ Projection result fields need stable names. Give function, aggregate, window, ra
 
 ```kotlin group="Projection 1" name="alias" icon="kotlin"
 User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 ```
 
@@ -72,11 +72,11 @@ Scalar subqueries used as values need one selected field and `limit(1)`.
 
 ```kotlin group="Projection 2" name="scalar" icon="kotlin"
 User()
-    .select { user ->
+    .map { user ->
         [
             user.id,
             Order()
-                .select { it.amount }
+                .map { it.amount }
                 .where { it.userId == user.id }
                 .limit(1)
                 .alias("lastAmount")
@@ -96,14 +96,14 @@ val wrapper = KronosJdbcWrapper(dataSource)
 
 Kronos.dataSource = { wrapper }
 
-val users = User().select().toList()
+val users = User().map().toList()
 ```
 
 When a command needs a specific data source, call it through the wrapper.
 
 ```kotlin group="DataSource 2" name="wrapper" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .toList(wrapper)
 ```
 
@@ -122,13 +122,13 @@ For quoting, pagination, upsert, DDL, and function examples, see {{ $.keyword("d
 
 ## Check `where()` conditions
 
-`select()` alone chooses the table and projection. Empty `where()` applies query-by-example from non-null queryable fields.
+`map()` alone chooses the table and projection. Empty `where()` applies query-by-example from non-null queryable fields.
 
 ```kotlin group="Where 1" name="select" icon="kotlin"
-User(id = 1).select()
+User(id = 1).map()
 // SELECT ... FROM user
 
-User(id = 1).select().where()
+User(id = 1).map().where()
 // WHERE id = 1
 ```
 
@@ -136,7 +136,7 @@ A lambda controls that `where` call directly.
 
 ```kotlin group="Where 2" name="lambda" icon="kotlin"
 User(id = 1)
-    .select()
+    .map()
     .where { it.name == "Ada" }
 // WHERE name = 'Ada'
 ```
@@ -196,9 +196,9 @@ For the mutation behavior, see {{ $.keyword("mutation/logic-delete", ["Logic Del
 Use the task-building APIs when a page documents a `build...Task` form.
 
 ```kotlin group="SQL" name="kotlin" icon="kotlin"
-val task = Kronos.dataSource.table.buildCreateTableAsSelectTask(
+val task = Kronos.dataSource.schema.buildCreateTableAsSelectTask(
     OrderArchive(),
-    Order().select { [it.id, it.userId] }
+    Order().map { [it.id, it.userId] }
 )
 
 println(task.sql)

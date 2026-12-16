@@ -55,7 +55,7 @@ Kronos.dataSource = { wrapper }
 需要从 KPojo 定义创建表时，使用 table operation。
 
 ```kotlin group="DDL" name="create table" icon="kotlin"
-wrapper.table.createTable(User())
+wrapper.schema.createTable(User())
 ```
 
 ```sql group="DDL" name="mysql" icon="mysql"
@@ -94,7 +94,7 @@ VALUES (:name, :createTime, :updateTime)
 
 ```kotlin group="Select 1" name="query by example" icon="kotlin"
 val user = User(name = "Kronos")
-    .select()
+    .map()
     .where()
     .first()
 ```
@@ -109,7 +109,7 @@ WHERE `tb_user`.`name` = :name
 
 ```kotlin group="Select 2" name="lambda" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.name == "Kronos" }
     .toList()
 ```

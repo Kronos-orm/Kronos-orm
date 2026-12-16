@@ -9,6 +9,9 @@
 
 ### Unreleased
 
+- `select` is deprecated. The IDE can replace it with `map` using `ReplaceWith`. Use `filter` on an entity to scope reads, updates and deletes.
+- **Breaking change** Replace `dataSource.table` with `dataSource.schema` and import `com.kotlinorm.orm.ddl.schema`.
+
 - Aggregate filters, input ordering, ordered sets and window functions share compile-time modifier checks.
 - **Breaking change** SQL functions no longer use the `f.` receiver. Keep the built-in imports and change `f.sum(it.amount)` to `sum(it.amount)`. Replace the `FunctionHandler` receiver on custom extensions with `SqlScalarScope`, `SqlAggregateScope` or `SqlWindowScope` according to the function kind, then recompile.
 - Use `count()` to count all rows. Compiler checks cover nested aggregates at the same query level, window placement and statically known union projections.

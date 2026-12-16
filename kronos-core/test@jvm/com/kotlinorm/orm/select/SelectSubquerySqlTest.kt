@@ -276,7 +276,31 @@ class SelectSubquerySqlTest : MysqlTestBase() {
             "SELECT `q`.`status`, `q`.`total` FROM (SELECT `status`, COUNT(`id`) AS total FROM `tb_subquery_order` GROUP BY `status` HAVING COUNT(`id`) > :countMin ORDER BY `status` ASC LIMIT 3 OFFSET 3) AS `q` WHERE `q`.`total` > :totalMin",
             sql
         )
-        assertEquals(mapOf("totalMin" to 2, "countMin" to 1), params)
+        // The outer comparison binds against the projected Long COUNT column.
+        assertEquals(mapOf<String, Any?>("totalMin" to 2L, "countMin" to 1), params)
+    }
+
+    @Test
+    fun `whole row sort preserves descending order for every column`() {
+        val items = SubqueryUser().map().orderBy { user -> user.desc() }.context.orderByItems
+        assertEquals(listOf("id", "name"), items.map { (it as SelectOrderItem.FieldItem).field.name })
+        assertEquals(listOf(SqlOrdering.Desc, SqlOrdering.Desc), items.map { it.ordering })
+    }
+
+    @Test
+    fun `ordered scalar subquery keeps its parameters and surrounding sort fields`() {
+        val clause = SubqueryUser().map().orderBy { user ->
+            [
+                user.id.asc(),
+                SubqueryOrder().map { order -> order.status }.where { order -> order.userId == 29 }.limit(1).desc(),
+                user.name.desc()
+            ]
+        }
+        val items = clause.context.orderByItems
+        assertEquals(listOf("FieldItem", "SelectableItem", "FieldItem"), items.map { it::class.simpleName })
+        assertEquals(listOf(SqlOrdering.Asc, SqlOrdering.Desc, SqlOrdering.Desc), items.map { it.ordering })
+        val (_, params) = clause.build()
+        assertEquals(mapOf("userId" to 29), params)
     }
 
     @Test

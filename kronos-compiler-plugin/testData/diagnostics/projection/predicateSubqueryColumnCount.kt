@@ -18,7 +18,7 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_predicate_user")
 data class ProjectionPredicateUser(
@@ -36,63 +36,63 @@ data class ProjectionPredicateOrder(
 
 fun invalidFieldInMultipleColumnSubquery() {
     ProjectionPredicateUser()
-        .select()
+        .map()
         .where {
             it.id in <!KRONOS_PREDICATE_SUBQUERY_COLUMN_COUNT_MISMATCH!>ProjectionPredicateOrder()
-                .select { order -> [order.userId, order.status] }<!>
+                .map { order -> [order.userId, order.status] }<!>
         }
 }
 
 fun invalidTupleInMismatchedSubquery() {
     ProjectionPredicateUser()
-        .select()
+        .map()
         .where {
             [it.id, it.status] in <!KRONOS_PREDICATE_SUBQUERY_COLUMN_COUNT_MISMATCH!>ProjectionPredicateOrder()
-                .select { order -> order.userId }<!>
+                .map { order -> order.userId }<!>
         }
 }
 
 fun invalidSingleElementTupleInSubquery() {
     ProjectionPredicateUser()
-        .select()
+        .map()
         .where {
             <!KRONOS_ROW_VALUE_TUPLE_REQUIRES_MULTIPLE_FIELDS!>[it.id]<!> in ProjectionPredicateOrder()
-                .select { order -> order.userId }
+                .map { order -> order.userId }
         }
 }
 
 fun invalidAnyMultipleColumnSubquery() {
     ProjectionPredicateOrder()
-        .select()
+        .map()
         .where {
             it.status > any(
                 <!KRONOS_PREDICATE_SUBQUERY_COLUMN_COUNT_MISMATCH!>ProjectionPredicateOrder()
-                    .select { other -> [other.status, other.amount] }<!>
+                    .map { other -> [other.status, other.amount] }<!>
             )
         }
 }
 
 fun validPredicateSubqueries() {
     ProjectionPredicateUser()
-        .select()
+        .map()
         .where {
             it.id in ProjectionPredicateOrder()
-                .select { order -> order.userId }
+                .map { order -> order.userId }
         }
 
     ProjectionPredicateUser()
-        .select()
+        .map()
         .where {
             [it.id, it.status] in ProjectionPredicateOrder()
-                .select { order -> [order.userId, order.status] }
+                .map { order -> [order.userId, order.status] }
         }
 
     ProjectionPredicateOrder()
-        .select()
+        .map()
         .where {
             it.status > any(
                 ProjectionPredicateOrder()
-                    .select { other -> other.status }
+                    .map { other -> other.status }
             )
         }
 }

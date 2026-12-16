@@ -20,7 +20,7 @@ import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.join.join
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.update.update
 
 data class ConditionDiagnosticUser(
@@ -47,47 +47,47 @@ fun invalidSelectWhereAndHaving() {
     val indirectProbe = IndirectConditionDiagnosticProbe(id = 8)
 
     ConditionDiagnosticUser()
-        .select()
+        .map()
         .where { it.id == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!> }
 
     ConditionDiagnosticUser()
-        .select()
+        .map()
         .where { <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!> != it.id }
 
     ConditionDiagnosticUser()
-        .select()
+        .map()
         .having { it.id > <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!> }
 
     ConditionDiagnosticUser()
-        .select()
+        .map()
         .having { <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!> <= it.id }
 
     ConditionDiagnosticUser()
-        .select()
+        .map()
         .where { it.id == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>indirectProbe.id<!> }
 
     ConditionDiagnosticUser()
-        .select()
+        .map()
         .where { it.id == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>ConditionDiagnosticUser(id = 11).id<!> }
 
     ConditionDiagnosticUser()
-        .select()
+        .map()
         .where { it.id == length(<!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.name<!>) }
 
     ConditionDiagnosticUser()
-        .select()
+        .map()
         .where { (it.id == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!>).takeIf(probe.id == 7) }
 
     ConditionDiagnosticUser()
-        .select()
+        .map()
         .where { (it.id == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!>).takeUnless(probe.id == 8) }
 
     ConditionDiagnosticUser()
-        .select()
+        .map()
         .where { if (probe.id == 7) it.id == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!> else it.id > 0 }
 
     ConditionDiagnosticUser()
-        .select()
+        .map()
         .where {
             when (probe.id) {
                 7 -> it.id == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!>
@@ -114,7 +114,7 @@ fun invalidJoinConditions() {
 
     ConditionDiagnosticUser().join(ConditionDiagnosticOrder()) { user, order ->
         leftJoin { user.id == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!> }
-            .select { user.id }
+            .map { user.id }
             .where { order.userId == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!> }
             .having { <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!> != user.id }
     }
@@ -124,12 +124,21 @@ fun invalidCorrelatedSubqueryAndRealValueField() {
     val probe = ConditionDiagnosticUser(value = 10)
 
     ConditionDiagnosticUser()
-        .select()
+        .map()
         .where { user ->
             exists(
                 ConditionDiagnosticOrder()
-                    .select()
+                    .map()
                     .where { order -> order.userId == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!> }
             ) && user.value == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.value<!>
         }
+}
+
+fun Int?.eq(expected: Int) = this == expected
+
+fun ignoredExtensionMustNotDropWriteFilter(row: ConditionDiagnosticUser) {
+    row.update().where { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(1)<!> }
+    row.delete().where { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(2)<!> }
+    row.update().where { it.id == 1 }
+    row.delete().where { it.id == 2 }
 }

@@ -69,7 +69,7 @@ val user: User = User(
 )
 
 // 如果表不存在则创建表，否则同步列和索引
-wrapper.table.syncTable(user)
+wrapper.schema.syncTable(user)
 
 // 插入数据
 user.insert().execute()
@@ -80,10 +80,10 @@ user.update().set { it.name = "Kronos ORM" }.by { it.id }.execute()
 user.update { it.name }.by { it.id }.execute()
 
 // 根据对象值查询记录
-val selectedUser: User = user.select().by { it.id }.first()
+val selectedUser: User = user.map().by { it.id }.first()
 
 // 根据id查询name字段
-val selectedName: String = user.select { it.name }.where { it.id == 1 }.first<String>()
+val selectedName: String = user.map { it.name }.where { it.id == 1 }.first<String>()
 
 // 删除id为1的数据
 User().delete().where { it.id == 1 }.execute()

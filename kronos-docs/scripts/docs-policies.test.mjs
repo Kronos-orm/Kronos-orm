@@ -164,3 +164,16 @@ test('search shows a bounded excerpt around a deep match with snippet-relative h
     const position = result.positions.content[0];
     assert.equal(result.index.content.slice(position.start, position.start + position.length), 'SQLite');
 });
+
+test('downloadable Toolchain modules use the documented development runtime and compiler together', () => {
+    const macro = readFileSync(join(root, 'src/app/docs/macros/common.njk'), 'utf8');
+    const version = macro.match(/kronosSnapshotVersion\(\) -%\}([^{}]+)\{%/)[1];
+    const example = join(root, 'src/assets/examples/kotlin-toolchain');
+    for (const module of ['models', 'jvm-app', 'native-app']) {
+        const yaml = readFileSync(join(example, module, 'module.yaml'), 'utf8');
+        const coordinates = yaml.match(/com\.kotlinorm:[\w-]+:[\w.+-]+/g);
+        const expected = [`com.kotlinorm:kronos-compiler-plugin:${version}`];
+        if (module === 'models') expected.unshift(`com.kotlinorm:kronos-core:${version}`);
+        assert.deepEqual(coordinates, expected, module);
+    }
+});

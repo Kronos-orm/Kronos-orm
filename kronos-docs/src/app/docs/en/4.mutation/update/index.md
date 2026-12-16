@@ -131,7 +131,7 @@ Order()
     .update()
     .set {
         it.status = (Order()
-            .select { order -> order.status }
+            .map { order -> order.status }
             .where { order -> order.userId == 44 }
             .limit(1) as Int?)
     }
@@ -255,7 +255,7 @@ User(name = "active")
     .update { [it.name] }
     .where {
         it.id in Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 1 }
     }
     .execute()
@@ -564,4 +564,16 @@ user
     .update()
     .set { it.name = "Kronos ORM" }
     .execute(customWrapper)
+```
+
+## Update filtered rows
+
+In `filter { ... }.update { ... }`, assign at least one mapped field on the current row. An empty `update {}` block or an assignment to a captured object causes a compile-time error. The `if` below generates a SQL `CASE` expression. You can assign `label` here even when declared as a `val`. The original object stays unchanged.
+
+```kotlin
+import com.kotlinorm.orm.select.filter
+
+User().filter { it.id == 7 }.update {
+    it.label = if (it.age >= 18) "adult" else "minor"
+}.execute()
 ```

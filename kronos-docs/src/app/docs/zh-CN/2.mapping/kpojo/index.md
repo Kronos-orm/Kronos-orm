@@ -47,7 +47,7 @@ User(id = 1)
 
 ```kotlin group="KPojo 2 2" name="query" icon="kotlin"
 val users: List<User> = User()
-    .select()
+    .map()
     .where { it.age > 18 }
     .toList()
 ```
@@ -111,7 +111,7 @@ val runtimeUser = object : KPojo {
 }
 
 val user = runtimeUser
-    .select()
+    .map()
     .where { it.id == 6 }
     .firstOrNull()
 ```
@@ -125,8 +125,8 @@ Code First 项目可以用 KPojo 元数据创建表，再执行普通 CRUD。
 ```kotlin group="KPojo 4" name="create and insert" icon="kotlin"
 val wrapper = Kronos.dataSource()
 
-if (!wrapper.table.exists<User>()) {
-    wrapper.table.createTable(User())
+if (!wrapper.schema.exists<User>()) {
+    wrapper.schema.createTable(User())
 }
 
 User(name = "Ada", age = 20)

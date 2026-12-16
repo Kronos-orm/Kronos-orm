@@ -21,6 +21,13 @@ Building Apple targets requires macOS and Xcode 16 or newer. Check the selected 
 
 Use Kotlin Toolchain `0.13.0` with Kotlin `2.4.21`. [Download the complete multi-module example](/assets/downloads/kotlin-toolchain.zip) and keep its wrapper, shared configuration and preparation script. It contains the shared `models` library, a `jvm-app` application and a macOS `native-app` application.
 
+The example uses `map` projections from the development version `{{ $.kronosSnapshotVersion() }}`. From the matching Kronos checkout, publish the plugin, syntax library and runtime to your local Maven repository before entering the extracted example directory.
+
+```shell
+./kotlin publish mavenLocal -m kronos-compiler-plugin
+./kotlin publish mavenLocal -m kronos-syntax -m kronos-core
+```
+
 ```text name="Project layout"
 project.yaml
 common.module-template.yaml
@@ -48,6 +55,10 @@ modules:
 ```
 
 ```yaml group="Toolchain project" name="common.module-template.yaml"
+repositories:
+  - id: stagedKronos
+    url: mavenLocal
+
 settings:
   kotlin:
     version: 2.4.21
@@ -74,13 +85,13 @@ apply:
   - //common.module-template.yaml
 
 dependencies:
-  - com.kotlinorm:kronos-core:{{ $.kronosVersion() }}: exported
+  - com.kotlinorm:kronos-core:{{ $.kronosSnapshotVersion() }}: exported
 
 settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}
+        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosSnapshotVersion() }}
         options:
           module-coordinate: example:models
           jvm-source-set-prefix: 'jvm'
@@ -101,7 +112,7 @@ settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}
+        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosSnapshotVersion() }}
         options:
           module-coordinate: example:jvm-app
           jvm-source-set-prefix: ''
@@ -124,7 +135,7 @@ settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}
+        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosSnapshotVersion() }}
         options:
           module-coordinate: example:native-app
           jvm-source-set-prefix: ''
@@ -156,7 +167,7 @@ Use Kotlin `2.4.21`. Keep Kronos dependencies and its Gradle plugin on the same 
 ```toml name="gradle/libs.versions.toml" icon="code"
 [versions]
 kotlin = "2.4.21"
-kronos = "{{ $.kronosVersion() }}"
+kronos = "{{ $.kronosSnapshotVersion() }}"
 
 [libraries]
 kronos-core = { module = "com.kotlinorm:kronos-core", version.ref = "kronos" }
@@ -166,7 +177,7 @@ kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref 
 kronos = { id = "com.kotlinorm.kronos-gradle-plugin", version.ref = "kronos" }
 ```
 
-Configure `mavenCentral()` for dependencies and `gradlePluginPortal()` for plugins, then select the targets your application uses.
+Configure `mavenCentral()` for dependencies and `gradlePluginPortal()` for plugins, then select the targets your application uses. For the development build, publish the Gradle plugin from the same revision locally and put `mavenLocal()` first in both plugin and dependency repositories.
 
 ```kotlin name="shared/build.gradle.kts" icon="gradlekts"
 plugins {
@@ -241,13 +252,13 @@ For a Native SQLite connection, use {{ $.keyword("database/native-sqlite", ["Nat
 The same model and query code runs against the configured connection.
 
 ```kotlin name="commonMain/People.kt" icon="kotlin"
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
-wrapper.table.createTable(Person())
+wrapper.schema.createTable(Person())
 val inserted = Person(name = "Ada", age = 28).insert().execute()
-val people = Person().select().where { it.age >= 18 }.toList()
+val people = Person().map().where { it.age >= 18 }.toList()
 ```
 
 For a floating-point SQL average, use `avgDouble`:
@@ -256,7 +267,7 @@ For a floating-point SQL average, use `avgDouble`:
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.avgDouble
 
 val average = Person()
-    .select { avgDouble(it.age).alias("average") }
+    .map { avgDouble(it.age).alias("average") }
     .first<Double>()
 ```
 

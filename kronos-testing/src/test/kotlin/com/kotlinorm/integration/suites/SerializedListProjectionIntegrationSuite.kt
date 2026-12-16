@@ -9,7 +9,7 @@ import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
 import com.kotlinorm.interfaces.KIdGenerator
 import com.kotlinorm.interfaces.serializedValueCodec
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 import kotlinx.serialization.KSerializer
@@ -39,8 +39,8 @@ abstract class SerializedListProjectionIntegrationSuite(
             customIdGenerator = object : KIdGenerator<String> {
                 override fun nextId(): String = generatedIds.next()
             }
-            wrapper.table.dropTable(table)
-            wrapper.table.createTable(table)
+            wrapper.schema.dropTable(table)
+            wrapper.schema.createTable(table)
 
             listOf(
                 IntegrationSerializedListProjectionUser("user-1", "Quinn", 15, listOf("Quinn")),
@@ -100,7 +100,7 @@ abstract class SerializedListProjectionIntegrationSuite(
         } finally {
             serializationRegistration.close()
             customIdGenerator = originalIdGenerator
-            wrapper.table.dropTable(table)
+            wrapper.schema.dropTable(table)
         }
     }
 }

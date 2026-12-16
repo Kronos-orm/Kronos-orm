@@ -12,7 +12,7 @@ import com.kotlinorm.integration.support.IntegrationSuiteSupport
 import com.kotlinorm.interfaces.KAtomicActionTask
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.ddl.queryTableColumns
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -26,12 +26,19 @@ abstract class SchemaSyncRegressionSuite(
         requireDatabaseAvailable()
         configureKronos()
 
-        wrapper.table.dropTable(SchemaSyncUserV1())
-        wrapper.table.createTable(SchemaSyncUserV1())
+        wrapper.schema {
+            dropTable(SchemaSyncUserV1())
+            createTable(SchemaSyncUserV1())
+        }
 
-        val existing = wrapper.table.syncTable(SchemaSyncUserV2())
+        val preview = RecordingWrapper(wrapper)
+        val changes = preview.schema.diff(SchemaSyncUserV2())
+        assertTrue(changes.toSql().isNotEmpty())
+        assertTrue(preview.actions.isEmpty() && preview.batchActions.isEmpty())
+        assertTrue(queryTableColumns("kt_schema_sync_user", wrapper).none { it.columnName.equals("age", true) })
+        val existing = changes.execute()
         val recordingWrapper = RecordingWrapper(wrapper)
-        val existingAfterSecondSync = recordingWrapper.table.syncTable(SchemaSyncUserV2())
+        val existingAfterSecondSync = recordingWrapper.schema.syncTable(SchemaSyncUserV2())
 
         assertTrue(existing)
         assertTrue(existingAfterSecondSync)

@@ -48,10 +48,12 @@ kotlinc -script prepare.main.kts
 
 下面使用 Gradle KMP 项目演示接入。Kotlin 版本为 `2.4.21`，Kronos 插件和运行时保持同一版本，并统一放进 `gradle/libs.versions.toml`。
 
+这里使用开发版。请在插件和依赖仓库中配置 `mavenLocal()`，并先发布同一提交的 Gradle 插件、编译器插件和运行库到本机。
+
 ```toml
 [versions]
 kotlin = "2.4.21"
-kronos = "0.4.0"
+kronos = "0.4.1-SNAPSHOT"
 
 [libraries]
 kronos-core = { module = "com.kotlinorm:kronos-core", version.ref = "kronos" }
@@ -163,13 +165,14 @@ Android 应用可直接参考 [Android 示例](https://github.com/Kronos-orm/kro
 完成初始化并打开连接后，建表和数据操作可以使用同一套 Kotlin DSL：
 
 ```kotlin
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.filter
 import com.kotlinorm.orm.update.update
 
-wrapper.table.createTable(Person())
+wrapper.schema.createTable(Person())
 
 val inserted = Person(name = "Ada", age = 28)
     .insert()
@@ -177,7 +180,7 @@ val inserted = Person(name = "Ada", age = 28)
     .execute()
 
 val saved = Person()
-    .select()
+    .map()
     .where { it.name == "Ada" }
     .first()
 
@@ -187,8 +190,7 @@ Person(id = saved.id, name = "Grace")
     .execute()
 
 val adults = Person()
-    .select()
-    .where { it.age >= 18 }
+    .filter { it.age >= 18 }
     .toList()
 
 Person(id = saved.id)
@@ -201,18 +203,18 @@ Person(id = saved.id)
 
 ## 只取需要的列，并保留类型
 
-界面通常只需要部分列。通过 `select` 声明输出字段，后面的结果行就具有对应的 Kotlin 属性：
+界面通常只需要部分列。通过 `map` 声明输出字段，后面的结果行就具有对应的 Kotlin 属性：
 
 ```kotlin
 val names = Person()
-    .select { [it.id, it.name] }
-    .where { it.age >= 18 }
+    .filter { it.age >= 18 }
+    .map { [it.id, it.name] }
     .toList()
 
 val firstName: String? = names.firstOrNull()?.name
 ```
 
-同一条查询中的 `where` 读取输入模型 `Person`，因此即使输出只包含 `id` 和 `name`，仍可以按 `age` 过滤。计算表达式通过 `.alias("name")` 指定结果属性名。投影、后续查询和排序上下文的规则见 [投影](/documentation/zh-CN/query/projection)。
+同一条查询中的 `filter` 读取输入模型 `Person`，因此即使输出只包含 `id` 和 `name`，仍可以按 `age` 过滤。计算表达式通过 `.alias("name")` 指定结果属性名。投影、后续查询和排序上下文的规则见 [投影](/documentation/zh-CN/query/projection)。
 
 ## 把一组写入放进事务
 

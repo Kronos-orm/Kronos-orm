@@ -55,7 +55,7 @@ Connection details are covered in {{ $.keyword("database/connect-to-db", ["Conne
 Use table operations when you want Kronos to create a table from the KPojo definition.
 
 ```kotlin group="DDL" name="create table" icon="kotlin"
-wrapper.table.createTable(User())
+wrapper.schema.createTable(User())
 ```
 
 ```sql group="DDL" name="mysql" icon="mysql"
@@ -94,7 +94,7 @@ An empty `where()` uses non-empty values on the receiver object as query-by-exam
 
 ```kotlin group="Select 1" name="query by example" icon="kotlin"
 val user = User(name = "Kronos")
-    .select()
+    .map()
     .where()
     .first()
 ```
@@ -109,7 +109,7 @@ Use `where { ... }` when the condition should be expressed explicitly.
 
 ```kotlin group="Select 2" name="lambda" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.name == "Kronos" }
     .toList()
 ```

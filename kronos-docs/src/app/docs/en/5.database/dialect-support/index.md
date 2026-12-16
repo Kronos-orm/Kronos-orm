@@ -51,7 +51,7 @@ The same query uses the identifier quoting rules of the active dialect.
 
 ```kotlin group="Identifier Quote" name="kotlin" icon="kotlin"
 val users = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .toList()
 ```
 
@@ -86,7 +86,7 @@ FROM "USER"
 
 ```kotlin group="Pagination" name="kotlin" icon="kotlin"
 val page = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .orderBy { it.id.asc() }
     .page(2, 20)
     .withTotal()
@@ -209,7 +209,7 @@ SELECT MAX("ID") FROM "USER"
 `table.createTable(...)`, `table.syncTable(...)`, `table.dropTable(...)`, and `table.truncateTable(...)` use the active database's `DatabaseStatements`.
 
 ```kotlin group="DDL" name="kotlin" icon="kotlin"
-val table = Kronos.dataSource.table
+val table = Kronos.dataSource.schema
 
 table.createTable(Account())
 table.syncTable(Account())
@@ -240,7 +240,7 @@ CREATE TABLE "ACCOUNT" ("NAME" VARCHAR(4000), "SCORE" INT)
 Schema sync reads the current table structure first, then executes the required DDL.
 
 ```kotlin group="Schema Sync" name="kotlin" icon="kotlin"
-val changed = Kronos.dataSource.table.syncTable(User())
+val changed = Kronos.dataSource.schema.syncTable(User())
 ```
 
 ```text group="Schema Sync" name="result"
@@ -254,7 +254,7 @@ The function DSL keeps the same Kotlin call shape while the active dialect selec
 
 ```kotlin group="Functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { rand().alias("rand") }
+    .map { rand().alias("rand") }
     .toList()
 ```
 

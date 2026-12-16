@@ -167,7 +167,7 @@ data class User(
 
 // :service 基于 User 编写 DSL，也需要经过 Kronos 编译期支持。
 val names = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where { it.name like "A%" }
     .toList()
 ```
@@ -224,10 +224,10 @@ tb_user
 使用一个小的 `select` 查询确认 Kotlin 属性访问和条件表达式已转换为 Kronos SQL。
 
 ```kotlin group="DSL Check 1" name="kotlin" icon="kotlin"
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 val (sql, params) = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where { it.id == 7 }
     .build()
 
@@ -250,7 +250,7 @@ Kronos 的查询、变更和 DDL API 都会在执行前生成可检查的 SQL �
 
 ```kotlin group="Syntax 1" name="projection and condition" icon="kotlin"
 val task = User()
-    .select {
+    .map {
         [
             it.id,
             it.name.alias("username"),
@@ -275,10 +275,10 @@ WHERE `tb_user`.`id` IN (:idList) AND `tb_user`.`name` LIKE :name
 
 ```kotlin group="Syntax 2" name="derived projection" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
-    .select { [it.id, it.nameLength] }
+    .map { [it.id, it.nameLength] }
     .where { it.nameLength > 8 }
     .toList()
 ```
@@ -290,10 +290,10 @@ val rows = nameLengths
 Kronos 诊断会出现在 IDE 和构建输出中。`KRONOS_` 代码用于定位 DSL 规则，诊断消息会说明修复方式。
 
 ```kotlin group="Diagnostics 1" name="invalid select" icon="kotlin"
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 User()
-    .select { [it.id, length(it.name)] }
+    .map { [it.id, length(it.name)] }
 ```
 
 这个选择项是函数表达式，因此诊断会要求显式设置别名。
@@ -307,7 +307,7 @@ KRONOS_SELECT_ITEM_REQUIRES_ALIAS
 
 ```kotlin group="Diagnostics 3" name="fixed select" icon="kotlin"
 User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
 ```
 
 Kronos 发出的编译插件错误也会以 `[Kronos]` 开头，并可能带有 `Fix:` 行。
@@ -325,7 +325,7 @@ User.kt:12:13: error: [Kronos] Unsupported field
 |------|--------|----------|
 | `__tableName must be overridden by the compiler plugin` | 当前 source set 没有经过 Kronos 编译期支持 | 为该模块启用 Gradle 或 Maven 插件后重新编译 |
 | `KRONOS_GENERIC_KPOJO_NOT_SUPPORTED` | KPojo 类声明了类级泛型参数 | 移除 KPojo 类的泛型参数，并使用具体的属性类型 |
-| `KRONOS_SELECT_ITEM_REQUIRES_ALIAS` | `select { ... }` 中包含函数、聚合、标量子查询、窗口函数或原生 SQL | 添加 `.alias("resultName")` |
+| `KRONOS_SELECT_ITEM_REQUIRES_ALIAS` | `map { ... }` 中包含函数、聚合、标量子查询、窗口函数或原生 SQL | 添加 `.alias("resultName")` |
 | `KRONOS_DUPLICATE_PROJECTION_FIELD` | 两个投影项生成了同名结果属性 | 删除重复字段，或给其中一个投影项设置不同 alias |
 | `OPT_IN_USAGE_ERROR` | selected alias 替换了仍存在的同名 source 字段 | 修改 alias、先移除 source 字段，或使用 `@OptIn(UnsafeProjectionOverride::class)` 明确确认 |
 | `KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT` | 标量子查询可能返回多行 | 作为值使用前添加 `.limit(1)` |
@@ -341,13 +341,13 @@ User.kt:12:13: error: [Kronos] Unsupported field
 import com.kotlinorm.annotations.UnsafeProjectionOverride
 
 @OptIn(UnsafeProjectionOverride::class)
-val query = User().select { [it.id, length(it.name).alias("name")] }
+val query = User().map { [it.id, length(it.name).alias("name")] }
 ```
 
 先移除字段再恢复同名 alias 时，不需要 opt-in：
 
 ```kotlin
-val query = User().select { [it - it.name, length(it.name).alias("name")] }
+val query = User().map { [it - it.name, length(it.name).alias("name")] }
 ```
 
 构建配置从 {{ $.keyword("getting-started/quick-start", ["Quick Start"]) }} 开始。数据库执行和 SQL 日志请参考 {{ $.keyword("database/connect-to-db", ["连接到数据库"]) }} 和 {{ $.keyword("configuration/logging", ["日志"]) }}。IDE 检查行为请参考 {{ $.keyword("resources/kefs", ["KEFS 编辑器支持"]) }}。

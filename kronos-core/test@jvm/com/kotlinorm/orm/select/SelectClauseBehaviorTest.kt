@@ -255,6 +255,18 @@ class SelectClauseBehaviorTest : MysqlTestBase() {
     }
 
     @Test
+    fun `recursive cascade resolves each reference against its own model`() {
+        val clause = CarDetails().map().cascade { details ->
+            [details::car, Car::details, CarDetails::id, Car::id]
+        }
+        val fields = clause.context.cascadeAllowed!!.toList()
+        assertEquals(listOf("car", "details", "id", "id"), fields.map { it.name })
+        assertEquals(listOf("tb_car_details", "tb_car", "tb_car_details", "tb_car"), fields.map { it.tableName })
+        assertEquals(typeOf<CarDetails?>(), fields[1].kType)
+        assertFalse(fields[1].isColumn)
+    }
+
+    @Test
     fun `cascade reference callback records selected cascade fields`() {
         val clause = CarDetails()
             .select()

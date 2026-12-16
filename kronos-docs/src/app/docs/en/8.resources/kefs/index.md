@@ -145,7 +145,7 @@ Write a projection and access its result fields using ordinary Kotlin completion
 
 ```kotlin name="projection" icon="kotlin"
 val rows = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val length: Int? = rows.first().nameLength
@@ -190,7 +190,7 @@ The query that produces those shapes looks like this. The comments show what typ
 
 ```kotlin name="receiver-in-simple-query" icon="kotlin"
 val query = User()
-    .select {
+    .map {
         // it: User
         // Reads table fields and generates UserNameLengthRow(id, nameLength)
         [it.id, length(it.name).alias("nameLength")]
@@ -220,7 +220,7 @@ The `where { ... }` in the same query reads input fields. `nameLength` is a resu
 
 ```kotlin name="invalid-current-alias-in-where" icon="kotlin"
 User()
-    .select {
+    .map {
         // it: User
         [it.id, length(it.name).alias("nameLength")]
     }
@@ -238,13 +238,13 @@ When `query` is used as the input of another query, the new lambdas read `UserNa
 
 ```kotlin name="select-from-projection" icon="kotlin"
 val query = User()
-    .select {
+    .map {
         // it: User
         [it.id, length(it.name).alias("nameLength")]
     }
 
 val filtered = query
-    .select {
+    .map {
         // it: UserNameLengthRow
         // Kronos generates another result-row class for this select
         [it.id, it.nameLength]
@@ -256,7 +256,7 @@ val filtered = query
     .toList()
 ```
 
-Subqueries, repeated `.select { ... }`, joins with query sources, and insert-select can all produce more result-row classes and ordering context classes. Application code does not need to reference their generated names; Kotlin editor analysis uses them for completion and checks.
+Subqueries, repeated `.map { ... }`, joins with query sources, and insert-select can all produce more result-row classes and ordering context classes. Application code does not need to reference their generated names; Kotlin editor analysis uses them for completion and checks.
 
 ## Window function results
 
@@ -274,7 +274,7 @@ data class Order(
 ) : KPojo
 
 val ranked = Order()
-    .select {
+    .map {
         // it: Order
         [
             it.id,
@@ -295,7 +295,7 @@ val ranked = Order()
     }
 
 val firstOrders = ranked
-    .select {
+    .map {
         // it: RankedOrderRow
         [it.id, it.userId, it.amount]
     }
@@ -336,7 +336,7 @@ A `KSelectable` can be used as the right side of a join. The right parameter is 
 
 ```kotlin name="join-selectable-source" icon="kotlin"
 val orderTotals = Order()
-    .select {
+    .map {
         // it: Order
         [it.userId, sum(it.amount).alias("totalAmount")]
     }
@@ -350,7 +350,7 @@ User()
         // user: User
         // totals: OrderTotalRow, generated from orderTotals
         leftJoin { user.id == totals.userId }
-            .select { [user.id, user.name, totals.totalAmount] }
+            .map { [user.id, user.name, totals.totalAmount] }
     }
     .toList()
 ```
@@ -377,7 +377,7 @@ data class UserOrderSummary(
 
 ```kotlin name="insert-select-source" icon="kotlin"
 val orderCounts = Order()
-    .select {
+    .map {
         // it: Order
         [it.userId, count(it.id).alias("orderCount")]
     }
@@ -427,12 +427,12 @@ A scalar subquery used as a select item also becomes a property on the result-ro
 
 ```kotlin name="scalar-select-item" icon="kotlin"
 val users = User()
-    .select { u ->
+    .map { u ->
         // u: User
         [
             u.id,
             Order()
-                .select {
+                .map {
                     // it: Order
                     it.amount
                 }
@@ -466,27 +466,27 @@ The following examples are reported because Kronos cannot generate one clear pro
 
 ```kotlin name="scalar-invalid-examples" icon="kotlin"
 // Missing property name
-User().select { u ->
-    [u.id, Order().select { it.amount }.where { it.userId == u.id }.limit(1)]
+User().map { u ->
+    [u.id, Order().map { it.amount }.where { it.userId == u.id }.limit(1)]
 }
 
 // Missing limit(1), so it is not guaranteed to be a single value
-User().select { u ->
+User().map { u ->
     [
         u.id,
         Order()
-            .select { it.amount }
+            .map { it.amount }
             .where { it.userId == u.id }
             .alias("lastAmount")
     ]
 }
 
 // Multiple selected columns cannot fit into one property
-User().select { u ->
+User().map { u ->
     [
         u.id,
         Order()
-            .select { [it.amount, it.status] }
+            .map { [it.amount, it.status] }
             .where { it.userId == u.id }
             .limit(1)
             .alias("lastOrder")
@@ -500,14 +500,14 @@ The plugin also reports shape errors for `IN`, `EXISTS`, `ANY`, `SOME`, `ALL`, a
 
 ```kotlin name="predicate-valid" icon="kotlin"
 User()
-    .select()
+    .map()
     .where { user ->
         // user: User
-        user.id in Order().select {
+        user.id in Order().map {
             // it: Order
             it.userId
         } && exists(
-            Order().select().where {
+            Order().map().where {
                 // it: Order, and it can reference outer user: User
                 it.userId == user.id
             }
@@ -519,23 +519,23 @@ The following forms are reported in the editor:
 
 ```kotlin name="predicate-invalid-examples" icon="kotlin"
 // Single-value IN requires a single-column subquery
-User().select().where {
-    it.id in Order().select { [it.userId, it.status] }
+User().map().where {
+    it.id in Order().map { [it.userId, it.status] }
 }
 
 // Row-value tuple arity must match the subquery arity
-User().select().where {
-    [it.id, it.status] in Order().select { it.userId }
+User().map().where {
+    [it.id, it.status] in Order().map { it.userId }
 }
 
 // Single-element tuples are rejected; use it.id in query
-User().select().where {
-    [it.id] in Order().select { it.userId }
+User().map().where {
+    [it.id] in Order().map { it.userId }
 }
 
 // any/some/all also require a single-column right-hand query
-Order().select().where {
-    it.status > any(Order().select { [it.status, it.amount] })
+Order().map().where {
+    it.status > any(Order().map { [it.status, it.amount] })
 }
 ```
 
@@ -544,7 +544,7 @@ Order().select().where {
 Direct fields already have names:
 
 ```kotlin name="direct-field-name" icon="kotlin"
-User().select { [it.id, it.name] }
+User().map { [it.id, it.name] }
 ```
 
 This can generate:
@@ -559,19 +559,19 @@ data class UserIdNameRow(
 Functions and computed expressions do not have a natural property name:
 
 ```kotlin name="missing-alias" icon="kotlin"
-User().select { [it.id, length(it.name)] }
+User().map { [it.id, length(it.name)] }
 ```
 
 Kronos cannot decide whether the second property should be called `length`, `nameLength`, or something else, so IDEA asks you to write an alias:
 
 ```kotlin name="valid-alias" icon="kotlin"
-User().select { [it.id, length(it.name).alias("nameLength")] }
+User().map { [it.id, length(it.name).alias("nameLength")] }
 ```
 
 Duplicate requested output names require the standard Kotlin `UnsafeProjectionOverride` opt-in. Without opt-in, IDEA reports the conflicting projection item:
 
 ```kotlin name="duplicate-projection-field" icon="kotlin"
-User().select { [it.id, it.id] }
+User().map { [it.id, it.id] }
 ```
 
 After opt-in, Kronos preserves every value. The first occurrence keeps its name, later occurrences receive `_1`, `_2`, and so on, and explicit requested names are reserved before suffix allocation.
@@ -581,7 +581,7 @@ import com.kotlinorm.annotations.UnsafeProjectionOverride
 
 @OptIn(UnsafeProjectionOverride::class)
 val rows = User()
-    .select { [it.id, it.id, it.name.alias("id_1")] }
+    .map { [it.id, it.id, it.name.alias("id_1")] }
     .toList()
 
 rows.first().id
@@ -595,7 +595,7 @@ An alias may reuse an input field name. The alias itself, and Source clauses suc
 
 ```kotlin name="source-conflict" icon="kotlin"
 User()
-    .select { [it.id, length(it.name).alias("name")] }
+    .map { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }
 ```
 
@@ -604,11 +604,11 @@ User()
 ```kotlin name="opted-in-context-shadow" icon="kotlin"
 @OptIn(UnsafeProjectionOverride::class)
 val ordered = User()
-    .select { [it.id, length(it.name).alias("name")] }
+    .map { [it.id, length(it.name).alias("name")] }
     .orderBy { it.name.desc() }
 ```
 
-When replacement is intentional, remove the Source field before restoring the name. `select { [it - it.name, length(it.name).alias("name")] }` does not require opt-in. See {{ $.keyword("query/projection", ["Projection"]) }} for the complete allocation and Context rules.
+When replacement is intentional, remove the Source field before restoring the name. `map { [it - it.name, length(it.name).alias("name")] }` does not require opt-in. See {{ $.keyword("query/projection", ["Projection"]) }} for the complete allocation and Context rules.
 
 ## Receiver quick reference
 
@@ -616,12 +616,12 @@ This table only summarizes the examples above:
 
 | Syntax | `it` / parameter inside the lambda |
 |--------|------------------------------------|
-| `User().select { ... }` | `User` |
+| `User().map { ... }` | `User` |
 | `User().where { ... }` | `User` |
 | `User().groupBy { ... }` | `User` |
 | `User().having { ... }` | `User` |
-| `User().select { ... }.orderBy { ... }` | Ordering context class composed from input fields and current select aliases |
-| `query.select { ... }` | Result-row class generated by the previous select of `query` |
+| `User().map { ... }.orderBy { ... }` | Ordering context class composed from input fields and current select aliases |
+| `query.map { ... }` | Result-row class generated by the previous select of `query` |
 | `query.where { ... }` | Current input result-row class of `query` |
 | `User().join(query) { left, right -> ... }` | `left` is `User`; `right` is the result-row class of `query` |
 | `query.insert<Target> { ... }` | Result-row class of `query` |

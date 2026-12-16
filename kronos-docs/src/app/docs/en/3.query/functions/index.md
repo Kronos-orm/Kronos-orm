@@ -25,7 +25,7 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
 
 val rows = User()
-    .select {
+    .map {
         [
             it.id,
             length(it.name).alias("nameLength"),
@@ -47,7 +47,7 @@ WHERE LENGTH(`name`) > :nameLength
 ORDER BY `nameLength` DESC
 ```
 
-Function expressions in `select { ... }` should usually use `.alias("name")`. The alias becomes the `toMapList()` map key, the generated projection property name, and a field that same-layer `orderBy` can read. See {{ $.keyword("query/projection", ["Projection"]) }} for result shapes.
+Function expressions in `map { ... }` should usually use `.alias("name")`. The alias becomes the `toMapList()` map key, the generated projection property name, and a field that same-layer `orderBy` can read. See {{ $.keyword("query/projection", ["Projection"]) }} for result shapes.
 
 ```kotlin group="Function entry 2" name="consume result" icon="kotlin"
 val first = rows.first()
@@ -76,13 +76,13 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
 
-User().select {
+User().map {
     count().filter { it.age == 18 }.over { orderBy(it.id) }.alias("runningCount")
 }
-User().select {
+User().map {
     groupConcat(it.username).orderBy(it.id.desc()).alias("names")
 }
-User().select {
+User().map {
     percentileCont(0.5).withinGroup(it.age).alias("medianAge")
 }
 ```
@@ -95,7 +95,7 @@ Aggregate functions can be used with `groupBy` and `having`. Alias aggregate exp
 
 ```kotlin group="Aggregate functions" name="kotlin" icon="kotlin"
 val rows = Order()
-    .select {
+    .map {
         [
             it.userId,
             count(it.id).alias("orderCount"),
@@ -141,7 +141,7 @@ Use Kotlin operators for addition, subtraction, multiplication, division, and mo
 
 ```kotlin group="Math functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .select {
+    .map {
         [
             it.id,
             (it.score + 10).alias("scorePlus"),
@@ -193,7 +193,7 @@ String functions can be selected as result fields or used in conditions.
 
 ```kotlin group="String functions" name="kotlin" icon="kotlin"
 val users = User()
-    .select {
+    .map {
         [
             it.id,
             upper(it.name).alias("upperName"),
@@ -251,7 +251,7 @@ For a source `String` field in a condition, the no-argument Kotlin calls `lowerc
 val name = "Ada"
 
 val users = User()
-    .select()
+    .map()
     .where { it.userName?.lowercase() == name.lowercase() }
     .toList()
 ```
@@ -268,7 +268,7 @@ WHERE LOWER(`user_name`) = :userName
 val name = "Ada"
 
 val users = User()
-    .select()
+    .map()
     .where {
         it.userName?.lowercase().contains(name.lowercase()) ||
             it.userName?.uppercase() like "ADA%"
@@ -300,7 +300,7 @@ Non-null source `String` fields can also use these Kotlin calls directly in `sel
 
 ```kotlin group="Native string receiver functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .select {
+    .map {
         [
             it.name.length.alias("nameLength"),
             it.name.replace("-", " ").alias("displayName"),
@@ -326,7 +326,7 @@ Kronos currently exposes `rowNumber()` for window queries. Import `com.kotlinorm
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 
 val ranked = Order()
-    .select {
+    .map {
         [
             it.id,
             it.userId,
@@ -393,7 +393,7 @@ val acceptedIds = intArrayOf(1, 2, 3)
 val blockedIds = intArrayOf(8, 9)
 
 val rows = User()
-    .select()
+    .map()
     .where {
         it.id == any(acceptedIds) &&
             it.id != all(blockedIds)

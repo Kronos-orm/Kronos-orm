@@ -90,11 +90,11 @@ data class User(
     val age: Int? = null
 ) : KPojo
 
-dataSource.table.createTable<User>()
+dataSource.schema.createTable<User>()
 
 val id = User(username = "test", age = 18).insert().withId().execute().lastInsertId
 
-val listOfUser = User().select().where { it.age == 18 }.toList()
+val listOfUser = User().map().where { it.age == 18 }.toList()
 
 User(id = id, age = 19).update().by { it.id }.execute()
 
@@ -107,7 +107,7 @@ Kronos adds compiler-generated projection types to Kotlin queries, so selected a
 
 ```kotlin
 val rankedOrders = Order()
-    .select {
+    .map {
         [
             it.id,
             it.userId,
@@ -123,13 +123,13 @@ val rankedOrders = Order()
 // projection: { id: Int?, userId: Int?, amount: BigDecimal?, rn: Long? }
 
 val latestOrders = rankedOrders
-    .select { [it.id, it.userId, it.amount] }
+    .map { [it.id, it.userId, it.amount] }
     .where { it.rn == 1 }
     .toList()
 // result: List<{ id: Int?, userId: Int?, amount: BigDecimal? }>
 
 val orderCounts = Order()
-    .select { [it.userId, count(it.id).alias("orderCount")] }
+    .map { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
 // projection: { userId: Int?, orderCount: Long? }
 
@@ -138,20 +138,20 @@ orderCounts
     .execute()
 
 val activeUsers = User()
-    .select { [it.id, it.name, it.status] }
+    .map { [it.id, it.name, it.status] }
     .where { it.status == ACTIVE }
 // projection: { id: Long?, name: String?, status: Int? }
 
-dataSource.table.createTable(UserArchive(), activeUsers)
+dataSource.schema.createTable(UserArchive(), activeUsers)
 
-val currentUsers = User().select { [it.id, it.name] }.where { it.enabled == true }
+val currentUsers = User().map { [it.id, it.name] }.where { it.enabled == true }
 // projection: { id: Long?, name: String? }
 
-val archivedUsers = ArchivedUser().select { [it.id, it.name] }
+val archivedUsers = ArchivedUser().map { [it.id, it.name] }
 // projection: { id: Long?, name: String? }
 
 val users = union(currentUsers, archivedUsers)
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .toList()
 // result: List<{ id: Long?, name: String? }>
 ```
@@ -173,6 +173,8 @@ For IntelliJ IDEA, install [Kotlin External FIR Support (KEFS)](https://plugins.
 --------
 
 ## Installation
+
+The installation snippets below target stable `0.4.0`. To run the `filter`, `map` and `schema` examples on this branch, use the `0.4.1-SNAPSHOT` plugins and runtime built from the same revision.
 
 <details>
 <summary><b>Kotlin Toolchain</b></summary>
@@ -441,10 +443,10 @@ The registration key is the exact `KType`, and generic KPojo types are not suppo
 ### Table Operations
 
 ```kotlin
-dataSource.table.exists<Movie>()
-dataSource.table.createTable<Movie>()
-dataSource.table.syncTable<Movie>()
-dataSource.table.dropTable<Movie>()
+dataSource.schema.exists<Movie>()
+dataSource.schema.createTable<Movie>()
+dataSource.schema.syncTable<Movie>()
+dataSource.schema.dropTable<Movie>()
 ```
 
 ### Query
@@ -453,7 +455,7 @@ dataSource.table.dropTable<Movie>()
 import com.kotlinorm.database.SqlExecutor.query
 
 val users = User()
-    .select { [it.id, it.username] }
+    .map { [it.id, it.username] }
     .where { it.id < 10 && it.age >= 18 }
     .distinct()
     .groupBy { it.id }
@@ -463,7 +465,7 @@ val users = User()
 
 // Pagination with a named PageResult
 val page = User()
-    .select { [it.id, it.username] }
+    .map { [it.id, it.username] }
     .where { it.id < 10 && it.username like "a%" }
     .page(1, 10)
     .withTotal()
@@ -476,7 +478,7 @@ val totalPages = page.totalPages
 val usersWithRoles = User().join(UserRelation(), UserRole()) { user, relation, role ->
     leftJoin { user.id == relation.userId }
         .leftJoin { user.id == role.userId }
-        .select {
+        .map {
             [user.id, user.username, relation.id.alias("relationId"),
                     role.role, count(1).alias("count")]
         }
@@ -486,12 +488,12 @@ val usersWithRoles = User().join(UserRelation(), UserRole()) { user, relation, r
 
 // Union
 val currentUsers = User()
-    .select { [it.id, it.username] }
+    .map { [it.id, it.username] }
     .where { it.enabled == true }
 // projection: { id: Long?, username: String? }
 
 val archivedUsers = ArchivedUser()
-    .select { [it.id, it.username] }
+    .map { [it.id, it.username] }
 // projection: { id: Long?, username: String? }
 
 val allUsers = union(currentUsers, archivedUsers).toList()

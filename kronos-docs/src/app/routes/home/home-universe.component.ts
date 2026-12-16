@@ -17,7 +17,7 @@ const CHAPTERS: Chapter[] = [
         code: 'id: Long?  →  BIGINT PRIMARY KEY'},
     {index: '03', label: 'QUERY', zh: '用类型安全的 DSL 查询', en: 'Query with a typed DSL',
         zhDetail: 'Kotlin 表达式被转换成 SQL，选择和条件仍有类型约束。', enDetail: 'Kotlin expressions become SQL while selections and conditions remain typed.',
-        code: 'User().select { it.id }.where { ... }'},
+        code: 'User().map { it.id }.where { ... }'},
     {index: '04', label: 'RESULT', zh: '得到明确的结果形状', en: 'Get a known result shape',
         zhDetail: '从模型到查询结果，类型信息贯穿整个过程。', enDetail: 'Type information follows the path from model to query result.',
         code: 'List<{ id: Long?, username: String }>'}

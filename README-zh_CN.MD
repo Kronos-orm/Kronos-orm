@@ -91,11 +91,11 @@ data class User(
     val age: Int? = null
 ) : KPojo
 
-dataSource.table.createTable<User>()
+dataSource.schema.createTable<User>()
 
 val id = User(username = "test", age = 18).insert().withId().execute().lastInsertId
 
-val listOfUser = User().select().where { it.age == 18 }.toList()
+val listOfUser = User().map().where { it.age == 18 }.toList()
 
 User(id = id, age = 19).update().by { it.id }.execute()
 
@@ -108,7 +108,7 @@ Kronos 为 Kotlin 查询加入了编译期生成投影类型，选出的 alias �
 
 ```kotlin
 val rankedOrders = Order()
-    .select {
+    .map {
         [
             it.id,
             it.userId,
@@ -124,13 +124,13 @@ val rankedOrders = Order()
 // 投影类型：{ id: Int?, userId: Int?, amount: BigDecimal?, rn: Long? }
 
 val latestOrders = rankedOrders
-    .select { [it.id, it.userId, it.amount] }
+    .map { [it.id, it.userId, it.amount] }
     .where { it.rn == 1 }
     .toList()
 // 结果类型：List<{ id: Int?, userId: Int?, amount: BigDecimal? }>
 
 val orderCounts = Order()
-    .select { [it.userId, count(it.id).alias("orderCount")] }
+    .map { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
 // 投影类型：{ userId: Int?, orderCount: Long? }
 
@@ -139,20 +139,20 @@ orderCounts
     .execute()
 
 val activeUsers = User()
-    .select { [it.id, it.name, it.status] }
+    .map { [it.id, it.name, it.status] }
     .where { it.status == ACTIVE }
 // 投影类型：{ id: Long?, name: String?, status: Int? }
 
-dataSource.table.createTable(UserArchive(), activeUsers)
+dataSource.schema.createTable(UserArchive(), activeUsers)
 
-val currentUsers = User().select { [it.id, it.name] }.where { it.enabled == true }
+val currentUsers = User().map { [it.id, it.name] }.where { it.enabled == true }
 // 投影类型：{ id: Long?, name: String? }
 
-val archivedUsers = ArchivedUser().select { [it.id, it.name] }
+val archivedUsers = ArchivedUser().map { [it.id, it.name] }
 // 投影类型：{ id: Long?, name: String? }
 
 val users = union(currentUsers, archivedUsers)
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .toList()
 // 结果类型：List<{ id: Long?, name: String? }>
 ```
@@ -174,6 +174,8 @@ val users = union(currentUsers, archivedUsers)
 --------
 
 ## 安装
+
+以下安装配置使用稳定版 `0.4.0`。运行本分支的 `filter`、`map` 和 `schema` 示例时，请使用同一提交构建的 `0.4.1-SNAPSHOT` 插件和运行库。
 
 <details>
 <summary><b>Kotlin Toolchain</b></summary>
@@ -421,10 +423,10 @@ val serializationRegistration = Kronos.registerValueCodec(
 ### 表操作
 
 ```kotlin
-dataSource.table.exists<Movie>()
-dataSource.table.createTable<Movie>()
-dataSource.table.syncTable<Movie>()
-dataSource.table.dropTable<Movie>()
+dataSource.schema.exists<Movie>()
+dataSource.schema.createTable<Movie>()
+dataSource.schema.syncTable<Movie>()
+dataSource.schema.dropTable<Movie>()
 ```
 
 ### 查询
@@ -433,7 +435,7 @@ dataSource.table.dropTable<Movie>()
 import com.kotlinorm.database.SqlExecutor.query
 
 val users = User()
-    .select { [it.id, it.username] }
+    .map { [it.id, it.username] }
     .where { it.id < 10 && it.age >= 18 }
     .distinct()
     .groupBy { it.id }
@@ -443,7 +445,7 @@ val users = User()
 
 // 使用命名 PageResult 分页
 val page = User()
-    .select { [it.id, it.username] }
+    .map { [it.id, it.username] }
     .where { it.id < 10 && it.username like "a%" }
     .page(1, 10)
     .withTotal()
@@ -456,7 +458,7 @@ val totalPages = page.totalPages
 val usersWithRoles = User().join(UserRelation(), UserRole()) { user, relation, role ->
     leftJoin { user.id == relation.userId }
         .leftJoin { user.id == role.userId }
-        .select {
+        .map {
             [user.id, user.username, relation.id.alias("relationId"),
                     role.role, count(1).alias("count")]
         }
@@ -466,12 +468,12 @@ val usersWithRoles = User().join(UserRelation(), UserRole()) { user, relation, r
 
 // Union
 val currentUsers = User()
-    .select { [it.id, it.username] }
+    .map { [it.id, it.username] }
     .where { it.enabled == true }
 // 投影类型：{ id: Long?, username: String? }
 
 val archivedUsers = ArchivedUser()
-    .select { [it.id, it.username] }
+    .map { [it.id, it.username] }
 // 投影类型：{ id: Long?, username: String? }
 
 val allUsers = union(currentUsers, archivedUsers).toList()

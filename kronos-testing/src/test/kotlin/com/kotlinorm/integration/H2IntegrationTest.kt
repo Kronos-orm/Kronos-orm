@@ -34,7 +34,7 @@ import com.kotlinorm.interfaces.KAtomicActionTask
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.orm.ddl.queryTableColumns
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
@@ -77,7 +77,7 @@ class H2GeneratedKeyIntegrationTest : IntegrationSuiteSupport(h2, StandardIntegr
         requireDatabaseAvailable()
         configureKronos()
 
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(CascadeInsertDepartment())
             createTable(CascadeInsertDepartment())
         }
@@ -89,7 +89,7 @@ class H2GeneratedKeyIntegrationTest : IntegrationSuiteSupport(h2, StandardIntegr
 
             assertEquals(1L, result.lastInsertId)
         } finally {
-            wrapper.table.dropTable(CascadeInsertDepartment())
+            wrapper.schema.dropTable(CascadeInsertDepartment())
         }
     }
 }
@@ -100,7 +100,7 @@ class H2DialectIntegrationTest : IntegrationSuiteSupport(h2, StandardIntegration
         requireDatabaseAvailable()
         configureKronos()
 
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(H2PrecisionValue())
             syncTable(H2PrecisionValue())
         }
@@ -121,11 +121,11 @@ class H2DialectIntegrationTest : IntegrationSuiteSupport(h2, StandardIntegration
             assertEquals(6, columns.getValue("timestamp_value").scale)
 
             val recordingWrapper = RecordingWrapper(wrapper)
-            assertTrue(recordingWrapper.table.syncTable(H2PrecisionValue()))
+            assertTrue(recordingWrapper.schema.syncTable(H2PrecisionValue()))
             assertEquals(emptyList(), recordingWrapper.actions)
             assertEquals(emptyList(), recordingWrapper.batchActions)
         } finally {
-            wrapper.table.dropTable(H2PrecisionValue())
+            wrapper.schema.dropTable(H2PrecisionValue())
         }
     }
 

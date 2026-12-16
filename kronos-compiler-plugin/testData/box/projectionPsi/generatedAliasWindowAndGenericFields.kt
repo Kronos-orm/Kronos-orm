@@ -34,6 +34,7 @@ import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.utils.Extensions.mapperTo
 
+/** PSI table comment */
 @Table("tb_psi_projection")
 data class PsiProjectionPerson(
     var id: Int? = null,
@@ -72,6 +73,7 @@ fun box(): String {
             ]
         }.orderBy { [it.uid.asc(), it.rn.desc()] }
         val row = query.first(wrapper)
+        if (row.__tableComment != "PSI table comment") return "Fail: projected comment was ${row.__tableComment}"
         val uid: Int? = row.uid
         val rank: Int? = row.rn
         val labels: List<List<String?>>? = row.labels

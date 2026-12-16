@@ -9,7 +9,7 @@
 
 添加 `kronos-core` 作为 ORM 运行时，并启用 Kronos 编译插件来获得编译期 DSL 支持。
 
-可复制依赖片段使用 `{{ $.kronosVersion() }}`。只有在测试未发布源码改动时才使用 snapshot 版本。
+以下安装配置使用稳定版 `{{ $.kronosVersion() }}`。运行本分支的 `filter`、`map` 和 `schema` 示例时，请使用同一提交构建的 `{{ $.kronosSnapshotVersion() }}` 插件和运行库。
 
 ## Kotlin Toolchain
 

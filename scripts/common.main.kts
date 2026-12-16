@@ -149,9 +149,24 @@ fun downloadVerified(url: String, target: Path, checksumUrl: String? = "$url.sha
         if (trusted != null && target.isRegularFile() && digest(target, algorithm).equals(trusted, ignoreCase = true)) return@withArtifactCacheLock target
         val temporary = Files.createTempFile(target.parent, "${target.fileName}.", ".part")
         val record = Files.createTempFile(target.parent, "${target.fileName}.", ".metadata")
-        fun download(source: String) = run(listOf("curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3",
-            "--retry-all-errors", "--retry-max-time", "600", "--connect-timeout", "30", "--max-time", "600",
-            "--output", temporary.toString(), source))
+        fun download(source: String) {
+            val central = "https://repo.maven.apache.org/maven2/"
+            val sources = if (source.startsWith(central) && (checksumUrl != null || pinnedDigest != null)) {
+                val path = source.removePrefix(central)
+                listOf("https://maven-central.storage-download.googleapis.com/maven2/$path", source, "https://repo1.maven.org/maven2/$path")
+            } else listOf(source)
+            for ((index, remote) in sources.withIndex()) {
+                val command = listOf("curl", "--fail", "--silent", "--show-error", "--location",
+                    "--retry", if (sources.size == 1) "3" else "1", "--retry-all-errors", "--retry-max-time", "600",
+                    "--connect-timeout", "30", "--max-time", "600", "--output", temporary.toString(), remote)
+                val status = run(command, check = false).exitCode
+                if (status == 0) return
+                if (index == sources.lastIndex || status !in setOf(6, 7, 18, 22, 28, 35, 52, 56)) {
+                    error("Command failed ($status): curl $remote")
+                }
+                println("Central download failed (curl $status). Trying the next host.")
+            }
+        }
         try {
             val expected = pinnedDigest ?: if (checksumUrl == null) null else trusted ?: checksumUrl.let { source ->
                 download(source)

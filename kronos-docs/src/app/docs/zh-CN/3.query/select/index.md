@@ -3,12 +3,12 @@
 
 ## {{ $.title("select") }}查询记录
 
-在Kronos中，我们可以使用`KPojo.select()`方法用于查询数据库中的记录。
+在Kronos中，我们可以使用`KPojo.map()`方法用于查询数据库中的记录。
 
 字段列表、alias、生成投影对象和 join 投影示例见 {{ $.keyword("query/projection", ["投影"]) }}。
 
 ```kotlin group="Case 1" name="kotlin" icon="kotlin" {1}
-val users: List<User> = User().select().toList()
+val users: List<User> = User().map().toList()
 ```
 
 ```sql group="Case 1" name="Mysql" icon="mysql"
@@ -48,7 +48,7 @@ Kronos支持直接传入字符串作为查询字段。
 
 ```kotlin group="Case 1-1" name="kotlin" icon="kotlin" {1-5}
 val rows: List<Map<String, Any?>> = User()
-    .select {
+    .map {
         [it.id, it.name.alias("username"), "count(*) as total", "1"]
     }
     .toMapList()
@@ -84,16 +84,16 @@ FROM "user"
 在显式投影中返回 `it` 会展开当前 KPojo 的全部数据库列；`it` 可以直接返回，也可以放进 `[]`。使用 `-` 可以从完整投影中排除列。
 
 > **Note**
-> `select { it }`、`select { [it] }` 和 `select { listOf(it) }` 都和 `select()` 一样返回源 KPojo 类型。只要排除字段或再追加一个投影项，就会返回投影结果。
+> `map { it }`、`map { [it] }` 和 `map { listOf(it) }` 都和 `map()` 一样返回源 KPojo 类型。只要排除字段或再追加一个投影项，就会返回投影结果。
 
 ```kotlin name="kotlin" icon="kotlin"
-val allDirect = User().select { it }.toList()
-val allInList = User().select { [it] }.toList()
-val withoutId = User().select { it - it.id }.toList()
-val withoutIdInList = User().select { [it - it.id] }.toList()
+val allDirect = User().map { it }.toList()
+val allInList = User().map { [it] }.toList()
+val withoutId = User().map { it - it.id }.toList()
+val withoutIdInList = User().map { [it - it.id] }.toList()
 
 val withAlias = User()
-    .select { [it, it.id.alias("sourceId")] }
+    .map { [it, it.id.alias("sourceId")] }
     .toList()
 ```
 
@@ -101,7 +101,7 @@ val withAlias = User()
 
 ```kotlin group="Case 1-2" name="kotlin" icon="kotlin"
 val rows: List<Map<String, Any?>> = User()
-    .select { [it - it.id, "count(*) as total"] }
+    .map { [it - it.id, "count(*) as total"] }
     .toMapList()
 ```
 
@@ -136,12 +136,12 @@ Select 字段可以包含标量子查询，`where` 可以通过 `in`、`exists`�
 
 ```kotlin group="Case 1-3" name="kotlin" icon="kotlin"
 val users = User()
-    .select { user ->
+    .map { user ->
         [
             user.id,
             user.name,
             Order()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == user.id }
                 .limit(1)
                 .alias("lastOrderStatus")
@@ -149,7 +149,7 @@ val users = User()
     }
     .where { user ->
         user.id in Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 1 }
     }
     .toList()
@@ -174,7 +174,7 @@ WHERE `user`.`id` IN (
 
 ```kotlin group="Case 1-4" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
     .filter { it.nameLength > 8 }
@@ -188,12 +188,12 @@ val rows = nameLengths
 空 `where()` 会读取当前 KPojo 对象中的可查询非空字段，并生成等值查询条件。
 
 > **Warning**
-> `select().toList()` 按当前表读取数据。空 `where()` 和 `by { ... }` 会读取对象字段值；`where { ... }` 使用你在 lambda 中写出的条件。
+> `map().toList()` 按当前表读取数据。空 `where()` 和 `by { ... }` 会读取对象字段值；`where { ... }` 使用你在 lambda 中写出的条件。
 
 ```kotlin group="Case 2" name="kotlin" icon="kotlin" {1,3}
 val user: User = User(name = "Kronos", age = null)
 
-val listOfUser: List<User> = user.select().where().toList()
+val listOfUser: List<User> = user.map().where().toList()
 ```
 
 ```sql group="Case 2" name="Mysql" icon="mysql"
@@ -239,7 +239,7 @@ val user: User = User(
     age = 18
 )
 
-val kronos: User? = user.select().by { it.id }.firstOrNull()
+val kronos: User? = user.map().by { it.id }.firstOrNull()
 ```
 
 ```sql group="Case 3" name="Mysql" icon="mysql"
@@ -281,7 +281,7 @@ val user: User = User(
     age = 18
 )
 
-val kronos: User? = user.select().by { [it.id, it.name] }.firstOrNull()
+val kronos: User? = user.map().by { [it.id, it.name] }.firstOrNull()
 ```
 
 ```sql group="Case 3-1" name="Mysql" icon="mysql"
@@ -328,9 +328,9 @@ val user: User = User(
     age = 18
 )
 
-val kronos: User? = user.select().where { it.id }.firstOrNull()
+val kronos: User? = user.map().where { it.id }.firstOrNull()
 
-val listOfUser: List<User> = user.select()
+val listOfUser: List<User> = user.map()
     .where { it.id > 1 && it.age < 20 }
     .toList()
 ```
@@ -398,7 +398,7 @@ val user: User = User(
     status = 2
 )
 
-user.select().where { it.eq && it.status > 1 }.firstOrNull()
+user.map().where { it.eq && it.status > 1 }.firstOrNull()
 ```
 
 ```sql group="Case 4-2" name="Mysql" icon="mysql"
@@ -453,7 +453,7 @@ val user: User = User(
     name = "Kronos"
 )
 
-user.select().where { (it - it.name).eq && it.status == 1 }.firstOrNull()
+user.map().where { (it - it.name).eq && it.status == 1 }.firstOrNull()
 ```
 
 ```sql group="Case 4-3" name="Mysql" icon="mysql"
@@ -502,7 +502,7 @@ WHERE "id" = :id
 当`where`条件内包含自定义Sql如：`where { "id = :id".asSql() }`时，可以使用`patch`方法为自定义查询条件添加参数。
 
 ```kotlin group="Case 19" name="kotlin" icon="kotlin" {1-4}
-val user = User().select()
+val user = User().map()
     .where { "id = :id".asSql() }
     .patch("id" to 1)
     .firstOrNull()
@@ -549,7 +549,7 @@ WHERE id = :id
 当不设置排序方法时，默认为升序排序，如：`orderBy { it.id }`等同于`orderBy { it.id.asc() }`
 
 ```kotlin group="Case 5" name="kotlin" icon="kotlin" {1-3}
-val listOfUser: List<User> = User().select()
+val listOfUser: List<User> = User().map()
     .orderBy { [it.id.desc(), it.name.asc()] }
     .toList()
 ```
@@ -588,7 +588,7 @@ selected alias 和标量子查询也可以作为排序项。
 
 ```kotlin group="Case 5-1" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .orderBy { it.nameLength.desc() }
     .toList()
 ```
@@ -610,7 +610,7 @@ ORDER BY `nameLength` DESC
 聚合投影进入下一层查询后作为 generated field 使用的规则见 {{ $.keyword("query/subqueries", ["子查询"]) }}。
 
 ```kotlin group="Case 6" name="kotlin" icon="kotlin" {1-4}
-val listOfUser: List<User> = User().select()
+val listOfUser: List<User> = User().map()
     .groupBy { it.age }
     .having { it.age > 18 }
     .toList()
@@ -656,7 +656,7 @@ HAVING "age" > :age
 `limit`方法用于设置查询记录数，此时Kronos会根据`limit`方法设置的记录数生成查询条件语句。
 
 ```kotlin group="Case 7" name="kotlin" icon="kotlin" {1-3}
-val listOfUser: List<User> = User().select()
+val listOfUser: List<User> = User().map()
     .limit(10)
     .toList()
 ```
@@ -697,11 +697,11 @@ WHERE ROWNUM <= 10
 如需使用**乐观锁**，请参考{{$.keyword("query/locks", ["进阶用法","加锁机制"])}}。
 
 ```kotlin group="Case 18" name="kotlin" icon="kotlin"
-val listOfUser: List<User> = User().select()
+val listOfUser: List<User> = User().map()
     .lock() // SqlLock.Update()
     .toList()
 
-val listOfUser: List<User> = User().select()
+val listOfUser: List<User> = User().map()
     .lock(SqlLock.Share())
     .toList()
 ```
@@ -749,7 +749,7 @@ FROM "user" LOCK IN SHARE MODE
 带总数形式返回 `PageResult<T>`。
 
 ```kotlin group="Case 8" name="kotlin" icon="kotlin" {1-4}
-val page = User().select()
+val page = User().map()
     .page(1, 10)
     .withTotal()
     .toList()
@@ -793,7 +793,7 @@ WHERE ROWNUM <= 10
 
 ```kotlin group="Case 8-1" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
 
 val page = nameLengths
     .filter { it.nameLength > 8 }
@@ -824,12 +824,12 @@ OFFSET 0
 ```kotlin group="Case 20" name="kotlin" icon="kotlin" {1-3}
 val listOfUser: List<User> = User()
     .db("user_database")
-    .select { [it.id, it.username] }
+    .map { [it.id, it.username] }
     .toList()
 
 // 或者db方法可以直接在select后面调用
 // val listOfUser: List<User> = User()
-//            .select { [it.id, it.username] }
+//            .map { [it.id, it.username] }
 //            .db("user_database")
 //            .toList()
 ```
@@ -865,16 +865,16 @@ FROM [user_database].[user]
 
 ```kotlin group="Result methods" name="kotlin" icon="kotlin"
 val users: List<User> = User()
-    .select()
+    .map()
     .toList()
 
 val row: User? = User()
-    .select()
+    .map()
     .where { it.id == 1 }
     .firstOrNull()
 
 val mapRows: List<Map<String, Any?>> = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .toMapList()
 ```
 
@@ -885,7 +885,7 @@ val mapRows: List<Map<String, Any?>> = User()
 查询链需要在终端方法前添加单行限制时，使用 `single()`。
 
 ```kotlin group="Single" name="kotlin" icon="kotlin" {1}
-val user: User = User().select().single().first()
+val user: User = User().map().single().first()
 ```
 
 ```sql group="Single" name="Mysql" icon="mysql"
@@ -906,5 +906,5 @@ FROM `user` LIMIT 1
 ```kotlin group="Case 17" name="kotlin" icon="kotlin" {1}
 val customWrapper = CustomWrapper()
 
-val listOfUser: List<User> = User().select().toList(customWrapper)
+val listOfUser: List<User> = User().map().toList(customWrapper)
 ```

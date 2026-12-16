@@ -292,7 +292,7 @@ Start with a minimal select to verify identifier quoting, table names, and colum
 
 ```kotlin group="Verify Select" name="kotlin" icon="kotlin"
 val (sql, _) = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .build(wrapper)
 
 check(sql == """SELECT "id", "name" FROM "user"""")
@@ -304,7 +304,7 @@ Pagination verification covers `limitStyle` and the renderer's `renderLimit(...)
 
 ```kotlin group="Verify Pagination" name="kotlin" icon="kotlin"
 val (_, pageTask) = User()
-    .select()
+    .map()
     .orderBy { it.id.asc() }
     .page(2, 20)
     .withTotal()
@@ -334,10 +334,10 @@ check(sql.contains("ON CONFLICT"))
 Schema sync verification covers metadata queries, column diffs, index diffs, and DDL execution.
 
 ```kotlin group="Verify DDL" name="kotlin" icon="kotlin"
-val created = wrapper.table.syncTable(User())
+val created = wrapper.schema.syncTable(User())
 
 if (created) {
-    wrapper.table.truncateTable(User())
+    wrapper.schema.truncateTable(User())
 }
 ```
 
@@ -352,7 +352,7 @@ Function verification covers ordinary function names, database-specific function
 
 ```kotlin group="Verify Function" name="kotlin" icon="kotlin"
 val (sql, _) = User()
-    .select { rand().alias("rand") }
+    .map { rand().alias("rand") }
     .build(wrapper)
 
 check(sql.contains("RAND()") || sql.contains("RANDOM()"))

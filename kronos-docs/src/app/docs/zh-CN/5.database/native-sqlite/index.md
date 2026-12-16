@@ -39,22 +39,22 @@ fun closeDatabase() {
 以下操作使用 KMP 指南中的 `Person` 模型，并复用同一个连接。
 
 ```kotlin name="nativeMain/People.kt" icon="kotlin"
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.update.update
 
-wrapper.table.createTable(Person())
+wrapper.schema.createTable(Person())
 val inserted = Person(name = "Ada", age = 28).insert().withId().execute()
-val saved = Person().select().where { it.name == "Ada" }.first()
+val saved = Person().map().where { it.name == "Ada" }.first()
 
 Person(id = saved.id, name = "Grace")
     .update { it.name }
     .by { it.id }
     .execute()
 
-val people = Person().select { [it.id, it.name] }.toList()
+val people = Person().map { [it.id, it.name] }.toList()
 Person(id = saved.id).delete().by { it.id }.execute()
 ```
 
@@ -82,7 +82,7 @@ Kronos.transact(wrapper = wrapper) {
 
 ```kotlin name="commonMain/Event.kt" icon="kotlin"
 import com.kotlinorm.Kronos
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
@@ -95,7 +95,7 @@ data class Event(
 
 fun readEvent(): Event {
     Kronos.timeZone = "UTC"
-    return Event().select().first()
+    return Event().map().first()
 }
 ```
 

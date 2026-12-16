@@ -8,7 +8,7 @@
 Kronos enables the cascading query function by default and needs to be explicitly disabled in the `select` function:
 
 ```kotlin
-KPojo.select().cascade(enabled = false).toList()
+KPojo.map().cascade(enabled = false).toList()
 ```
 
 ### Partially enable cascading queries
@@ -16,13 +16,13 @@ KPojo.select().cascade(enabled = false).toList()
 When there are multiple cascade declarations in KPojo, but only some of them need cascade query, you can pass the attributes that need cascade query into the `cascade` function, and the remaining attributes and sub-attributes will not trigger cascade query.
 ```kotlin
 // If only property1 and property2 in KPojo need to be cascade queried:
-KPojo.select().cascade { [KPojo::property1, KPojo::property2] }.toList()
+KPojo.map().cascade { [KPojo::property1, KPojo::property2] }.toList()
 ```
 
 You can limit the cascade query of its sub-attributes as follows:
 
 ```kotlin
-KPojo.select()
+KPojo.map()
     .cascade {
         [
             KPojo::property1,
@@ -55,7 +55,7 @@ data class Employee(
     var company: Company? = null
 ) : KPojo
 
-Employee().select().toList()
+Employee().map().toList()
 ```
 
 ```text group="Cascade select ignore" name="result"

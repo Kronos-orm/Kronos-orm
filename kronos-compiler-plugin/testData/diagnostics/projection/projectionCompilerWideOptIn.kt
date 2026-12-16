@@ -20,7 +20,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_compiler_opt_in")
 data class ProjectionCompilerOptInUser(
@@ -29,11 +29,11 @@ data class ProjectionCompilerOptInUser(
 ) : KPojo
 
 fun compilerWideDuplicateIsAccepted() {
-    ProjectionCompilerOptInUser().select { [it.id, it.id] }
+    ProjectionCompilerOptInUser().map { [it.id, it.id] }
 }
 
 fun compilerWideContextShadowIsAccepted() {
     ProjectionCompilerOptInUser()
-        .select { [it.id, length(it.username).alias("username")] }
+        .map { [it.id, length(it.username).alias("username")] }
         .orderBy { it.username.desc() }
 }

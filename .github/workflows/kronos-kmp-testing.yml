@@ -114,7 +114,7 @@ jobs:
       group: ios
       runner: macos-26
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
   native-macos:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -128,7 +128,7 @@ jobs:
       group: macos
       runner: macos-26
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
   sqlite-macos-intel:
     needs: publication
     uses: ./.github/workflows/kronos-native-sqlite-example.yml
@@ -139,7 +139,7 @@ jobs:
       consumer-id: sqlite-macos-intel
       shared-suites: true
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
   native-tvos:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -153,7 +153,7 @@ jobs:
       group: tvos
       runner: macos-26
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
   native-watchos:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -167,7 +167,7 @@ jobs:
       group: watchos
       runner: macos-26
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
   native-linux:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -181,7 +181,7 @@ jobs:
       group: linux
       runner: ubuntu-24.04
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
   native-windows:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -195,7 +195,7 @@ jobs:
       group: windows
       runner: windows-2025
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
   native-arm64:
     name: KMP Native (linuxArm64 runtime)
     needs: native-linux

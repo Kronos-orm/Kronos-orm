@@ -70,7 +70,7 @@ val user: User = User(
 )
 
 // Create the table if it does not exist, otherwise synchronize columns and indexes.
-wrapper.table.syncTable(user)
+wrapper.schema.syncTable(user)
 
 // Insert data
 user.insert().execute()
@@ -81,10 +81,10 @@ user.update().set { it.name = "Kronos ORM" }.by { it.id }.execute()
 user.update { it.name }.by { it.id }.execute()
 
 // Query records based on object value
-val selectedUser: User = user.select().by { it.id }.first()
+val selectedUser: User = user.map().by { it.id }.first()
 
 // Query name field by id
-val selectedName: String = user.select { it.name }.where { it.id == 1 }.first<String>()
+val selectedName: String = user.map { it.name }.where { it.id == 1 }.first<String>()
 
 // Delete data with id 1
 User().delete().where { it.id == 1 }.execute()

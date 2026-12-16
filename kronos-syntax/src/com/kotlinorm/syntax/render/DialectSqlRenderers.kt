@@ -185,6 +185,7 @@ open class MysqlSqlRenderer(
     }
 
     override fun renderExpr(expr: SqlExpr): String = when (expr) {
+        is SqlExpr.ExcludedColumn -> "VALUES (${renderIdentifier(expr.identifier)})"
         is SqlExpr.BooleanLiteral -> expr.boolean.toString()
         else -> super.renderExpr(expr)
     }
@@ -484,6 +485,10 @@ open class SqliteSqlRenderer : StandardSqlRenderer(SqlDialect.SQLite) {
     }
 
     override fun renderBinary(expr: SqlExpr.Binary): String = when (expr.operator) {
+        is SqlBinaryOperator.IsDistinctFrom -> {
+            val op = if (expr.operator.withNot) "IS" else "IS NOT"
+            "${renderExpr(expr.left)} $op ${renderExpr(expr.right)}"
+        }
         SqlBinaryOperator.Regexp,
         SqlBinaryOperator.NotRegexp -> unsupportedRegexpOperator()
         else -> super.renderBinary(expr)
@@ -670,6 +675,10 @@ open class OracleSqlRenderer : StandardSqlRenderer(SqlDialect.Oracle) {
         if (value) "1 = 1" else "1 = 0"
 
     override fun renderBinary(expr: SqlExpr.Binary): String = when (expr.operator) {
+        is SqlBinaryOperator.IsDistinctFrom -> {
+            val expected = if (expr.operator.withNot) 1 else 0
+            "DECODE(${renderExpr(expr.left)}, ${renderExpr(expr.right)}, 1, 0) = $expected"
+        }
         SqlBinaryOperator.Mod -> "MOD(${renderExpr(expr.left)}, ${renderExpr(expr.right)})"
         SqlBinaryOperator.Regexp -> "REGEXP_LIKE(${renderExpr(expr.left)}, ${renderExpr(expr.right)})"
         SqlBinaryOperator.NotRegexp -> "NOT REGEXP_LIKE(${renderExpr(expr.left)}, ${renderExpr(expr.right)})"
@@ -990,6 +999,10 @@ open class SqlServerSqlRenderer : StandardSqlRenderer(SqlDialect.SqlServer) {
         if (value) "1 = 1" else "1 = 0"
 
     override fun renderBinary(expr: SqlExpr.Binary): String = when (expr.operator) {
+        is SqlBinaryOperator.IsDistinctFrom -> {
+            val op = if (expr.operator.withNot) "EXISTS" else "NOT EXISTS"
+            "$op (SELECT ${renderExpr(expr.left)} INTERSECT SELECT ${renderExpr(expr.right)})"
+        }
         SqlBinaryOperator.Regexp,
         SqlBinaryOperator.NotRegexp -> unsupportedRegexpOperator()
         else -> super.renderBinary(expr)

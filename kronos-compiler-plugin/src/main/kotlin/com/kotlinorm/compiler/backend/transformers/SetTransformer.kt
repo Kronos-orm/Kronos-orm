@@ -39,6 +39,7 @@ import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.expressions.IrBlock
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrCall
+import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrReturn
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
@@ -136,13 +137,19 @@ class SetTransformer(
             }
 
             is IrCall -> {
+                // FIR has already recorded this assignment. Its source can still carry PLUSEQ.
+                if (element.symbol.owner.fqNameWhenAvailable?.asString() == "com.kotlinorm.functions.compiledSet") {
+                    return statements
+                }
                 val extReceiver = element.extensionReceiverArgument
                 val dispReceiver = element.dispatchReceiverArgument
 
                 when (element.origin) {
                     IrStatementOrigin.EQ -> {
-                        val fieldExpr = buildFieldFromPropertyAccess(element, errorReporter)
                         val value = element.getValueArgumentSafe(0)
+                        if ((value as? IrCall)?.symbol?.owner?.fqNameWhenAvailable?.asString() ==
+                            "com.kotlinorm.functions.compiledAssignment") return statements
+                        val fieldExpr = buildFieldFromPropertyAccess(element, errorReporter)
                         if (value != null) {
                             val valueExpression = value.safeSelectableValueExpression()
                             val setValueArgument = if (value.isSelectableTypeHintValue()) {
@@ -160,8 +167,8 @@ class SetTransformer(
 
                     IrStatementOrigin.PLUSEQ,
                     IrStatementOrigin.MINUSEQ -> {
-                        val target = extReceiver ?: dispReceiver!!
-                        val fieldExpr = buildFieldFromPropertyAccess(target as IrCall, errorReporter)
+                        val target = (extReceiver ?: dispReceiver) as? IrCall ?: return statements
+                        val fieldExpr = buildFieldFromPropertyAccess(target, errorReporter)
                         val value = element.getValueArgumentSafe(0)
                         if (value != null) {
                             statements += builder.irCall(setAssignMethodSymbol).apply {

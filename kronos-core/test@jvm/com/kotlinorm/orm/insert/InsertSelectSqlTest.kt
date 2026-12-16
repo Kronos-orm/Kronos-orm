@@ -17,6 +17,7 @@
 package com.kotlinorm.orm.insert
 
 import com.kotlinorm.orm.join.join
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.select.where
 import com.kotlinorm.beans.subquery.SubqueryIdentityArchive
@@ -30,6 +31,21 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class InsertSelectSqlTest : MysqlTestBase() {
+    @Test
+    fun `insertInto keeps source filter and explicit value bindings`() {
+        val (sql, params) = SubqueryOrder()
+            .map()
+            .where { it.status == 36 }
+            .insertInto<SubqueryOrderArchive> { [it.id, null, 99] }
+            .build()
+
+        assertEquals(
+            "INSERT INTO `tb_subquery_order_archive` (`id`, `user_id`, `status`) SELECT `id`, NULL, :status@1 FROM `tb_subquery_order` WHERE `tb_subquery_order`.`status` = :status",
+            sql
+        )
+        assertEquals(mapOf("status" to 36, "status@1" to 99), params)
+    }
+
     @Test
     fun `selectable source renders insert select`() {
         val (sql, params) = SubqueryOrder()

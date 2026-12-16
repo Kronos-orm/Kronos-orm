@@ -18,7 +18,7 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_limit_one_user")
 data class ProjectionLimitOneUser(
@@ -35,10 +35,10 @@ data class ProjectionLimitOneOrder(
 
 fun invalidScalarComparisonWithLimitOtherThanOne() {
     ProjectionLimitOneUser()
-        .select()
+        .map()
         .where {
             it.status > <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>ProjectionLimitOneOrder()
-                .select { other -> other.status }
+                .map { other -> other.status }
                 .where { other -> other.userId == it.id }
                 .limit(2)<!>
         }
@@ -46,10 +46,10 @@ fun invalidScalarComparisonWithLimitOtherThanOne() {
 
 fun validScalarComparisonWithLimitOne() {
     ProjectionLimitOneUser()
-        .select()
+        .map()
         .where {
             it.status > ProjectionLimitOneOrder()
-                .select { other -> other.status }
+                .map { other -> other.status }
                 .where { other -> other.userId == it.id }
                 .limit(1)
         }

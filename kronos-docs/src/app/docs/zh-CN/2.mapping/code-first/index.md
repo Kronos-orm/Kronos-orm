@@ -30,10 +30,10 @@ data class User(
 
 ## 从 KPojo 元数据创建表
 
-表不存在时，使用 `wrapper.table.createTable(...)` 创建表。当前 wrapper 决定使用哪个数据库方言。
+表不存在时，使用 `wrapper.schema.createTable(...)` 创建表。当前 wrapper 决定使用哪个数据库方言。
 
 ```kotlin group="Code First 2" name="create table" icon="kotlin"
-wrapper.table.createTable(User())
+wrapper.schema.createTable(User())
 ```
 
 ```sql group="Code First 2" name="MySQL" icon="mysql"
@@ -51,7 +51,7 @@ CREATE TABLE `tb_user` (
 表已经存在并需要与 KPojo 定义对齐时，使用 `syncTable(...)`。
 
 ```kotlin group="Code First 3" name="sync table" icon="kotlin"
-val existed = wrapper.table.syncTable(User())
+val existed = wrapper.schema.syncTable(User())
 ```
 
 `syncTable(...)` 在创建缺失表时返回 `false`；在比较已有表并应用所需 DDL 时返回 `true`。

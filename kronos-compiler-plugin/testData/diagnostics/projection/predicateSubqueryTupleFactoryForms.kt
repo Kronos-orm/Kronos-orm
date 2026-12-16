@@ -18,7 +18,7 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_tuple_factory_user")
 data class ProjectionTupleFactoryUser(
@@ -35,27 +35,27 @@ data class ProjectionTupleFactoryOrder(
 
 fun validListTuplePredicateSubquery() {
     ProjectionTupleFactoryUser()
-        .select()
+        .map()
         .where {
             listOf(it.id, it.status) in ProjectionTupleFactoryOrder()
-                .select { order -> [order.userId, order.status] }
+                .map { order -> [order.userId, order.status] }
         }
 }
 
 fun invalidSingleElementListTuplePredicateSubquery() {
     ProjectionTupleFactoryUser()
-        .select()
+        .map()
         .where {
             <!KRONOS_ROW_VALUE_TUPLE_REQUIRES_MULTIPLE_FIELDS!>listOf(it.id)<!> in ProjectionTupleFactoryOrder()
-                .select { order -> order.userId }
+                .map { order -> order.userId }
         }
 }
 
 fun invalidListTuplePredicateSubqueryColumnCount() {
     ProjectionTupleFactoryUser()
-        .select()
+        .map()
         .where {
             listOf(it.id, it.status) in <!KRONOS_PREDICATE_SUBQUERY_COLUMN_COUNT_MISMATCH!>ProjectionTupleFactoryOrder()
-                .select { order -> order.userId }<!>
+                .map { order -> order.userId }<!>
         }
 }

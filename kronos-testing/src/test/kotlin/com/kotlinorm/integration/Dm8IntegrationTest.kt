@@ -28,7 +28,7 @@ import com.kotlinorm.integration.support.IntegrationDatabaseEnvironments.dm8
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
 import com.kotlinorm.interfaces.KAtomicActionTask
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -43,18 +43,18 @@ class Dm8NativeIdentitySchemaSyncIntegrationTest : IntegrationSuiteSupport(dm8, 
         requireDatabaseAvailable()
         configureKronos()
 
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(CascadeInsertDepartment())
             syncTable(CascadeInsertDepartment())
         }
         try {
             val recordingWrapper = RecordingWrapper(wrapper)
 
-            assertTrue(recordingWrapper.table.syncTable(CascadeInsertDepartment()))
+            assertTrue(recordingWrapper.schema.syncTable(CascadeInsertDepartment()))
             assertEquals(emptyList(), recordingWrapper.actions)
             assertEquals(emptyList(), recordingWrapper.batchActions)
         } finally {
-            wrapper.table.dropTable(CascadeInsertDepartment())
+            wrapper.schema.dropTable(CascadeInsertDepartment())
         }
     }
 

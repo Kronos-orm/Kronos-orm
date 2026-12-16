@@ -16,12 +16,14 @@
 
 package com.kotlinorm.compiler.fir
 
+import com.kotlinorm.compiler.fir.dsl.dslBody
+
 import com.kotlinorm.compiler.utils.CompareToFunctionName
 import com.kotlinorm.compiler.utils.ContainsFunctionName
 import com.kotlinorm.compiler.utils.EqualsFunctionName
 import com.kotlinorm.compiler.utils.GeneratedProjectionFieldIdentifierRegex
 import com.kotlinorm.compiler.utils.InsertClauseClassId
-import com.kotlinorm.compiler.utils.InsertFunctionName
+import com.kotlinorm.compiler.utils.InsertFunctionNames
 import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
 import com.kotlinorm.compiler.utils.KSelectableClassId
 import com.kotlinorm.compiler.utils.CursorPageQueryClassId
@@ -30,7 +32,7 @@ import com.kotlinorm.compiler.utils.PrimaryKeyAnnotationClassId
 import com.kotlinorm.compiler.utils.SelectAliasFunctionName
 import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
 import com.kotlinorm.compiler.utils.SelectClauseClassId
-import com.kotlinorm.compiler.utils.SelectFunctionName
+import com.kotlinorm.compiler.utils.ProjectionFunctionNames
 import com.kotlinorm.compiler.utils.SelectGroupByFunctionName
 import com.kotlinorm.compiler.utils.SelectLimitFunctionName
 import com.kotlinorm.compiler.utils.SelectOrderByFunctionName
@@ -127,9 +129,26 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
 
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(expression: FirFunctionCall) {
+        // The standard checker traversal only sees emitted calls after a callback rewrite.
+        // Run source-shape checks on removed calls, without entering independent query lambdas.
+        for (arg in expression.argumentList.arguments) {
+            val lambda = (arg as? FirAnonymousFunctionExpression)?.anonymousFunction ?: continue
+            val original = lambda.dslBody ?: continue
+            if (original === lambda.body) continue
+            original.accept(object : FirDefaultVisitorVoid() {
+                override fun visitElement(element: FirElement) = element.acceptChildren(this)
+                override fun visitAnonymousFunctionExpression(anonymousFunctionExpression: FirAnonymousFunctionExpression) = Unit
+                override fun visitFunctionCall(functionCall: FirFunctionCall) {
+                    val name = functionCall.calleeReference.name
+                    if (name in PredicateSubqueryFunctionNames) checkPredicateSubqueryShape(functionCall)
+                    if (name in ScalarSubqueryCandidateFunctionNames) checkScalarSubqueryLimitUsage(functionCall)
+                    functionCall.acceptChildren(this)
+                }
+            })
+        }
         val name = expression.calleeReference.name
         when {
-            name == InsertFunctionName -> checkInsertSelectValueCount(expression)
+            name in InsertFunctionNames -> checkInsertSelectValueCount(expression)
             name in ScalarSubqueryCandidateFunctionNames -> checkScalarSubqueryLimitUsage(expression)
             name in PredicateSubqueryFunctionNames -> checkPredicateSubqueryShape(expression)
         }
@@ -180,7 +199,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
     context(context: CheckerContext, reporter: DiagnosticReporter)
     private fun checkSelectProjection(expression: FirFunctionCall) {
         val lambda = expression.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
-        val returned = lambda.anonymousFunction.body?.lastExpression()?.projectionExpression() ?: return
+        val returned = lambda.anonymousFunction.dslBody?.lastExpression()?.projectionExpression() ?: return
         val items = returned.projectionItems()
         if (items.isEmpty()) return
         val sourceType = expression.selectSourceType()
@@ -213,7 +232,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         if (model.shadowedSourceNames.isEmpty()) return
         val lambda = call.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
         val accesses = mutableListOf<FirPropertyAccessExpression>()
-        lambda.anonymousFunction.body?.accept(
+        lambda.anonymousFunction.dslBody?.accept(
             ContextProjectionAccessVisitor(
                 model.contextClassId,
                 model.shadowedSourceNames,
@@ -282,7 +301,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
     private fun checkInsertSelectValueCount(call: FirFunctionCall) {
         val targetFieldTypes = call.insertTargetFieldTypes() ?: return
         val lambda = call.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
-        val returned = lambda.anonymousFunction.body?.lastExpression()?.projectionExpression() ?: return
+        val returned = lambda.anonymousFunction.dslBody?.lastExpression()?.projectionExpression() ?: return
         if (returned.hasResolutionError()) return
 
         val values = returned.collectionLiteralItemsOrNull() ?: return
@@ -430,7 +449,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
 
     private fun FirExpression.findSelectCallInChain(): FirFunctionCall? {
         val call = projectionStatementOrNull() as? FirFunctionCall ?: return null
-        if (call.calleeReference.name == SelectFunctionName) return call
+        if (call.isKronosSelectCall()) return call
         return call.receiverCandidates().firstNotNullOfOrNull { it.findSelectCallInChain() }
     }
 
@@ -441,7 +460,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
 
     private fun FirFunctionCall.selectProjectionItems(): List<FirStatement>? {
         val lambda = argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return null
-        val returned = lambda.anonymousFunction.body?.lastExpression()?.projectionExpression() ?: return null
+        val returned = lambda.anonymousFunction.dslBody?.lastExpression()?.projectionExpression() ?: return null
         return returned.projectionItems()
     }
 
@@ -468,10 +487,10 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
     }
 
     private fun FirFunctionCall.isKronosSelectCall(): Boolean {
-        if (calleeReference.name != SelectFunctionName) return false
+        if (calleeReference.name !in ProjectionFunctionNames) return false
         val symbol = (calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirNamedFunctionSymbol
         val callableId = symbol?.callableId ?: return false
-        return callableId.callableName == SelectFunctionName && (
+        return callableId.callableName in ProjectionFunctionNames && (
             callableId.packageName == SelectPackageFqName || callableId.classId?.isJoinSourceClassId() == true
         )
     }
@@ -570,7 +589,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
                     }
             }
         }
-        if (call != null && call.calleeReference.name.asString() == SelectAliasFunctionName) {
+        if (call != null && (call.calleeReference.name.asString() == SelectAliasFunctionName || call.isProjectionPair())) {
             val alias = call.argumentList.arguments.firstOrNull()?.stringLiteralValue()
             if (alias != null && GeneratedProjectionFieldIdentifierRegex.matches(alias)) {
                 return listOf(ProjectionItemResult.Named(Name.identifier(alias), ProjectionItemOrigin.ExplicitAlias))

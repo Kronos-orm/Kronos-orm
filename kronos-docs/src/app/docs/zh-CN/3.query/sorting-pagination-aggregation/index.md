@@ -3,7 +3,7 @@
 
 ## 排序、分页与聚合
 
-Kronos 在查询构建器上提供排序、分页、分组、聚合函数和聚合过滤。这些 API 可用于普通 `select()`、生成投影和 join 查询。
+Kronos 在查询构建器上提供排序、分页、分组、聚合函数和聚合过滤。这些 API 可用于普通 `map()`、生成投影和 join 查询。
 
 投影 alias 和生成结果形态见 {{ $.keyword("query/projection", ["投影"]) }}。函数细节见 {{ $.keyword("query/functions", ["内置函数"]) }}。
 
@@ -13,7 +13,7 @@ Kronos 在查询构建器上提供排序、分页、分组、聚合函数和聚�
 
 ```kotlin group="Sort 1" name="kotlin" icon="kotlin"
 val users = User()
-    .select { [it.id, it.name, it.age] }
+    .map { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
     .orderBy { [it.age.desc(), it.name.asc()] }
     .toList()
@@ -30,7 +30,7 @@ ORDER BY `age` DESC, `name` ASC
 
 ```kotlin group="Sort 2" name="default asc" icon="kotlin"
 User()
-    .select()
+    .map()
     .orderBy { it.id }
     .toList()
 ```
@@ -41,7 +41,7 @@ User()
 
 ```kotlin group="Alias sort" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .orderBy { it.nameLength.desc() }
     .toList()
 ```
@@ -60,7 +60,7 @@ ORDER BY `nameLength` DESC
 
 ```kotlin group="Window sort" name="kotlin" icon="kotlin"
 val rows = Order()
-    .select {
+    .map {
         [
             it.id,
             it.userId,
@@ -92,7 +92,7 @@ ORDER BY `rn` ASC
 
 ```kotlin group="Limit" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .orderBy { it.id.asc() }
     .limit(10)
     .toList()
@@ -113,7 +113,7 @@ LIMIT 10
 
 ```kotlin group="Page 1" name="kotlin" icon="kotlin"
 val query = User()
-    .select()
+    .map()
     .where { it.age >= 18 }
     .orderBy { it.id.asc() }
 
@@ -158,7 +158,7 @@ offset page 仍是有限的 `KSelectable`，可以保留内层 LIMIT/OFFSET 并�
 val finiteSource = query.page(pageIndex = 2, pageSize = 20)
 
 val outerRows = finiteSource
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where { it.name != null }
     .toList()
 ```
@@ -169,7 +169,7 @@ val outerRows = finiteSource
 
 ```kotlin group="Cursor" name="kotlin" icon="kotlin"
 val query = User()
-    .select { [it.id, it.name, it.age] }
+    .map { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
     .orderBy { it.id.asc() }
 
@@ -194,11 +194,11 @@ LIMIT 21
 
 ## 选择聚合值
 
-在 `select { ... }` 中使用聚合函数。返回多个值或需要命名属性时，为聚合表达式添加 alias。
+在 `map { ... }` 中使用聚合函数。返回多个值或需要命名属性时，为聚合表达式添加 alias。
 
 ```kotlin group="Aggregate" name="kotlin" icon="kotlin"
 val rows = User()
-    .select {
+    .map {
         [
             count(1).alias("count"),
             sum(it.score).alias("scoreSum"),
@@ -235,7 +235,7 @@ data class UserScoreStats(
 
 ```kotlin group="Group having 1" name="kotlin" icon="kotlin"
 val rows = User()
-    .select {
+    .map {
         [
             it.gender,
             count(1).alias("count"),
@@ -271,7 +271,7 @@ listOf(
 
 ```kotlin group="Aggregate result filter" name="kotlin" icon="kotlin"
 val scoredGroups = User()
-    .select {
+    .map {
         [
             it.gender,
             count(1).alias("count"),
@@ -305,7 +305,7 @@ WHERE `q`.`scoreAvg` > :scoreAvgMin
 
 ```kotlin group="Group having 3" name="multiple keys" icon="kotlin"
 User()
-    .select { [it.gender, it.age, count(1).alias("count")] }
+    .map { [it.gender, it.age, count(1).alias("count")] }
     .groupBy { [it.gender, it.age] }
     .toMapList()
 ```
@@ -317,7 +317,7 @@ JOIN 调用 `select` 后，可以使用同样的 `orderBy`、`page`、`withTotal
 ```kotlin group="Join aggregate" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .select {
+        .map {
             [
                 user.id.alias("userId"),
                 count(order.id).alias("orderCount")

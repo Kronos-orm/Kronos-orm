@@ -103,3 +103,10 @@ data class ComplexJoinSubqueryRow(
     var channel: String? = null,
     var status: Int? = null,
 ) : KPojo
+
+@Table("kt_outer_payment")
+data class OuterPayment(
+    @PrimaryKey
+    @ColumnType(INT)
+    var id: Int = 0,
+) : KPojo

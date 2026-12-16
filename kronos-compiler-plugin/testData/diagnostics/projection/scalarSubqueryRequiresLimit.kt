@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.max
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_limit_user")
 data class ProjectionLimitUser(
@@ -37,11 +37,11 @@ data class ProjectionLimitOrder(
 
 fun invalidScalarProjectionWithoutLimit() {
     ProjectionLimitUser()
-        .select {
+        .map {
             [
                 it.id,
                 <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>ProjectionLimitOrder()
-                    .select { order -> order.amount }
+                    .map { order -> order.amount }
                     .where { order -> order.userId == it.id }<!>
                     .alias("lastAmount")
             ]
@@ -50,31 +50,31 @@ fun invalidScalarProjectionWithoutLimit() {
 
 fun invalidScalarComparisonWithoutLimit() {
     ProjectionLimitOrder()
-        .select()
+        .map()
         .where {
             it.status > <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>ProjectionLimitOrder()
-                .select { other -> other.status }
+                .map { other -> other.status }
                 .where { other -> other.userId == it.userId }<!>
         }
 }
 
 fun invalidScalarComparisonReceiverWithoutLimit() {
     ProjectionLimitOrder()
-        .select()
+        .map()
         .where {
             <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>ProjectionLimitOrder()
-                .select { other -> other.status }
+                .map { other -> other.status }
                 .where { other -> other.userId == it.userId }<!> < it.status
         }
 }
 
 fun validScalarSubqueriesWithLimit() {
     ProjectionLimitUser()
-        .select {
+        .map {
             [
                 it.id,
                 ProjectionLimitOrder()
-                    .select { order -> order.amount }
+                    .map { order -> order.amount }
                     .where { order -> order.userId == it.id }
                     .limit(1)
                     .alias("lastAmount")
@@ -82,19 +82,19 @@ fun validScalarSubqueriesWithLimit() {
         }
 
     ProjectionLimitOrder()
-        .select()
+        .map()
         .where {
             it.status > ProjectionLimitOrder()
-                .select { other -> other.status }
+                .map { other -> other.status }
                 .where { other -> other.userId == it.userId }
                 .limit(1)
         }
 
     ProjectionLimitOrder()
-        .select()
+        .map()
         .where {
             ProjectionLimitOrder()
-                .select { other -> other.status }
+                .map { other -> other.status }
                 .where { other -> other.userId == it.userId }
                 .limit(1) < it.status
         }
@@ -102,20 +102,20 @@ fun validScalarSubqueriesWithLimit() {
 
 fun validAggregateScalarSubqueryWithoutLimit() {
     ProjectionLimitOrder()
-        .select()
+        .map()
         .where {
             it.status > ProjectionLimitOrder()
-                .select { other -> max(other.status).alias("maxStatus") }
+                .map { other -> max(other.status).alias("maxStatus") }
                 .where { other -> other.userId == it.userId }
         }
 }
 
 fun invalidGroupedAggregateScalarSubqueryWithoutLimit() {
     ProjectionLimitOrder()
-        .select()
+        .map()
         .where {
             it.status > <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>ProjectionLimitOrder()
-                .select { other -> max(other.status).alias("maxStatus") }
+                .map { other -> max(other.status).alias("maxStatus") }
                 .where { other -> other.userId == it.userId }
                 .groupBy { other -> other.userId }<!>
         }

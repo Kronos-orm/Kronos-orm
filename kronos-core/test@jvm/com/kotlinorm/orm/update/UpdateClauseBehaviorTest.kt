@@ -1,6 +1,8 @@
 package com.kotlinorm.orm.update
 
+import com.kotlinorm.orm.select.filter
 import com.kotlinorm.testfixtures.entities.TestUser
+import com.kotlinorm.types.ToFilter
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlParameter
@@ -10,12 +12,21 @@ import com.kotlinorm.testutils.MysqlTestBase
 import com.kotlinorm.wrappers.SamplePostgresJdbcWrapper
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 private fun fallbackUsername(): String? = null
 
 class UpdateClauseBehaviorTest : MysqlTestBase() {
+
+    @Test
+    fun `filtered writes reject a callback that supplies no SQL predicate`() {
+        val noPredicate: ToFilter<TestUser, Boolean?> = { null }
+        val rows = TestUser(1, "unchanged").filter(noPredicate)
+        assertFailsWith<IllegalArgumentException> { rows.update { it.username = "changed" } }
+        assertFailsWith<IllegalArgumentException> { rows.delete() }
+    }
 
     @Test
     fun `test build constructs Update syntax statement`() {

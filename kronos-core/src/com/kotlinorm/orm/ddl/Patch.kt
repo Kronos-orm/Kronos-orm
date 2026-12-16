@@ -18,5 +18,11 @@ package com.kotlinorm.orm.ddl
 
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 
-val KronosDataSourceWrapper.table get() = TableOperation(this)
-val (() -> KronosDataSourceWrapper).table get() = TableOperation(this())
+val KronosDataSourceWrapper.schema get() = TableOperation(this)
+val (() -> KronosDataSourceWrapper).schema get() = TableOperation(this())
+
+inline fun <R> KronosDataSourceWrapper.schema(block: TableOperation.() -> R): R =
+    schema.block()
+
+inline fun <R> (() -> KronosDataSourceWrapper).schema(block: TableOperation.() -> R): R =
+    schema.block()

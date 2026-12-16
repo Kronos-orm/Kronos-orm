@@ -48,10 +48,12 @@ The example also exports an inferred projection from the shared library and cons
 
 This example uses a Gradle KMP project with Kotlin `2.4.21`. Keep the Kronos plugin and runtime on the same version in `gradle/libs.versions.toml`.
 
+This example uses a development build. Add `mavenLocal()` to plugin and dependency repositories and publish the Gradle plugin, compiler plugin and runtime from the same revision locally first.
+
 ```toml
 [versions]
 kotlin = "2.4.21"
-kronos = "0.4.0"
+kronos = "0.4.1-SNAPSHOT"
 
 [libraries]
 kronos-core = { module = "com.kotlinorm:kronos-core", version.ref = "kronos" }
@@ -163,13 +165,14 @@ The [Android example](https://github.com/Kronos-orm/kronos-example-android) uses
 Once initialization and connection setup are complete, use the same Kotlin DSL for schema creation and data operations:
 
 ```kotlin
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.filter
 import com.kotlinorm.orm.update.update
 
-wrapper.table.createTable(Person())
+wrapper.schema.createTable(Person())
 
 val inserted = Person(name = "Ada", age = 28)
     .insert()
@@ -177,7 +180,7 @@ val inserted = Person(name = "Ada", age = 28)
     .execute()
 
 val saved = Person()
-    .select()
+    .map()
     .where { it.name == "Ada" }
     .first()
 
@@ -187,8 +190,7 @@ Person(id = saved.id, name = "Grace")
     .execute()
 
 val adults = Person()
-    .select()
-    .where { it.age >= 18 }
+    .filter { it.age >= 18 }
     .toList()
 
 Person(id = saved.id)
@@ -201,18 +203,18 @@ Person(id = saved.id)
 
 ## Select only the columns you need
 
-A screen often needs only part of a model. Declare the output fields with `select`; the result row then exposes the corresponding Kotlin properties:
+A screen often needs only part of a model. Declare the output fields with `map`; the result row then exposes the corresponding Kotlin properties:
 
 ```kotlin
 val names = Person()
-    .select { [it.id, it.name] }
-    .where { it.age >= 18 }
+    .filter { it.age >= 18 }
+    .map { [it.id, it.name] }
     .toList()
 
 val firstName: String? = names.firstOrNull()?.name
 ```
 
-Within this query, `where` reads the input model `Person`. It can filter by `age` even though the output contains only `id` and `name`. Give computed expressions a result-property name with `.alias("name")`. See [Projections](/documentation/en/query/projection) for result rows, subsequent queries and ordering contexts.
+Within this query, `filter` reads the input model `Person`. It can filter by `age` even though the output contains only `id` and `name`. Give computed expressions a result-property name with `.alias("name")`. See [Projections](/documentation/en/query/projection) for result rows, subsequent queries and ordering contexts.
 
 ## Group writes in a transaction
 

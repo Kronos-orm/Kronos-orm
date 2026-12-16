@@ -184,7 +184,7 @@ class MysqlTest {
             Kronos.dataSource = { wrapper }
             Kronos.fieldNamingStrategy = lineHumpNamingStrategy
             Kronos.tableNamingStrategy = lineHumpNamingStrategy
-            wrapper.table.syncTable(User())  // ensure table exists
+            wrapper.schema.syncTable(User())  // ensure table exists
         }
     }
 

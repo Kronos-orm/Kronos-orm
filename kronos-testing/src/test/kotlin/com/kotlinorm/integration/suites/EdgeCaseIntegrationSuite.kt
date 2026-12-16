@@ -16,7 +16,7 @@ import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
 import com.kotlinorm.orm.ddl.queryTableColumns
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
@@ -35,10 +35,10 @@ abstract class EdgeCaseIntegrationSuite(
         requireDatabaseAvailable()
         configureKronos()
 
-        wrapper.table.dropTable(SchemaSyncShapeV1())
-        wrapper.table.createTable(SchemaSyncShapeV1())
+        wrapper.schema.dropTable(SchemaSyncShapeV1())
+        wrapper.schema.createTable(SchemaSyncShapeV1())
 
-        assertEquals(true, wrapper.table.syncTable(SchemaSyncShapeV2()))
+        assertEquals(true, wrapper.schema.syncTable(SchemaSyncShapeV2()))
 
         val columns = queryTableColumns("kt_schema_sync_shape", wrapper)
         val columnNames = columns.map { it.columnName.lowercase() }.toSet()
@@ -119,7 +119,7 @@ abstract class EdgeCaseIntegrationSuite(
     fun jdbcWrapperKPojoMappingAcceptsColumnLabelsWithoutTestSideConversion() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(IntegrationTypedValue())
             syncTable(IntegrationTypedValue())
             truncateTable(IntegrationTypedValue(), restartIdentity = restartIdentity)
@@ -209,7 +209,7 @@ abstract class EdgeCaseIntegrationSuite(
     private fun recreateEdgeAccountTable() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(EdgeAccount())
             syncTable(EdgeAccount())
             truncateTable(EdgeAccount(), restartIdentity = restartIdentity)
@@ -219,7 +219,7 @@ abstract class EdgeCaseIntegrationSuite(
     private fun recreateInsertSelectEdgeTables() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(EdgeTailNullInsertSelect())
             dropTable(EdgeTupleInsertSelect())
             dropTable(EdgeWideInsertSelect())

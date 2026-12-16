@@ -38,6 +38,7 @@ import com.kotlinorm.syntax.table.SqlTable
 import com.kotlinorm.syntax.token.SqlUnsafeToken
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 
 class DialectRendererCoverageTest {
@@ -58,6 +59,16 @@ class DialectRendererCoverageTest {
         val median = SqlExpr.Function(id("PERCENTILE_CONT"), args = listOf(num("0.5")), withinGroup = order)
         assertEquals("PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY 2 DESC)", median.toSql(SqlDialect.H2))
         assertFailsWith<UnsupportedOperationException> { median.toSql(SqlDialect.SQLite) }
+    }
+
+    @Test
+    fun nullableEqualityUsesDialectComparison() {
+        val eq = SqlExpr.Binary(col("a"), SqlBinaryOperator.IsDistinctFrom(true), col("b"))
+        assertEquals("\"a\" IS NOT DISTINCT FROM \"b\"", eq.toSql(SqlDialect.PostgreSql))
+        assertEquals("`a` <=> `b`", eq.toSql(SqlDialect.MySql))
+        assertTrue(eq.toSql(SqlDialect.SQLite).contains(" IS "))
+        assertTrue(eq.toSql(SqlDialect.Oracle).startsWith("DECODE("))
+        assertTrue(eq.toSql(SqlDialect.SqlServer).contains(" INTERSECT "))
     }
 
     @Test

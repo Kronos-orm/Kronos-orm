@@ -51,7 +51,7 @@ println(wrapper.sqlDialect)
 
 ```kotlin group="Identifier Quote" name="kotlin" icon="kotlin"
 val users = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .toList()
 ```
 
@@ -86,7 +86,7 @@ FROM "USER"
 
 ```kotlin group="Pagination" name="kotlin" icon="kotlin"
 val page = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .orderBy { it.id.asc() }
     .page(2, 20)
     .withTotal()
@@ -209,7 +209,7 @@ SELECT MAX("ID") FROM "USER"
 `table.createTable(...)`、`table.syncTable(...)`、`table.dropTable(...)` 和 `table.truncateTable(...)` 会使用当前数据库的 `DatabaseStatements`。
 
 ```kotlin group="DDL" name="kotlin" icon="kotlin"
-val table = Kronos.dataSource.table
+val table = Kronos.dataSource.schema
 
 table.createTable(Account())
 table.syncTable(Account())
@@ -240,7 +240,7 @@ CREATE TABLE "ACCOUNT" ("NAME" VARCHAR(4000), "SCORE" INT)
 表结构同步会先读取当前表结构，再生成需要执行的 DDL。
 
 ```kotlin group="Schema Sync" name="kotlin" icon="kotlin"
-val changed = Kronos.dataSource.table.syncTable(User())
+val changed = Kronos.dataSource.schema.syncTable(User())
 ```
 
 ```text group="Schema Sync" name="result"
@@ -254,7 +254,7 @@ changed == true   // Kronos 按差异同步已有表
 
 ```kotlin group="Functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { rand().alias("rand") }
+    .map { rand().alias("rand") }
     .toList()
 ```
 

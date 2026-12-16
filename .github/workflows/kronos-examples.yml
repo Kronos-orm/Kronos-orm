@@ -36,21 +36,21 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: Kronos-orm/kronos-example-ktor
-        ref: 1329736685e5c6d80c9b5604113d5e73ed5f787d
+        ref: a6881c84e752d0a660ea163d560d1b0b6caf7914
         path: kronos-example-ktor
         persist-credentials: false
     - name: Checkout Spring Boot example
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: Kronos-orm/kronos-example-spring-boot
-        ref: ae60975c802637546e88570dfaba911524c84e1b
+        ref: 863698e86e5c9e7bb27aed567ba8c93d5db36e9c
         path: kronos-example-spring-boot
         persist-credentials: false
     - name: Checkout Solon example
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: Kronos-orm/kronos-example-solon
-        ref: 4ab30defe177773407ad460cb845886b0da77860
+        ref: 82bfcc41ad39bf05a8247df613b98e99d3ab3fbe
         path: kronos-example-solon
         persist-credentials: false
     - name: Checkout Vert.x example

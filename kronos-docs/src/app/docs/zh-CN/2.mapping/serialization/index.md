@@ -133,7 +133,7 @@ val profile = UserProfile(
 profile.insert().execute()
 
 val loaded = UserProfile()
-    .select()
+    .map()
     .where { it.id == 1 }
     .first()
 

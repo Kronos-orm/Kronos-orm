@@ -34,7 +34,9 @@ import com.kotlinorm.compiler.utils.IgnoreAnnotationFqName
 import com.kotlinorm.compiler.utils.SerializeAnnotationFqName
 import com.kotlinorm.compiler.utils.TableAnnotationFqName
 import com.kotlinorm.compiler.utils.dispatchReceiver
-import com.kotlinorm.compiler.utils.getKDocString
+import com.kotlinorm.compiler.fir.resolvedTableComment
+import org.jetbrains.kotlin.fir.backend.FirMetadataSource
+import org.jetbrains.kotlin.ir.util.fileOrNull
 import com.kotlinorm.compiler.utils.invoke
 import com.kotlinorm.compiler.utils.valueParameters
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
@@ -137,8 +139,11 @@ fun DeclarationIrBuilder.createTableName(irClass: IrClass): IrExpressionBody =
  * Generates: var __tableComment: String = "extracted KDoc comment"
  */
 context(_: IrPluginContext)
-fun DeclarationIrBuilder.createTableComment(irClass: IrClass): IrExpressionBody =
-    irExprBody(irClass.getKDocString())
+fun DeclarationIrBuilder.createTableComment(irClass: IrClass): IrExpressionBody {
+    val declaration = (irClass.metadata as? FirMetadataSource.Class)?.fir
+    val file = (irClass.fileOrNull?.metadata as? FirMetadataSource.File)?.fir
+    return irExprBody(irString(declaration?.resolvedTableComment(file).orEmpty()))
+}
 
 /**
  * Generates: var __tableIndexes: MutableList<KTableIndex> = mutableListOf(KTableIndex(...), ...)

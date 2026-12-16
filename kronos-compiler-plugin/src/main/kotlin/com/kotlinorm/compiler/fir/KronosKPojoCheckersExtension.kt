@@ -69,7 +69,7 @@ import org.jetbrains.kotlin.name.Name
 class KronosKPojoCheckersExtension(session: FirSession) : FirAdditionalCheckersExtension(session) {
     override val declarationCheckers: DeclarationCheckers = object : DeclarationCheckers() {
         override val regularClassCheckers: Set<FirRegularClassChecker> = setOf(
-            KronosGenericKPojoChecker,
+            KronosEntityMetadataChecker,
             KronosInaccessibleKPojoFactoryChecker,
         )
         override val propertyCheckers: Set<FirPropertyChecker> = setOf(KronosScalarEnumMetadataChecker)
@@ -80,10 +80,12 @@ class KronosKPojoCheckersExtension(session: FirSession) : FirAdditionalCheckersE
     }
 }
 
-private object KronosGenericKPojoChecker : FirRegularClassChecker(MppCheckerKind.Common) {
+private object KronosEntityMetadataChecker : FirRegularClassChecker(MppCheckerKind.Common) {
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(declaration: FirRegularClass) {
-        if (declaration.typeParameters.isEmpty() || !declaration.isKPojoClass(context.session)) return
+        if (!declaration.isKPojoClass(context.session)) return
+        declaration.captureTableComment(context.containingFileSymbol)
+        if (declaration.typeParameters.isEmpty()) return
         reporter.reportOn(declaration.source, KronosKPojoDiagnostics.GENERIC_KPOJO_NOT_SUPPORTED)
     }
 }
@@ -178,6 +180,9 @@ private fun FirExpression.containsIgnoreAllTarget(): Boolean = when (this) {
     is FirCollectionLiteral -> argumentList.arguments.any { it.containsIgnoreAllTarget() }
     else -> extractEnumValueArgumentInfo()?.enumEntryName == IgnoreAllName
 }
+
+internal fun FirRegularClass.hasCascadeReferenceFactory(session: FirSession): Boolean =
+    isGeneratedProviderKPojoCandidate(session) && requiresGeneratedKPojoFactory(session)
 
 private fun FirRegularClass.isGeneratedProviderKPojoCandidate(session: FirSession): Boolean =
     classKind == ClassKind.CLASS &&

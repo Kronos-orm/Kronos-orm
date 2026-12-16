@@ -83,7 +83,7 @@ open class KTableForSelect<T : KPojo>(
     fun SqlExpr.alias(alias: String): KronosFunctionExpr = KronosFunctionExpr(this, "expr", alias)
 
     @Suppress("UNUSED")
-    fun <R> R.alias(@Suppress("UNUSED_PARAMETER") alias: String): R = this
+    infix fun <R> R.alias(@Suppress("UNUSED_PARAMETER") alias: String): R = this
 
     /**
      * Adds a SQL window `OVER (...)` clause to a function expression.
@@ -154,6 +154,10 @@ open class KTableForSelect<T : KPojo>(
         fields += property
         projectionItems += ProjectionItem.FieldItem(property, column(property))
     }
+
+    /** Nullable SQL columns may participate in conditional projection comparisons. */
+    @Suppress("UNUSED_PARAMETER")
+    operator fun <T : Comparable<T>> T?.compareTo(other: T): Int = 0
 
     fun addFunction(function: KronosFunctionExpr) {
         val alias = function.alias ?: function.functionName.lowercase()

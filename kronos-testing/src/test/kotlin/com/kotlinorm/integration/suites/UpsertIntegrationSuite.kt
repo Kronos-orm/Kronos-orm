@@ -6,7 +6,7 @@ import com.kotlinorm.integration.fixtures.IntegrationUserRecord
 import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.upsert.upsert
 import kotlin.test.Test
@@ -95,7 +95,7 @@ abstract class UpsertIntegrationSuite(
     private fun recreateUniqueUpsertUserTable() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(IntegrationUniqueUpsertUser())
             syncTable(IntegrationUniqueUpsertUser())
             truncateTable(IntegrationUniqueUpsertUser(), restartIdentity = restartIdentity)
@@ -105,7 +105,7 @@ abstract class UpsertIntegrationSuite(
     private fun recreateCompositeUpsertUserTable() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(IntegrationCompositeUpsertUser())
             syncTable(IntegrationCompositeUpsertUser())
             truncateTable(IntegrationCompositeUpsertUser(), restartIdentity = restartIdentity)

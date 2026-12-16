@@ -15,6 +15,7 @@ import com.kotlinorm.orm.sql.toSqlExpr
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlBuiltinFunction
+import com.kotlinorm.syntax.expr.SqlCaseBranch
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlWindow
 
@@ -48,6 +49,33 @@ object KronosFunctionExpressions {
 
     fun callArgs(functionName: String, args: List<Any?> = emptyList()): KronosFunctionExpr =
         call(functionName, args.map { it.asFunctionArgExpr() })
+
+    /** Constructs an expression selected by the compiler from resolved Kotlin source. */
+    fun conditional(kind: String, operands: List<Any?>): KronosFunctionExpr {
+        val args = operands.map { it.asFunctionArgExpr() }
+        val expr = when (kind) {
+            "CASE" -> SqlExpr.Case(
+                args.dropLast(1).chunked(2) { SqlCaseBranch(it[0], it[1]) },
+                args.last()
+            )
+            "COALESCE" -> SqlExpr.Coalesce(args)
+            "VALUE" -> args.single()
+            else -> SqlExpr.Binary(args.first(), comparisonOperator(kind, args.last()), args.last())
+        }
+        return KronosFunctionExpr(expr, kind)
+    }
+
+    private fun comparisonOperator(kind: String, right: SqlExpr): SqlBinaryOperator = when (kind) {
+        "EQ" -> if (right == SqlExpr.NullLiteral) SqlBinaryOperator.Is() else SqlBinaryOperator.Equal
+        "NOT_EQ" -> if (right == SqlExpr.NullLiteral) SqlBinaryOperator.Is(true) else SqlBinaryOperator.NotEqual
+        "LT" -> SqlBinaryOperator.LessThan
+        "LT_EQ" -> SqlBinaryOperator.LessThanEqual
+        "GT" -> SqlBinaryOperator.GreaterThan
+        "GT_EQ" -> SqlBinaryOperator.GreaterThanEqual
+        "AND" -> SqlBinaryOperator.And
+        "OR" -> SqlBinaryOperator.Or
+        else -> error("Unknown conditional SQL operator $kind")
+    }
 
     fun callWindowArgs(
         functionName: String,

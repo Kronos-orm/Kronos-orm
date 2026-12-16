@@ -315,6 +315,11 @@ val kronosFunctionExpressionsSymbol: IrClassSymbol
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
+val conditionalExpressionSymbol: IrSimpleFunctionSymbol
+    get() = kronosFunctionExpressionsSymbol.requiredFunction("conditional", "KronosFunctionExpressions.conditional missing")
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+context(context: IrPluginContext)
 val kronosFunctionCallArgsSymbol: IrSimpleFunctionSymbol
     get() = kronosFunctionExpressionsSymbol.requiredFunction("callArgs", "KronosFunctionExpressions.callArgs method not found")
 

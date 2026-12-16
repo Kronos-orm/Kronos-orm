@@ -44,6 +44,36 @@ class PostgresFunctionTest : PostgresTestBase() {
         assertTrue(median.contains("PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY "), median)
     }
 
+    @Test
+    fun conditionalProjectionAndFilter() {
+        val (sql, params) = user.select {
+            [
+                (if (it.id >= 18) "adult" else "minor").alias("category"),
+                (when {
+                    it.id == null -> "missing"
+                    it.id < 18 -> "young"
+                    else -> "older"
+                }).alias("label"),
+                (it.username?.lowercase() ?: "guest").alias("display")
+            ]
+        }.where { (it.username?.lowercase() ?: "guest") == "ada" }.build()
+        assertTrue(sql.contains("CASE WHEN") && sql.contains("THEN 'adult' ELSE 'minor' END"), sql)
+        assertTrue(sql.contains("THEN 'missing' WHEN") && sql.contains("THEN 'young'"), sql)
+        assertTrue(sql.contains("""COALESCE(LOWER("username"), 'guest') AS "display""""), sql)
+        assertTrue(sql.contains("""WHERE COALESCE(LOWER("username"), 'guest')"""), sql)
+        assertTrue("ada" in params.values)
+    }
+
+    @Test
+    fun runtimeFallbackIsLazy() {
+        var calls = 0
+        fun fallback(): String { calls++; return "fallback" }
+        val provided: String? = "ada"
+        val (_, params) = user.select { it.id }.where { it.username == (provided ?: fallback()) }.build()
+        assertEquals(0, calls)
+        assertTrue("ada" in params.values)
+    }
+
     // Math functions with PostgreSQL-specific behavior
     @Test
     fun testRandInSelect() {

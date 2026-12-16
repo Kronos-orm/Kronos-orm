@@ -424,7 +424,7 @@ class KronosProjectionCallRefinementExtension(
     private fun FirStatement.resolvedConeType(): ConeKotlinType? {
         return when (val statement = projectionStatementOrNull()) {
             is FirPropertyAccessExpression -> statement.resolvedProjectionAccessType()
-            is FirFunctionCall -> statement.coneTypeOrNull
+            is FirExpression -> statement.coneTypeOrNull
             else -> null
         }
     }

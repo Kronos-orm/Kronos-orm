@@ -155,6 +155,10 @@ open class KTableForSelect<T : KPojo>(
         projectionItems += ProjectionItem.FieldItem(property, column(property))
     }
 
+    /** Nullable SQL columns may participate in conditional projection comparisons. */
+    @Suppress("UNUSED_PARAMETER")
+    operator fun <T : Comparable<T>> T?.compareTo(other: T): Int = 0
+
     fun addFunction(function: KronosFunctionExpr) {
         val alias = function.alias ?: function.functionName.lowercase()
         val expr = sourceBinding?.bindExpr(function.expr) ?: function.expr

@@ -53,7 +53,7 @@ internal data class KotlinSqlFunctionRule(
 
 private val CharSequenceFqName = FqName("kotlin.CharSequence")
 
-private val KotlinSqlFunctionRules = listOf(
+internal val KotlinSqlFunctionRules = listOf(
     KotlinSqlFunctionRule(FqName("kotlin.text.uppercase"), "upper", StringFqName),
     KotlinSqlFunctionRule(FqName("kotlin.text.lowercase"), "lower", StringFqName),
     KotlinSqlFunctionRule(

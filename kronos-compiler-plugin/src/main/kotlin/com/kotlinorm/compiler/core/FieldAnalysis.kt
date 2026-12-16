@@ -261,10 +261,7 @@ internal fun analyzeAndBuildSelectProjections(
             val receiver = expression.extensionReceiverArgument ?: expression.dispatchReceiverArgument
             val valueReceiver = receiver?.safeSelectableValueExpression()
             val alias = (expression.getValueArgumentSafe(0) as? IrConst)?.value as? String
-            val planned = valueReceiver?.let { buildSourceExpression(irFunction, it, errorReporter) }
-            if (planned != null && alias != null) {
-                listOf(SelectProjectionIr.FunctionProjection(buildFunctionAlias(planned, alias)))
-            } else if (valueReceiver is IrConst && valueReceiver.value is String && alias != null) {
+            if (valueReceiver is IrConst && valueReceiver.value is String && alias != null) {
                 listOf(SelectProjectionIr.RawSqlProjection(valueReceiver.value as String, alias))
             } else if (valueReceiver != null && valueReceiver.type.isKSelectableType() && alias != null) {
                 listOf(SelectProjectionIr.ScalarSubqueryProjection(valueReceiver, alias))
@@ -870,7 +867,7 @@ fun buildKronosFunctionExpr(
     val args = mutableListOf<IrExpression>()
 
     fun processArg(arg: IrExpression): IrExpression =
-        buildSourceExpression(irFunction, arg, errorReporter) ?: when {
+        when {
             arg is IrCall && arg.isFunctionProjectionCall() ->
                 buildKronosFunctionExpr(irFunction, arg, errorReporter)
             arg.isKronosFieldExpression() ->
@@ -904,7 +901,7 @@ fun buildKronosFunctionExpr(
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBuilderWithScope)
-internal fun buildKotlinSqlFunctionArguments(
+private fun buildKotlinSqlFunctionArguments(
     rule: com.kotlinorm.compiler.utils.KotlinSqlFunctionRule,
     call: IrCall,
     receiverOverride: IrExpression?,

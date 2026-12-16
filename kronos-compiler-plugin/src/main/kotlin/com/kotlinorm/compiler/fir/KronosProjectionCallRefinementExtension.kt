@@ -90,6 +90,7 @@ import java.util.IdentityHashMap
 class KronosProjectionCallRefinementExtension(
     session: FirSession
 ) : FirFunctionCallRefinementExtension(session) {
+    private val sqlPasses = FirSqlPasses(FirRuntimeCalls(session))
     private val aliasedExpressionTypes = mutableListOf<AliasedExpressionType>()
     private val aliasScopeIds = IdentityHashMap<Any, Long>()
     private var nextAliasScopeId = 1L
@@ -125,7 +126,9 @@ class KronosProjectionCallRefinementExtension(
             return CallReturnType(typeRef)
         }
 
-        if (!isBareSelectCall(symbol, callInfo)) return null
+        if (!isBareSelectCall(symbol, callInfo)) {
+            return sqlPasses.returnType(symbol, callInfo.arguments)?.let { CallReturnType(it) }
+        }
 
         val model = buildProjectionModel(callInfo, isJoinSelectCall(callInfo, symbol)) ?: return null
         KronosProjectionRegistry.register(session, model)
@@ -189,6 +192,7 @@ class KronosProjectionCallRefinementExtension(
         originalSymbol: FirNamedFunctionSymbol
     ): FirFunctionCall {
         val reference = call.calleeReference as? FirResolvedNamedReference ?: return call
+        sqlPasses.rewrite(call)
         val refined = reference.resolvedSymbol as? FirNamedFunctionSymbol ?: return call
         val signature = buildNamedFunctionCopy(refined.fir) {
             origin = FirDeclarationOrigin.SubstitutionOverride.CallSite

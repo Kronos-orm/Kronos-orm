@@ -750,9 +750,6 @@ internal fun extractFieldExpression(irFunction: IrFunction, expression: IrExpres
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBlockBuilder)
 private fun extractSqlExpression(irFunction: IrFunction, expression: IrExpression, errorReporter: ErrorReporter): IrExpression? {
-    buildSourceExpression(irFunction, expression, errorReporter)?.let {
-        return buildSqlExprFromKronosFunction(it)
-    }
     expression.kotlinSqlFunctionSourceForConditionOrNull()?.let { source ->
         return buildKotlinSqlFunctionExpression(irFunction, source, errorReporter)
     }
@@ -1077,7 +1074,6 @@ private fun IrClass.isGeneratedProjectionClass(): Boolean =
 context(context: IrPluginContext, builder: IrBlockBuilder)
 private fun resolveValueExpression(irFunction: IrFunction, expression: IrExpression, errorReporter: ErrorReporter): IrExpression {
     val valueExpression = expression.safeSelectableValueExpression()
-    buildSourceExpression(irFunction, valueExpression, errorReporter)?.let { return it }
     if (valueExpression is IrCall && (valueExpression.isKronosFunction() || valueExpression.operatorFunctionName() != null)) {
         return buildKronosFunctionExpr(irFunction, valueExpression, errorReporter)
     }

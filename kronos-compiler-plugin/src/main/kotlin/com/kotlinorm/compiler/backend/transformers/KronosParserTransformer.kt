@@ -360,6 +360,12 @@ class KronosParserTransformer(
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     override fun visitFunctionNew(declaration: IrFunction): IrStatement {
         with(pluginContext) {
+            val tail = declaration.body?.statements?.lastOrNull()
+            val emitted = ((tail as? IrReturn)?.value ?: tail) as? IrCall
+            when (emitted?.symbol?.owner?.fqNameWhenAvailable?.asString()) {
+                "com.kotlinorm.functions.compiledSort", "com.kotlinorm.functions.compiledProject", "com.kotlinorm.functions.compiledFilter" ->
+                    return super.visitFunctionNew(declaration)
+            }
             val extensionReceiverFqName = declaration.parameters.extensionReceiver?.type?.classFqName?.asString()
             // Set callbacks collect assignments and retain their Kotlin return values.
             // Other callbacks collect returned selectors, so value-producing scopes stay ordinary.

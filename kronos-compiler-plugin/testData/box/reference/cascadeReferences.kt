@@ -22,7 +22,10 @@ import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.map
+import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.types.ToReference
+import com.kotlinorm.utils.registerKPojo
 import kotlin.reflect.KClass
 
 @Table(name = "tb_ref_carrier")
@@ -63,11 +66,47 @@ fun RefCarrier.collectReference(block: ToReference<RefCarrier, Any?>): List<Fiel
     return result
 }
 
+private fun directCascadeReferences() {
+    val car = registerKPojo { RefCar() }
+    val door = registerKPojo { RefDoor() }
+    try {
+        val carrier = RefCarrier()
+        val clause = carrier.map()
+        val statement = clause.toSqlQuery() as SqlQuery.Select
+        check(statement.select.size == 1)
+        check(clause.cascade { root -> [root::cars, RefCar::door, RefDoor::lock] } === clause)
+        check(clause.cascade { listOf(RefCarrier::cars, RefCar::door, RefDoor::lock) } === clause)
+        check(clause.toSqlQuery() == statement)
+    } finally {
+        door.close()
+        car.close()
+    }
+}
+
+private fun indirectCascadeReferences() {
+    val carrier = RefCarrier()
+    val other = RefCar()
+    val clause = carrier.map()
+    // A captured receiver cannot be rebound to the root. Preserve the complete selector.
+    check(clause.cascade { [it::cars, other::door] } === clause)
+    val callback: ToReference<RefCarrier, Any?> = { RefCarrier::cars }
+    check(clause.cascade(callback) === clause)
+    var invoked = 0
+    clause.cascade {
+        invoked++
+        addField(carrier.__columns.single { field -> field.name == "cars" })
+    }
+    check(invoked == 1)
+}
+
 fun box(): String {
     with(Kronos) {
         fieldNamingStrategy = lineHumpNamingStrategy
         tableNamingStrategy = lineHumpNamingStrategy
     }
+
+    directCascadeReferences()
+    indirectCascadeReferences()
 
     val result = RefCarrier().collectReference { [RefCarrier::cars, RefCar::door, RefDoor::lock] }
     val names = result.map { it.name }

@@ -44,7 +44,7 @@ const PANELS: {eyebrow: string; lines: Line[]; accent: string}[] = [
     {
         eyebrow: '03  /  typed query', accent: LIME,
         lines: [
-            {text: 'User().select {', color: '#f7f9ee'},
+            {text: 'User().map {', color: '#f7f9ee'},
             {text: '  [it.id, it.username]', color: '#b7e6f4'},
             {text: '}.where { it.age >= 18 }', color: '#b7e6f4'},
             {text: ''},

@@ -295,7 +295,7 @@ factoryRegistration.close()
 
 完整注解说明见 `references/annotations.md`。
 
-Code First 项目以 KPojo 类作为表结构元数据来源。定义 `@Table`、`@Column`、`@PrimaryKey`、`@TableIndex` 等注解后，使用 `Kronos.dataSource.table.createTable(User())` 创建表，或使用 `Kronos.dataSource.table.syncTable(User())` 同步已有表。已有数据库元数据需要反向生成 KPojo 时，使用 Database First / Codegen。
+Code First 项目以 KPojo 类作为表结构元数据来源。定义 `@Table`、`@Column`、`@PrimaryKey`、`@TableIndex` 等注解后，使用 `Kronos.dataSource.schema.createTable(User())` 创建表，或使用 `Kronos.dataSource.schema.syncTable(User())` 同步已有表。已有数据库元数据需要反向生成 KPojo 时，使用 Database First / Codegen。
 
 当前 KPojo 元数据 API 使用属性：`__kType`、`__tableName`、`__tableComment`、`__columns`、`__tableIndexes`、`__createTime`、`__updateTime`、`__logicDelete`、`__optimisticLock`。回答用户时不要把 legacy metadata functions 当作当前 API；读取列元数据用 `__columns`。
 
@@ -609,9 +609,9 @@ DataGuardPlugin.enable {
 
 val wrapper = Kronos.dataSource()
 
-wrapper.table.truncateTable("tmp_session")
-wrapper.table.dropTable("tmp_session")
-wrapper.table.syncTable(TmpSession())
+wrapper.schema.truncateTable("tmp_session")
+wrapper.schema.dropTable("tmp_session")
+wrapper.schema.syncTable(TmpSession())
 ```
 
 按数据库名和表名匹配：
@@ -1968,28 +1968,28 @@ Kronos.transact(isolation = TransactionIsolation.READ_COMMITTED, timeout = 30) {
 val dataSource = Kronos.dataSource()
 
 // 检查表是否存在
-val existsByName = dataSource.table.exists("user")
-val existsByModel = dataSource.table.exists<User>()
+val existsByName = dataSource.schema.exists("user")
+val existsByModel = dataSource.schema.exists<User>()
 
 // 创建表（如果不存在）
-dataSource.table.createTable(User())
-dataSource.table.createTable<User>()
+dataSource.schema.createTable(User())
+dataSource.schema.createTable<User>()
 
 // CREATE TABLE AS SELECT，表结构来自查询输出
 val activeOrders = Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
 
-dataSource.table.createTable(OrderArchive(), activeOrders)
+dataSource.schema.createTable(OrderArchive(), activeOrders)
 
 // 同步表结构（自动添加/修改列、索引）
-val tableAlreadyExisted = dataSource.table.syncTable(User())
+val tableAlreadyExisted = dataSource.schema.syncTable(User())
 
 // 删除表
-dataSource.table.dropTable(User())
+dataSource.schema.dropTable(User())
 
 // 清空表；PostgreSQL/SQLite 可用 restartIdentity 控制自增重置
-dataSource.table.truncateTable("tmp_session", restartIdentity = false)
+dataSource.schema.truncateTable("tmp_session", restartIdentity = false)
 ```
 
 `createTable(instance)` 使用 KPojo 的列、主键、默认值、注释和 `@TableIndex` 元数据建表。`createTable(target, query)` 是 CTAS，使用查询输出决定表形态；需要索引、注释、默认值或主键等 KPojo schema 元数据时，先普通建表，再用 `KSelectable.insert<Target>()` 写入数据。
@@ -1999,7 +1999,7 @@ dataSource.table.truncateTable("tmp_session", restartIdentity = false)
 CTAS 可以先构建任务查看 SQL：
 
 ```kotlin
-val task = dataSource.table.buildCreateTableAsSelectTask(OrderArchive(), activeOrders)
+val task = dataSource.schema.buildCreateTableAsSelectTask(OrderArchive(), activeOrders)
 val (sql, params) = task
 
 println(sql)
@@ -2009,7 +2009,7 @@ println(params)
 普通 DDL 也可以先构建 statement 或 task 做 dry-run：
 
 ```kotlin
-val table = dataSource.table
+val table = dataSource.schema
 
 val createStatement = table.buildCreateTableStatement(User())
 val dropStatement = table.buildDropTableStatement("user", ifExists = true)

@@ -273,7 +273,7 @@ Kotlin 条件为 true 时使用 `.takeIf(...)` 保留谓词，条件为 false �
 val name: String? = null
 
 val users = User()
-    .select()
+    .map()
     .where { (it.name == name).takeIf(name != null) }
     .toList()
 ```
@@ -289,7 +289,7 @@ FROM `user`
 
 ```kotlin group="No value 2" name="is null" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.name == null }
     .toList()
 ```

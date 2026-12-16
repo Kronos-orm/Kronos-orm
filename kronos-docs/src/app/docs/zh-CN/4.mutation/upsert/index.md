@@ -282,7 +282,7 @@ Order(id = 1, status = 0)
   .upsert()
   .set {
       it.status = (Order()
-          .select { order -> order.status }
+          .map { order -> order.status }
           .where { order -> order.userId == 44 }
           .limit(1) as Int?)
   }
@@ -363,7 +363,7 @@ User(id = 1, name = "seed")
   .upsert()
   .patch(
       "name" to Order()
-          .select { it.status }
+          .map { it.status }
           .where { it.status == 15 }
           .limit(1)
   )
@@ -450,4 +450,15 @@ user
   .upsert { [it.name, it.age] }
   .on { it.id }
   .execute(customWrapper)
+```
+
+## 冲突更新中的行来源
+
+`current` 表示已有行，`incoming` 表示本次尝试插入的行。只允许给 `current` 的列赋值。
+
+```kotlin
+user.upsert().onConflict { it.username }.update { current, incoming ->
+    current.age = incoming.age
+    current.loginCount += 1
+}.execute()
 ```

@@ -67,7 +67,7 @@ data class Note(
 ```kotlin name="kotlin" icon="kotlin"
 import android.app.Application
 import com.kotlinorm.Kronos
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
@@ -82,7 +82,7 @@ class NotesApplication : Application() {
         database = AndroidSQLiteDataSourceWrapper(this)
         Kronos.dataSource = { database }
         schemaReady = schemaExecutor.submit {
-            database.table.syncTable<Note>()
+            database.schema.syncTable<Note>()
         }
     }
 
@@ -133,9 +133,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.kotlinorm.Kronos
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 import java.util.concurrent.Executors
 
 class NotesActivity : Activity() {
@@ -170,7 +170,7 @@ class NotesActivity : Activity() {
                     ?: error("SQLite did not return the generated note id")
 
                 Note()
-                    .select()
+                    .map()
                     .where { it.id == id }
                     .first()
             },

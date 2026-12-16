@@ -241,13 +241,13 @@ Native SQLite 连接配置见 {{ $.keyword("database/native-sqlite", ["Native SQ
 模型和查询代码通过已配置的连接执行。
 
 ```kotlin name="commonMain/People.kt" icon="kotlin"
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
-wrapper.table.createTable(Person())
+wrapper.schema.createTable(Person())
 val inserted = Person(name = "Ada", age = 28).insert().execute()
-val people = Person().select().where { it.age >= 18 }.toList()
+val people = Person().map().where { it.age >= 18 }.toList()
 ```
 
 需要浮点 SQL 平均值时，使用 `avgDouble`：
@@ -256,7 +256,7 @@ val people = Person().select().where { it.age >= 18 }.toList()
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.avgDouble
 
 val average = Person()
-    .select { avgDouble(it.age).alias("average") }
+    .map { avgDouble(it.age).alias("average") }
     .first<Double>()
 ```
 

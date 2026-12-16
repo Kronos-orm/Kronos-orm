@@ -3,7 +3,17 @@
 
 ## 投影
 
-投影是传给 `select { ... }` 或 `join { select { ... } }` 的字段列表。它用于选择返回列、用 `alias` 命名表达式，并决定 `toMapList()`、`toList()`、`first()` 和 join 查询的结果形态。
+在实体上用 `filter` 筛选行，再用 `map` 选择字段。调用 `toList()` 时才执行查询。
+
+```kotlin
+import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.map
+
+val rows = User().filter { it.id == 1 }.map { [it.id, it.name] }.toList()
+```
+
+
+投影是传给 `map { ... }` 或 `join { map { ... } }` 的字段列表。它用于选择返回列、用 `alias` 命名表达式，并决定 `toMapList()`、`toList()`、`first()` 和 join 查询的结果形态。
 
 结果方法和可空单行方法见 {{ $.keyword("query/result-methods", ["结果方法"]) }}。
 
@@ -13,11 +23,11 @@
 
 ```kotlin group="Field projection 1" name="kotlin" icon="kotlin"
 val names: List<String> = User()
-    .select { it.name }
+    .map { it.name }
     .toList<String>()
 
 val rows = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .toList()
 ```
 
@@ -54,7 +64,7 @@ val name: String? = first.name
 
 ```kotlin group="Alias projection 1" name="kotlin" icon="kotlin"
 val rows = User()
-    .select {
+    .map {
         [
             it.id,
             it.name.alias("username"),
@@ -102,7 +112,7 @@ import com.kotlinorm.annotations.UnsafeProjectionOverride
 
 @OptIn(UnsafeProjectionOverride::class)
 val rows = User()
-    .select { [it.id, it.id, it.name.alias("id_1")] }
+    .map { [it.id, it.id, it.name.alias("id_1")] }
     .toList()
 
 val first = rows.first()
@@ -122,7 +132,7 @@ Kronos 会先保留全部显式请求名，再分配后缀。因此 `id`、`id`�
 ```kotlin group="Context shadow" name="opt-in" icon="kotlin"
 @OptIn(UnsafeProjectionOverride::class)
 val ordered = User()
-    .select { [it.id, length(it.name).alias("name")] }
+    .map { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }       // Source.name
     .orderBy { it.name.desc() }      // 选中的 Int? name
 ```
@@ -131,7 +141,7 @@ val ordered = User()
 
 ```kotlin group="Context shadow" name="source minus" icon="kotlin"
 val replaced = User()
-    .select { [it - it.name, length(it.name).alias("name")] }
+    .map { [it - it.name, length(it.name).alias("name")] }
     .orderBy { it.name.desc() }
 ```
 
@@ -141,7 +151,7 @@ val replaced = User()
 
 ```kotlin group="Raw SQL projection" name="kotlin" icon="kotlin"
 val rows = User()
-    .select {
+    .map {
         [
             "count(*)".alias("total"),
             "now()"
@@ -166,7 +176,7 @@ FROM `user`
 
 ```kotlin group="Consume projection 1" name="map" icon="kotlin"
 val maps: List<Map<String, Any?>> = User()
-    .select { [it.id, it.name.alias("username")] }
+    .map { [it.id, it.name.alias("username")] }
     .toMapList()
 
 val first = maps.first()
@@ -178,20 +188,20 @@ val username = first["username"]
 
 ```kotlin group="Consume projection 2" name="generated" icon="kotlin"
 val rows = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val nameLength: Int? = rows.first().nameLength
 
 val one = User()
-    .select { [it.id, it.name.alias("username")] }
+    .map { [it.id, it.name.alias("username")] }
     .where { it.id == 1 }
     .first()
 
 val username: String? = one.username
 ```
 
-结果类型需要在业务代码中显式命名时，定义 DTO，并把 class 传给 `select(...)`。
+结果类型需要在业务代码中显式命名时，定义 DTO，并把 class 传给 `map(...)`。
 
 ```kotlin group="Consume projection 3" name="dto" icon="kotlin"
 data class UserSummary(
@@ -200,7 +210,7 @@ data class UserSummary(
 ) : KPojo
 
 val rows: List<UserSummary> = User()
-    .select(UserSummary::class) {
+    .map(UserSummary::class) {
         [it.id, it.name.alias("username")]
     }
     .toList()
@@ -210,21 +220,21 @@ select 输出名需要和要填充的 DTO 属性名对应。
 
 ## 完整投影、排除列与 []
 
-`select { it }`、`select { [it] }` 和 `select { listOf(it) }` 都和 `select()` 一样返回源 KPojo 类型。`-` 可以排除字段；排除列或和其他投影项混合时，会生成投影结果类型。
+`map { it }`、`map { [it] }` 和 `map { listOf(it) }` 都和 `map()` 一样返回源 KPojo 类型。`-` 可以排除字段；排除列或和其他投影项混合时，会生成投影结果类型。
 
 ```kotlin name="kotlin" icon="kotlin"
-val allDirect = User().select { it }.toList()
-val allInList = User().select { [it] }.toList()
+val allDirect = User().map { it }.toList()
+val allInList = User().map { [it] }.toList()
 
-val withoutAge = User().select { it - it.age }.toList()
-val withoutAgeInList = User().select { [it - it.age] }.toList()
-val withoutIdAndAge = User().select { it - it.id - it.age }.toList()
-val withoutIdAndAgeWithAlias = User().select { [it - [it.id, it.age], it.id.alias("sourceId")] }.toList()
+val withoutAge = User().map { it - it.age }.toList()
+val withoutAgeInList = User().map { [it - it.age] }.toList()
+val withoutIdAndAge = User().map { it - it.id - it.age }.toList()
+val withoutIdAndAgeWithAlias = User().map { [it - [it.id, it.age], it.id.alias("sourceId")] }.toList()
 ```
 
 ```kotlin group="Exclude projection" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { it - it.age }
+    .map { it - it.age }
     .toList()
 ```
 
@@ -239,7 +249,7 @@ FROM `user`
 
 ```kotlin group="Mixed full projection" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { [it, it.id.alias("sourceId")] }
+    .map { [it, it.id.alias("sourceId")] }
     .toList()
 
 val id: Int? = rows.first().id
@@ -255,7 +265,7 @@ FROM `user`
 
 ## 在 join 查询中投影
 
-join 块中的 `select { ... }` 可以读取每张表的字段。当多张表有同名字段，或结果类型需要稳定属性名时，使用 alias。
+join 块中的 `map { ... }` 可以读取每张表的字段。当多张表有同名字段，或结果类型需要稳定属性名时，使用 alias。
 
 ```kotlin group="Join projection" name="kotlin" icon="kotlin"
 data class UserOrderRow(
@@ -267,7 +277,7 @@ data class UserOrderRow(
 
 val rows: List<UserOrderRow> = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .select {
+        .map {
         [
             user.id.alias("userId"),
             user.name.alias("username"),
@@ -296,12 +306,12 @@ join 语法和 join 过滤见 {{ $.keyword("query/join", ["连表查询"]) }}。
 
 ```kotlin group="Scalar projection" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { user ->
+    .map { user ->
         [
             user.id,
             user.name,
             Order()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == user.id }
                 .orderBy { order -> order.id.desc() }
                 .limit(1)
@@ -332,7 +342,7 @@ FROM `user`
 
 ```kotlin group="Derived projection" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select {
+    .map {
         [
             it.id,
             it.name,
@@ -356,4 +366,12 @@ WHERE `q`.`nameLength` > :nameLengthMin
 
 投影需要排序、分页、分组或聚合时，见 {{ $.keyword("query/sorting-pagination-aggregation", ["排序、分页与聚合"]) }}。
 
-`filter` 的 receiver 是第一层查询生成的 `Selected` 投影。它暴露 `id`、`name` 和 `nameLength`，没有被第一层选出的 source 字段不会出现在这个 receiver 上。`nameLengths.filter { ... }` 等价于 `nameLengths.select().where { ... }`；外层还需要改变返回字段时，继续使用显式 `select { ... }`。
+`filter` 的 receiver 是第一层查询生成的 `Selected` 投影。它暴露 `id`、`name` 和 `nameLength`，没有被第一层选出的 source 字段不会出现在这个 receiver 上。`nameLengths.filter { ... }` 等价于 `nameLengths.map().where { ... }`；外层还需要改变返回字段时，继续使用显式 `map { ... }`。
+
+## 可空值的相等比较
+
+两个值都为空时，Kotlin 的 `==` 返回真。只有一边为空时，`!=` 返回真。对可空列投影比较结果时，PostgreSQL 使用 `IS NOT DISTINCT FROM`，MySQL 使用 `<=>`。与空字面量比较使用 `IS NULL` 或 `IS NOT NULL`。
+
+```kotlin
+val rows = User().map { (it.email == it.backupEmail).alias("sameEmail") }.toList()
+```

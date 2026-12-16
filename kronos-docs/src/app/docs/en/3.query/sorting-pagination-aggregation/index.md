@@ -3,7 +3,7 @@
 
 ## Sorting, pagination, and aggregation
 
-Kronos keeps ordering, paging, grouping, aggregate functions, and aggregate filters on the query builder. These APIs work after normal `select()` calls, generated projections, and join queries.
+Kronos keeps ordering, paging, grouping, aggregate functions, and aggregate filters on the query builder. These APIs work after normal `map()` calls, generated projections, and join queries.
 
 Projection aliases and generated result shapes are covered in {{ $.keyword("query/projection", ["Projection"]) }}. Function details are covered in {{ $.keyword("query/functions", ["Functions"]) }}.
 
@@ -13,7 +13,7 @@ Use `orderBy { ... }` with `asc()` or `desc()`. Multiple sort items are written 
 
 ```kotlin group="Sort 1" name="kotlin" icon="kotlin"
 val users = User()
-    .select { [it.id, it.name, it.age] }
+    .map { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
     .orderBy { [it.age.desc(), it.name.asc()] }
     .toList()
@@ -30,7 +30,7 @@ When no direction helper is used, the field sorts ascending.
 
 ```kotlin group="Sort 2" name="default asc" icon="kotlin"
 User()
-    .select()
+    .map()
     .orderBy { it.id }
     .toList()
 ```
@@ -41,7 +41,7 @@ User()
 
 ```kotlin group="Alias sort" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .orderBy { it.nameLength.desc() }
     .toList()
 ```
@@ -60,7 +60,7 @@ Window functions are selected expressions. Alias the window result, then sort by
 
 ```kotlin group="Window sort" name="kotlin" icon="kotlin"
 val rows = Order()
-    .select {
+    .map {
         [
             it.id,
             it.userId,
@@ -92,7 +92,7 @@ Use `limit(count)` when only the first rows are needed.
 
 ```kotlin group="Limit" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .orderBy { it.id.asc() }
     .limit(10)
     .toList()
@@ -113,7 +113,7 @@ Use `page(pageIndex, pageSize)` for an offset page. Page indexes start at `1`. T
 
 ```kotlin group="Page 1" name="kotlin" icon="kotlin"
 val query = User()
-    .select()
+    .map()
     .where { it.age >= 18 }
     .orderBy { it.id.asc() }
 
@@ -158,7 +158,7 @@ An offset page remains a finite `KSelectable`, so it can become a derived source
 val finiteSource = query.page(pageIndex = 2, pageSize = 20)
 
 val outerRows = finiteSource
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where { it.name != null }
     .toList()
 ```
@@ -169,7 +169,7 @@ Use `cursor(pageSize, after)` for cursor pagination. Pass the returned `nextCurs
 
 ```kotlin group="Cursor" name="kotlin" icon="kotlin"
 val query = User()
-    .select { [it.id, it.name, it.age] }
+    .map { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
     .orderBy { it.id.asc() }
 
@@ -194,11 +194,11 @@ Cursor ordering must use selected fields. If the requested order is not unique, 
 
 ## Select aggregate values
 
-Use aggregate functions in `select { ... }`. Add aliases when the result has more than one value or when the aggregate should be returned as a named property.
+Use aggregate functions in `map { ... }`. Add aliases when the result has more than one value or when the aggregate should be returned as a named property.
 
 ```kotlin group="Aggregate" name="kotlin" icon="kotlin"
 val rows = User()
-    .select {
+    .map {
         [
             count(1).alias("count"),
             sum(it.score).alias("scoreSum"),
@@ -235,7 +235,7 @@ Use `groupBy { ... }` for group keys and `having { ... }` for aggregate filters.
 
 ```kotlin group="Group having 1" name="kotlin" icon="kotlin"
 val rows = User()
-    .select {
+    .map {
         [
             it.gender,
             count(1).alias("count"),
@@ -271,7 +271,7 @@ Use `filter` when the next predicate should read an aggregate alias instead of r
 
 ```kotlin group="Aggregate result filter" name="kotlin" icon="kotlin"
 val scoredGroups = User()
-    .select {
+    .map {
         [
             it.gender,
             count(1).alias("count"),
@@ -305,7 +305,7 @@ Use `[]` for multiple group keys.
 
 ```kotlin group="Group having 3" name="multiple keys" icon="kotlin"
 User()
-    .select { [it.gender, it.age, count(1).alias("count")] }
+    .map { [it.gender, it.age, count(1).alias("count")] }
     .groupBy { [it.gender, it.age] }
     .toMapList()
 ```
@@ -317,7 +317,7 @@ After JOIN `select`, use the same `orderBy`, `page`, `withTotal`, `groupBy`, and
 ```kotlin group="Join aggregate" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .select {
+        .map {
             [
                 user.id.alias("userId"),
                 count(order.id).alias("orderCount")

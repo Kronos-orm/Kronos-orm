@@ -134,9 +134,9 @@ DataGuardPlugin.enable {
 
 val wrapper = Kronos.dataSource()
 
-wrapper.table.truncateTable("tmp_session")
-wrapper.table.dropTable("tmp_session")
-wrapper.table.syncTable(TmpSession())
+wrapper.schema.truncateTable("tmp_session")
+wrapper.schema.dropTable("tmp_session")
+wrapper.schema.syncTable(TmpSession())
 ```
 
 A table outside the temporary-table rule is rejected.
@@ -184,8 +184,8 @@ DataGuardPlugin.enable {
 
 val wrapper = Kronos.dataSource()
 
-wrapper.table.dropTable("archive_2026")
-wrapper.table.dropTable("sensitive_user")
+wrapper.schema.dropTable("archive_2026")
+wrapper.schema.dropTable("sensitive_user")
 ```
 
 The first drop is allowed. The second drop is rejected by the deny rule.

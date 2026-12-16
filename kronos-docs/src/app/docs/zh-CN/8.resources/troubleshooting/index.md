@@ -64,7 +64,7 @@ tb_user
 
 ```kotlin group="Projection 1" name="alias" icon="kotlin"
 User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 ```
 
@@ -72,11 +72,11 @@ User()
 
 ```kotlin group="Projection 2" name="scalar" icon="kotlin"
 User()
-    .select { user ->
+    .map { user ->
         [
             user.id,
             Order()
-                .select { it.amount }
+                .map { it.amount }
                 .where { it.userId == user.id }
                 .limit(1)
                 .alias("lastAmount")
@@ -96,14 +96,14 @@ val wrapper = KronosJdbcWrapper(dataSource)
 
 Kronos.dataSource = { wrapper }
 
-val users = User().select().toList()
+val users = User().map().toList()
 ```
 
 某次操作需要指定数据源时，可以直接通过 wrapper 执行。
 
 ```kotlin group="DataSource 2" name="wrapper" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .toList(wrapper)
 ```
 
@@ -122,13 +122,13 @@ println(wrapper.sqlDialect)
 
 ## 检查 `where()` 条件
 
-`select()` 只选择表和投影。空 `where()` 会按当前对象的可查询非空字段生成 query-by-example 条件。
+`map()` 只选择表和投影。空 `where()` 会按当前对象的可查询非空字段生成 query-by-example 条件。
 
 ```kotlin group="Where 1" name="select" icon="kotlin"
-User(id = 1).select()
+User(id = 1).map()
 // SELECT ... FROM user
 
-User(id = 1).select().where()
+User(id = 1).map().where()
 // WHERE id = 1
 ```
 
@@ -136,7 +136,7 @@ User(id = 1).select().where()
 
 ```kotlin group="Where 2" name="lambda" icon="kotlin"
 User(id = 1)
-    .select()
+    .map()
     .where { it.name == "Ada" }
 // WHERE name = 'Ada'
 ```
@@ -196,9 +196,9 @@ data class User(
 页面说明了 `build...Task` 形式时，可以先构建任务再查看 SQL。
 
 ```kotlin group="SQL" name="kotlin" icon="kotlin"
-val task = Kronos.dataSource.table.buildCreateTableAsSelectTask(
+val task = Kronos.dataSource.schema.buildCreateTableAsSelectTask(
     OrderArchive(),
-    Order().select { [it.id, it.userId] }
+    Order().map { [it.id, it.userId] }
 )
 
 println(task.sql)

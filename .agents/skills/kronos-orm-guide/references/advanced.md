@@ -369,7 +369,7 @@ val missing: UserRow? = dataSource.firstOrNull(
 
 ## 表操作、索引和 DDL
 
-表操作从 `Kronos.dataSource().table` 或某个 `KronosDataSourceWrapper.table` 进入。
+表操作从 `Kronos.dataSource().table` 或某个 `KronosDataSourceWrapper.schema` 进入。
 
 ```kotlin
 val table = Kronos.dataSource().table

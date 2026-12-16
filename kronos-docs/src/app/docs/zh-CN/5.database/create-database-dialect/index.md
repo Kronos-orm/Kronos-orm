@@ -292,7 +292,7 @@ wrapper.sqlDialect == YourDatabaseDialect
 
 ```kotlin group="Verify Select" name="kotlin" icon="kotlin"
 val (sql, _) = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .build(wrapper)
 
 check(sql == """SELECT "id", "name" FROM "user"""")
@@ -304,7 +304,7 @@ check(sql == """SELECT "id", "name" FROM "user"""")
 
 ```kotlin group="Verify Pagination" name="kotlin" icon="kotlin"
 val (_, pageTask) = User()
-    .select()
+    .map()
     .orderBy { it.id.asc() }
     .page(2, 20)
     .withTotal()
@@ -334,10 +334,10 @@ check(sql.contains("ON CONFLICT"))
 表结构同步验证覆盖 metadata 查询、字段差异、索引差异和 DDL 执行。
 
 ```kotlin group="Verify DDL" name="kotlin" icon="kotlin"
-val created = wrapper.table.syncTable(User())
+val created = wrapper.schema.syncTable(User())
 
 if (created) {
-    wrapper.table.truncateTable(User())
+    wrapper.schema.truncateTable(User())
 }
 ```
 
@@ -352,7 +352,7 @@ created == true   // 表已存在，已执行同步
 
 ```kotlin group="Verify Function" name="kotlin" icon="kotlin"
 val (sql, _) = User()
-    .select { rand().alias("rand") }
+    .map { rand().alias("rand") }
     .build(wrapper)
 
 check(sql.contains("RAND()") || sql.contains("RANDOM()"))

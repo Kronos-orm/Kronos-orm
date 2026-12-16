@@ -24,7 +24,7 @@ See {{ $.keyword("mapping/table-and-column", ["Table and Column"]) }} for a tabl
 Used to specify the index of the data table.
 
 > **Note**
-> This feature is effective when using `wrapper.table.createTable(instance)`, `wrapper.table.createTable<T>()`, `wrapper.table.syncTable(instance)`, or `wrapper.table.syncTable<T>()`.
+> This feature is effective when using `wrapper.schema.createTable(instance)`, `wrapper.schema.createTable<T>()`, `wrapper.schema.syncTable(instance)`, or `wrapper.schema.syncTable<T>()`.
 
 **Parameters**:
 
@@ -273,7 +273,7 @@ data class User(
 val user = User().fromMapData<User>(mapOf("id" to 1, "localState" to "draft"))
 ```
 
-`IgnoreAction.SELECT` skips the property in the default `select()` field list.
+`IgnoreAction.SELECT` skips the property in the default `map()` field list.
 
 ```kotlin group="Ignore 4" name="select" icon="kotlin"
 @Table("tb_user")

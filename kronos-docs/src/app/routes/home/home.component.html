@@ -104,10 +104,10 @@
                 '  val age: Int? = null',
                 ') : KPojo',
                 '',
-                'dataSource.table.createTable<User>()',
+                'dataSource.schema.createTable<User>()',
                 '',
                 'val users = User()',
-                '  .select { [it.id, it.username] }',
+                '  .map { [it.id, it.username] }',
                 '  .where { it.age >= 18 }',
                 '  .toList()'
             ]; track $index) {<span class="code-line">@for (token of highlight(line); track $index) {<span [class]="'code-' + token.kind">{{ token.text }}</span>}</span>}</code></pre>

@@ -13,7 +13,7 @@
 
 ```kotlin group="toMapList" name="kotlin" icon="kotlin"
 val rows: List<Map<String, Any?>> = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where { it.age >= 18 }
     .toMapList()
 ```
@@ -39,7 +39,7 @@ listOf(
 
 ```kotlin group="toList" name="kotlin" icon="kotlin"
 val users: List<User> = User()
-    .select()
+    .map()
     .where { it.age >= 18 }
     .toList()
 ```
@@ -54,11 +54,11 @@ WHERE `user`.`age` >= :ageMin
 
 ```kotlin group="toList generic" name="kotlin" icon="kotlin"
 val ids: List<Int> = User()
-    .select { it.id }
+    .map { it.id }
     .toList<Int>()
 
 val rows: List<UserSummary> = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .toList<UserSummary>()
 ```
 
@@ -66,13 +66,13 @@ val rows: List<UserSummary> = User()
 
 ```kotlin group="toList projection 1" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val firstLength = rows.first().nameLength
 ```
 
-上面的无参调用返回编译器生成的投影类型。业务代码中需要命名 DTO 时，使用 `select(UserSummary::class) { ... }`。
+上面的无参调用返回编译器生成的投影类型。业务代码中需要命名 DTO 时，使用 `map(UserSummary::class) { ... }`。
 
 ```kotlin group="toList projection 2" name="dto" icon="kotlin"
 data class UserSummary(
@@ -81,7 +81,7 @@ data class UserSummary(
 ) : KPojo
 
 val summaries: List<UserSummary> = User()
-    .select(UserSummary::class) {
+    .map(UserSummary::class) {
         [it.id, length(it.name).alias("nameLength")]
     }
     .toList()
@@ -95,7 +95,7 @@ val summaries: List<UserSummary> = User()
 
 ```kotlin group="toMap" name="kotlin" icon="kotlin"
 val row: Map<String, Any?> = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where { it.id == 1 }
     .toMap()
 ```
@@ -119,7 +119,7 @@ mapOf("id" to 1, "name" to "Ada")
 
 ```kotlin group="toMapOrNull" name="kotlin" icon="kotlin"
 val row: Map<String, Any?>? = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .where { it.id == 404 }
     .toMapOrNull()
 ```
@@ -134,7 +134,7 @@ null
 
 ```kotlin group="first" name="kotlin" icon="kotlin"
 val user: User = User()
-    .select()
+    .map()
     .where { it.id == 1 }
     .first()
 ```
@@ -150,7 +150,7 @@ LIMIT 1
 
 ```kotlin group="first generic" name="kotlin" icon="kotlin"
 val name: String = User()
-    .select { it.name }
+    .map { it.name }
     .where { it.id == 1 }
     .first<String>()
 ```
@@ -159,7 +159,7 @@ val name: String = User()
 
 ```kotlin group="first projection" name="kotlin" icon="kotlin"
 val row = User()
-    .select { [it.id, it.name.alias("username")] }
+    .map { [it.id, it.name.alias("username")] }
     .where { it.id == 1 }
     .first()
 
@@ -174,7 +174,7 @@ val username = row.username
 
 ```kotlin group="firstOrNull" name="kotlin" icon="kotlin"
 val user: User? = User()
-    .select()
+    .map()
     .where { it.id == 404 }
     .firstOrNull()
 ```
@@ -190,7 +190,7 @@ data class UserRow(
 )
 
 val query = User()
-    .select { [it.id, it.name.alias("displayName")] }
+    .map { [it.id, it.name.alias("displayName")] }
     .where { it.age >= 18 }
 
 val users: List<UserRow> = query.toList<UserRow> { row ->
@@ -218,7 +218,7 @@ Join 查询使用和 `select` 相同的结果方法。
 ```kotlin group="Join result" name="kotlin" icon="kotlin"
 val rows: List<UserOrderRow> = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .select { [user.id, user.name, order.status] }
+        .map { [user.id, user.name, order.status] }
 }.toList<UserOrderRow>()
 ```
 
@@ -235,13 +235,13 @@ ON `user`.`id` = `order`.`user_id`
 
 ```kotlin group="Page query" name="kotlin" icon="kotlin"
 val mapPage: PageResult<Map<String, Any?>> = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .page(1, 20)
     .withTotal()
     .toMapList()
 
 val typedPage: PageResult<User> = User()
-    .select()
+    .map()
     .page(1, 20)
     .withTotal()
     .toList()
@@ -254,7 +254,7 @@ val total = typedPage.total
 
 ```kotlin group="Cursor query" name="kotlin" icon="kotlin"
 val cursorPage: CursorResult<User> = User()
-    .select()
+    .map()
     .orderBy { it.id.asc() }
     .cursor(pageSize = 20)
     .toList()
@@ -268,7 +268,7 @@ val cursorPage: CursorResult<User> = User()
 val customWrapper = CustomWrapper()
 
 val users: List<User> = User()
-    .select()
+    .map()
     .where { it.age >= 18 }
     .toList(customWrapper)
 ```

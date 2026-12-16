@@ -4,7 +4,7 @@
 请确保每个`KPojo`带有表操作所需的表名、列名、主键、索引和策略注解。
 
 > **Note**
-> 配置默认数据源后，可以通过`Kronos.dataSource.table`调用表操作；也可以通过某个具体的`KronosDataSourceWrapper.table`调用。
+> 配置默认数据源后，可以通过`Kronos.dataSource.schema`调用表操作；也可以通过某个具体的`KronosDataSourceWrapper.schema`调用。
 > 表结构同步和 CTAS 有独立说明：{{ $.keyword("database/schema-sync", ["表结构同步"]) }} 与 {{ $.keyword("database/create-table-as-select", ["基于查询创建表"]) }}。
 
 ## 构建 DDL statement 和预览 SQL
@@ -12,7 +12,7 @@
 `TableOperation` 提供 build API 作为 dry-run 入口。需要语法对象时使用 statement builder；需要当前方言渲染后的 SQL 和参数时使用 task builder。
 
 ```kotlin group="Dry Run 1" name="statement" icon="kotlin"
-val table = Kronos.dataSource.table
+val table = Kronos.dataSource.schema
 
 val createStatement = table.buildCreateTableStatement(User())
 val dropStatement = table.buildDropTableStatement("user", ifExists = true)
@@ -40,7 +40,7 @@ CTAS 也可以先构建任务，再决定是否执行。
 
 ```kotlin group="Dry Run 2" name="ctas task" icon="kotlin"
 val paidOrders = Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
 
 val task = table.buildCreateTableAsSelectTask(OrderArchive(), paidOrders)
@@ -60,7 +60,7 @@ val (ctasSql, ctasParams) = task
 - **使用示例**
 
     ```kotlin
-    val exists = wrapper.table.exists("user")
+    val exists = wrapper.schema.exists("user")
     ```
 
 - **接收参数**
@@ -92,9 +92,9 @@ val (ctasSql, ctasParams) = task
 - **使用示例**
 
     ```kotlin
-    val exists = wrapper.table.exists(User())
+    val exists = wrapper.schema.exists(User())
     // 或
-    val exists = wrapper.table.exists<User>()
+    val exists = wrapper.schema.exists<User>()
     ```
 
 - **接收参数**
@@ -126,9 +126,9 @@ val (ctasSql, ctasParams) = task
 - **使用示例**
 
     ```kotlin
-    wrapper.table.createTable(User())
+    wrapper.schema.createTable(User())
     // 或
-    wrapper.table.createTable<User>()
+    wrapper.schema.createTable<User>()
     ```
 
 - **接收参数**
@@ -139,7 +139,7 @@ val (ctasSql, ctasParams) = task
 
 ## 4. {{ $.title("createTable(target, query)")}} CREATE TABLE AS SELECT
 
-把目标 KPojo 和 `KSelectable` 或 `UnionClause` 来源查询传给 `wrapper.table.createTable(target, query)`，可以用查询结果创建表。
+把目标 KPojo 和 `KSelectable` 或 `UnionClause` 来源查询传给 `wrapper.schema.createTable(target, query)`，可以用查询结果创建表。
 
 - **函数声明**
 
@@ -159,10 +159,10 @@ val (ctasSql, ctasParams) = task
 
     ```kotlin
     val paidOrders = Order()
-        .select { [it.id, it.userId, it.status] }
+        .map { [it.id, it.userId, it.status] }
         .where { it.status == 1 }
 
-    wrapper.table.createTable(OrderArchive(), paidOrders)
+    wrapper.schema.createTable(OrderArchive(), paidOrders)
     ```
 
 - **生成 SQL**
@@ -191,8 +191,8 @@ CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主
 - **使用示例**
 
     ```kotlin
-    wrapper.table.truncateTable("user")
-    wrapper.table.truncateTable("user", "audit_log", restartIdentity = false)
+    wrapper.schema.truncateTable("user")
+    wrapper.schema.truncateTable("user", "audit_log", restartIdentity = false)
     ```
 
 - **接收参数**
@@ -223,9 +223,9 @@ CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主
 - **使用示例**
 
     ```kotlin
-    wrapper.table.truncateTable(User())
+    wrapper.schema.truncateTable(User())
     // 或
-    wrapper.table.truncateTable<User>()
+    wrapper.schema.truncateTable<User>()
     ```
 
 - **接收参数**
@@ -247,8 +247,8 @@ CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主
 - **使用示例**
 
     ```kotlin
-    wrapper.table.dropTable("user")
-    wrapper.table.dropTable("user", "audit_log")
+    wrapper.schema.dropTable("user")
+    wrapper.schema.dropTable("user", "audit_log")
     ```
 
 - **接收参数**
@@ -276,9 +276,9 @@ CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主
 - **使用示例**
 
     ```kotlin
-    wrapper.table.dropTable(User())
+    wrapper.schema.dropTable(User())
     // 或
-    wrapper.table.dropTable<User>()
+    wrapper.schema.dropTable<User>()
     ```
 
 - **接收参数**
@@ -304,9 +304,9 @@ CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主
 - **使用示例**
     
     ```kotlin
-    wrapper.table.syncTable(User())
+    wrapper.schema.syncTable(User())
     // 或
-    wrapper.table.syncTable<User>()
+    wrapper.schema.syncTable<User>()
     ```
 
 - **接收参数**

@@ -48,7 +48,7 @@ fun configureKronosTenantSource() {
 class UserController {
     @GetMapping("/users")
     fun getUsers(pi: Int, ps: Int): PageResult<User> {
-        return User().select().page(pi, ps).withTotal().toList()
+        return User().map().page(pi, ps).withTotal().toList()
     }
 }
 ```
@@ -65,7 +65,7 @@ fun loadTenantUsers(tenantId: String, pi: Int, ps: Int): PageResult<User> {
     val wrapper = tenantWrapper(tenantId)
 
     return User()
-        .select()
+        .map()
         .page(pi, ps)
         .withTotal()
         .toList(wrapper)
@@ -98,7 +98,7 @@ fun main(args: Array<String>) {
             val ps = ctx.param("ps").toInt()
 
             User()
-                .select()
+                .map()
                 .page(pi, ps)
                 .withTotal()
                 .toList(wrapper)

@@ -76,7 +76,7 @@ Select and update statements add the active-row condition for a KPojo with logic
 
 ```kotlin group="Visible rows" name="kotlin" icon="kotlin"
 User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .toMapList()
 
 User(id = 1)

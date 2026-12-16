@@ -2,7 +2,7 @@
 
 ## Declare indexes
 
-Kronos reads `@TableIndex` metadata when `wrapper.table.createTable(...)` or `wrapper.table.syncTable(...)` builds DDL. The runtime metadata shape is `KTableIndex`.
+Kronos reads `@TableIndex` metadata when `wrapper.schema.createTable(...)` or `wrapper.schema.syncTable(...)` builds DDL. The runtime metadata shape is `KTableIndex`.
 
 For a single-column index, declare a class-level `@TableIndex` with one column name.
 

@@ -8,11 +8,11 @@ For the function entry point, aggregate functions, string functions, math functi
 
 ## Generated projections
 
-When `select { ... }` returns a custom field list, Kronos exposes the selected fields as a generated projection type. The generated shape behaves like a small result object whose properties are the selected fields and aliases.
+When `map { ... }` returns a custom field list, Kronos exposes the selected fields as a generated projection type. The generated shape behaves like a small result object whose properties are the selected fields and aliases.
 
 ```kotlin group="Generated projection 1" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select {
+    .map {
         [
             it.id,
             length(it.name).alias("nameLength")
@@ -49,7 +49,7 @@ Use {{ $.keyword("query/projection", ["Projection"]) }} when choosing between ma
 ```kotlin group="Derived source" name="kotlin" icon="kotlin"
 val activeUsers = User()
     .where { it.status == 1 }
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
 
 val rows = activeUsers
     .filter { it.name like "A%" }
@@ -66,7 +66,7 @@ FROM (
 WHERE `q`.`name` LIKE :name
 ```
 
-This pattern is useful when a selected alias should be filtered after it has been computed. `activeUsers.filter { ... }` is equivalent to `activeUsers.select().where { ... }`; use an explicit outer `select { ... }` when the next layer should change the result shape.
+This pattern is useful when a selected alias should be filtered after it has been computed. `activeUsers.filter { ... }` is equivalent to `activeUsers.map().where { ... }`; use an explicit outer `map { ... }` when the next layer should change the result shape.
 
 ## Select a scalar subquery
 
@@ -74,12 +74,12 @@ A scalar subquery returns one value. It selects exactly one column and uses `lim
 
 ```kotlin group="Scalar subquery 1" name="kotlin" icon="kotlin"
 val users = User()
-    .select { user ->
+    .map { user ->
         [
             user.id,
             user.name,
             Order()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == user.id }
                 .limit(1)
                 .alias("lastOrderStatus")
@@ -104,10 +104,10 @@ When Kotlin needs a type hint, cast the scalar subquery after `limit(1)`. The ca
 
 ```kotlin group="Scalar subquery 2" name="type hint" icon="kotlin"
 User()
-    .select()
+    .map()
     .where {
         it.id > (Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 3 }
             .limit(1) as Int?)
     }
@@ -119,10 +119,10 @@ Scalar subqueries can be used in `where` comparisons.
 
 ```kotlin group="Scalar comparison" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where {
         it.id > Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 1 }
             .limit(1)
     }
@@ -146,10 +146,10 @@ Use `field in query` when the subquery returns one column.
 
 ```kotlin group="IN subquery 1" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where {
         it.id in Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 1 }
     }
     .toList()
@@ -169,10 +169,10 @@ Use `!in` for `NOT IN`.
 
 ```kotlin group="IN subquery 2" name="not in" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where {
         it.id !in Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 4 }
     }
     .toList()
@@ -184,11 +184,11 @@ Use `exists(query)` when the subquery checks whether a related row exists. The s
 
 ```kotlin group="EXISTS subquery 1" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { user ->
         exists(
             Order()
-                .select()
+                .map()
                 .where { order -> order.userId == user.id && order.status == 1 }
         )
     }
@@ -210,11 +210,11 @@ Use `!exists(query)` for `NOT EXISTS`.
 
 ```kotlin group="EXISTS subquery 2" name="not exists" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { user ->
         !exists(
             Order()
-                .select()
+                .map()
                 .where { order -> order.userId == user.id }
         )
     }
@@ -227,11 +227,11 @@ Use `any<T>(query)`, `some<T>(query)`, and `all<T>(query)` with comparison opera
 
 ```kotlin group="Quantified subquery 1" name="any" icon="kotlin"
 val orders = Order()
-    .select()
+    .map()
     .where {
         it.status > any<Int>(
             Order()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == 27 }
         )
     }
@@ -255,7 +255,7 @@ Order()
     .delete()
     .where {
         it.status <= all<Int>(
-            Order().select { order -> order.status }
+            Order().map { order -> order.status }
         )
     }
     .execute()
@@ -267,10 +267,10 @@ Use `[a, b] in query` when the database should match multiple columns together. 
 
 ```kotlin group="Tuple subquery" name="kotlin" icon="kotlin"
 val orders = Order()
-    .select()
+    .map()
     .where {
         [it.userId, it.status] in Order()
-            .select { order -> [order.userId, order.status] }
+            .map { order -> [order.userId, order.status] }
             .where { order -> order.status == 1 }
     }
     .toList()
@@ -294,11 +294,11 @@ Use `addSortSubquery(query, ordering)` when sort order comes from a scalar subqu
 
 ```kotlin group="Sort subquery 1" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .orderBy {
         addSortSubquery(
             Order()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == 29 }
                 .limit(1),
             SqlOrdering.Desc
@@ -324,7 +324,7 @@ ORDER BY (
 
 ```kotlin group="Sort subquery 2" name="selected alias" icon="kotlin"
 val rows = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .orderBy { it.nameLength.desc() }
     .toList()
 ```
@@ -341,7 +341,7 @@ ORDER BY `nameLength` DESC
 
 ```kotlin group="Paged source" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
 
 val page = nameLengths
     .filter { it.nameLength > 8 }
@@ -383,7 +383,7 @@ Window function aliases are selected fields. Use `filter` to establish a derived
 
 ```kotlin group="Window source" name="kotlin" icon="kotlin"
 val ranked = Order()
-    .select {
+    .map {
         [
             it.id,
             it.userId,
@@ -422,12 +422,12 @@ A `KSelectable` can be passed to `join(...)`. The join lambda receives the gener
 
 ```kotlin group="Join source" name="kotlin" icon="kotlin"
 val paidOrders = Order()
-    .select { [it.userId, it.status] }
+    .map { [it.userId, it.status] }
     .where { it.status == 1 }
 
 val users = User().join(paidOrders) { user, order ->
     leftJoin { user.id == order.userId }
-        .select { [user.id, user.name, order.status] }
+        .map { [user.id, user.name, order.status] }
 }.toList()
 ```
 
@@ -450,15 +450,15 @@ ON `user`.`id` = `q`.`userId`
 
 ```kotlin group="Union source 1" name="kotlin" icon="kotlin"
 val paid = Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
 
 val shipped = Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 2 }
 
 val rows = union(paid, shipped)
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .toList()
 ```
 
@@ -499,7 +499,7 @@ LIMIT 10
 
 ```kotlin group="INSERT SELECT 1" name="default mapping" icon="kotlin"
 Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insert<OrderArchive>()
     .execute()
@@ -516,7 +516,7 @@ The default source select list must have the same column count as the target ins
 
 ```kotlin group="INSERT SELECT 2" name="column count" icon="kotlin"
 Order()
-    .select { it.id }
+    .map { it.id }
     .insert<OrderArchive>()
     .build()
 ```
@@ -529,7 +529,7 @@ Identity primary keys are excluded from the target field list.
 
 ```kotlin group="INSERT SELECT 3" name="identity target" icon="kotlin"
 Order()
-    .select { [it.userId, it.status] }
+    .map { [it.userId, it.status] }
     .where { it.status == 1 }
     .insert<OrderIdentityArchive>()
     .execute()
@@ -546,7 +546,7 @@ WHERE `order`.`status` = :status
 
 ```kotlin group="INSERT SELECT 4" name="result" icon="kotlin"
 val result = Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insert<OrderArchive>()
     .execute()
@@ -558,14 +558,14 @@ Use an explicit value list when the target values come from expressions, constan
 
 ```kotlin group="INSERT SELECT 5" name="explicit values" icon="kotlin"
 Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insert<OrderArchive> {
         [
             it.id,
             it.userId + 1,
             Order()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == 38 }
                 .limit(1)
         ]
@@ -589,14 +589,14 @@ WHERE `order`.`status` = :status
 
 ## Create a table from a query
 
-`wrapper.table.createTable(target, query)` creates a table with `CREATE TABLE AS SELECT`.
+`wrapper.schema.createTable(target, query)` creates a table with `CREATE TABLE AS SELECT`.
 
 ```kotlin group="CTAS 1" name="kotlin" icon="kotlin"
 val paidOrders = Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
 
-wrapper.table.createTable(OrderArchive(), paidOrders)
+wrapper.schema.createTable(OrderArchive(), paidOrders)
 ```
 
 ```sql group="CTAS 1" name="Mysql" icon="mysql"
@@ -627,7 +627,7 @@ User(name = "active")
     .update { [it.name] }
     .where {
         it.id in Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 1 }
     }
     .execute()
@@ -650,7 +650,7 @@ Order()
     .update()
     .set {
         it.status = (Order()
-            .select { order -> order.status }
+            .map { order -> order.status }
             .where { order -> order.userId == 44 }
             .limit(1) as Int?)
     }
@@ -679,7 +679,7 @@ User()
     .where { user ->
         !exists(
             Order()
-                .select()
+                .map()
                 .where { order -> order.userId == user.id }
         )
     }
@@ -717,7 +717,7 @@ User(id = 1, name = "seed")
     .upsert()
     .patch(
         "name" to Order()
-            .select { it.status }
+            .map { it.status }
             .where { it.status == 1 }
             .limit(1)
     )
@@ -754,7 +754,7 @@ ON CONFLICT ("id") DO UPDATE SET "name" = (
 
 ```kotlin group="Rules 1" name="next layer" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
     .filter { it.nameLength > 8 }

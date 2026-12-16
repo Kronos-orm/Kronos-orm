@@ -60,7 +60,7 @@ After registration, application code creates and queries `Invoice` with `Money` 
 
 ```kotlin name="kotlin" icon="kotlin"
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 val invoiceId = requireNotNull(
     Invoice(total = Money(1_999))
@@ -71,7 +71,7 @@ val invoiceId = requireNotNull(
 )
 
 val loaded = Invoice()
-    .select()
+    .map()
     .where { it.id == invoiceId }
     .first()
 

@@ -9,6 +9,9 @@
 
 ### 未发布
 
+- `select` 已弃用，IDE 可通过 `ReplaceWith` 替换为 `map`。在实体上用 `filter` 指定查询、更新或删除的条件。
+- **不兼容变更** 将 `dataSource.table` 改为 `dataSource.schema`，导入 `com.kotlinorm.orm.ddl.schema`。
+
 - 新增聚合过滤、聚合排序和有序集函数，与窗口函数共用编译期组合检查。
 - **不兼容变更** 移除 SQL 函数的 `f.` 入口。保留内置函数的导入，将 `f.sum(it.amount)` 改为 `sum(it.amount)`。自定义函数请把 `FunctionHandler` 接收者改为 `SqlScalarScope`（标量）、`SqlAggregateScope`（聚合）或 `SqlWindowScope`（窗口），并重新编译。
 - 新增 `count()` 统计全部行。编译器会检查同层聚合嵌套、窗口函数使用位置和可推断的联合查询投影。

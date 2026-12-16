@@ -8,7 +8,7 @@ Use `@Ignore` on a `KPojo` property when the property is local state, a computed
 
 {{ $.members([
     ["ALL", "Treat the property as a non-column property and skip map conversion.", "IgnoreAction"],
-    ["SELECT", "Skip the property in the default `select()` field list.", "IgnoreAction"],
+    ["SELECT", "Skip the property in the default `map()` field list.", "IgnoreAction"],
     ["CASCADE_SELECT", "Skip the relationship property during automatic cascade select.", "IgnoreAction"],
     ["TO_MAP", "Skip the property in `KPojo.toDataMap()`.", "IgnoreAction"],
     ["FROM_MAP", "Skip the property in `KPojo.fromMapData()` and `KPojo.safeFromMapData()`.", "IgnoreAction"]
@@ -56,7 +56,7 @@ import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.enums.IgnoreAction
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_user")
 data class User(
@@ -67,7 +67,7 @@ data class User(
 ) : KPojo
 
 val data = User(id = 1, name = "Ada", searchText = "Ada").toDataMap()
-val users = User(searchText = "Ada").select().where().toList()
+val users = User(searchText = "Ada").map().where().toList()
 ```
 
 `toDataMap()` still contains the local property value:
@@ -76,7 +76,7 @@ val users = User(searchText = "Ada").select().where().toList()
 data["searchText"] == "Ada"
 ```
 
-The SQL shape of `User(searchText = "Ada").select().where()` skips `searchText` in the selected columns and query-by-example condition:
+The SQL shape of `User(searchText = "Ada").map().where()` skips `searchText` in the selected columns and query-by-example condition:
 
 ```sql group="IgnoreAction 2 3" name="select sql" icon="mysql"
 SELECT `id`, `name`
@@ -93,7 +93,7 @@ import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.enums.IgnoreAction
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_company")
 data class Company(
@@ -111,7 +111,7 @@ data class Employee(
     var name: String? = null
 ) : KPojo
 
-val companies = Company().select().toList()
+val companies = Company().map().toList()
 ```
 
 The root query still reads the company table:

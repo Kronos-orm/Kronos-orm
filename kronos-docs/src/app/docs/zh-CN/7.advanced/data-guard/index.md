@@ -134,9 +134,9 @@ DataGuardPlugin.enable {
 
 val wrapper = Kronos.dataSource()
 
-wrapper.table.truncateTable("tmp_session")
-wrapper.table.dropTable("tmp_session")
-wrapper.table.syncTable(TmpSession())
+wrapper.schema.truncateTable("tmp_session")
+wrapper.schema.dropTable("tmp_session")
+wrapper.schema.syncTable(TmpSession())
 ```
 
 临时表规则之外的表操作会被拒绝。
@@ -184,8 +184,8 @@ DataGuardPlugin.enable {
 
 val wrapper = Kronos.dataSource()
 
-wrapper.table.dropTable("archive_2026")
-wrapper.table.dropTable("sensitive_user")
+wrapper.schema.dropTable("archive_2026")
+wrapper.schema.dropTable("sensitive_user")
 ```
 
 第一次 drop 会通过。第二次 drop 会被 `deny` 规则拒绝。

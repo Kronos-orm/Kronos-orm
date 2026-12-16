@@ -25,7 +25,7 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
 
 val rows = User()
-    .select {
+    .map {
         [
             it.id,
             length(it.name).alias("nameLength"),
@@ -47,7 +47,7 @@ WHERE LENGTH(`name`) > :nameLength
 ORDER BY `nameLength` DESC
 ```
 
-函数表达式出现在 `select { ... }` 中时，通常要使用 `.alias("name")`。alias 会成为 `toMapList()` 的 Map key、生成投影的属性名，也可以被同层 `orderBy` 读取。投影结果形态见 {{ $.keyword("query/projection", ["投影"]) }}。
+函数表达式出现在 `map { ... }` 中时，通常要使用 `.alias("name")`。alias 会成为 `toMapList()` 的 Map key、生成投影的属性名，也可以被同层 `orderBy` 读取。投影结果形态见 {{ $.keyword("query/projection", ["投影"]) }}。
 
 ```kotlin group="Function entry 2" name="consume result" icon="kotlin"
 val first = rows.first()
@@ -76,13 +76,13 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
 
-User().select {
+User().map {
     count().filter { it.age == 18 }.over { orderBy(it.id) }.alias("runningCount")
 }
-User().select {
+User().map {
     groupConcat(it.username).orderBy(it.id.desc()).alias("names")
 }
-User().select {
+User().map {
     percentileCont(0.5).withinGroup(it.age).alias("medianAge")
 }
 ```
@@ -95,7 +95,7 @@ User().select {
 
 ```kotlin group="Aggregate functions" name="kotlin" icon="kotlin"
 val rows = Order()
-    .select {
+    .map {
         [
             it.userId,
             count(it.id).alias("orderCount"),
@@ -141,7 +141,7 @@ val totalAmount: java.math.BigDecimal? = first.totalAmount
 
 ```kotlin group="Math functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .select {
+    .map {
         [
             it.id,
             (it.score + 10).alias("scorePlus"),
@@ -193,7 +193,7 @@ FROM `user`
 
 ```kotlin group="String functions" name="kotlin" icon="kotlin"
 val users = User()
-    .select {
+    .map {
         [
             it.id,
             upper(it.name).alias("upperName"),
@@ -251,7 +251,7 @@ WHERE LENGTH(`name`) > :nameLength
 val name = "Ada"
 
 val users = User()
-    .select()
+    .map()
     .where { it.userName?.lowercase() == name.lowercase() }
     .toList()
 ```
@@ -268,7 +268,7 @@ WHERE LOWER(`user_name`) = :userName
 val name = "Ada"
 
 val users = User()
-    .select()
+    .map()
     .where {
         it.userName?.lowercase().contains(name.lowercase()) ||
             it.userName?.uppercase() like "ADA%"
@@ -300,7 +300,7 @@ WHERE LOWER(`user_name`) LIKE :userName ESCAPE '\\'
 
 ```kotlin group="Native string receiver functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .select {
+    .map {
         [
             it.name.length.alias("nameLength"),
             it.name.replace("-", " ").alias("displayName"),
@@ -326,7 +326,7 @@ Kronos 当前提供 `rowNumber()` 作为窗口函数入口。需要导入 `com.k
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 
 val ranked = Order()
-    .select {
+    .map {
         [
             it.id,
             it.userId,
@@ -393,7 +393,7 @@ val acceptedIds = intArrayOf(1, 2, 3)
 val blockedIds = intArrayOf(8, 9)
 
 val rows = User()
-    .select()
+    .map()
     .where {
         it.id == any(acceptedIds) &&
             it.id != all(blockedIds)

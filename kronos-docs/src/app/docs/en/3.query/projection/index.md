@@ -3,7 +3,17 @@
 
 ## Projection
 
-Projection is the field list passed to `select { ... }` or `join { select { ... } }`. Use it to choose result columns, name expressions with `alias`, and shape the rows returned by `toMapList()`, `toList()`, `first()`, and join queries.
+Use `filter` on an entity to restrict rows and `map` to choose columns. The query runs when you call `toList()`.
+
+```kotlin
+import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.map
+
+val rows = User().filter { it.id == 1 }.map { [it.id, it.name] }.toList()
+```
+
+
+Projection is the field list passed to `map { ... }` or `join { map { ... } }`. Use it to choose result columns, name expressions with `alias`, and shape the rows returned by `toMapList()`, `toList()`, `first()`, and join queries.
 
 Result methods and nullable single-row methods are covered in {{ $.keyword("query/result-methods", ["Result Methods"]) }}.
 
@@ -13,11 +23,11 @@ Use one field for a scalar result, or `[]` for a row with multiple fields.
 
 ```kotlin group="Field projection 1" name="kotlin" icon="kotlin"
 val names: List<String> = User()
-    .select { it.name }
+    .map { it.name }
     .toList<String>()
 
 val rows = User()
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
     .toList()
 ```
 
@@ -54,7 +64,7 @@ Use `.alias("name")` when the selected column, function, aggregate, scalar subqu
 
 ```kotlin group="Alias projection 1" name="kotlin" icon="kotlin"
 val rows = User()
-    .select {
+    .map {
         [
             it.id,
             it.name.alias("username"),
@@ -102,7 +112,7 @@ import com.kotlinorm.annotations.UnsafeProjectionOverride
 
 @OptIn(UnsafeProjectionOverride::class)
 val rows = User()
-    .select { [it.id, it.id, it.name.alias("id_1")] }
+    .map { [it.id, it.id, it.name.alias("id_1")] }
     .toList()
 
 val first = rows.first()
@@ -122,7 +132,7 @@ A selected alias may reuse a source field name without opt-in if no same-layer C
 ```kotlin group="Context shadow" name="opt-in" icon="kotlin"
 @OptIn(UnsafeProjectionOverride::class)
 val ordered = User()
-    .select { [it.id, length(it.name).alias("name")] }
+    .map { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }       // Source.name
     .orderBy { it.name.desc() }      // selected Int? name
 ```
@@ -131,7 +141,7 @@ Remove the source field before restoring the same name when replacement is the i
 
 ```kotlin group="Context shadow" name="source minus" icon="kotlin"
 val replaced = User()
-    .select { [it - it.name, length(it.name).alias("name")] }
+    .map { [it - it.name, length(it.name).alias("name")] }
     .orderBy { it.name.desc() }
 ```
 
@@ -141,7 +151,7 @@ String expressions can be used as raw SQL select items. Use `.alias("name")` whe
 
 ```kotlin group="Raw SQL projection" name="kotlin" icon="kotlin"
 val rows = User()
-    .select {
+    .map {
         [
             "count(*)".alias("total"),
             "now()"
@@ -166,7 +176,7 @@ Use `toMapList()` when each row should be a map. The map keys are field names an
 
 ```kotlin group="Consume projection 1" name="map" icon="kotlin"
 val maps: List<Map<String, Any?>> = User()
-    .select { [it.id, it.name.alias("username")] }
+    .map { [it.id, it.name.alias("username")] }
     .toMapList()
 
 val first = maps.first()
@@ -178,20 +188,20 @@ Use `toList()` or `first()` without a generic argument when you want the generat
 
 ```kotlin group="Consume projection 2" name="generated" icon="kotlin"
 val rows = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val nameLength: Int? = rows.first().nameLength
 
 val one = User()
-    .select { [it.id, it.name.alias("username")] }
+    .map { [it.id, it.name.alias("username")] }
     .where { it.id == 1 }
     .first()
 
 val username: String? = one.username
 ```
 
-Use a DTO class when the result type should be named in your code. Pass the class to `select(...)`, then use the normal result methods.
+Use a DTO class when the result type should be named in your code. Pass the class to `map(...)`, then use the normal result methods.
 
 ```kotlin group="Consume projection 3" name="dto" icon="kotlin"
 data class UserSummary(
@@ -200,7 +210,7 @@ data class UserSummary(
 ) : KPojo
 
 val rows: List<UserSummary> = User()
-    .select(UserSummary::class) {
+    .map(UserSummary::class) {
         [it.id, it.name.alias("username")]
     }
     .toList()
@@ -210,21 +220,21 @@ The selected output names must match the DTO property names you want to fill.
 
 ## Full projections, exclusions, and []
 
-`select { it }`, `select { [it] }`, and `select { listOf(it) }` keep the same result type as `select()`. Use `-` to remove fields. Exclusions and mixed lists create generated projection result types.
+`map { it }`, `map { [it] }`, and `map { listOf(it) }` keep the same result type as `map()`. Use `-` to remove fields. Exclusions and mixed lists create generated projection result types.
 
 ```kotlin name="kotlin" icon="kotlin"
-val allDirect = User().select { it }.toList()
-val allInList = User().select { [it] }.toList()
+val allDirect = User().map { it }.toList()
+val allInList = User().map { [it] }.toList()
 
-val withoutAge = User().select { it - it.age }.toList()
-val withoutAgeInList = User().select { [it - it.age] }.toList()
-val withoutIdAndAge = User().select { it - it.id - it.age }.toList()
-val withoutIdAndAgeWithAlias = User().select { [it - [it.id, it.age], it.id.alias("sourceId")] }.toList()
+val withoutAge = User().map { it - it.age }.toList()
+val withoutAgeInList = User().map { [it - it.age] }.toList()
+val withoutIdAndAge = User().map { it - it.id - it.age }.toList()
+val withoutIdAndAgeWithAlias = User().map { [it - [it.id, it.age], it.id.alias("sourceId")] }.toList()
 ```
 
 ```kotlin group="Exclude projection" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { it - it.age }
+    .map { it - it.age }
     .toList()
 ```
 
@@ -239,7 +249,7 @@ A full projection can share a list with ordinary fields, aliases, or function pr
 
 ```kotlin group="Mixed full projection" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { [it, it.id.alias("sourceId")] }
+    .map { [it, it.id.alias("sourceId")] }
     .toList()
 
 val id: Int? = rows.first().id
@@ -255,7 +265,7 @@ Use `it - ...` when most columns should be returned with a few exclusions, or wh
 
 ## Project from join queries
 
-Inside a join block, `select { ... }` can read fields from each joined table. Use aliases when two tables expose the same field name or when a row type should have stable property names.
+Inside a join block, `map { ... }` can read fields from each joined table. Use aliases when two tables expose the same field name or when a row type should have stable property names.
 
 ```kotlin group="Join projection" name="kotlin" icon="kotlin"
 data class UserOrderRow(
@@ -267,7 +277,7 @@ data class UserOrderRow(
 
 val rows: List<UserOrderRow> = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .select {
+        .map {
         [
             user.id.alias("userId"),
             user.name.alias("username"),
@@ -296,12 +306,12 @@ A scalar subquery can be part of the select list when it returns one column. Use
 
 ```kotlin group="Scalar projection" name="kotlin" icon="kotlin"
 val rows = User()
-    .select { user ->
+    .map { user ->
         [
             user.id,
             user.name,
             Order()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == user.id }
                 .orderBy { order -> order.id.desc() }
                 .limit(1)
@@ -332,7 +342,7 @@ A selected projection can become the source for the next query layer. Use `filte
 
 ```kotlin group="Derived projection" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select {
+    .map {
         [
             it.id,
             it.name,
@@ -356,4 +366,12 @@ WHERE `q`.`nameLength` > :nameLengthMin
 
 Use {{ $.keyword("query/sorting-pagination-aggregation", ["Sorting, Pagination, and Aggregation"]) }} when the projection is sorted, paged, grouped, or aggregated.
 
-The `filter` receiver is the generated `Selected` projection from the first query. It exposes `id`, `name`, and `nameLength`; it does not expose source fields that were not selected. `nameLengths.filter { ... }` is equivalent to `nameLengths.select().where { ... }`. Use an explicit outer `select { ... }` when that layer should also change the returned fields.
+The `filter` receiver is the generated `Selected` projection from the first query. It exposes `id`, `name`, and `nameLength`; it does not expose source fields that were not selected. `nameLengths.filter { ... }` is equivalent to `nameLengths.map().where { ... }`. Use an explicit outer `map { ... }` when that layer should also change the returned fields.
+
+## Comparing nullable values
+
+Kotlin equality is true when both operands are null. Inequality is true when exactly one is null. For a nullable equality projection, PostgreSQL uses `IS NOT DISTINCT FROM` and MySQL uses `<=>`. Comparisons with a null literal use `IS NULL` or `IS NOT NULL`.
+
+```kotlin
+val rows = User().map { (it.email == it.backupEmail).alias("sameEmail") }.toList()
+```

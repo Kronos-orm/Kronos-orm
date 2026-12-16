@@ -131,7 +131,7 @@ Order()
     .update()
     .set {
         it.status = (Order()
-            .select { order -> order.status }
+            .map { order -> order.status }
             .where { order -> order.userId == 44 }
             .limit(1) as Int?)
     }
@@ -255,7 +255,7 @@ User(name = "active")
     .update { [it.name] }
     .where {
         it.id in Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 1 }
     }
     .execute()
@@ -564,4 +564,16 @@ user
     .update()
     .set { it.name = "Kronos ORM" }
     .execute(customWrapper)
+```
+
+## 按条件更新
+
+这里的赋值生成 SQL CASE 表达式，实体可以将 label 声明为 val。
+
+```kotlin
+import com.kotlinorm.orm.select.filter
+
+User().filter { it.id == 7 }.update {
+    it.label = if (it.age >= 18) "adult" else "minor"
+}.execute()
 ```

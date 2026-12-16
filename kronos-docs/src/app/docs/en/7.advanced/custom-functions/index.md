@@ -36,7 +36,7 @@ object CustomerFunctions {
 import example.CustomerFunctions.jsonExtract
 import example.CustomerFunctions.regexpReplace
 
-User().select {
+User().map {
     [
         it.id,
         jsonExtract(it.payload, "$.name").alias("nameValue"),

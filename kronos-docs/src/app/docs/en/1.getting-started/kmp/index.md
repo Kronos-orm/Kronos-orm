@@ -241,13 +241,13 @@ For a Native SQLite connection, use {{ $.keyword("database/native-sqlite", ["Nat
 The same model and query code runs against the configured connection.
 
 ```kotlin name="commonMain/People.kt" icon="kotlin"
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
-wrapper.table.createTable(Person())
+wrapper.schema.createTable(Person())
 val inserted = Person(name = "Ada", age = 28).insert().execute()
-val people = Person().select().where { it.age >= 18 }.toList()
+val people = Person().map().where { it.age >= 18 }.toList()
 ```
 
 For a floating-point SQL average, use `avgDouble`:
@@ -256,7 +256,7 @@ For a floating-point SQL average, use `avgDouble`:
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.avgDouble
 
 val average = Person()
-    .select { avgDouble(it.age).alias("average") }
+    .map { avgDouble(it.age).alias("average") }
     .first<Double>()
 ```
 

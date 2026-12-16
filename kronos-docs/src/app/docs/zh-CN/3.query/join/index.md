@@ -3,12 +3,12 @@
 
 ## 查询多个数据源
 
-`join(...)` 用于构建可组合的 FROM source tree。每个右侧 source 对应一个明确的关系方法；所有关系建立完成后，调用 `select { ... }` 把 source 转成可执行查询。
+`join(...)` 用于构建可组合的 FROM source tree。每个右侧 source 对应一个明确的关系方法；所有关系建立完成后，调用 `map { ... }` 把 source 转成可执行查询。
 
 ```kotlin group="Basic join" name="kotlin" icon="kotlin"
 val query = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .select { [user.id, user.name, order.status] }
+        .map { [user.id, user.name, order.status] }
         .where { user.enabled == true }
 }
 
@@ -32,7 +32,7 @@ source 参数只在外层 lambda 中声明一次，关系和查询子句直接�
 val rows = User().join(Order(), Product()) { user, order, product ->
     innerJoin { user.id == order.userId }
         .leftJoin { order.productId == product.id }
-        .select {
+        .map {
             [user.id, product.name.alias("productName"), order.amount]
         }
 }.toList()
@@ -41,7 +41,7 @@ val rows = User().join(Order(), Product()) { user, order, product ->
 ```kotlin group="Relation types" name="cross join" icon="kotlin"
 val combinations = User().join(Region()) { user, region ->
     crossJoin()
-        .select { [user.id, region.name.alias("regionName")] }
+        .map { [user.id, region.name.alias("regionName")] }
 }.toList()
 ```
 
@@ -54,7 +54,7 @@ val combinations = User().join(Region()) { user, region ->
 ```kotlin group="Join query clauses" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .select {
+        .map {
             [
                 user.id.alias("userId"),
                 count(order.id).alias("orderCount")
@@ -75,24 +75,24 @@ val rows = User().join(Order()) { user, order ->
 
 ```kotlin group="Derived join source" name="selected source" icon="kotlin"
 val paidOrders = Order()
-    .select { [it.userId, it.status] }
+    .map { [it.userId, it.status] }
     .where { it.status == 1 }
 
 val rows = User().join(paidOrders) { user, order ->
     leftJoin { user.id == order.userId }
-        .select { [user.id, user.name, order.status] }
+        .map { [user.id, user.name, order.status] }
 }.toList()
 ```
 
 ```kotlin group="Derived join source" name="finite page source" icon="kotlin"
 val recentOrders = Order()
-    .select { [it.id, it.userId, it.createdAt] }
+    .map { [it.id, it.userId, it.createdAt] }
     .orderBy { it.createdAt.desc() }
     .page(pageIndex = 1, pageSize = 100)
 
 val rows = User().join(recentOrders) { user, order ->
     innerJoin { user.id == order.userId }
-        .select { [user.id, order.id.alias("orderId")] }
+        .map { [user.id, order.id.alias("orderId")] }
 }.toList()
 ```
 
@@ -109,7 +109,7 @@ val companyRegion = Company().join(Region()) { company, region ->
 
 val rows = User().join(companyRegion) { user, company, region ->
     leftJoin { user.companyId == company.id }
-        .select {
+        .map {
             [user.id, company.name, region.name.alias("regionName")]
         }
 }.toList()
@@ -124,18 +124,18 @@ JOIN `select` 返回 `KSelectable`，可以继续作为派生 source、参与 `u
 ```kotlin group="Join composition" name="derived" icon="kotlin"
 val joined = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .select { [user.id, order.status.alias("orderStatus")] }
+        .map { [user.id, order.status.alias("orderStatus")] }
 }
 
 val active = joined
-    .select { [it.id, it.orderStatus] }
+    .map { [it.id, it.orderStatus] }
     .where { it.orderStatus == 1 }
     .toList()
 ```
 
 ```kotlin group="Join composition" name="union" icon="kotlin"
 val all = union(joined, joined)
-    .select { [it.id, it.orderStatus] }
+    .map { [it.id, it.orderStatus] }
     .toList()
 ```
 
@@ -146,7 +146,7 @@ val all = union(joined, joined)
 ```kotlin group="Self join" name="aliases" icon="kotlin"
 val hierarchy = Employee().join(Employee()) { manager, report ->
     leftJoin { manager.id == report.managerId }
-        .select {
+        .map {
             [
                 manager.id.alias("managerId"),
                 report.id.alias("reportId")
@@ -163,7 +163,7 @@ import com.kotlinorm.annotations.UnsafeProjectionOverride
 @OptIn(UnsafeProjectionOverride::class)
 val rows = User().join(Company()) { user, company ->
     leftJoin { user.companyId == company.id }
-        .select { [user.id, company.id] }
+        .map { [user.id, company.id] }
 }.toList()
 
 val userId = rows.first().id
@@ -179,7 +179,7 @@ val companyId = rows.first().id_1
 ```kotlin group="Join page" name="kotlin" icon="kotlin"
 val query = User().join(Order()) { user, order ->
     innerJoin { user.id == order.userId }
-        .select { [user.id, order.status] }
+        .map { [user.id, order.status] }
         .orderBy { it.id.asc() }
 }
 
@@ -199,7 +199,7 @@ JOIN 查询和普通 select 一样支持生成投影、DTO、Map、单行结果�
 ```kotlin group="Join result" name="wrapper" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .select { [user.id, order.status] }
+        .map { [user.id, order.status] }
         .db(order to "archive")
 }.toMapList(customWrapper)
 ```

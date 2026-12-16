@@ -8,11 +8,11 @@ Kronos 子查询由普通 `select` DSL 组成。查询结果可以作为标量�
 
 ## 生成投影
 
-`select { ... }` 返回自定义字段列表时，Kronos 会把选中的字段暴露为生成投影类型。这个类型可以像一个结果对象一样使用，属性来自选中字段和 alias。
+`map { ... }` 返回自定义字段列表时，Kronos 会把选中的字段暴露为生成投影类型。这个类型可以像一个结果对象一样使用，属性来自选中字段和 alias。
 
 ```kotlin group="Generated projection 1" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select {
+    .map {
         [
             it.id,
             length(it.name).alias("nameLength")
@@ -49,7 +49,7 @@ FROM `user`
 ```kotlin group="Derived source" name="kotlin" icon="kotlin"
 val activeUsers = User()
     .where { it.status == 1 }
-    .select { [it.id, it.name] }
+    .map { [it.id, it.name] }
 
 val rows = activeUsers
     .filter { it.name like "A%" }
@@ -66,7 +66,7 @@ FROM (
 WHERE `q`.`name` LIKE :name
 ```
 
-selected alias 需要在计算完成后参与筛选时，可以使用这个写法。`activeUsers.filter { ... }` 等价于 `activeUsers.select().where { ... }`；下一层还需要改变结果形态时，使用显式外层 `select { ... }`。
+selected alias 需要在计算完成后参与筛选时，可以使用这个写法。`activeUsers.filter { ... }` 等价于 `activeUsers.map().where { ... }`；下一层还需要改变结果形态时，使用显式外层 `map { ... }`。
 
 ## 查询标量子查询
 
@@ -74,12 +74,12 @@ selected alias 需要在计算完成后参与筛选时，可以使用这个写�
 
 ```kotlin group="Scalar subquery 1" name="kotlin" icon="kotlin"
 val users = User()
-    .select { user ->
+    .map { user ->
         [
             user.id,
             user.name,
             Order()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == user.id }
                 .limit(1)
                 .alias("lastOrderStatus")
@@ -104,10 +104,10 @@ FROM `user`
 
 ```kotlin group="Scalar subquery 2" name="type hint" icon="kotlin"
 User()
-    .select()
+    .map()
     .where {
         it.id > (Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 3 }
             .limit(1) as Int?)
     }
@@ -119,10 +119,10 @@ User()
 
 ```kotlin group="Scalar comparison" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where {
         it.id > Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 1 }
             .limit(1)
     }
@@ -146,10 +146,10 @@ WHERE `user`.`id` > (
 
 ```kotlin group="IN subquery 1" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where {
         it.id in Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 1 }
     }
     .toList()
@@ -169,10 +169,10 @@ WHERE `user`.`id` IN (
 
 ```kotlin group="IN subquery 2" name="not in" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where {
         it.id !in Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 4 }
     }
     .toList()
@@ -184,11 +184,11 @@ val users = User()
 
 ```kotlin group="EXISTS subquery 1" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { user ->
         exists(
             Order()
-                .select()
+                .map()
                 .where { order -> order.userId == user.id && order.status == 1 }
         )
     }
@@ -210,11 +210,11 @@ WHERE EXISTS (
 
 ```kotlin group="EXISTS subquery 2" name="not exists" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { user ->
         !exists(
             Order()
-                .select()
+                .map()
                 .where { order -> order.userId == user.id }
         )
     }
@@ -227,11 +227,11 @@ val users = User()
 
 ```kotlin group="Quantified subquery 1" name="any" icon="kotlin"
 val orders = Order()
-    .select()
+    .map()
     .where {
         it.status > any<Int>(
             Order()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == 27 }
         )
     }
@@ -255,7 +255,7 @@ Order()
     .delete()
     .where {
         it.status <= all<Int>(
-            Order().select { order -> order.status }
+            Order().map { order -> order.status }
         )
     }
     .execute()
@@ -267,10 +267,10 @@ Order()
 
 ```kotlin group="Tuple subquery" name="kotlin" icon="kotlin"
 val orders = Order()
-    .select()
+    .map()
     .where {
         [it.userId, it.status] in Order()
-            .select { order -> [order.userId, order.status] }
+            .map { order -> [order.userId, order.status] }
             .where { order -> order.status == 1 }
     }
     .toList()
@@ -294,11 +294,11 @@ WHERE (`order`.`user_id`, `order`.`status`) IN (
 
 ```kotlin group="Sort subquery 1" name="kotlin" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .orderBy {
         addSortSubquery(
             Order()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == 29 }
                 .limit(1),
             SqlOrdering.Desc
@@ -324,7 +324,7 @@ ORDER BY (
 
 ```kotlin group="Sort subquery 2" name="selected alias" icon="kotlin"
 val rows = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
     .orderBy { it.nameLength.desc() }
     .toList()
 ```
@@ -341,7 +341,7 @@ ORDER BY `nameLength` DESC
 
 ```kotlin group="Paged source" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
 
 val page = nameLengths
     .filter { it.nameLength > 8 }
@@ -383,7 +383,7 @@ SELECT COUNT(*) FROM (
 
 ```kotlin group="Window source" name="kotlin" icon="kotlin"
 val ranked = Order()
-    .select {
+    .map {
         [
             it.id,
             it.userId,
@@ -422,12 +422,12 @@ WHERE `q`.`rn` = :rn
 
 ```kotlin group="Join source" name="kotlin" icon="kotlin"
 val paidOrders = Order()
-    .select { [it.userId, it.status] }
+    .map { [it.userId, it.status] }
     .where { it.status == 1 }
 
 val users = User().join(paidOrders) { user, order ->
     leftJoin { user.id == order.userId }
-        .select { [user.id, user.name, order.status] }
+        .map { [user.id, user.name, order.status] }
 }.toList()
 ```
 
@@ -450,15 +450,15 @@ ON `user`.`id` = `q`.`userId`
 
 ```kotlin group="Union source 1" name="kotlin" icon="kotlin"
 val paid = Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
 
 val shipped = Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 2 }
 
 val rows = union(paid, shipped)
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .toList()
 ```
 
@@ -499,7 +499,7 @@ LIMIT 10
 
 ```kotlin group="INSERT SELECT 1" name="default mapping" icon="kotlin"
 Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insert<OrderArchive>()
     .execute()
@@ -516,7 +516,7 @@ WHERE `order`.`status` = :status
 
 ```kotlin group="INSERT SELECT 2" name="column count" icon="kotlin"
 Order()
-    .select { it.id }
+    .map { it.id }
     .insert<OrderArchive>()
     .build()
 ```
@@ -529,7 +529,7 @@ Insert-select source column count (1) must match target insertable field count (
 
 ```kotlin group="INSERT SELECT 3" name="identity target" icon="kotlin"
 Order()
-    .select { [it.userId, it.status] }
+    .map { [it.userId, it.status] }
     .where { it.status == 1 }
     .insert<OrderIdentityArchive>()
     .execute()
@@ -546,7 +546,7 @@ WHERE `order`.`status` = :status
 
 ```kotlin group="INSERT SELECT 4" name="result" icon="kotlin"
 val result = Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insert<OrderArchive>()
     .execute()
@@ -558,14 +558,14 @@ val insertedRows = result.affectedRows
 
 ```kotlin group="INSERT SELECT 5" name="explicit values" icon="kotlin"
 Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insert<OrderArchive> {
         [
             it.id,
             it.userId + 1,
             Order()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == 38 }
                 .limit(1)
         ]
@@ -589,14 +589,14 @@ WHERE `order`.`status` = :status
 
 ## 从查询创建表
 
-`wrapper.table.createTable(target, query)` 会使用 `CREATE TABLE AS SELECT` 创建表。
+`wrapper.schema.createTable(target, query)` 会使用 `CREATE TABLE AS SELECT` 创建表。
 
 ```kotlin group="CTAS 1" name="kotlin" icon="kotlin"
 val paidOrders = Order()
-    .select { [it.id, it.userId, it.status] }
+    .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
 
-wrapper.table.createTable(OrderArchive(), paidOrders)
+wrapper.schema.createTable(OrderArchive(), paidOrders)
 ```
 
 ```sql group="CTAS 1" name="Mysql" icon="mysql"
@@ -627,7 +627,7 @@ User(name = "active")
     .update { [it.name] }
     .where {
         it.id in Order()
-            .select { order -> order.userId }
+            .map { order -> order.userId }
             .where { order -> order.status == 1 }
     }
     .execute()
@@ -650,7 +650,7 @@ Order()
     .update()
     .set {
         it.status = (Order()
-            .select { order -> order.status }
+            .map { order -> order.status }
             .where { order -> order.userId == 44 }
             .limit(1) as Int?)
     }
@@ -679,7 +679,7 @@ User()
     .where { user ->
         !exists(
             Order()
-                .select()
+                .map()
                 .where { order -> order.userId == user.id }
         )
     }
@@ -717,7 +717,7 @@ User(id = 1, name = "seed")
     .upsert()
     .patch(
         "name" to Order()
-            .select { it.status }
+            .map { it.status }
             .where { it.status == 1 }
             .limit(1)
     )
@@ -754,7 +754,7 @@ ON CONFLICT ("id") DO UPDATE SET "name" = (
 
 ```kotlin group="Rules 1" name="next layer" icon="kotlin"
 val nameLengths = User()
-    .select { [it.id, length(it.name).alias("nameLength")] }
+    .map { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
     .filter { it.nameLength > 8 }

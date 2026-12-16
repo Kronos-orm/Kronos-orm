@@ -24,7 +24,7 @@ data class User(
 用于指定数据表的索引。
 
 > **Note**
-> 在使用`wrapper.table.createTable(instance)`、`wrapper.table.createTable<T>()`、`wrapper.table.syncTable(instance)`或`wrapper.table.syncTable<T>()`时生效。
+> 在使用`wrapper.schema.createTable(instance)`、`wrapper.schema.createTable<T>()`、`wrapper.schema.syncTable(instance)`或`wrapper.schema.syncTable<T>()`时生效。
 
 **参数**：
 {{$.params([
@@ -273,7 +273,7 @@ data class User(
 val user = User().fromMapData<User>(mapOf("id" to 1, "localState" to "draft"))
 ```
 
-`IgnoreAction.SELECT` 会让 `select()` 的默认字段列表跳过该属性。
+`IgnoreAction.SELECT` 会让 `map()` 的默认字段列表跳过该属性。
 
 ```kotlin group="Ignore 4" name="select" icon="kotlin"
 @Table("tb_user")

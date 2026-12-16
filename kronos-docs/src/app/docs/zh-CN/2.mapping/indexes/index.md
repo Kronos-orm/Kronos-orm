@@ -2,7 +2,7 @@
 
 ## 声明索引
 
-`wrapper.table.createTable(...)`或`wrapper.table.syncTable(...)`生成 DDL 时，会读取`@TableIndex`元数据。运行时的索引元数据结构是`KTableIndex`。
+`wrapper.schema.createTable(...)`或`wrapper.schema.syncTable(...)`生成 DDL 时，会读取`@TableIndex`元数据。运行时的索引元数据结构是`KTableIndex`。
 
 单列索引使用类级别的`@TableIndex`，并在`columns`中写一个列名。
 

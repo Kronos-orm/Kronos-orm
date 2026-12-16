@@ -270,7 +270,7 @@ Use `.takeIf(...)` to keep a predicate when a Kotlin condition is true, or `.tak
 val name: String? = null
 
 val users = User()
-    .select()
+    .map()
     .where { (it.name == name).takeIf(name != null) }
     .toList()
 ```
@@ -286,7 +286,7 @@ Use `== null` or `isNull` when the generated condition should be SQL `IS NULL`.
 
 ```kotlin group="No value 2" name="is null" icon="kotlin"
 val users = User()
-    .select()
+    .map()
     .where { it.name == null }
     .toList()
 ```

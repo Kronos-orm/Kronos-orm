@@ -20,6 +20,7 @@ import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper
 import com.kotlinorm.interfaces.valueCodec
+import com.kotlinorm.utils.codec.ExactScalarDecoder
 import com.kotlinorm.utils.execute
 import com.kotlinorm.utils.handleLogResult
 import java.time.LocalDateTime
@@ -31,6 +32,32 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class TaskAndSqlExecutorBehaviorTest {
+    @Test
+    fun exactScalarDecoderMatchesEachValueAndPreservesCurrentFailureContext() {
+        val decoder = ExactScalarDecoder(typeOf<Int>())
+        val originalZone = Kronos.timeZone
+        val registration = Kronos.registerValueCodec(valueCodec(
+            supports = { value, context ->
+                assertEquals(typeOf<Int>(), context.targetType)
+                if (value == 3) error("probe")
+                value == 2
+            },
+            convert = { _, _ -> 12 }
+        ))
+        try {
+            assertEquals(1, decoder.decode(1, "first", null))
+            Kronos.timeZone = if (originalZone == "UTC") "Asia/Shanghai" else "UTC"
+            assertEquals(12, decoder.decode(2, "second", null))
+            val failure = assertFailsWith<ValueMappingException> { decoder.decode(3, "third", null) }
+            assertEquals("third", failure.valueName)
+            assertEquals("probe", failure.cause?.message)
+        } finally {
+            Kronos.timeZone = originalZone
+            registration.close()
+        }
+        assertEquals(2, decoder.decode(2, "second", null))
+    }
+
     @Test
     fun batchCountsSeparateKnownRowsFromUnknownSuccessAndRejectFailures() {
         val task = KronosAtomicBatchTask("UPDATE user SET name = :name", Array(2) { mapOf("name" to "test") })

@@ -176,6 +176,32 @@ class JdbcConsistencyTest {
     }
 
     @Test
+    fun valueDependentScalarCodecMatchesOncePerCellEvenAfterAnEarlierMiss() = withTable { wrapper, _ ->
+        val task = KronosAtomicQueryTask("SELECT id FROM t ORDER BY id", targetType = typeOf<Any?>())
+        val seen = mutableListOf<Any>()
+        val fallback = Kronos.registerValueCodec(valueCodec(
+            supports = { _, context -> context.targetType == typeOf<String>() },
+            convert = { _, _ -> error("unrelated codec") }
+        ))
+        val selective = Kronos.registerValueCodec(valueCodec(
+            supports = { value, _ -> seen.add(value); value == 2 },
+            convert = { _, _ -> 12 }
+        ))
+        try {
+            val values = wrapper.toList(task) { row ->
+                val value = row.get<Int>("id")
+                assertEquals(value, row.get(1, typeOf<Int>()))
+                value
+            }
+            assertEquals(listOf(1, 12, 3), values)
+            assertEquals(listOf<Any>(1, 2, 3), seen)
+        } finally {
+            selective.close()
+            fallback.close()
+        }
+    }
+
+    @Test
     fun scalarReadsPreserveNullableValuesAndDriverNumberConversions() = withTable { wrapper, _ ->
         val sql = "SELECT id, CAST(id AS BIGINT) AS n, CAST(NULL AS INTEGER) AS missing FROM t ORDER BY id"
         val task = KronosAtomicQueryTask(sql, targetType = typeOf<Any?>())

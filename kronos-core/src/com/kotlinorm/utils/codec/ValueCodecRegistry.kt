@@ -16,6 +16,9 @@
 
 package com.kotlinorm.utils.codec
 
+import com.kotlinorm.Kronos
+import com.kotlinorm.annotations.InternalKronosApi
+import com.kotlinorm.syntax.render.SqlDialect
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueCodecOrigin
 import com.kotlinorm.enums.ValueStorage
@@ -121,7 +124,7 @@ internal object ValueCodecRegistry {
             return value
         }
 
-        var selectedCodec: RegistryCodec? = request.selectStaticUserCodec(value, context)
+        var selectedCodec: RegistryCodec? = selectStaticUserCodec(value, request.staticContext(context)) { request }
 
         if (selectedCodec == null && request.storage == ValueStorage.NONE) {
             for (codec in builtInCodecs) {
@@ -134,10 +137,7 @@ internal object ValueCodecRegistry {
 
         val codec = selectedCodec
         if (codec != null) {
-            val result = invokeCodec(request, codec, "convert") {
-                codec.convert(value, request, context, generatedTypes)
-            }
-            return validateResult(result, request)
+            return convertSelected(codec, value, request, context, generatedTypes)
         }
 
         if (request.storage == ValueStorage.NONE) {
@@ -156,6 +156,19 @@ internal object ValueCodecRegistry {
             throw request.missingSerializedCodec()
         }
         throw request.failure("no ValueCodec matched the conversion request")
+    }
+
+    internal fun convertSelected(
+        codec: RegistryCodec,
+        value: Any,
+        request: ValueConversionRequest,
+        context: ValueCodecContext,
+        generatedTypes: GeneratedTypeMetadataSnapshot?
+    ): Any? {
+        val result = invokeCodec(request, codec, "convert") {
+            codec.convert(value, request, context, generatedTypes)
+        }
+        return validateResult(result, request)
     }
 
     /**
@@ -279,20 +292,39 @@ internal fun ValueConversionRequest.context(): ValueCodecContext = ValueCodecCon
 )
 
 /**
+ * Result-set-local decoder for undeclared, non-null JDBC scalars already of the exact target type.
+ * Only the matching context is reusable. Predicates may depend on the value or change between rows.
+ */
+@InternalKronosApi
+class ExactScalarDecoder(target: KType) {
+    private val template = ValueConversionRequest(null, ValueCodecDirection.DECODE, ValueCodecOrigin.DATABASE, target)
+    private val legacy: ValueCodecContext = template.context()
+    private var matchContext: StaticValueCodecContext = template.staticContext(legacy)
+
+    fun decode(value: Any, label: String, dialect: SqlDialect?): Any? {
+        val zone = Kronos.timeZone
+        if (zone != matchContext.timeZone) matchContext = template.copy(timeZone = zone).staticContext(legacy)
+        fun request() = template.copy(value = value, valueName = label, dialect = dialect, timeZone = zone)
+        val codec = selectStaticUserCodec(value, matchContext) { request() } ?: return value
+        return ValueCodecRegistry.convertSelected(codec, value, request(), legacy, null)
+    }
+}
+
+/**
  * Resolves shared common codec registrations before JVM-only built-ins. The
  * compatibility context lets legacy KType codecs participate in the same
  * newest-registration-first ledger as descriptor-based common codecs.
  */
 @Suppress("TooGenericExceptionCaught") // User codec callbacks need contextual wrapping; cancellation and errors pass through.
-private fun ValueConversionRequest.selectStaticUserCodec(
+private inline fun selectStaticUserCodec(
     value: Any,
-    legacyContext: ValueCodecContext
+    staticContext: StaticValueCodecContext,
+    request: () -> ValueConversionRequest
 ): RegistryCodec? {
-    val staticContext = staticContext(legacyContext)
     val codec = try {
         KronosValueCodecs.findMatchingCodec(value, staticContext)
     } catch (cause: StaticValueCodecException) {
-        throw failure(cause.detail, cause.cause ?: cause)
+        throw request().failure(cause.detail, cause.cause ?: cause)
     } catch (cause: CancellationException) {
         throw cause
     } catch (cause: ValueMappingException) {
@@ -300,7 +332,7 @@ private fun ValueConversionRequest.selectStaticUserCodec(
     } catch (cause: Error) {
         throw cause
     } catch (cause: Throwable) {
-        throw failure("user StaticValueCodec failed in supports", cause)
+        throw request().failure("user StaticValueCodec failed in supports", cause)
     }
     return codec?.let { SelectedStaticValueCodec(it, staticContext) }
 }

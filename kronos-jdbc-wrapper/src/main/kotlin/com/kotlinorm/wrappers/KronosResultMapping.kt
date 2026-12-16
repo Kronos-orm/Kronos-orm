@@ -32,6 +32,7 @@ import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.KronosValueCodecs
 import com.kotlinorm.interfaces.ValueCodec
+import com.kotlinorm.utils.codec.ExactScalarDecoder
 import com.kotlinorm.utils.decodeDatabaseValue
 import com.kotlinorm.utils.isKPojoType
 import java.io.InputStream
@@ -265,9 +266,9 @@ internal object KronosResultMappers {
         context: KronosStatementContext,
         mapper: (KronosRow) -> T
     ): List<T> {
-        val labels = ColumnLabels(resultSet)
+        val plan = RowReadPlan(resultSet, context)
         return mapRows(resultSet, context) { rowState, rowNumber ->
-            mapKronosRow(resultSet, rowNumber, task.resultColumns, context, rowState, labels, mapper)
+            mapKronosRow(resultSet, rowNumber, task.resultColumns, context, rowState, plan, mapper)
         }
     }
 
@@ -279,7 +280,7 @@ internal object KronosResultMappers {
         mapper: (KronosRow) -> T
     ): KronosRowFirstResult<T> {
         val rows = mapRows(resultSet, context, maxRows = 1) { rowState, rowNumber ->
-            mapKronosRow(resultSet, rowNumber, task.resultColumns, context, rowState, ColumnLabels(resultSet), mapper)
+            mapKronosRow(resultSet, rowNumber, task.resultColumns, context, rowState, RowReadPlan(resultSet, context), mapper)
         }
         return if (rows.isEmpty()) KronosRowFirstResult.Empty else KronosRowFirstResult.Present(rows.single())
     }
@@ -290,10 +291,10 @@ internal object KronosResultMappers {
         resultColumns: Map<String, ResultColumnMetadata>,
         context: KronosStatementContext,
         rowState: RowReadState,
-        labels: ColumnLabels,
+        plan: RowReadPlan,
         mapper: (KronosRow) -> T
     ): T {
-        val row = JdbcKronosRow(resultSet, rowNumber, resultColumns, context, rowState, labels)
+        val row = JdbcKronosRow(resultSet, rowNumber, resultColumns, context, rowState, plan)
         return try {
             mapper(row)
         } finally {
@@ -492,7 +493,18 @@ internal object KronosResultMappers {
     }
 
     /** Index on first named access. Zero denotes a duplicate at that matching priority. */
-    private class ColumnLabels(private val resultSet: ResultSet) {
+    private class RowReadPlan(private val resultSet: ResultSet, context: KronosStatementContext) {
+        private val dialect by lazy(LazyThreadSafetyMode.NONE) {
+            runCatching { SqlManager.dialectOf(context.dbType) }.getOrNull()
+        }
+        private val decoders = mutableMapOf<KType, ExactScalarDecoder>()
+
+        fun scalar(value: Any, target: KType, label: String): Any? {
+            if (!KronosValueCodecs.hasUserCodecs()) return value
+            val decoder = decoders.getOrPut(target) { ExactScalarDecoder(target) }
+            return decoder.decode(value, label, dialect)
+        }
+
         private val exact = mutableMapOf<String, Int>()
         private val folded = mutableMapOf<String, Int>()
 
@@ -525,7 +537,7 @@ internal object KronosResultMappers {
         private val resultColumns: Map<String, ResultColumnMetadata>,
         private val context: KronosStatementContext,
         private val rowState: RowReadState,
-        private val labels: ColumnLabels
+        private val plan: RowReadPlan
     ) : KronosRow() {
         private val metaData = resultSet.metaData
         private val rawValues = mutableMapOf<Int, Any?>()
@@ -560,15 +572,18 @@ internal object KronosResultMappers {
 
         private fun decode(raw: Any?, target: KType, label: String): Any? {
             val declared = resultColumns.columnMetadata(label)
-            if (declared == null && (target.isAnyType() || raw.isDirectScalar(target))) return raw
-            val logicalType = if (target.isAnyType()) declared?.type ?: target else target
+            if (declared == null) {
+                if (target.isAnyType()) return raw
+                if (raw != null && raw.isDirectScalar(target)) return plan.scalar(raw, target, label)
+            }
+            val logicalType = if (target.isAnyType()) requireNotNull(declared).type else target
             val column = resultColumnForType(logicalType, declared, label) ?: return raw
             return raw.convert(column, context)
         }
 
         override fun get(label: String, targetType: KType): Any? {
             requireActive()
-            return get(labels.positionOf(label), targetType)
+            return get(plan.positionOf(label), targetType)
         }
 
         private fun requireActive() {
@@ -602,9 +617,8 @@ private val directScalarTypes = setOf(
     String::class, Boolean::class, Char::class
 )
 
-private fun Any?.isDirectScalar(target: KType): Boolean =
-    this != null && this::class == target.classifier && this::class in directScalarTypes &&
-        !KronosValueCodecs.hasUserCodecs()
+private fun Any.isDirectScalar(target: KType): Boolean =
+    this::class == target.classifier && this::class in directScalarTypes
 
 private fun KType.classifierClass(): KClass<*>? = classifier as? KClass<*>
 

@@ -13,6 +13,7 @@ import com.intellij.openapi.projectRoots.JavaSdk
 import com.intellij.openapi.projectRoots.ProjectJdkTable
 import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.platform.backend.documentation.DocumentationData
 import com.intellij.lang.documentation.ide.IdeDocumentationTargetProvider
 import com.intellij.testFramework.PsiTestUtil
@@ -38,6 +39,7 @@ import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrarAdapter
 import org.jetbrains.kotlin.idea.base.plugin.artifacts.KotlinArtifacts
 import org.jetbrains.kotlin.idea.facet.KotlinFacetType
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import java.io.File
 import java.util.concurrent.Callable
 
@@ -360,6 +362,37 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
             [it.id, f.rowNumber().over { orderBy(it.id.asc()) }.alias("rn")]
         }.orderBy { it.r<caret>n.asc() }
     """, "rn")
+
+    fun testProjectedReceiverTypeOpensGeneratedClass() {
+        val file = sourceFile("ProjectionTypeNavigation.kt", """
+            val ranked = Person().select { [it.id, it.name] }
+            ranked.select { [i<caret>t.id] }
+        """)
+        awaitFir(file)
+        val declaration = ApplicationManager.getApplication().executeOnPooledThread(Callable {
+            ApplicationManager.getApplication().runReadAction(Computable {
+                val receiver = PsiTreeUtil.getParentOfType(
+                    file.findElementAt(myFixture.caretOffset), KtNameReferenceExpression::class.java
+                ) ?: error("No projected receiver at caret")
+                analyze(file) {
+                    receiver.expressionType?.expandedSymbol?.psi?.navigationElement
+                }
+            })
+        }).get() as? org.jetbrains.kotlin.psi.KtClass
+            ?: error("Projected receiver type has no navigable Kotlin class")
+        assertTrue(declaration.name.orEmpty().startsWith("KronosSelectResult_"))
+        assertTrue("Generated class cannot be navigated", declaration.canNavigate())
+        val targetFile = declaration.containingFile.virtualFile
+        try {
+            val editor = FileEditorManager.getInstance(project)
+                .openTextEditor(OpenFileDescriptor(project, targetFile, declaration.textOffset), false)
+            assertNotNull("Generated class did not open in an editor", editor)
+            assertTrue(editor!!.document.text.contains("var `id`: kotlin.Int?"))
+            assertTrue(editor.document.text.contains("var `name`: kotlin.String?"))
+        } finally {
+            FileEditorManager.getInstance(project).closeFile(targetFile)
+        }
+    }
 
     private fun assertDeclarationNavigation(name: String, body: String, expectedName: String) {
         val file = sourceFile(name, body)

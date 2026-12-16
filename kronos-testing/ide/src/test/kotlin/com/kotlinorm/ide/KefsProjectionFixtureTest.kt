@@ -341,11 +341,17 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         assertDocumentationLinkResolves(file, link)
     }
 
-    private fun assertDocumentationLinkResolves(file: KtFile, link: String) {
+    private fun assertDocumentationLinkResolves(file: KtFile, link: String, useFileTarget: Boolean = false) {
         val resolved = ApplicationManager.getApplication().executeOnPooledThread(Callable {
             ApplicationManager.getApplication().runReadAction(Computable {
-                val target = IdeDocumentationTargetProvider.getInstance(project)
-                    .documentationTargets(myFixture.editor, file, myFixture.caretOffset).first()
+                val target = if (useFileTarget) {
+                    Class.forName("com.intellij.lang.documentation.psi.PsiElementDocumentationTarget")
+                        .getConstructor(com.intellij.openapi.project.Project::class.java, com.intellij.psi.PsiElement::class.java)
+                        .newInstance(project, file) as com.intellij.platform.backend.documentation.DocumentationTarget
+                } else {
+                    IdeDocumentationTargetProvider.getInstance(project)
+                        .documentationTargets(myFixture.editor, file, myFixture.caretOffset).first()
+                }
                 com.intellij.platform.backend.documentation.DocumentationLinkHandler.EP_NAME.extensionList
                     .firstNotNullOfOrNull { it.resolveLink(target, link) }
             })
@@ -674,6 +680,9 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         UIUtil.dispatchAllInvocationEvents()
         assertNull("An external module update retained a stale navigation association", obsolete.resolveExtensionFileModule)
         assertOutsideAnalysisScope(file, listOf(obsolete))
+        // An already open popup must resolve the old class link before FIR rebuilds the file.
+        val className = obsolete.name.removeSuffix(".kt")
+        assertDocumentationLinkResolves(file, "psi_element://com.kotlinorm.generated.projection.$className", useFileTarget = true)
         awaitFir(file)
         val refreshed = navigationFileAtCaret()
         println("KEFS module update navigation: reused=${refreshed === obsolete}, associated=${refreshed.resolveExtensionFileModule}")

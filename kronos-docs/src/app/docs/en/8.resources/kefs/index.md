@@ -56,17 +56,33 @@ Search: Kotlin External FIR Support
 Install -> Restart IDE
 ```
 
+Choose **Install** and restart if prompted. This screenshot shows **Update** because KEFS is already installed. Check that it is enabled under **Installed**.
+
+![Kotlin External FIR Support search result in Plugins → Marketplace](/assets/images/idea-plugin/kefs-marketplace.jpg)
+
 For a Kotlin Toolchain project, also install the [Kotlin Toolchain plugin](https://kotlin-toolchain.org/latest/getting-started/ide-setup/) and open the directory containing `project.yaml`.
 
 ## Configure Kronos in KEFS
 
 Open `Settings / Preferences -> Tools -> Kotlin External FIR Support -> Artifacts`.
 
+In **General**, copy **Kotlin Compiler IDE version** and check the compatibility table. Use the version shown by your IDE.
+
+![Embedded Kotlin compiler version on the General tab](/assets/images/idea-plugin/kefs-version.jpg)
+
+Switch to **Artifacts**. Reuse Maven Central if listed. The upper **+** adds a repository and the lower **+** adds a compiler plugin.
+
+![Maven Central in the Artifacts repository list](/assets/images/idea-plugin/kefs-repositories.jpg)
+
 1. In **Maven Repositories**, select Maven Central or add the URL `https://repo.maven.apache.org/maven2`.
 2. In **Kotlin Compiler Plugins**, add a bundle named `Kronos`.
 3. Enter `com.kotlinorm:kronos-compiler-plugin` under **Coordinates**, without a version.
 4. Select **Exact** version matching, link Maven Central, and enable the bundle for the project.
 5. Apply the settings and reload the project using its build tool.
+
+Check the box next to **Kronos** and verify the coordinates and **Exact** setting. Select an existing group and use the pencil to edit it.
+
+![Enabled Kronos compiler plugin with Exact version matching](/assets/images/idea-plugin/kefs-plugins.jpg)
 
 KEFS saves the project configuration in `.idea/kotlin-plugins.xml`. Commit this file to share the configuration with other contributors.
 
@@ -75,6 +91,10 @@ Kronos's compiler dependency is configured by the project build; KEFS selects it
 ## Confirm the compiler plugin loaded
 
 Open a Kotlin file containing a Kronos query, then open the **KEFS Diagnostics** tool window. Kronos should show **Successfully Loaded**. The details display the loaded JAR and its version.
+
+Expand **Kronos → com.kotlinorm:kronos-compiler-plugin**. A green check beside the version confirms loading. This capture uses a local preview artifact. Use Maven Central for published versions.
+
+![KEFS Diagnostics showing Kronos 0.4.0 Exact loaded](/assets/images/idea-plugin/kefs-diagnostics.jpg)
 
 Match the versions displayed in the tool window to the table’s `IDE Kotlin` and Kronos ORM entries, then check the loaded artifact coordinate.
 

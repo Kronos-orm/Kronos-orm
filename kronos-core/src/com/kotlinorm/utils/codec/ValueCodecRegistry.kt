@@ -124,23 +124,18 @@ internal object ValueCodecRegistry {
             return value
         }
 
-        var selectedCodec: RegistryCodec? = selectStaticUserCodec(value, request.staticContext(context)) { request }
+        val userCodec = selectStaticUserCodec(value, request.staticContext(context)) { request }
+        if (userCodec != null) {
+            return convertSelected(userCodec, value, request, context, generatedTypes)
+        }
 
-        if (selectedCodec == null && request.storage == ValueStorage.NONE) {
+        // Keep built-ins separate from the concrete user codec adapter on Kotlin/Native.
+        if (request.storage == ValueStorage.NONE) {
             for (codec in builtInCodecs) {
                 if (invokeCodec(request, codec, "supports") { codec.supports(value, request, context) }) {
-                    selectedCodec = codec
-                    break
+                    return convertSelected(codec, value, request, context, generatedTypes)
                 }
             }
-        }
-
-        val codec = selectedCodec
-        if (codec != null) {
-            return convertSelected(codec, value, request, context, generatedTypes)
-        }
-
-        if (request.storage == ValueStorage.NONE) {
             if (request.targetType.accepts(
                     value,
                     request.sourceType,
@@ -320,7 +315,7 @@ private inline fun selectStaticUserCodec(
     value: Any,
     staticContext: StaticValueCodecContext,
     request: () -> ValueConversionRequest
-): RegistryCodec? {
+): SelectedStaticValueCodec? {
     val codec = try {
         KronosValueCodecs.findMatchingCodec(value, staticContext)
     } catch (cause: StaticValueCodecException) {

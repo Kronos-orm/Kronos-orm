@@ -22,11 +22,16 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.union.union
 
 @Table("sales")
-data class Sale(var id: Int? = null) : KPojo
+data class Sale(var id: Int? = null, var name: String? = null) : KPojo
 
 fun invalidCalls() {
+    val two = Sale().select { [it.id, it.name] }
+    val one = Sale().select { [it.id] }
+    union(two, <!KRONOS_UNION_ARITY!>one<!>)
+    union(two, <!KRONOS_UNION_TYPE!>Sale().select { [it.name, it.id] }<!>)
     Sale().select().where { <!KRONOS_AGGREGATE_POSITION!>count()<!> == 1L }
     Sale().select().groupBy { <!KRONOS_AGGREGATE_POSITION!>sum(it.id)<!> }
     Sale().select { sum(<!KRONOS_NESTED_AGGREGATE!>count()<!>).alias("total") }

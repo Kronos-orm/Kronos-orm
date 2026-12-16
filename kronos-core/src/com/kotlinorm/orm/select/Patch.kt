@@ -127,6 +127,17 @@ inline fun <reified T : KPojo, reified R : KPojo> T.map(
     return SelectClause(this, fields, validatedType, typeOf<R?>())
 }
 
+// Keep omitted KType arguments out of IDEA's replacement of a decompiled default.
+@Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+@kotlin.internal.LowPriorityInOverloadResolution
+@Deprecated("Use map for projection", ReplaceWith("map<T, R>(fields = fields)", "com.kotlinorm.orm.select.map"))
+@JvmName("selectProjectionFields")
+inline fun <reified T : KPojo, reified R : KPojo> T.select(
+    noinline fields: ToSelect<T, Any?> = null
+): SelectClause<T, R, T> = map<T, R>(fields = fields)
+
+@Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+@kotlin.internal.LowPriorityInOverloadResolution
 @Deprecated("Use map for projection", ReplaceWith("map<T, R>(projectionType, fields)", "com.kotlinorm.orm.select.map"))
 @JvmName("selectProjection")
 inline fun <reified T : KPojo, reified R : KPojo> T.select(
@@ -158,6 +169,17 @@ inline fun <T : KPojo, reified R : KPojo> Pair<T, String>.map(
     SelectClause<T, R, T>(this.first, fields, validatedType, typeOf<R?>()).db(this.second)
 }
 
+// Keep omitted KType arguments out of IDEA's replacement of a decompiled default.
+@Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+@kotlin.internal.LowPriorityInOverloadResolution
+@Deprecated("Use map for projection", ReplaceWith("map<T, R>(fields = fields)", "com.kotlinorm.orm.select.map"))
+@JvmName("selectProjectionFields")
+inline fun <T : KPojo, reified R : KPojo> Pair<T, String>.select(
+    noinline fields: ToSelect<T, Any?> = null
+): SelectClause<T, R, T> = map<T, R>(fields = fields)
+
+@Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+@kotlin.internal.LowPriorityInOverloadResolution
 @Deprecated("Use map for projection", ReplaceWith("map<T, R>(projectionType, fields)", "com.kotlinorm.orm.select.map"))
 inline fun <T : KPojo, reified R : KPojo> Pair<T, String>.select(
     projectionType: KType = typeOf<R>(),

@@ -181,7 +181,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
             assertTrue("Missing explicit select before replacement $index", start >= 0)
             myFixture.editor.caretModel.moveToOffset(start + 3)
             val errors = editorErrors()
-            assertTrue("Invalid typed projection before replacement $index: $errors", errors.isEmpty())
+            assertTrue("Invalid typed projection before replacement $index: $errors\n${document.text}", errors.isEmpty())
             val actions = myFixture.availableIntentions
             val fix = actions.singleOrNull { it.familyName == family && it.text.contains("map") }
                 ?: error("Expected one Kotlin replacement at $start, got ${actions.map { it.text }}")
@@ -194,6 +194,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         }
         val text = myFixture.editor.document.text
         assertTrue("Missing projection map import: $text", text.contains("import com.kotlinorm.orm.select.map"))
+        assertTrue("Explicit KType lost: $text", "typeOf<TargetRow>()" in text.filterNot { it.isWhitespace() })
         assertFalse("Stale typed select: $text", text.contains(".select<"))
         assertEquals("Projection field changed: $text", 2, Regex("""[{]it[.]id[}]""").findAll(text.filterNot { it.isWhitespace() }).count())
         assertTrue("Named database lost: $text", text.contains("""db("archive")"""))

@@ -34,6 +34,11 @@ fi
 mkdir -p "$script_root/build/scripts"
 script_deps="$script_root/build/scripts/dependencies.main.kts"
 script_dependency="@file:DependsOn(\"com.fasterxml.jackson.dataformat:jackson-dataformat-toml:$script_jackson\")"
+# Prefer the Central mirror on Actions to avoid shared-IP throttling. Resolve once before running the script.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    script_repositories='@file:Repository("https://maven-central.storage-download.googleapis.com/maven2", "https://repo.maven.apache.org/maven2")'
+    script_dependency=$(printf '%s\n%s' "$script_repositories" "$script_dependency")
+fi
 if [ ! -f "$script_deps" ] || [ "$(cat "$script_deps")" != "$script_dependency" ]; then
     printf '%s\n' "$script_dependency" > "$script_deps"
 fi

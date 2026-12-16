@@ -9,7 +9,7 @@ For shared models, Native targets and version-catalog configuration, see {{ $.ke
 
 Add `kronos-core` for the ORM runtime and the Kronos compiler plugin for compile-time DSL support.
 
-Use `{{ $.kronosVersion() }}` for copyable dependency examples. Use the snapshot version only when you are testing unreleased source changes.
+The installation snippets below target stable `{{ $.kronosVersion() }}`. To run the `filter`, `map` and `schema` examples on this branch, use the `{{ $.kronosSnapshotVersion() }}` plugins and runtime built from the same revision.
 
 ## Kotlin Toolchain
 

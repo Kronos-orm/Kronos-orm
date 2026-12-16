@@ -174,6 +174,8 @@ For IntelliJ IDEA, install [Kotlin External FIR Support (KEFS)](https://plugins.
 
 ## Installation
 
+The installation snippets below target stable `0.4.0`. To run the `filter`, `map` and `schema` examples on this branch, use the `0.4.1-SNAPSHOT` plugins and runtime built from the same revision.
+
 <details>
 <summary><b>Kotlin Toolchain</b></summary>
 

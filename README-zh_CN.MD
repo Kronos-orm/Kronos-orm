@@ -175,6 +175,8 @@ val users = union(currentUsers, archivedUsers)
 
 ## 安装
 
+以下安装配置使用稳定版 `0.4.0`。运行本分支的 `filter`、`map` 和 `schema` 示例时，请使用同一提交构建的 `0.4.1-SNAPSHOT` 插件和运行库。
+
 <details>
 <summary><b>Kotlin Toolchain</b></summary>
 

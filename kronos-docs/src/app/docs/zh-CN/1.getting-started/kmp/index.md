@@ -21,6 +21,13 @@ Android 应用按 {{ $.keyword("database/android-sqlite", ["Android SQLite"]) }}
 
 使用 Kotlin Toolchain `0.13.0` 和 Kotlin `2.4.21`。[下载完整多模块示例](/assets/downloads/kotlin-toolchain.zip)，解压后保留 wrapper、共享配置和准备脚本。示例由共享模型库 `models`、JVM 应用 `jvm-app` 和 macOS 应用 `native-app` 组成。
 
+示例使用开发版 `{{ $.kronosSnapshotVersion() }}` 的 `map` 投影。先在同一版本的 Kronos 源码根目录执行以下命令，向本机 Maven 仓库发布插件、语法库和运行库，再进入解压后的示例目录。
+
+```shell
+./kotlin publish mavenLocal -m kronos-compiler-plugin
+./kotlin publish mavenLocal -m kronos-syntax -m kronos-core
+```
+
 ```text name="项目目录"
 project.yaml
 common.module-template.yaml
@@ -48,6 +55,10 @@ modules:
 ```
 
 ```yaml group="Toolchain project" name="common.module-template.yaml"
+repositories:
+  - id: stagedKronos
+    url: mavenLocal
+
 settings:
   kotlin:
     version: 2.4.21
@@ -74,13 +85,13 @@ apply:
   - //common.module-template.yaml
 
 dependencies:
-  - com.kotlinorm:kronos-core:{{ $.kronosVersion() }}: exported
+  - com.kotlinorm:kronos-core:{{ $.kronosSnapshotVersion() }}: exported
 
 settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}
+        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosSnapshotVersion() }}
         options:
           module-coordinate: example:models
           jvm-source-set-prefix: 'jvm'
@@ -101,7 +112,7 @@ settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}
+        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosSnapshotVersion() }}
         options:
           module-coordinate: example:jvm-app
           jvm-source-set-prefix: ''
@@ -124,7 +135,7 @@ settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}
+        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosSnapshotVersion() }}
         options:
           module-coordinate: example:native-app
           jvm-source-set-prefix: ''
@@ -156,7 +167,7 @@ Toolchain 的共享源码放在 `src/`，平台源码使用 `src@jvm/`、`src@na
 ```toml name="gradle/libs.versions.toml" icon="code"
 [versions]
 kotlin = "2.4.21"
-kronos = "{{ $.kronosVersion() }}"
+kronos = "{{ $.kronosSnapshotVersion() }}"
 
 [libraries]
 kronos-core = { module = "com.kotlinorm:kronos-core", version.ref = "kronos" }
@@ -166,7 +177,7 @@ kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref 
 kronos = { id = "com.kotlinorm.kronos-gradle-plugin", version.ref = "kronos" }
 ```
 
-在依赖仓库中配置 `mavenCentral()`，在插件仓库中配置 `gradlePluginPortal()`，再按应用需要选择目标平台。
+在依赖仓库中配置 `mavenCentral()`，在插件仓库中配置 `gradlePluginPortal()`，再按应用需要选择目标平台。 开发版还需将同一提交的 Gradle 插件发布到本机，并在插件和依赖仓库中优先配置 `mavenLocal()`。
 
 ```kotlin name="shared/build.gradle.kts" icon="gradlekts"
 plugins {

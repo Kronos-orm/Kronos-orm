@@ -200,6 +200,20 @@ class TableOperation(private val wrapper: KronosDataSourceWrapper) {
     inline fun <reified T : KPojo> syncTable(instance: T = createKPojo<T>()): Boolean =
         diff(instance).execute()
 
+    /** Plan only the requested changes to an existing table. No schema reads or writes. */
+    inline fun <reified T : KPojo> alterTable(
+        instance: T = createKPojo<T>(),
+        block: TableAlteration<T>.() -> Unit
+    ): SchemaChange {
+        val metadata = instance.resolveRuntimeMetadata()
+        return TableAlteration<T>(
+            this,
+            metadata.tableName,
+            metadata.allColumns.forDdlSync(dataSource.dbType),
+            metadata.primaryKey
+        ).apply(block).plan()
+    }
+
     /** Read the database schema and plan the same statements that syncTable would execute. */
     inline fun <reified T : KPojo> diff(instance: T = createKPojo<T>()): SchemaChange {
         // 表名
@@ -505,7 +519,7 @@ class TableOperation(private val wrapper: KronosDataSourceWrapper) {
         }
     }
 
-/** A snapshot of a schema comparison. Previewing it never executes DDL. */
+/** A snapshot of planned DDL. Previewing it never executes DDL. */
 class SchemaChange @PublishedApi internal constructor(
     private val owner: TableOperation,
     private val statements: List<SqlStatement>,
@@ -513,7 +527,7 @@ class SchemaChange @PublishedApi internal constructor(
 ) {
     fun toSql(): List<String> = statements.map { renderStatement(owner.dataSource, it).sql }
 
-    /** Returns whether the table existed when the change was planned. */
+    /** Returns false for a create plan and true for an alteration plan. */
     fun execute(): Boolean {
         owner.executeDdlStatements(statements, operation)
         return operation != KOperationType.CREATE

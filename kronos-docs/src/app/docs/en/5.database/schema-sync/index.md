@@ -27,6 +27,8 @@ changes.toSql().forEach(::println)
 changes.execute()
 ```
 
+To change specific columns, use `alterTable<User> { addColumn(User::status) }`. This also returns a previewable plan. Check that the column is missing before execution.
+
 
 Call `syncTable(User())` or `syncTable<User>()` after configuring the data source.
 

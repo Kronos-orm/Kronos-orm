@@ -27,6 +27,8 @@ changes.toSql().forEach(::println)
 changes.execute()
 ```
 
+若只需操作指定列，请使用 `alterTable<User> { addColumn(User::status) }`。它同样返回可预览的计划，执行前请确认该列尚不存在。
+
 
 配置数据源后，调用 `syncTable(User())` 或 `syncTable<User>()`。
 

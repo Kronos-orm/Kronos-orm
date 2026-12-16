@@ -319,3 +319,20 @@ Delete one or more tables by table name.
 
 > **Note**
 > When several table operations use the same object in sequence, keep that object in a local variable and pass it to `exists(instance)`, `createTable(instance)`, `dropTable(instance)`, or `syncTable(instance)`.
+
+## 10. {{ $.title("alterTable(instance, block)")}} Plan explicit column changes
+
+If an existing table lacks the `status` column, select just that column with a property reference. Kronos resolves its database name and type from the model.
+
+```kotlin
+val plan = wrapper.schema.alterTable<User> {
+    addColumn(User::status)
+}
+plan.toSql().forEach(::println)
+```
+
+Review the SQL, then call `plan.execute()`. Operations run in declaration order without inspecting the table or skipping previously applied changes. Use `diff<User>()` to compare the model with the current database.
+
+- `modifyColumn(User::status)` follows dialect rules. PostgreSQL changes only the type. SQLite cannot modify a column in place.
+- `dropColumn(User::status)` deletes the column and its data. Keep the property on the model while planning the change.
+- Property references must apply to the target entity. Planning rejects empty blocks, unmapped properties, primary keys and repeated operations on a column.

@@ -321,3 +321,20 @@ CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主
 
 > **Note**
 > 对同一个实体对象连续执行多个表操作时，可以把对象保存在局部变量中，再传给`exists(instance)`、`createTable(instance)`、`dropTable(instance)`或`syncTable(instance)`。
+
+## 10. {{ $.title("alterTable(instance, block)")}} 指定要变更的列
+
+已有表缺少 `status` 列时，可以通过属性引用指定只添加该列。Kronos 从实体元数据读取实际列名和类型。
+
+```kotlin
+val plan = wrapper.schema.alterTable<User> {
+    addColumn(User::status)
+}
+plan.toSql().forEach(::println)
+```
+
+确认 SQL 后调用 `plan.execute()`。计划按声明顺序执行，不查询表结构，也不自动跳过已执行的操作。若需要按数据库现状计算差异，使用 `diff<User>()`。
+
+- `modifyColumn(User::status)` 的行为取决于方言。PostgreSQL 仅修改类型，SQLite 不支持原地修改。
+- `dropColumn(User::status)` 会删除列及其数据。生成计划时模型中仍需保留该属性。
+- 属性引用必须适用于目标实体。空计划、未映射的属性、主键和同一列的重复操作均会在生成计划时被拒绝。

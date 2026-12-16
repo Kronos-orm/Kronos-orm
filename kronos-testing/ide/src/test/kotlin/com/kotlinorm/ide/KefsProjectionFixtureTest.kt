@@ -196,7 +196,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         assertTrue("Missing projection map import: $text", text.contains("import com.kotlinorm.orm.select.map"))
         assertTrue("Explicit KType lost: $text", "typeOf<TargetRow>()" in text.filterNot { it.isWhitespace() })
         assertFalse("Stale typed select: $text", text.contains(".select<"))
-        assertEquals("Projection field changed: $text", 2, Regex("""[{]it[.]id[}]""").findAll(text.filterNot { it.isWhitespace() }).count())
+        assertEquals("Projection field changed: $text", 2, Regex("""[{](?:it->)?it[.]id[}]""").findAll(text.filterNot { it.isWhitespace() }).count())
         assertTrue("Named database lost: $text", text.contains("""db("archive")"""))
         val errors = editorErrors()
         assertTrue("Replacement produced invalid Kotlin: $errors\n$text", errors.isEmpty())

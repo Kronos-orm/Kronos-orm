@@ -141,7 +141,7 @@ inline fun <reified T : KPojo, reified R : KPojo> T.select(
 @Deprecated("Use map for projection", ReplaceWith("map<T, R>(projectionType, fields)", "com.kotlinorm.orm.select.map"))
 @JvmName("selectProjection")
 inline fun <reified T : KPojo, reified R : KPojo> T.select(
-    projectionType: KType = typeOf<R>(),
+    projectionType: KType,
     noinline fields: ToSelect<T, Any?> = null
 ): SelectClause<T, R, T> =
     map<T, R>(projectionType, fields)
@@ -182,7 +182,7 @@ inline fun <T : KPojo, reified R : KPojo> Pair<T, String>.select(
 @kotlin.internal.LowPriorityInOverloadResolution
 @Deprecated("Use map for projection", ReplaceWith("map<T, R>(projectionType, fields)", "com.kotlinorm.orm.select.map"))
 inline fun <T : KPojo, reified R : KPojo> Pair<T, String>.select(
-    projectionType: KType = typeOf<R>(),
+    projectionType: KType,
     noinline fields: ToSelect<T, Any?> = null
 ) =
     map<T, R>(projectionType, fields)

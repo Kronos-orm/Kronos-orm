@@ -12,7 +12,7 @@ import com.kotlinorm.integration.fixtures.IntegrationUserRecord
 import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import java.sql.Statement
 import kotlin.test.Test
@@ -116,7 +116,7 @@ abstract class WrapperSqlIntegrationSuite(
     private fun recreateTypedValueTable() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(IntegrationTypedValue())
             syncTable(IntegrationTypedValue())
             truncateTable(IntegrationTypedValue(), restartIdentity = restartIdentity)

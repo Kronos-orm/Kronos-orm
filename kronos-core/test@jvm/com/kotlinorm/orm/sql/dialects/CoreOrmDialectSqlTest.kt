@@ -12,7 +12,7 @@ import com.kotlinorm.interfaces.KAtomicActionTask
 import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.delete.delete
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.join.join
 import com.kotlinorm.orm.pagination.toCursor
@@ -715,7 +715,7 @@ class CoreOrmDialectSqlTest {
         )
 
         coreSqlDialects.forEach { dialect ->
-            val task = dialect.wrapper.table
+            val task = dialect.wrapper.schema
                 .buildDropTableTask("tb_archive")
                 .atomicTasks
                 .single()

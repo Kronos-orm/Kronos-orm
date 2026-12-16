@@ -9,7 +9,7 @@ import com.kotlinorm.integration.support.IntegrationSuiteSupport
 import com.kotlinorm.interfaces.KAtomicActionTask
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.ddl.queryTableIndexes
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -23,8 +23,8 @@ abstract class PostgresIndexSyncRegressionSuite(
         requireDatabaseAvailable()
         configureKronos()
 
-        wrapper.table.dropTable(PostgresIndexSyncProbe())
-        wrapper.table.createTable(PostgresIndexSyncProbe())
+        wrapper.schema.dropTable(PostgresIndexSyncProbe())
+        wrapper.schema.createTable(PostgresIndexSyncProbe())
 
         assertEquals(
             listOf(
@@ -35,7 +35,7 @@ abstract class PostgresIndexSyncRegressionSuite(
         )
 
         val recordingWrapper = RecordingWrapper(wrapper)
-        val existing = recordingWrapper.table.syncTable(PostgresIndexSyncProbe())
+        val existing = recordingWrapper.schema.syncTable(PostgresIndexSyncProbe())
 
         assertTrue(existing)
         assertEquals(emptyList(), recordingWrapper.actions)

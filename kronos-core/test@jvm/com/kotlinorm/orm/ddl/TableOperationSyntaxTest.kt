@@ -37,7 +37,7 @@ class TableOperationSyntaxTest : MysqlTestBase() {
 
     @Test
     fun `table operation DDL builders return syntax statements`() {
-        val table = Kronos.dataSource.table
+        val table = Kronos.dataSource.schema
 
         val create = table.buildCreateTableStatement(SubqueryOrderArchive())
         assertEquals("tb_subquery_order_archive", create.tableName.last)
@@ -79,7 +79,7 @@ class TableOperationSyntaxTest : MysqlTestBase() {
 
     @Test
     fun `table operation converts field types primary keys and indexes to syntax definitions`() {
-        val table = Kronos.dataSource.table
+        val table = Kronos.dataSource.schema
 
         val actualTypes = listOf(
             field("bit", KColumnType.BIT),

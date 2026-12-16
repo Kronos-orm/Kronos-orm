@@ -13,7 +13,7 @@ import com.kotlinorm.integration.fixtures.PAID_STATUS
 import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.join.join
 import com.kotlinorm.orm.select.filter
@@ -552,8 +552,8 @@ abstract class DslEdgeCaseIntegrationSuite(
         requireDatabaseAvailable()
         configureKronos()
         val table = IntegrationAliasMatrixUser()
-        wrapper.table.dropTable(table)
-        wrapper.table.createTable(table)
+        wrapper.schema.dropTable(table)
+        wrapper.schema.createTable(table)
         listOf(
             IntegrationAliasMatrixUser(id = 1, userName = "Ada", age = 30, createTime = 10, updateTime = 100),
             IntegrationAliasMatrixUser(id = 2, userName = "Ada", age = 30, createTime = 20, updateTime = 200),

@@ -30,7 +30,7 @@ class TableOperationSqlTest : MysqlTestBase() {
 
     @Test
     fun `drop table task renders syntax statement metadata`() {
-        val (sql, params, tasks) = Kronos.dataSource.table.buildDropTableTask("tb_archive")
+        val (sql, params, tasks) = Kronos.dataSource.schema.buildDropTableTask("tb_archive")
 
         assertEquals("DROP TABLE IF EXISTS `tb_archive`", sql)
         assertEquals(emptyMap(), params)
@@ -42,7 +42,7 @@ class TableOperationSqlTest : MysqlTestBase() {
 
     @Test
     fun `truncate table task renders syntax statement metadata`() {
-        val task = Kronos.dataSource.table.buildTruncateTableTask("tb_archive", restartIdentity = false)
+        val task = Kronos.dataSource.schema.buildTruncateTableTask("tb_archive", restartIdentity = false)
         val atomic = task.atomicTasks.single()
 
         assertEquals("TRUNCATE TABLE `tb_archive`", atomic.sql)

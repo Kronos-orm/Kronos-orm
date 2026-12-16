@@ -13,7 +13,7 @@ import com.kotlinorm.integration.fixtures.SafetyVersionedAccountRecord
 import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
@@ -58,13 +58,13 @@ abstract class SafetyCornerCaseIntegrationSuite(
             assertEquals(
                 "Truncate operation is not allowed.",
                 assertFailsWith<UnsupportedOperationException> {
-                    wrapper.table.truncateTable(SafetyGuardedRow(), restartIdentity = restartIdentity)
+                    wrapper.schema.truncateTable(SafetyGuardedRow(), restartIdentity = restartIdentity)
                 }.message,
             )
             assertEquals(
                 "Drop operation is not allowed.",
                 assertFailsWith<UnsupportedOperationException> {
-                    wrapper.table.dropTable(SafetyGuardedRow())
+                    wrapper.schema.dropTable(SafetyGuardedRow())
                 }.message,
             )
 
@@ -253,7 +253,7 @@ abstract class SafetyCornerCaseIntegrationSuite(
         requireDatabaseAvailable()
         configureKronos()
         resetDataGuard()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(SafetyGuardedRow())
             syncTable(SafetyGuardedRow())
             truncateTable(SafetyGuardedRow(), restartIdentity = restartIdentity)
@@ -265,7 +265,7 @@ abstract class SafetyCornerCaseIntegrationSuite(
         requireDatabaseAvailable()
         configureKronos()
         resetDataGuard()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(SafetyVersionedAccount())
             syncTable(SafetyVersionedAccount())
             truncateTable(SafetyVersionedAccount(), restartIdentity = restartIdentity)

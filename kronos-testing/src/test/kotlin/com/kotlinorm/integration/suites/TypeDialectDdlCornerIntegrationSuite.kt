@@ -13,7 +13,7 @@ import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
 import com.kotlinorm.orm.ddl.queryTableColumns
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.wrappers.KronosBadSqlGrammarException
@@ -37,12 +37,12 @@ abstract class TypeDialectDdlCornerIntegrationSuite(
         requireDatabaseType(DBType.Postgres)
         configureKronos()
 
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(TypeDialectBooleanDefaultValue())
         }
 
         val error = assertFailsWith<KronosBadSqlGrammarException> {
-            wrapper.table.syncTable(TypeDialectBooleanDefaultValue())
+            wrapper.schema.syncTable(TypeDialectBooleanDefaultValue())
         }
 
         assertEquals("42804", (error.cause as SQLException).sqlState)
@@ -158,12 +158,12 @@ abstract class TypeDialectDdlCornerIntegrationSuite(
         requireDatabaseAvailable()
         configureKronos()
 
-        wrapper.table.dropTable(TypeDialectSyncCornerV1())
-        wrapper.table.createTable(TypeDialectSyncCornerV1())
+        wrapper.schema.dropTable(TypeDialectSyncCornerV1())
+        wrapper.schema.createTable(TypeDialectSyncCornerV1())
         assertEquals(1, TypeDialectSyncCornerV1(id = 1, orderValue = "before-sync").insert().execute().affectedRows)
 
-        assertTrue(wrapper.table.syncTable(TypeDialectSyncCornerV2()))
-        assertTrue(wrapper.table.syncTable(TypeDialectSyncCornerV2()))
+        assertTrue(wrapper.schema.syncTable(TypeDialectSyncCornerV2()))
+        assertTrue(wrapper.schema.syncTable(TypeDialectSyncCornerV2()))
 
         val columns = queryTableColumns("kt_type_dialect_sync_corner", wrapper)
         val columnNames = columns.map { it.columnName.lowercase() }.toSet()
@@ -215,7 +215,7 @@ abstract class TypeDialectDdlCornerIntegrationSuite(
     private fun recreateCornerValueTable() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(TypeDialectCornerValue())
             syncTable(TypeDialectCornerValue())
             truncateTable(TypeDialectCornerValue(), restartIdentity = restartIdentity)

@@ -33,6 +33,7 @@ import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
 import org.jetbrains.kotlin.fir.types.resolvedType
+import org.jetbrains.kotlin.fir.references.FirResolvedErrorReference
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
@@ -41,7 +42,12 @@ import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
 
 private val FirFunctionCall.functionSymbol: FirNamedFunctionSymbol?
-    get() = (calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirNamedFunctionSymbol
+    get() {
+        // An inapplicable candidate can still expose a symbol. Kotlin owns that diagnostic.
+        val reference = calleeReference as? FirResolvedNamedReference ?: return null
+        if (reference is FirResolvedErrorReference) return null
+        return reference.resolvedSymbol as? FirNamedFunctionSymbol
+    }
 
 @OptIn(SymbolInternals::class)
 private fun FirFunctionCall.sqlReceiver(): String? {
@@ -127,6 +133,7 @@ private class FunctionVisitor(
 
     private fun visitChain(call: FirFunctionCall) {
         val chain = call.sqlCallChain()
+        if (chain.base.calleeReference is FirResolvedErrorReference) return
         chain.invalidCombination()?.let {
             report(call, it)
             return

@@ -58,6 +58,15 @@ object KronosFunctionExpressions {
                 args.dropLast(1).chunked(2) { SqlCaseBranch(it[0], it[1]) },
                 args.last()
             )
+            "NULL_SAFE_EQ", "NULL_SAFE_NE" -> {
+                val equal = kind == "NULL_SAFE_EQ"
+                if (SqlExpr.NullLiteral in args) {
+                    val operand = if (args.first() == SqlExpr.NullLiteral) args.last() else args.first()
+                    SqlExpr.Binary(operand, SqlBinaryOperator.Is(withNot = !equal), SqlExpr.NullLiteral)
+                } else {
+                    SqlExpr.Binary(args.first(), SqlBinaryOperator.IsDistinctFrom(withNot = equal), args.last())
+                }
+            }
             "COALESCE" -> SqlExpr.Coalesce(args)
             "VALUE" -> args.single()
             else -> SqlExpr.Binary(args.first(), comparisonOperator(kind, args.last()), args.last())

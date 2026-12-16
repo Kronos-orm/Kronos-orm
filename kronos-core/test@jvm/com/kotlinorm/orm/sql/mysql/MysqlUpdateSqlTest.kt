@@ -198,7 +198,7 @@ class MysqlUpdateSqlTest : MysqlTestBase() {
         val (sql, paramMap) = testUser.update { [it.id, it.username] }
             .where { it.id != 1 }.build()
         assertEquals(
-            "UPDATE `tb_user` SET `id` = :idNew, `username` = :usernameNew, `update_time` = :updateTimeNew WHERE `tb_user`.`id` <> :id AND `deleted` = 0",
+            "UPDATE `tb_user` SET `id` = :idNew, `username` = :usernameNew, `update_time` = :updateTimeNew WHERE NOT(`tb_user`.`id` <=> :id) AND `deleted` = 0",
             sql
         )
         assertEquals(

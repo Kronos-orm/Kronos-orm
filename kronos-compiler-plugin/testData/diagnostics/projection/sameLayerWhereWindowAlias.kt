@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_window_diag_order")
 data class ProjectionWindowDiagOrder(
@@ -30,7 +30,7 @@ data class ProjectionWindowDiagOrder(
 
 fun invalidWindowWhereAlias() {
     ProjectionWindowDiagOrder()
-        .select {
+        .map {
             [
                 it.id,
                 rowNumber()
@@ -46,7 +46,7 @@ fun invalidWindowWhereAlias() {
 
 fun invalidWindowGroupByAlias() {
     ProjectionWindowDiagOrder()
-        .select {
+        .map {
             [
                 it.id,
                 rowNumber()
@@ -62,7 +62,7 @@ fun invalidWindowGroupByAlias() {
 
 fun invalidWindowHavingAlias() {
     ProjectionWindowDiagOrder()
-        .select {
+        .map {
             [
                 it.id,
                 rowNumber()

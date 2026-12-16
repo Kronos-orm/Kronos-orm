@@ -41,7 +41,10 @@ abstract class JoinSource<T1 : KPojo, Self : JoinSource<T1, Self>> @PublishedApi
     fun crossJoin(): Self =
         recreate(joinState.append(SqlJoinType.Cross, null))
 
-    fun select(fields: ToSelect<T1, Any?> = null): JoinedSelectQuery<T1, T1, T1> =
+    @Deprecated("Use map for projection", ReplaceWith("map(fields)"))
+    fun select(fields: ToSelect<T1, Any?> = null): JoinedSelectQuery<T1, T1, T1> = map(fields)
+
+    fun map(fields: ToSelect<T1, Any?> = null): JoinedSelectQuery<T1, T1, T1> =
         createJoinedSelectQuery(
             projectionType = joinState.sourceType,
             nullableProjectionType = joinState.nullableSourceType,

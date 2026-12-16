@@ -137,6 +137,10 @@ class SetTransformer(
             }
 
             is IrCall -> {
+                // FIR has already recorded this assignment. Its source can still carry PLUSEQ.
+                if (element.symbol.owner.fqNameWhenAvailable?.asString() == "com.kotlinorm.functions.compiledSet") {
+                    return statements
+                }
                 val extReceiver = element.extensionReceiverArgument
                 val dispReceiver = element.dispatchReceiverArgument
 
@@ -163,8 +167,8 @@ class SetTransformer(
 
                     IrStatementOrigin.PLUSEQ,
                     IrStatementOrigin.MINUSEQ -> {
-                        val target = extReceiver ?: dispReceiver!!
-                        val fieldExpr = buildFieldFromPropertyAccess(target as IrCall, errorReporter)
+                        val target = (extReceiver ?: dispReceiver) as? IrCall ?: return statements
+                        val fieldExpr = buildFieldFromPropertyAccess(target, errorReporter)
                         val value = element.getValueArgumentSafe(0)
                         if (value != null) {
                             statements += builder.irCall(setAssignMethodSymbol).apply {

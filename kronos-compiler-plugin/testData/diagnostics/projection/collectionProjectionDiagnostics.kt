@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_collection_diag_user")
 data class ProjectionCollectionDiagUser(
@@ -29,15 +29,15 @@ data class ProjectionCollectionDiagUser(
 
 fun invalidDuplicateInListProjection() {
     ProjectionCollectionDiagUser()
-        .select { listOf(it.id, it.<!OPT_IN_USAGE_ERROR!>id<!>) }
+        .map { listOf(it.id, it.<!OPT_IN_USAGE_ERROR!>id<!>) }
 }
 
 fun invalidFunctionWithoutAliasInArrayProjection() {
     ProjectionCollectionDiagUser()
-        .select { arrayOf<Any?>(it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username)<!>) }
+        .map { arrayOf<Any?>(it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username)<!>) }
 }
 
 fun invalidAliasConflictInListProjection() {
     ProjectionCollectionDiagUser()
-        .select { listOf(it.id, length(it.username).alias("username")) }
+        .map { listOf(it.id, length(it.username).alias("username")) }
 }

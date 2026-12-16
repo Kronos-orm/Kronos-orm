@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_insert_type_source")
 data class ProjectionInsertTypeSource(
@@ -38,7 +38,7 @@ data class ProjectionInsertTypeTarget(
 
 fun invalidExplicitValueTypeMismatch() {
     ProjectionInsertTypeSource()
-        .select { [it.id, it.username, it.status] }
+        .map { [it.id, it.username, it.status] }
         .insert<ProjectionInsertTypeTarget> {
             [it.id, <!KRONOS_INSERT_SELECT_VALUE_TYPE_MISMATCH!>it.username<!>, it.username]
         }
@@ -46,7 +46,7 @@ fun invalidExplicitValueTypeMismatch() {
 
 fun validExplicitValueTypesAndNull() {
     ProjectionInsertTypeSource()
-        .select { [it.id, it.username, it.status] }
+        .map { [it.id, it.username, it.status] }
         .insert<ProjectionInsertTypeTarget> {
             [it.id, null, it.username]
         }

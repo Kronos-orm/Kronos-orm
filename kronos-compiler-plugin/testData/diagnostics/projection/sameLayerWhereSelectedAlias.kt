@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_diag_user")
 data class ProjectionDiagUser(
@@ -29,6 +29,6 @@ data class ProjectionDiagUser(
 
 fun invalidWhereAlias() {
     ProjectionDiagUser()
-        .select { [it.id, length(it.username).alias("nameLength")] }
+        .map { [it.id, length(it.username).alias("nameLength")] }
         .where { it.<!UNRESOLVED_REFERENCE!>nameLength<!> > 8 }
 }

@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_array_insert_source")
 data class ProjectionArrayInsertSource(
@@ -38,7 +38,7 @@ data class ProjectionArrayInsertTarget(
 
 fun invalidArrayFactoryValueTypeMismatch() {
     ProjectionArrayInsertSource()
-        .select { [it.id, it.username, it.status] }
+        .map { [it.id, it.username, it.status] }
         .insert<ProjectionArrayInsertTarget> {
             arrayOf<Any?>(it.id, <!KRONOS_INSERT_SELECT_VALUE_TYPE_MISMATCH!>it.username<!>, it.username)
         }
@@ -46,7 +46,7 @@ fun invalidArrayFactoryValueTypeMismatch() {
 
 fun invalidArrayFactoryValueCountMismatch() {
     ProjectionArrayInsertSource()
-        .select { [it.id, it.username, it.status] }
+        .map { [it.id, it.username, it.status] }
         .insert<ProjectionArrayInsertTarget> {
             <!KRONOS_INSERT_SELECT_VALUE_COUNT_MISMATCH!>arrayOf<Any?>(it.id, it.username)<!>
         }
@@ -54,7 +54,7 @@ fun invalidArrayFactoryValueCountMismatch() {
 
 fun validArrayFactoryValuesAndNull() {
     ProjectionArrayInsertSource()
-        .select { [it.id, it.username, it.status] }
+        .map { [it.id, it.username, it.status] }
         .insert<ProjectionArrayInsertTarget> {
             arrayOf<Any?>(it.id, null, it.username)
         }

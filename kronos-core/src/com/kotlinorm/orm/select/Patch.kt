@@ -38,15 +38,19 @@ internal fun <T : KPojo> T.selectWithType(
     fields: ToSelect<T, Any?> = null
 ): SelectClause<T, T, T> = SelectClause(this, fields, targetType, nullableTargetType)
 
-inline fun <reified T : KPojo> T.select(noinline fields: ToSelect<T, Any?> = null): SelectClause<T, T, T> {
+inline fun <reified T : KPojo> T.map(noinline fields: ToSelect<T, Any?> = null): SelectClause<T, T, T> {
     return selectWithType(typeOf<T>(), typeOf<T?>(), fields)
 }
+
+@Deprecated("Use map for projection", ReplaceWith("map(fields)", "com.kotlinorm.orm.select.map"))
+inline fun <reified T : KPojo> T.select(noinline fields: ToSelect<T, Any?> = null): SelectClause<T, T, T> =
+    map(fields)
 
 inline fun <reified T : KPojo> T.where(noinline selectCondition: ToFilter<T, Boolean?>? = null): SelectClause<T, T, T> {
     return selectWithType(typeOf<T>(), typeOf<T?>()).where(selectCondition)
 }
 
-inline fun <reified S : KPojo> KSelectable<S>.select(
+inline fun <reified S : KPojo> KSelectable<S>.map(
     noinline fields: ToSelect<S, Any?> = null
 ): SelectClause<S, S, S> {
     val source = Kronos.createKPojo(selectedType) as S
@@ -60,6 +64,12 @@ inline fun <reified S : KPojo> KSelectable<S>.select(
     )
 }
 
+@Deprecated("Use map for projection", ReplaceWith("map(fields)", "com.kotlinorm.orm.select.map"))
+inline fun <reified S : KPojo> KSelectable<S>.select(
+    noinline fields: ToSelect<S, Any?> = null
+): SelectClause<S, S, S> =
+    map(fields)
+
 /**
  * Filters this query's selected result rows through a derived-query boundary.
  *
@@ -68,7 +78,7 @@ inline fun <reified S : KPojo> KSelectable<S>.select(
  */
 inline fun <reified Selected : KPojo> KSelectable<Selected>.filter(
     noinline predicate: ToFilter<Selected, Boolean?>
-): SelectClause<Selected, Selected, Selected> = select().where(predicate)
+): SelectClause<Selected, Selected, Selected> = map().where(predicate)
 
 @PublishedApi
 internal inline fun <T : KPojo, reified R : KPojo, reified C : KPojo> T.selectGeneratedProjection(
@@ -108,8 +118,8 @@ internal inline fun <S : KPojo, reified R : KPojo, reified C : KPojo> KSelectabl
  *
  * @throws IllegalArgumentException when [projectionType] does not match the reified [R]
  */
-@JvmName("selectProjection")
-inline fun <reified T : KPojo, reified R : KPojo> T.select(
+@JvmName("mapProjection")
+inline fun <reified T : KPojo, reified R : KPojo> T.map(
     projectionType: KType = typeOf<R>(),
     noinline fields: ToSelect<T, Any?> = null
 ): SelectClause<T, R, T> {
@@ -117,10 +127,22 @@ inline fun <reified T : KPojo, reified R : KPojo> T.select(
     return SelectClause(this, fields, validatedType, typeOf<R?>())
 }
 
+@Deprecated("Use map for projection", ReplaceWith("map<T, R>(projectionType, fields)", "com.kotlinorm.orm.select.map"))
+@JvmName("selectProjection")
+inline fun <reified T : KPojo, reified R : KPojo> T.select(
+    projectionType: KType = typeOf<R>(),
+    noinline fields: ToSelect<T, Any?> = null
+): SelectClause<T, R, T> =
+    map<T, R>(projectionType, fields)
+
 fun <T : KPojo> T.db(name: String) = this to name
 
-inline fun <reified T : KPojo> Pair<T, String>.select(noinline fields: ToSelect<T, Any?> = null) =
+inline fun <reified T : KPojo> Pair<T, String>.map(noinline fields: ToSelect<T, Any?> = null) =
     SelectClause<T, T, T>(this.first, fields, typeOf<T>(), typeOf<T?>()).db(this.second)
+
+@Deprecated("Use map for projection", ReplaceWith("map(fields)", "com.kotlinorm.orm.select.map"))
+inline fun <reified T : KPojo> Pair<T, String>.select(noinline fields: ToSelect<T, Any?> = null) =
+    map(fields)
 
 /**
  * Selects rows from a named database as [R] using a complete projection [KType].
@@ -129,12 +151,19 @@ inline fun <reified T : KPojo> Pair<T, String>.select(noinline fields: ToSelect<
  *
  * @throws IllegalArgumentException when [projectionType] does not match the reified [R]
  */
-inline fun <T : KPojo, reified R : KPojo> Pair<T, String>.select(
+inline fun <T : KPojo, reified R : KPojo> Pair<T, String>.map(
     projectionType: KType = typeOf<R>(),
     noinline fields: ToSelect<T, Any?> = null
 ) = requireProjectionType(projectionType, typeOf<R>()).let { validatedType ->
     SelectClause<T, R, T>(this.first, fields, validatedType, typeOf<R?>()).db(this.second)
 }
+
+@Deprecated("Use map for projection", ReplaceWith("map<T, R>(projectionType, fields)", "com.kotlinorm.orm.select.map"))
+inline fun <T : KPojo, reified R : KPojo> Pair<T, String>.select(
+    projectionType: KType = typeOf<R>(),
+    noinline fields: ToSelect<T, Any?> = null
+) =
+    map<T, R>(projectionType, fields)
 
 /**
  * Validates an explicit projection type against its reified result type.

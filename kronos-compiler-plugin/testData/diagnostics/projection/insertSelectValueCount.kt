@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_insert_source")
 data class ProjectionInsertSource(
@@ -46,24 +46,24 @@ data class ProjectionInsertIdentityTarget(
 
 fun invalidExplicitValueCountMismatch() {
     ProjectionInsertSource()
-        .select { [it.id, it.userId, it.status] }
-        .insert<ProjectionInsertTarget> {
+        .map { [it.id, it.userId, it.status] }
+        .insertInto<ProjectionInsertTarget> {
             <!KRONOS_INSERT_SELECT_VALUE_COUNT_MISMATCH!>[it.id, it.userId]<!>
         }
 }
 
 fun validExplicitValueCount() {
     ProjectionInsertSource()
-        .select { [it.id, it.userId, it.status] }
-        .insert<ProjectionInsertTarget> {
+        .map { [it.id, it.userId, it.status] }
+        .insertInto<ProjectionInsertTarget> {
             [it.id, it.userId, it.status]
         }
 }
 
 fun validExplicitValueCountWithIdentityTarget() {
     ProjectionInsertSource()
-        .select { [it.id, it.userId, it.status] }
-        .insert<ProjectionInsertIdentityTarget> {
+        .map { [it.id, it.userId, it.status] }
+        .insertInto<ProjectionInsertIdentityTarget> {
             [it.userId, it.status]
         }
 }

@@ -18,7 +18,7 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_candidate_user")
 data class ProjectionCandidateUser(
@@ -35,10 +35,10 @@ data class ProjectionCandidateOrder(
 
 fun invalidScalarSortWithoutLimit() {
     ProjectionCandidateUser()
-        .select()
+        .map()
         .orderBy {
             <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>ProjectionCandidateOrder()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == it.id }<!>
                 .desc()
         }
@@ -46,10 +46,10 @@ fun invalidScalarSortWithoutLimit() {
 
 fun validScalarCandidateFormsWithLimit() {
     ProjectionCandidateUser()
-        .select()
+        .map()
         .orderBy {
             ProjectionCandidateOrder()
-                .select { order -> order.status }
+                .map { order -> order.status }
                 .where { order -> order.userId == it.id }
                 .limit(1)
                 .asc()

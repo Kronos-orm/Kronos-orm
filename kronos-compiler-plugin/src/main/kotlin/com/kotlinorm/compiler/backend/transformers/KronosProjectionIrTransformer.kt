@@ -31,7 +31,9 @@ import com.kotlinorm.compiler.utils.JoinSourceFqName
 import com.kotlinorm.compiler.utils.KSelectableFqName
 import com.kotlinorm.compiler.utils.KPojoTableCommentPropertyName
 import com.kotlinorm.compiler.utils.KPojoTableNamePropertyName
-import com.kotlinorm.compiler.utils.SelectFunctionFqName
+import com.kotlinorm.compiler.utils.ProjectionFunctionFqNames
+import com.kotlinorm.compiler.utils.ProjectionFunctionNames
+import com.kotlinorm.compiler.utils.FilteredRowsFqName
 import com.kotlinorm.compiler.utils.SelectGeneratedProjectionCallableId
 import com.kotlinorm.compiler.utils.SerializeAnnotationFqName
 import org.jetbrains.kotlin.backend.common.IrElementTransformerVoidWithContext
@@ -191,8 +193,8 @@ class KronosProjectionIrTransformer(
     private fun buildGeneratedSelectCall(call: IrCall): IrCall? {
         val function = call.symbol.owner
         val receiverType = call.arguments.getOrNull(0)?.type
-        val isJoinSelect = function.name.asString() == "select" && receiverType?.isJoinSourceReceiver() == true
-        if (function.kotlinFqName != SelectFunctionFqName && !isJoinSelect) return null
+        val isJoinSelect = function.name in ProjectionFunctionNames && receiverType?.isJoinSourceReceiver() == true
+        if (function.kotlinFqName !in ProjectionFunctionFqNames && !isJoinSelect) return null
 
         val selectType = call.type as? IrSimpleType ?: return null
         val selectClass = selectType.classOrNull ?: return null
@@ -209,8 +211,12 @@ class KronosProjectionIrTransformer(
         val materializedProjectionType = materializedProjectionClass.symbol.defaultType
         val materializedContextType = materializedContextClass.symbol.defaultType
 
-        val selectableReceiver = receiverType?.isKSelectableReceiver() == true
-        val receiverClassFqName = if (isJoinSelect) JoinSourceFqName else KSelectableFqName
+        val receiverClassFqName = when {
+            isJoinSelect -> JoinSourceFqName
+            receiverType?.classFqName == FilteredRowsFqName -> FilteredRowsFqName
+            receiverType?.isKSelectableReceiver() == true -> KSelectableFqName
+            else -> null // Generic entity receiver T.
+        }
         val selectGeneratedCallableId = if (isJoinSelect) {
             JoinSelectGeneratedProjectionCallableId
         } else {
@@ -220,11 +226,7 @@ class KronosProjectionIrTransformer(
             .firstOrNull { symbol ->
                 symbol.owner.typeParameters.size >= 3 &&
                     symbol.owner.parameters.size == 2 &&
-                    if (isJoinSelect) {
-                        symbol.owner.parameters[0].type.classFqName == receiverClassFqName
-                    } else {
-                        (symbol.owner.parameters[0].type.classFqName == receiverClassFqName) == selectableReceiver
-                    }
+                    symbol.owner.parameters[0].type.classFqName == receiverClassFqName
             }
             ?: return null
 

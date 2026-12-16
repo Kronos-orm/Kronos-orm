@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 
 @Table("tb_projection_mutable_set_diag_user")
 data class ProjectionMutableSetDiagUser(
@@ -30,21 +30,21 @@ data class ProjectionMutableSetDiagUser(
 
 fun invalidDuplicateInMutableListProjection() {
     ProjectionMutableSetDiagUser()
-        .select {
+        .map {
             mutableListOf(it.id, it.<!OPT_IN_USAGE_ERROR!>id<!>)
         }
 }
 
 fun invalidFunctionWithoutAliasInSetProjection() {
     ProjectionMutableSetDiagUser()
-        .select {
+        .map {
             setOf<Any?>(it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username)<!>)
         }
 }
 
 fun invalidAliasConflictInMutableListProjection() {
     ProjectionMutableSetDiagUser()
-        .select {
+        .map {
             mutableListOf(it.id, length(it.username).alias("username"))
         }
 }

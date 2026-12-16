@@ -53,7 +53,7 @@ internal class ReadPass(private val scalar: ScalarPass, private val scope: () ->
         return calls.emit(ref, "compiledReference", scope(), source, calls.text(name))
     }
 
-    private fun FirPropertyAccessExpression.isRow() = scalar.lambda.valueParameters.any { it.symbol == callable() }
+    private fun FirPropertyAccessExpression.isRow() = scalar.rows.contains(this)
 
     private fun FirExpression.modifier(vararg names: String): FirFunctionCall? {
         val call = this as? FirFunctionCall ?: return null

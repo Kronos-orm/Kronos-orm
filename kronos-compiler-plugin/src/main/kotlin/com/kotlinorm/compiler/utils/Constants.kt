@@ -56,20 +56,22 @@ val StringFqName = FqName("kotlin.String")
 val DslCollectionFunctionNames = setOf("get", "of", "listOf", "mutableListOf", "setOf", "arrayOf")
 val KronosFunctionAnnotationFqName = FqName("com.kotlinorm.annotations.KronosFunction")
 
-val InsertFunctionName = Name.identifier("insert")
+val InsertFunctionNames = setOf(Name.identifier("insert"), Name.identifier("insertInto"))
 val InsertClauseFqName = FqName("com.kotlinorm.orm.insert.InsertClause")
 
 // Select operation and generated projection support
 val SelectPackageFqName = FqName("com.kotlinorm.orm.select")
 val JoinPackageFqName = FqName("com.kotlinorm.orm.join")
-val SelectFunctionName = Name.identifier("select")
+val FilteredRowsFqName = SelectPackageFqName.child(Name.identifier("FilteredRows"))
+val FilteredRowsClassId = ClassId.topLevel(FilteredRowsFqName)
+val ProjectionFunctionNames = setOf(Name.identifier("select"), Name.identifier("map"))
 val SelectAliasFunctionName = "alias"
 val SelectAliasFunctionNameIdentifier = Name.identifier(SelectAliasFunctionName)
 val SelectLimitFunctionName = Name.identifier("limit")
 val SelectGroupByFunctionName = Name.identifier("groupBy")
 val SelectOrderByFunctionName = Name.identifier("orderBy")
 val SelectGeneratedProjectionFunctionName = Name.identifier("selectGeneratedProjection")
-val SelectFunctionFqName = FqName("com.kotlinorm.orm.select.select")
+val ProjectionFunctionFqNames = ProjectionFunctionNames.mapTo(mutableSetOf()) { SelectPackageFqName.child(it) }
 val SelectGeneratedProjectionCallableId = CallableId(
     SelectPackageFqName,
     null,

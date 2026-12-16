@@ -23,14 +23,17 @@ import com.kotlinorm.compiler.utils.KTableForConditionClassId
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 
 /** Keep column ownership, comparison direction and literal null separate from runtime values. */
-internal class ConditionPass(private val scalar: ScalarPass, private val scope: () -> FirExpression) {
+internal class ConditionPass(
+    private val scalar: ScalarPass,
+    private val scope: () -> FirExpression,
+    private val kotlinFilter: Boolean
+) {
     private val calls get() = scalar.calls
 
     fun predicate(expr: FirExpression): FirExpression? {
         if (expr is FirWrappedExpression) return predicate(expr.expression)
-        if (expr is FirFunctionCall) return method(expr)
         if (expr is FirPropertyAccessExpression) return shorthand(expr)
-        val op = expr.comparison() ?: return null
+        val op = expr.comparison() ?: return (expr as? FirFunctionCall)?.let(::method)
         if (expr is FirBooleanOperatorExpression) {
             return emit(expr, op.kind, predicate(op.left) ?: return null, predicate(op.right) ?: return null)
         }
@@ -43,6 +46,15 @@ internal class ConditionPass(private val scalar: ScalarPass, private val scope: 
                 "EQ" -> "NULL"
                 "NOT_EQ" -> "NOT_NULL"
                 else -> return null
+            }
+            op.kind == "EQ" || op.kind == "NOT_EQ" -> {
+                val comparison = op.sqlKind(predicate = true)
+                // Preserve the optional-parameter contract of where. In filter null is data.
+                if (kotlinFilter && !value.column) {
+                    return calls.emit(expr, "compiledFilterEquality", scope(), calls.text(comparison),
+                        column.expression, value.expression)
+                }
+                comparison
             }
             first.column -> op.kind
             else -> reversed[op.kind] ?: return null

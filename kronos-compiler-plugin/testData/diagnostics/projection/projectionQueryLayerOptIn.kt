@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.annotations.UnsafeProjectionOverride
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.union.union
 
 @Table("tb_projection_query_layer")
@@ -29,8 +29,8 @@ data class ProjectionQueryLayerUser(
 ) : KPojo
 
 fun invalidNestedProjection() {
-    ProjectionQueryLayerUser().select { outer ->
-        ProjectionQueryLayerUser().select { inner ->
+    ProjectionQueryLayerUser().map { outer ->
+        ProjectionQueryLayerUser().map { inner ->
             [inner.id, inner.<!OPT_IN_USAGE_ERROR!>id<!>]
         }
         outer.id
@@ -38,45 +38,45 @@ fun invalidNestedProjection() {
 }
 
 fun invalidDerivedProjection() {
-    val source = ProjectionQueryLayerUser().select {
+    val source = ProjectionQueryLayerUser().map {
         [it.id.alias("uid"), it.username]
     }
 
-    source.select { [it.uid, it.<!OPT_IN_USAGE_ERROR!>uid<!>] }
+    source.map { [it.uid, it.<!OPT_IN_USAGE_ERROR!>uid<!>] }
 }
 
 fun invalidUnionProjection() {
     val source = union(
-        ProjectionQueryLayerUser().select { [it.id, it.username] },
-        ProjectionQueryLayerUser().select { [it.id, it.username] },
+        ProjectionQueryLayerUser().map { [it.id, it.username] },
+        ProjectionQueryLayerUser().map { [it.id, it.username] },
     )
 
-    source.select { [it.id, it.<!OPT_IN_USAGE_ERROR!>id<!>] }
+    source.map { [it.id, it.<!OPT_IN_USAGE_ERROR!>id<!>] }
 }
 
 @OptIn(UnsafeProjectionOverride::class)
 fun optedInQueryLayerDuplicates() {
     val derived = ProjectionQueryLayerUser()
-        .select { [it.id.alias("uid"), it.username] }
-        .select { [it.uid, it.uid] }
+        .map { [it.id.alias("uid"), it.username] }
+        .map { [it.uid, it.uid] }
     val unionSource = union(
-        ProjectionQueryLayerUser().select { [it.id, it.username] },
-        ProjectionQueryLayerUser().select { [it.id, it.username] },
+        ProjectionQueryLayerUser().map { [it.id, it.username] },
+        ProjectionQueryLayerUser().map { [it.id, it.username] },
     )
 
-    derived.select { [it.uid, it.uid] }
-    unionSource.select { [it.id, it.id] }
+    derived.map { [it.uid, it.uid] }
+    unionSource.map { [it.id, it.id] }
 }
 
 fun distinctQueryLayerProjectionsDoNotRequireOptIn() {
-    val derived = ProjectionQueryLayerUser().select {
+    val derived = ProjectionQueryLayerUser().map {
         [it.id.alias("uid"), it.username]
     }
     val unionSource = union(
-        ProjectionQueryLayerUser().select { [it.id, it.username] },
-        ProjectionQueryLayerUser().select { [it.id, it.username] },
+        ProjectionQueryLayerUser().map { [it.id, it.username] },
+        ProjectionQueryLayerUser().map { [it.id, it.username] },
     )
 
-    derived.select { [it.uid, it.username] }
-    unionSource.select { [it.id, it.username] }
+    derived.map { [it.uid, it.username] }
+    unionSource.map { [it.id, it.username] }
 }

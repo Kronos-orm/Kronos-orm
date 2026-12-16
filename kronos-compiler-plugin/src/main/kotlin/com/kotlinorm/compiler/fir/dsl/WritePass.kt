@@ -20,10 +20,13 @@ package com.kotlinorm.compiler.fir.dsl
 
 import com.kotlinorm.compiler.fir.projectionItems
 import com.kotlinorm.compiler.fir.projectionStatementOrNull
+import com.kotlinorm.compiler.utils.KTableForSetClassId
 import org.jetbrains.kotlin.fir.expressions.*
 import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
 import org.jetbrains.kotlin.fir.expressions.builder.buildVariableAssignment
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+import org.jetbrains.kotlin.fir.types.resolvedType
+import org.jetbrains.kotlin.fir.types.isSubtypeOf
 
 /** Rewrite the entire callback or leave it intact. Never evaluate the RHS a second time. */
 internal class WritePass(private val scalar: ScalarPass, private val scope: () -> FirExpression) {
@@ -35,15 +38,44 @@ internal class WritePass(private val scalar: ScalarPass, private val scope: () -
         }
     }
 
-    fun assignments(body: FirBlock): FirBlock? {
+    private fun targetField(target: FirPropertyAccessExpression): FirFunctionCall? {
+        if (!scalar.rows.ownsTarget(target)) return null
+        val name = target.callable()?.name?.asString() ?: return null
+        return scalar.calls.emit(target, "compiledColumn", target.explicitReceiver ?: return null, scalar.calls.text(name))
+    }
+
+    private fun increment(call: FirFunctionCall): FirFunctionCall? {
+        val id = call.callable()?.callableId ?: return null
+        if (id.classId != KTableForSetClassId) return null
+        val op = when (id.callableName.asString()) {
+            "plusAssign" -> "add"
+            "minusAssign" -> "sub"
+            else -> return null
+        }
+        val target = call.explicitReceiver as? FirPropertyAccessExpression ?: return null
+        val field = targetField(target) ?: return null
+        val current = scalar.read(target)?.expression ?: return null
+        val amount = scalar.read(call.argumentList.arguments.singleOrNull() ?: return null) ?: return null
+        val value = scalar.calls.function(call, op, listOf(current, amount.expression)) ?: return null
+        return scalar.calls.emit(call, "compiledSet", scope(), field, value)
+    }
+
+    fun assignments(body: FirBlock, sqlOnly: Boolean): FirBlock? {
         val updates = body.statements.map { statement ->
+            if (sqlOnly && statement is FirFunctionCall) return@map increment(statement) ?: return null
             val assignment = statement as? FirVariableAssignment ?: return null
             val target = assignment.lValue as? FirPropertyAccessExpression ?: return null
-            val field = scalar.read(target)?.takeIf { it.column } ?: return null
+            val field = targetField(target) ?: return null
             val rhs = assignment.rValue
             // Subquery type hints must be stripped before the setter is invoked.
             if (rhs is FirTypeOperatorCall) return null
-            val recorded = scalar.calls.emit(rhs, "compiledAssignment", scope(), field.expression, rhs) ?: return null
+            if (sqlOnly) {
+                // Eliding the setter must not turn invalid Kotlin assignments into valid SQL.
+                if (!rhs.resolvedType.isSubtypeOf(target.resolvedType, scalar.calls.session)) return null
+                val value = scalar.read(rhs)?.expression ?: return null
+                return@map scalar.calls.emit(rhs, "compiledSet", scope(), field, value) ?: return null
+            }
+            val recorded = scalar.calls.emit(rhs, "compiledAssignment", scope(), field, rhs) ?: return null
             buildVariableAssignment {
                 source = assignment.source
                 lValue = target

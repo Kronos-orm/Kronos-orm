@@ -151,6 +151,10 @@ abstract class KSelectable<Selected : KPojo>(
     /**
      * Builds an INSERT SELECT clause using this query's Selected row type as the value-mapping receiver.
      */
+    inline fun <reified Target : KPojo> insertInto(
+        noinline values: ToInsertSelect<Selected, Any?> = null
+    ): InsertClause<Target> = insert<Target>(values)
+
     inline fun <reified Target : KPojo> insert(
         noinline values: ToInsertSelect<Selected, Any?> = null
     ): InsertClause<Target> {

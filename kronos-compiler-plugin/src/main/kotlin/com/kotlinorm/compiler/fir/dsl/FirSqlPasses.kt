@@ -24,6 +24,7 @@ import com.kotlinorm.compiler.utils.KTableForSetClassId
 import com.kotlinorm.compiler.utils.KTableForInsertSelectClassId
 import com.kotlinorm.compiler.utils.KTableForReferenceClassId
 import com.kotlinorm.compiler.utils.KSelectableClassId
+import com.kotlinorm.compiler.utils.InsertFunctionNames
 import com.kotlinorm.compiler.utils.KTableForConditionClassId
 import com.kotlinorm.compiler.utils.KTableForSelectClassId
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
@@ -45,11 +46,11 @@ private var FirAnonymousFunction.originalDslBody: FirBlock? by FirDeclarationDat
 internal val FirAnonymousFunction.dslBody: FirBlock? get() = originalDslBody ?: body
 
 internal class FirSqlPasses(private val calls: FirRuntimeCalls) {
-    private val callbacks = setOf("set", "where", "having", "orderBy", "cascade", "leftJoin", "innerJoin", "rightJoin", "fullJoin")
+    private val callbacks = setOf("set", "filter", "update", "where", "having", "orderBy", "cascade", "leftJoin", "innerJoin", "rightJoin", "fullJoin")
 
     fun returnType(symbol: FirNamedFunctionSymbol, arguments: List<FirExpression>): FirResolvedTypeRef? {
         val id = symbol.callableId
-        val insert = id.classId == KSelectableClassId && symbol.name.asString() == "insert"
+        val insert = id.classId == KSelectableClassId && symbol.name in InsertFunctionNames
         if (!insert && (symbol.name.asString() !in callbacks || !id.packageName.asString().startsWith("com.kotlinorm.orm."))) {
             return null
         }
@@ -68,10 +69,12 @@ internal class FirSqlPasses(private val calls: FirRuntimeCalls) {
             isImplicit = true
             calleeReference = buildImplicitThisReference { boundSymbol = receiver.symbol }
         }
-        val scalar = ScalarPass(calls, lambda)
+        val isUpdate = type.lookupTag.classId == KTableForSetClassId && call.calleeReference.name.asString() == "update"
+        val rows = RowBindings(lambda.valueParameters.map { it.symbol }, isUpdate && lambda.valueParameters.size == 2)
+        val scalar = ScalarPass(calls, rows)
         val writes = WritePass(scalar, ::scope)
         if (type.lookupTag.classId == KTableForSetClassId) {
-            val rewritten = writes.assignments(body) ?: return
+            val rewritten = writes.assignments(body, isUpdate) ?: return
             lambda.originalDslBody = body
             lambda.replaceBody(rewritten)
             return
@@ -83,7 +86,7 @@ internal class FirSqlPasses(private val calls: FirRuntimeCalls) {
             KTableForReferenceClassId, KTableForSelectClassId, KTableForSortClassId ->
                 ReadPass(scalar, ::scope).collect(type.lookupTag.classId, expr) ?: return
             KTableForConditionClassId -> {
-                val predicate = ConditionPass(scalar, ::scope).predicate(expr) ?: return
+                val predicate = ConditionPass(scalar, ::scope, call.calleeReference.name.asString() == "filter").predicate(expr) ?: return
                 listOf(calls.emit(expr, "compiledFilter", scope(), predicate) ?: return)
             }
             else -> return

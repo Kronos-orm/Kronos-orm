@@ -22,6 +22,8 @@ import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
+import com.kotlinorm.functions.KronosFunctionExpressions
+import com.kotlinorm.beans.dsl.KTableForSet
 import com.kotlinorm.beans.dsl.KTableForSet.Companion.afterSet
 import com.kotlinorm.beans.dsl.KronosFunctionExpr
 import com.kotlinorm.beans.dsl.rawSqlSelectItem
@@ -144,6 +146,25 @@ class UpsertClause<T : KPojo>(
      */
     fun onConflict(): UpsertClause<T> {
         onConflict = true
+        return this
+    }
+
+    fun onConflict(fields: KTableForSelect<T>.(T) -> Any?): UpsertClause<T> = on(fields).onConflict()
+
+    /** Conflict assignments are SQL expressions. Never replace values bound to the INSERT row. */
+    fun update(assignments: KTableForSet<T>.(current: T, incoming: T) -> Unit): UpsertClause<T> {
+        require(onConflict) { "Call onConflict before defining conflict assignments" }
+        val scope = KTableForSet<T>()
+        scope.assignments(pojo, pojo)
+        require(scope.fields.isNotEmpty()) { "Expected at least one conflict assignment" }
+        scope.fields.forEach { field ->
+            val value = scope.fieldParamMap[field]
+            conflictAssignmentValues[field] = when (value) {
+                is SqlExpr, is KronosFunctionExpr -> value
+                else -> KronosFunctionExpressions.conditional("VALUE", listOf(value))
+            }
+            toUpdateFields += field
+        }
         return this
     }
 

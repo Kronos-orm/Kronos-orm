@@ -23,7 +23,7 @@ import com.kotlinorm.compiler.utils.ContainsFunctionName
 import com.kotlinorm.compiler.utils.EqualsFunctionName
 import com.kotlinorm.compiler.utils.GeneratedProjectionFieldIdentifierRegex
 import com.kotlinorm.compiler.utils.InsertClauseClassId
-import com.kotlinorm.compiler.utils.InsertFunctionName
+import com.kotlinorm.compiler.utils.InsertFunctionNames
 import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
 import com.kotlinorm.compiler.utils.KSelectableClassId
 import com.kotlinorm.compiler.utils.CursorPageQueryClassId
@@ -32,7 +32,7 @@ import com.kotlinorm.compiler.utils.PrimaryKeyAnnotationClassId
 import com.kotlinorm.compiler.utils.SelectAliasFunctionName
 import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
 import com.kotlinorm.compiler.utils.SelectClauseClassId
-import com.kotlinorm.compiler.utils.SelectFunctionName
+import com.kotlinorm.compiler.utils.ProjectionFunctionNames
 import com.kotlinorm.compiler.utils.SelectGroupByFunctionName
 import com.kotlinorm.compiler.utils.SelectLimitFunctionName
 import com.kotlinorm.compiler.utils.SelectOrderByFunctionName
@@ -148,7 +148,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         }
         val name = expression.calleeReference.name
         when {
-            name == InsertFunctionName -> checkInsertSelectValueCount(expression)
+            name in InsertFunctionNames -> checkInsertSelectValueCount(expression)
             name in ScalarSubqueryCandidateFunctionNames -> checkScalarSubqueryLimitUsage(expression)
             name in PredicateSubqueryFunctionNames -> checkPredicateSubqueryShape(expression)
         }
@@ -449,7 +449,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
 
     private fun FirExpression.findSelectCallInChain(): FirFunctionCall? {
         val call = projectionStatementOrNull() as? FirFunctionCall ?: return null
-        if (call.calleeReference.name == SelectFunctionName) return call
+        if (call.isKronosSelectCall()) return call
         return call.receiverCandidates().firstNotNullOfOrNull { it.findSelectCallInChain() }
     }
 
@@ -487,10 +487,10 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
     }
 
     private fun FirFunctionCall.isKronosSelectCall(): Boolean {
-        if (calleeReference.name != SelectFunctionName) return false
+        if (calleeReference.name !in ProjectionFunctionNames) return false
         val symbol = (calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirNamedFunctionSymbol
         val callableId = symbol?.callableId ?: return false
-        return callableId.callableName == SelectFunctionName && (
+        return callableId.callableName in ProjectionFunctionNames && (
             callableId.packageName == SelectPackageFqName || callableId.classId?.isJoinSourceClassId() == true
         )
     }

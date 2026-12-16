@@ -20,7 +20,7 @@ package com.kotlinorm.compiler.fir.dsl
 
 import com.kotlinorm.compiler.fir.lastExpression
 import com.kotlinorm.compiler.fir.isKPojoLikeType
-import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
+import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
 import org.jetbrains.kotlin.fir.expressions.*
 import org.jetbrains.kotlin.fir.expressions.builder.*
 import org.jetbrains.kotlin.fir.expressions.impl.FirElseIfTrueCondition
@@ -29,6 +29,7 @@ import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.types.resolvedType
+import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 
@@ -38,9 +39,27 @@ internal fun FirQualifiedAccessExpression.callable() =
 
 internal data class Scalar(val expression: FirExpression, val column: Boolean)
 
-internal data class Comparison(val kind: String, val left: FirExpression, val right: FirExpression)
+internal data class Comparison(val kind: String, val left: FirExpression, val right: FirExpression) {
+    /** A positive WHERE equality against a non-null value rejects both UNKNOWN and false.
+     * In a projected Boolean, or for !=, the difference is observable. */
+    fun sqlKind(predicate: Boolean): String {
+        if (kind != "EQ" && kind != "NOT_EQ") return kind
+        val lhs = (left.coneTypeOrNull as? ConeClassLikeType)?.isMarkedNullable != false
+        val rhs = (right.coneTypeOrNull as? ConeClassLikeType)?.isMarkedNullable != false
+        if (!lhs && !rhs) return kind
+        if (predicate && kind == "EQ" && !(lhs && rhs)) return kind
+        return if (kind == "EQ") "NULL_SAFE_EQ" else "NULL_SAFE_NE"
+    }
+}
 
 internal fun FirExpression.comparison(): Comparison? = when (this) {
+    is FirFunctionCall -> {
+        val id = callable()?.callableId
+        if (id?.classId?.asFqNameString() == "kotlin.Boolean" && id.callableName.asString() == "not") {
+            val comparison = (explicitReceiver as? FirEqualityOperatorCall)?.comparison()
+            comparison?.copy(kind = if (comparison.kind == "EQ") "NOT_EQ" else "EQ")
+        } else null
+    }
     is FirComparisonExpression -> compareToCall.explicitReceiver?.let {
         Comparison(operation.name, it, compareToCall.argumentList.arguments.single())
     }
@@ -51,8 +70,18 @@ internal fun FirExpression.comparison(): Comparison? = when (this) {
     else -> null
 }
 
+/** Resolve row identity by symbol, including explicitly named and shadowed lambda parameters. */
+internal class RowBindings(private val rows: List<FirValueParameterSymbol>, val isConflict: Boolean) {
+    fun contains(access: FirPropertyAccessExpression) = rows.any { it == access.callable() }
+
+    fun ownsTarget(property: FirPropertyAccessExpression): Boolean {
+        val receiver = property.explicitReceiver as? FirPropertyAccessExpression ?: return false
+        return rows.isNotEmpty() && rows.first() == receiver.callable()
+    }
+}
+
 /** SQL control flow is driven by a column. Captured Kotlin values retain their own evaluation rules. */
-internal class ScalarPass(val calls: FirRuntimeCalls, val lambda: FirAnonymousFunction) {
+internal class ScalarPass(val calls: FirRuntimeCalls, val rows: RowBindings) {
     private val functions = FunctionPass(this)
 
     fun read(expr: FirExpression, subject: Scalar? = null): Scalar? {
@@ -68,7 +97,7 @@ internal class ScalarPass(val calls: FirRuntimeCalls, val lambda: FirAnonymousFu
                 val selector = expr.selector as? FirQualifiedAccessExpression ?: return null
                 functions.kotlin(selector, receiver)
             }
-            is FirFunctionCall -> functions.resolve(expr)
+            is FirFunctionCall -> expr.comparison()?.let { binary(expr, it, subject) } ?: functions.resolve(expr)
             is FirWhenExpression -> conditional(expr)
             else -> binary(expr, expr.comparison() ?: return null, subject)
         }
@@ -80,17 +109,22 @@ internal class ScalarPass(val calls: FirRuntimeCalls, val lambda: FirAnonymousFu
             return functions.kotlin(expr, read(owner) ?: return null)
         }
         val access = owner as? FirPropertyAccessExpression ?: return null
-        if (lambda.valueParameters.none { it.symbol == access.callable() }) return null
+        if (!rows.contains(access)) return null
         if (!owner.resolvedType.isKPojoLikeType(calls.session)) return null
         val name = expr.callable()?.name?.asString() ?: return null
-        return Scalar(calls.emit(expr, "compiledColumn", owner, calls.text(name)) ?: return null, true)
+        val reader = when {
+            !rows.isConflict -> "compiledColumn"
+            rows.ownsTarget(expr) -> "compiledCurrent"
+            else -> "compiledIncoming"
+        }
+        return Scalar(calls.emit(expr, reader, owner, calls.text(name)) ?: return null, true)
     }
 
     private fun binary(expr: FirExpression, op: Comparison, subject: Scalar?): Scalar? {
         val left = read(op.left, subject) ?: return null
         val right = read(op.right, subject) ?: return null
         if (!left.column && (!right.column || op.kind == "COALESCE")) return null
-        return Scalar(calls.emit(expr, "compiledBinary", calls.text(op.kind), left.expression, right.expression)
+        return Scalar(calls.emit(expr, "compiledBinary", calls.text(op.sqlKind(predicate = false)), left.expression, right.expression)
             ?: return null, true)
     }
 

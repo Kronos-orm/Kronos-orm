@@ -33,7 +33,8 @@ import com.kotlinorm.compiler.utils.FirstOrNullFunctionName
 import com.kotlinorm.compiler.utils.OffsetPageQueryClassId
 import com.kotlinorm.compiler.utils.SelectAliasFunctionName
 import com.kotlinorm.compiler.utils.SelectClauseClassId
-import com.kotlinorm.compiler.utils.SelectFunctionName
+import com.kotlinorm.compiler.utils.ProjectionFunctionNames
+import com.kotlinorm.compiler.utils.FilteredRowsClassId
 import com.kotlinorm.compiler.utils.SelectPackageFqName
 import com.kotlinorm.compiler.utils.SelectQueryFunctionNames
 import com.kotlinorm.compiler.utils.ToListFunctionName
@@ -100,6 +101,7 @@ class KronosProjectionCallRefinementExtension(
     private var nextAliasScopeId = 1L
     private val selectedTypeArgumentIndexByClassId = mapOf(
         SelectClauseClassId to 1,
+        FilteredRowsClassId to 0,
         JoinedSelectQueryClassId to 1,
         KSelectableClassId to 0,
         UnionClauseClassId to 0,
@@ -151,7 +153,7 @@ class KronosProjectionCallRefinementExtension(
      */
     private fun isBareSelectCall(symbol: FirNamedFunctionSymbol, callInfo: CallInfo): Boolean {
         val callableId = symbol.callableId
-        if (callableId.callableName != SelectFunctionName) return false
+        if (callableId.callableName !in ProjectionFunctionNames) return false
         if (callInfo.typeArguments.isNotEmpty()) return false
         if (callInfo.arguments.size != 1) return false
         if (callInfo.arguments.lastOrNull() !is FirAnonymousFunctionExpression) return false

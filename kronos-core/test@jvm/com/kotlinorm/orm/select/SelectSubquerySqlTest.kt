@@ -276,7 +276,8 @@ class SelectSubquerySqlTest : MysqlTestBase() {
             "SELECT `q`.`status`, `q`.`total` FROM (SELECT `status`, COUNT(`id`) AS total FROM `tb_subquery_order` GROUP BY `status` HAVING COUNT(`id`) > :countMin ORDER BY `status` ASC LIMIT 3 OFFSET 3) AS `q` WHERE `q`.`total` > :totalMin",
             sql
         )
-        assertEquals(mapOf("totalMin" to 2, "countMin" to 1), params)
+        // The outer comparison binds against the projected Long COUNT column.
+        assertEquals(mapOf<String, Any?>("totalMin" to 2L, "countMin" to 1), params)
     }
 
     @Test

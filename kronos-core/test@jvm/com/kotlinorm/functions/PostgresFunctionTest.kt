@@ -12,6 +12,9 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import kotlin.test.assertTrue
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.upsert.upsert
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.testutils.PostgresTestBase
 import kotlin.test.Test
@@ -24,8 +27,76 @@ import kotlin.test.assertEquals
 class PostgresFunctionTest : PostgresTestBase() {
     data class Record(var x: Long = 0L, var y: String = "", var z: Int? = null) : KPojo
     @Test
+    @Suppress("DEPRECATION")
+    fun filteredProjectionUsesOneSelect() {
+        val (sql, params) = Record().filter { it.x == 7L }.map { [it.x, it.y] }.build()
+        val (original, expected) = Record().select { [it.x, it.y] }.where { it.x == 7L }.build()
+        assertEquals(original, sql)
+        assertEquals(expected, params)
+        assertEquals(listOf(2, 3), listOf(1, 2).map { it + 1 })
+    }
+
+    data class NullableRow(val a: Int? = null, val b: Int? = null) : KPojo
+
+    @Test
+    fun nullableEqualityIsTwoValued() {
+        val (sql, _) = NullableRow().filter { it.a == it.b }.map {
+            [(it.a == it.b).alias("same"), (if (it.a != it.b) 1 else 0).alias("different")]
+        }.build()
+        assertTrue(sql.contains("IS NOT DISTINCT FROM"), sql)
+        assertTrue(sql.contains("IS DISTINCT FROM"), sql)
+        val (different, params) = NullableRow().filter { it.a != 1 }.map { it.a }.build()
+        assertTrue(different.contains("IS DISTINCT FROM"), different)
+        assertTrue(1 in params.values)
+    }
+
+    @Test
+    fun nullableFilterParametersAreValues() {
+        val input: Int? = null
+        val (equal, _) = NullableRow().filter { it.a == input }.map { it.a }.build()
+        val (different, _) = NullableRow().filter { it.a != input }.map { it.a }.build()
+        assertTrue("IS NULL" in equal, equal)
+        assertTrue("IS NOT NULL" in different, different)
+    }
+
+    @Test
+    fun upsertSeparatesCurrentAndIncoming() {
+        val row = ReadOnlyRow(7, 21, "new")
+        val (sql, _) = row.upsert().onConflict { it.id }.update { current, incoming ->
+            current.label = incoming.label
+            current.age += 1
+        }.build()
+        assertTrue("EXCLUDED." in sql && " + 1" in sql, sql)
+        assertEquals(21, row.age)
+    }
+
+    data class ReadOnlyRow(val id: Int = 0, val age: Int = 0, val label: String = "initial") : KPojo
+
+    @Test
+    fun updateRecordsCaseWithoutMutatingReadOnlyRow() {
+        val row = ReadOnlyRow()
+        val (sql, params) = row.filter { it.id == 7 }.update {
+            it.label = if (it.age >= 18) "adult" else "minor"
+        }.build()
+        assertTrue("CASE WHEN" in sql && "THEN 'adult' ELSE 'minor' END" in sql, sql)
+        assertTrue(7 in params.values, sql)
+        assertEquals("initial", row.label)
+    }
+
+    @Test
+    fun filteredWritesKeepThePredicate() {
+        val rows = Record().filter { it.x == 7L }
+        val (update, updateParams) = rows.update { it.y = "done" }.build()
+        val (delete, deleteParams) = rows.delete().build()
+        for ((sql, params) in listOf(update to updateParams, delete to deleteParams)) {
+            assertTrue(sql.contains("WHERE"), sql)
+            assertTrue(7L in params.values, sql)
+        }
+    }
+
+    @Test
     fun projectionAliasSpellingsAgree() {
-        val (sql, _) = Record().select {
+        val (sql, _) = Record().map {
             [it.x to "ID", it.y alias "label", (it.z ?: 0) to "amount"]
         }.build()
         assertTrue(sql.contains("""AS "ID""""), sql)

@@ -91,23 +91,18 @@ fun extractDeclarationComment(lines: List<String>, range: IntRange): String? {
                     comment = singleLineComment
                     singleLineCommentFlag = true
                 }
-                continue
             } else if (multiLineCommentStart != -1 && multiLineCommentEnd != -1) {
                 comment = line.substring(multiLineCommentStart + 2, multiLineCommentEnd).trim(commentIgnore)
-                break
+                return comment
             } else if (multiLineCommentStart != -1 && multiLineCommentFlag) {
                 comment = line.substring(multiLineCommentStart + 2).trim(commentIgnore) + comment
-                break
+                return comment
             } else if (multiLineCommentEnd != -1) {
                 comment = line.substring(0, multiLineCommentEnd).trim(commentIgnore)
                 multiLineCommentFlag = true
-                continue
             } else if (line.isNotBlank()) {
-                if (multiLineCommentFlag) {
-                    comment = line.trim(commentIgnore) + comment
-                    continue
-                }
-                break
+                if (!multiLineCommentFlag) return comment
+                comment = line.trim(commentIgnore) + comment
             }
         }
     }

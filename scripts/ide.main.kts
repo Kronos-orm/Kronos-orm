@@ -414,13 +414,20 @@ fun ideRunEditorTests(arguments: List<String>, coverage: Path? = null) {
     val url = "https://repo.maven.apache.org/maven2/${group.replace('.', '/')}/$artifact/$version/${console.name}"
     // Verified against the Central SHA-256 sidecar. New versions use their own checksum.
     val pinned = if (version == "6.1.3") "e62b96ac475dbcde8599ea905d088f65d90778f86e259b856a49fa5c4ea256ec" else null
-    try {
-        downloadVerified(url, console, pinnedDigest = pinned)
-    } catch (failure: IllegalStateException) {
-        if (failure.message?.startsWith("Command failed (22): curl ") != true) throw failure
-        val mirror = url.replace("https://repo.maven.apache.org/maven2/", "https://repo1.maven.org/maven2/")
-        println("JUnit download failed over HTTP. Trying Maven Central's alternate host with SHA-256 verification.")
-        downloadVerified(mirror, console, pinnedDigest = pinned)
+    val central = "https://repo.maven.apache.org/maven2/"
+    val sources = buildList {
+        if (pinned != null) add(url.replace(central, "https://maven-central.storage-download.googleapis.com/maven2/"))
+        add(url)
+        add(url.replace(central, "https://repo1.maven.org/maven2/"))
+    }
+    for ((index, source) in sources.withIndex()) {
+        try {
+            downloadVerified(source, console, pinnedDigest = pinned)
+            break
+        } catch (failure: IllegalStateException) {
+            if (index == sources.lastIndex || failure.message?.startsWith("Command failed (22): curl ") != true) throw failure
+            println("JUnit download failed over HTTP. Trying another Maven Central host with SHA-256 verification.")
+        }
     }
     // IDEA's PathClassLoader does not expand agent manifest Class-Path entries.
     // Keep the exact catalogued Kover runtime ahead of bundled SDK dependencies.

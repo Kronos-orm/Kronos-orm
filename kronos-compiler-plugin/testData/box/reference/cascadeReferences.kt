@@ -91,10 +91,11 @@ private fun indirectCascadeReferences() {
     check(clause.cascade { [it::cars, other::door] } === clause)
     val callback: ToReference<RefCarrier, Any?> = { RefCarrier::cars }
     check(clause.cascade(callback) === clause)
+    val cars = carrier.__columns.single { it.name == "cars" }
     var invoked = 0
     clause.cascade {
         invoked++
-        addField(carrier.__columns.single { field -> field.name == "cars" })
+        addField(cars)
     }
     check(invoked == 1)
 }
@@ -112,18 +113,25 @@ fun box(): String {
     val names = result.map { it.name }
     val tables = result.map { it.tableName }
     val cascadeColumns = result.map { it.isColumn }
-    val carsKType = result[0].kType
+    when {
+        names != listOf("cars", "door", "lock") -> return "Fail: refs were $names"
+        tables != listOf("tb_ref_carrier", "tb_ref_car", "tb_ref_door") -> return "Fail: tables were $tables"
+        cascadeColumns != listOf(false, false, false) -> return "Fail: cascade column flags were $cascadeColumns"
+        !result[0].cascadeIsCollectionOrArray -> return "Fail: cars should be marked as collection cascade"
+    }
+
+    return verifyCarsType(result.first())
+}
+
+private fun verifyCarsType(cars: Field): String {
+    val carsKType = cars.kType
     val carsClassifier = carsKType?.classifier as? KClass<*>
     val carsElementType = carsKType?.arguments?.singleOrNull()?.type
     val carsElementClassifier = carsElementType?.classifier as? KClass<*>
-    val carsDerivedElementType = result[0].elementKType
+    val carsDerivedElementType = cars.elementKType
     val carsDerivedElementClassifier = carsDerivedElementType?.classifier as? KClass<*>
 
     return when {
-        names != listOf("cars", "door", "lock") -> "Fail: refs were $names"
-        tables != listOf("tb_ref_carrier", "tb_ref_car", "tb_ref_door") -> "Fail: tables were $tables"
-        cascadeColumns != listOf(false, false, false) -> "Fail: cascade column flags were $cascadeColumns"
-        !result[0].cascadeIsCollectionOrArray -> "Fail: cars should be marked as collection cascade"
         carsClassifier != List::class -> "Fail: cars kType classifier was $carsClassifier"
         carsElementClassifier != RefCar::class -> "Fail: cars kType element was $carsElementType"
         carsDerivedElementType != carsElementType -> "Fail: cars elementKType was $carsDerivedElementType, expected $carsElementType"

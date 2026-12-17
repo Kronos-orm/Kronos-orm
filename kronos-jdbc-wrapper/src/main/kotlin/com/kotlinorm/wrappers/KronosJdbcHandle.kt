@@ -73,6 +73,7 @@ internal class KronosJdbcHandle(
         returnGeneratedKeys: Boolean,
         generatedKeyColumn: String? = null
     ): PreparedStatement {
+        checkDeadline(transactionDeadlineMillis)
         val statement = if (returnGeneratedKeys) {
             generatedKeyColumn?.let { column ->
                 connection.prepareStatement(context.jdbcSql, arrayOf(column))
@@ -94,8 +95,13 @@ internal class KronosJdbcHandle(
                 connection.prepareStatement(context.jdbcSql)
             }
         }
-        configureStatement(statement, context)
-        return statement
+        try {
+            configureStatement(statement, context)
+            return statement
+        } catch (error: Throwable) {
+            runCatching { statement.close() }.exceptionOrNull()?.let(error::addSuppressed)
+            throw error
+        }
     }
 
     /**
@@ -133,7 +139,7 @@ internal class KronosJdbcHandle(
         val configured = config.statement.queryTimeoutSeconds
         val transaction = context.remainingTransactionTimeoutSeconds()
         return when {
-            configured == null -> transaction
+            configured == null || configured == 0 -> transaction ?: configured
             transaction == null -> configured
             else -> minOf(configured, transaction)
         }

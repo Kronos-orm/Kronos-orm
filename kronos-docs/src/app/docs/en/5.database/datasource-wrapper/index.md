@@ -213,6 +213,8 @@ val affectedRows = wrapper.update(
 
 `batchUpdate(task)` executes one SQL statement with multiple parameter maps and returns the JDBC update count for each batch item.
 
+Direct batch entries must produce the same expanded SQL and binding order. The built-in wrappers validate the batch before writing and split it by row count, binding count and estimated payload size. Automatic batching combines only compatible adjacent tasks. `KronosOperationResult.affectedRows` sums known counts. `unknownRowCountEntries` counts successful entries whose row counts were unavailable.
+
 ```kotlin group="batchUpdate" name="signature" icon="kotlin"
 fun batchUpdate(task: KronosAtomicBatchTask): IntArray
 ```

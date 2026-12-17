@@ -43,6 +43,7 @@ import com.kotlinorm.interfaces.infoIfEnabled
 import com.kotlinorm.syntax.statement.SqlDmlStatement
 import com.kotlinorm.utils.DataSourceUtil.orDefault
 import kotlin.reflect.typeOf
+import kotlin.time.TimeSource
 
 /**
  * Executes the given atomic action task using the provided data source wrapper.
@@ -53,11 +54,14 @@ import kotlin.reflect.typeOf
  */
 fun KAtomicActionTask.execute(wrapper: KronosDataSourceWrapper?): KronosOperationResult {
     val task = this
-    var affectRows: Int
+    var unknown = 0
     val dataSource = wrapper.orDefault()
     ActionEvent.beforeActionEvents.forEach { e -> e.invoke(task, dataSource) }
-    affectRows = if (task is KBatchTask) {
-        dataSource.batchUpdate(task as KronosAtomicBatchTask).sum()
+    val started = if (task is KBatchTask) TimeSource.Monotonic.markNow() else null
+    val affectRows = if (task is KBatchTask) {
+        val counts = dataSource.batchUpdate(task as KronosAtomicBatchTask)
+        unknown = counts.count { it == SUCCESS_NO_INFO }
+        counts.knownAffectedRows()
     } else {
         dataSource.update(task)
     }
@@ -67,6 +71,8 @@ fun KAtomicActionTask.execute(wrapper: KronosDataSourceWrapper?): KronosOperatio
     ActionEvent.afterActionEvents.forEach { e -> e.invoke(task, dataSource) }
     stash.putAll(task.stash)
     return logAndReturn(KronosOperationResult(affectRows, task.lastInsertId).apply {
+        unknownRowCountEntries = unknown
+        batchElapsedMillis = started?.elapsedNow()?.inWholeMilliseconds
         stash.putAll(task.stash)
     })
 }
@@ -118,6 +124,9 @@ var handleLogResult: (task: KAtomicTask, result: Any?, queryType: QueryType?) ->
                 result as KronosOperationResult
                 log {
                     -"Affected rows: ${result.affectedRows}"[black, bold]
+                    if (result.unknownRowCountEntries > 0) {
+                        +"Unknown row counts: ${result.unknownRowCountEntries}"[black, bold]
+                    }
                     if (result.lastInsertId != null && result.lastInsertId != 0L) {
                         +"Last insert ID: ${result.lastInsertId}"[black, bold]
                     }
@@ -135,12 +144,8 @@ var handleLogResult: (task: KAtomicTask, result: Any?, queryType: QueryType?) ->
                 +"SQL:\t\t"[black, bold]
                 +task.sql[blue]
                 -" ♦ "[cyan]
-                +"PARAMS:\t"[black, bold]
-                task.paramMapArr
-                    ?.map { it.filterValues { v -> v != null }.toString() }
-                    ?.forEach {
-                        +it[magenta]
-                    }
+                +"Batch entries: ${task.paramMapArr?.size ?: 0}"[black, bold]
+                (result as? KronosOperationResult)?.batchElapsedMillis?.let { +"Elapsed: ${it} ms"[black, bold] }
                 +resultArr()
                 +"-----------------------"[black, bold]
             }
@@ -166,4 +171,12 @@ fun <T> KAtomicTask.logAndReturn(
     result: T, queryType: QueryType? = null
 ) = result.also {
     handleLogResult(this, it, queryType)
+}
+
+internal const val SUCCESS_NO_INFO = -2
+
+/** JDBC SUCCESS_NO_INFO contributes no known rows. Never turn an execution failure into success. */
+fun IntArray.knownAffectedRows(): Int = sumOf { count ->
+    check(count >= 0 || count == SUCCESS_NO_INFO) { "Batch entry failed (update count $count)" }
+    count.coerceAtLeast(0)
 }

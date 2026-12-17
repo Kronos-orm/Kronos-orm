@@ -73,9 +73,11 @@ class StaticValueCodecTest {
 
     }
 
+    @OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
     @Test
     fun `common registrations share newest first priority and serialized text validates output`() {
         val target = StaticTypeRef("sample.Payload", nullable = false)
+        val initiallyRegistered = KronosValueCodecs.hasUserCodecs()
         val older = KronosValueCodecs.register(staticValueCodec(
             supports = { _, context -> context.targetType == target },
             convert = { _, _ -> "older" }
@@ -90,6 +92,7 @@ class StaticValueCodecTest {
                 KronosValueCodecs.decode(KronosPhysicalValue.Text("input"), decodeContext(target.key))
             )
             newer.close()
+            assertTrue(KronosValueCodecs.hasUserCodecs())
             assertEquals(
                 "older",
                 KronosValueCodecs.decode(KronosPhysicalValue.Text("input"), decodeContext(target.key))
@@ -98,6 +101,7 @@ class StaticValueCodecTest {
             newer.close()
             older.close()
         }
+        assertEquals(initiallyRegistered, KronosValueCodecs.hasUserCodecs())
 
         val serialized = KronosValueCodecs.register(serializedTextValueCodec(
             encode = { value, type -> "${type.key}:${(value as Payload).value}" },

@@ -377,7 +377,7 @@ WHERE "id" = :id
 
 ## {{ $.title("patch") }} Adding Parameters to Custom Update Conditions
 
-In Kronos, we can use the `patch` method to add parameters to custom update conditions.
+Declare raw SQL conditions with `where` before calling `patch`. Keys matching named placeholders bind only those conditions. Other property or column names produce `SET` assignments, as in `user.update().patch("name" to "Ada").by { it.id }`. Unknown keys, empty patches and patches that supply only condition parameters without any update fields fail before execution.
 
 ```kotlin group="Case 3-3" name="kotlin" icon="kotlin" {7-12}
 val user: User = User(

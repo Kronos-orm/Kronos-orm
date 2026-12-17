@@ -17,6 +17,7 @@
 package com.kotlinorm.interfaces
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueCodecOrigin
@@ -26,6 +27,7 @@ import com.kotlinorm.utils.StaticTypeMetadataLock
 import com.kotlinorm.utils.StaticTypeRef
 import com.kotlinorm.utils.structuralSignature
 import com.kotlinorm.utils.withoutTopLevelNullability
+import kotlin.concurrent.Volatile
 import kotlin.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -141,14 +143,20 @@ object KronosValueCodecs {
 
     private val lock = StaticTypeMetadataLock()
     private var nextId = 0L
-    private val codecs = mutableListOf<CodecEntry>()
+    // Only writers take the lock. Published lists never change, including during callbacks.
+    @Volatile
+    private var codecs: List<CodecEntry> = emptyList()
     private val enumCodecs = mutableListOf<EnumEntry>()
+
+    /** Check at read time so adapters observe registrations made between rows. */
+    @InternalKronosApi
+    fun hasUserCodecs(): Boolean = codecs.isNotEmpty()
 
     /** Registers a user codec at the highest current priority. */
     fun register(codec: StaticValueCodec): StaticValueCodecRegistration = lock.withLock {
         val entry = CodecEntry(nextRegistrationId(), codec)
-        codecs.add(0, entry)
-        closingRegistration { codecs.removeAll { it.id == entry.id } }
+        codecs = listOf(entry) + codecs
+        closingRegistration { codecs = codecs.filterNot { it.id == entry.id } }
     }
 
     /**
@@ -239,8 +247,9 @@ object KronosValueCodecs {
      */
     @Suppress("TooGenericExceptionCaught") // User callbacks may throw; preserve cancellation and fatal errors.
     internal fun findMatchingCodec(value: Any, context: StaticValueCodecContext): StaticValueCodec? {
-        val snapshot = lock.withLock { codecs.toList() }
-        for (entry in snapshot) {
+        val snapshot = codecs
+        for (index in snapshot.indices) {
+            val entry = snapshot[index]
             val supported = try {
                 entry.codec.supports(value, context)
             } catch (cause: StaticValueCodecException) {

@@ -19,7 +19,7 @@ package com.kotlinorm.cache
 import com.kotlinorm.Kronos.primaryKeyStrategy
 import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
-import com.kotlinorm.beans.parser.ParsedSql
+import com.kotlinorm.beans.parser.NamedParameterUtils.SqlTemplate
 import com.kotlinorm.enums.PrimaryKeyType
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.utils.LinkedHashSet
@@ -46,7 +46,7 @@ val fieldsMapCache = kPojoMetadataCache<Map<String, Field>> { type ->
     buildRuntimeFieldMap(kPojoAllFieldsCache[type]!!)
 }
 
-val namedSqlCache = LRUCache<String, ParsedSql>()
+internal val namedSqlCache = LRUCache<String, SqlTemplate>()
 val kPojoInstanceCache = kPojoMetadataCache<KPojo> { createKPojo(it) }
 val kPojoAllFieldsCache = kPojoMetadataCache<LinkedHashSet<Field>> { type ->
     kPojoInstanceCache[type]!!.runtimeColumns().toLinkedSet()

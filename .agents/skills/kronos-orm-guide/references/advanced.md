@@ -674,11 +674,13 @@ user.select().toList(pgWrapper)
 
 // 指定数据源的事务
 Kronos.transact(pgWrapper) {
-    user.insert().execute()
+    user.insert().execute(pgWrapper)
 }
 ```
 
 `KronosJdbcWrapper` 也可以在构造器中传入 `databaseType`，并通过配置 block 设置 JDBC statement、warning、参数绑定和结果映射；回答连接或方言识别问题时优先参考主指南“数据库与方言”段落。
+
+JDBC 在准备语句和提交前检查事务期限。到期后抛出异常并尝试回滚。事务的 `timeout = 0` 表示立即到期，`null` 表示不设期限。语句的 `queryTimeoutSeconds = 0` 不会取消事务期限。回滚失败时，框架跳过连接状态恢复，并调用 `discardConnection`（默认使用 JDBC `abort`）。使用连接池时可将其配置为连接池的废弃连接操作。
 
 typed Map 查询只接受直接 `Map`/`MutableMap` 声明（顶层可空也支持），因为 JDBC 行容器固定为 `LinkedHashMap`；自定义、固定或重排的 Map subtype 会被拒绝。key 支持 `String`、`String?` 和 `*`，`Any`/`Any?`/`*` value 保持 raw，具体 value 通过完整 `KType` 转换。
 

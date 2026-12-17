@@ -3,6 +3,7 @@
 package com.kotlinorm.beans.task
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.database.SqlExecutor
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.KOperationType
@@ -19,6 +20,8 @@ import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper
 import com.kotlinorm.interfaces.valueCodec
+import com.kotlinorm.utils.codec.ExactScalarDecoder
+import com.kotlinorm.utils.execute
 import com.kotlinorm.utils.handleLogResult
 import java.time.LocalDateTime
 import kotlin.reflect.KType
@@ -29,6 +32,120 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class TaskAndSqlExecutorBehaviorTest {
+    @Test
+    fun exactScalarDecoderMatchesEachValueAndPreservesCurrentFailureContext() {
+        val decoder = ExactScalarDecoder(typeOf<Int>())
+        val originalZone = Kronos.timeZone
+        val registration = Kronos.registerValueCodec(valueCodec(
+            supports = { value, context ->
+                assertEquals(typeOf<Int>(), context.targetType)
+                if (value == 3) error("probe")
+                value == 2
+            },
+            convert = { _, _ -> 12 }
+        ))
+        try {
+            assertEquals(1, decoder.decode(1, "first", null))
+            Kronos.timeZone = if (originalZone == "UTC") "Asia/Shanghai" else "UTC"
+            assertEquals(12, decoder.decode(2, "second", null))
+            val failure = assertFailsWith<ValueMappingException> { decoder.decode(3, "third", null) }
+            assertEquals("third", failure.valueName)
+            assertEquals("probe", failure.cause?.message)
+        } finally {
+            Kronos.timeZone = originalZone
+            registration.close()
+        }
+        assertEquals(2, decoder.decode(2, "second", null))
+    }
+
+    @Test
+    fun batchCountsSeparateKnownRowsFromUnknownSuccessAndRejectFailures() {
+        val task = KronosAtomicBatchTask("UPDATE user SET name = :name", Array(2) { mapOf("name" to "test") })
+        for ((counts, expected) in listOf(intArrayOf(1, -2) to (1 to 1), intArrayOf(-2, -2) to (0 to 2))) {
+            val result = task.execute(RecordingWrapper(batchResult = counts))
+            assertEquals(expected, result.affectedRows to result.unknownRowCountEntries)
+        }
+        assertFailsWith<IllegalStateException> { task.execute(RecordingWrapper(batchResult = intArrayOf(1, -3))) }
+    }
+
+    @Test
+    fun payloadBudgetLimitsChunksWithoutSplittingOneRow() {
+        val payload = ByteArray(3 * 1024 * 1024)
+        val task = KronosAtomicBatchTask("INSERT INTO t VALUES (:bytes)", Array(3) { mapOf("bytes" to payload) })
+        assertEquals(listOf(0..0, 1..1, 2..2), task.planBatch()?.chunks)
+    }
+
+    @Test
+    fun expandedBatchesPreserveBindingOrderAndSplitAtShapeChanges() {
+        val sql = "UPDATE t SET v = :v WHERE id IN (:ids)"
+        val rows = listOf(2, 2, 1, 1, 2).mapIndexed { index, size ->
+            mapOf("v" to index, "ids" to (1..size).toList())
+        }
+        val task = KronosActionTask()
+        rows.mapTo(task.atomicTasks) { KronosAtomicActionTask(sql, it, listParameterOccurrences = setOf(1)) }
+        val wrapper = RecordingWrapper(batchResult = intArrayOf(1, -2))
+        val result = task.execute(wrapper)
+
+        assertEquals(3 to 2, result.affectedRows to result.unknownRowCountEntries)
+        assertEquals(rows.last(), wrapper.actions.single().paramMap)
+        assertEquals(rows.dropLast(1).chunked(2), wrapper.batchActions.map { it.executionEntries })
+        val plans = wrapper.batchActions.map { requireNotNull(it.planBatch()) }
+        assertEquals(listOf("UPDATE t SET v = ? WHERE id IN (?, ?)", "UPDATE t SET v = ? WHERE id IN (?)"),
+            plans.map { it.jdbcSql })
+        assertEquals(listOf("v", "ids", "ids"), plans.first().names)
+        assertEquals(listOf(0, 1, 2), plans.first().values(0).toList())
+        assertEquals(listOf(1, 1, 2), plans.first().values(1).toList())
+    }
+
+    @Test
+    fun equalBindingCountsCannotMaskDifferentListPositions() {
+        val task = KronosAtomicBatchTask(
+            "DELETE FROM t WHERE a IN (:a) AND b IN (:b)",
+            arrayOf(
+                mapOf("a" to listOf(1), "b" to listOf(2, 3)),
+                mapOf("a" to listOf(1, 2), "b" to listOf(3))
+            ),
+            listParameterOccurrences = setOf(0, 1)
+        )
+        assertFailsWith<IllegalArgumentException> { task.planBatch() }
+    }
+
+    @Test
+    fun batchPlanningHandlesEmptyInputsAndExactLimits() {
+        val task = KronosAtomicBatchTask("DELETE FROM t WHERE id IN (:ids)")
+        assertEquals(null, task.planBatch())
+        assertEquals(null, task.copy(paramMapArr = emptyArray()).planBatch())
+        val ids = List(KronosAtomicBatchTask.MAX_BINDINGS / 2) { it }
+        val expanded = task.copy(paramMapArr = Array(3) { mapOf("ids" to ids) }, listParameterOccurrences = setOf(0))
+        assertEquals(listOf(0..1, 2..2), expanded.planBatch()?.chunks)
+        val limit = KronosAtomicBatchTask.MAX_ROWS
+        val scalar = task.copy(paramMapArr = Array(limit + 1) { mapOf("ids" to it) })
+        assertEquals(listOf(0 until limit, limit..limit), scalar.planBatch()?.chunks)
+        assertEquals(listOf(limit), requireNotNull(scalar.planBatch()).values(limit).toList())
+        val oversized = "x".repeat(1024 * 1024 + 1)
+        val text = KronosAtomicBatchTask("INSERT INTO t VALUES (:v)", Array(2) { mapOf("v" to oversized) })
+        assertEquals(listOf(0..0, 1..1), text.planBatch()?.chunks)
+    }
+
+    @Test
+    fun actionGroupsRespectMetadataAndEmptyPlansStillRunHooks() {
+        val wrapper = RecordingWrapper()
+        val task = KronosActionTask()
+        val callbacks = mutableListOf<Int>()
+        task.doAfterExecute { callbacks.add(affectedRows) }.execute(wrapper)
+        assertEquals(listOf(0), callbacks)
+        val row = KronosAtomicActionTask("INSERT INTO t VALUES (:id)", mapOf("id" to 1), KOperationType.INSERT)
+        task.atomicTasks.addAll(listOf(
+            row, row.copy(generatedKeyField = Field("id")), row,
+            row.copy(stash = mutableMapOf("custom" to true)),
+            row.copy(operationType = KOperationType.UPDATE)
+        ))
+        task.execute(wrapper)
+        assertEquals(listOf(0, 5), callbacks)
+        assertEquals<List<KAtomicActionTask>>(task.atomicTasks, wrapper.actions)
+        assertEquals(emptyList(), wrapper.batchActions)
+    }
+
     private enum class RawStatus {
         ACTIVE,
         BLOCKED

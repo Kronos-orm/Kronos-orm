@@ -94,33 +94,31 @@ object NamedParameterUtils {
         paramMap: Map<String, Any?> = emptyMap(),
         listParameterOccurrences: Set<Int> = emptySet()
     ): ParsedSql {
-        namedSqlCache[sql]?.let { cached ->
-            return ParsedSql(
-                sql, paramMap,
-                cached.parameterNames,
-                cached.parameterIndexes,
-                cached.namedParameterCount,
-                cached.unnamedParameterCount,
-                cached.totalParameterCount,
-                "",
-                listParameterOccurrences
-            ).apply {
-                jdbcSql = substituteNamedParameters(this, paramMap)
-            }
+        val template = namedSqlCache[sql] ?: run {
+            val context = ParseContext(sql)
+            parseStatementIterative(context)
+            SqlTemplate(
+                context.sqlToUse.toString(), context.parameterList.toList(),
+                context.namedParameters.size, context.unnamedParameterCount, context.totalParameterCount
+            ).also { namedSqlCache[sql] = it }
         }
-
-        val context = ParseContext(sql)
-        parseStatementIterative(context)
-
-        return ParsedSql(context.sqlToUse.toString(), paramMap, listParameterOccurrences = listParameterOccurrences).apply {
-            context.parameterList.forEach { addNamedParameter(it.name, it.startIndex, it.endIndex) }
-            namedParameterCount = context.namedParameters.size
-            unnamedParameterCount = context.unnamedParameterCount
-            totalParameterCount = context.totalParameterCount
+        return ParsedSql(template.sql, paramMap, listParameterOccurrences = listParameterOccurrences).apply {
+            template.parameters.forEach { addNamedParameter(it.name, it.startIndex, it.endIndex) }
+            namedParameterCount = template.namedCount
+            unnamedParameterCount = template.unnamedCount
+            totalParameterCount = template.totalCount
             jdbcSql = substituteNamedParameters(this, paramMap)
-            namedSqlCache[sql] = this
         }
     }
+
+    /** Offsets always refer to the unescaped SQL. Bound values belong only to a single execution. */
+    internal class SqlTemplate(
+        val sql: String,
+        val parameters: List<Parameter>,
+        val namedCount: Int,
+        val unnamedCount: Int,
+        val totalCount: Int
+    )
 
     /**
      * SQL 解析上下文
@@ -154,7 +152,7 @@ object NamedParameterUtils {
      * @property startIndex 在 SQL 中的起始位置
      * @property endIndex 在 SQL 中的结束位置
      */
-    private data class Parameter(val name: String, val startIndex: Int, val endIndex: Int)
+    internal data class Parameter(val name: String, val startIndex: Int, val endIndex: Int)
 
     /**
      * 迭代方式解析 SQL 语句

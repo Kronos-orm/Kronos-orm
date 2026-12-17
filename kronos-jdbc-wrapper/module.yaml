@@ -11,5 +11,6 @@ dependencies:
 
 test-dependencies:
   - //kronos-core
+  - $libs.driver.jdbc.h2
   - $libs.mockk
   - $libs.kotlin.reflect

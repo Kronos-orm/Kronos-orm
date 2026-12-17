@@ -9,6 +9,7 @@ import com.kotlinorm.syntax.statement.SqlDmlStatement
 import com.kotlinorm.testutils.MysqlTestBase
 import com.kotlinorm.wrappers.SamplePostgresJdbcWrapper
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -16,6 +17,22 @@ import kotlin.test.assertTrue
 private fun fallbackUsername(): String? = null
 
 class UpdateClauseBehaviorTest : MysqlTestBase() {
+    @Test
+    fun invalidPatchNeverFallsBackToDefaultAssignments() {
+        val clause = TestUser(1).update().by { it.id }
+        assertFailsWith<IllegalArgumentException> { clause.patch("usrname" to "lost") }
+        assertFailsWith<com.kotlinorm.exceptions.EmptyFieldsException> { clause.build() }
+        assertFailsWith<com.kotlinorm.exceptions.EmptyFieldsException> { TestUser(1).update().patch() }
+    }
+
+    @Test
+    fun rawConditionPatchBindsThePredicateWithoutAssigningTheKey() {
+        val (sql, params) = TestUser(1).update().set { it.username = "new" }
+            .where { "id = :id".asSql() }.patch("id" to 7).build()
+        assertEquals("UPDATE `tb_user` SET `username` = :usernameNew, `update_time` = :updateTimeNew WHERE id = :id AND `deleted` = 0", sql)
+        assertEquals(mapOf("id" to 7, "usernameNew" to "new"), params - "updateTimeNew")
+    }
+
 
     @Test
     fun `test build constructs Update syntax statement`() {

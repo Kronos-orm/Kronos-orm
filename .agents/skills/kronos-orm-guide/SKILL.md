@@ -1116,6 +1116,8 @@ User(id = 1, name = "Kronos").delete().by { it.id }.execute()
 
 ## Update
 
+在 `update()` 中，先用 `where` 声明原生 SQL 条件，再用 `patch` 绑定其中的命名参数。与占位符同名的键只用于条件。其他键按属性名或列名生成 `SET` 赋值，例如 `user.update().patch("name" to "Ada").by { it.id }`。未知键、空补丁或仅传条件参数却没有指定更新字段时，执行前会抛出异常。
+
 ```kotlin
 // 使用 set DSL 更新，where() 按对象非空字段生成条件
 User(id = 1).update().set { it.name = "New Name" }.where().execute()
@@ -1620,6 +1622,8 @@ User(id = 1, name = "seed")
 
 ## 批量操作
 
+直接构建批任务时，各项展开后的 SQL 和参数顺序必须一致。内置执行器在写入前校验整批，并按行数、绑定数量和估算的载荷大小分块执行。自动合批只合并相邻的兼容任务。`KronosOperationResult.affectedRows` 汇总已知行数，`unknownRowCountEntries` 记录成功但行数未知的条目数。
+
 同一条 SQL 需要用多组参数执行时，使用 `SqlExecutor.batchExecute` 或直接创建 `KronosAtomicBatchTask`。
 
 ```kotlin
@@ -1939,7 +1943,7 @@ Kronos.transact {
 
 // 指定数据源的事务
 Kronos.transact(wrapper) {
-    user.insert().execute()
+    user.insert().execute(wrapper)
 }
 ```
 

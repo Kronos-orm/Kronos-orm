@@ -377,7 +377,7 @@ WHERE "id" = :id
 
 ## {{ $.title("patch") }}为自定义更新条件添加参数
 
-在Kronos中，我们可以使用`patch`方法为自定义更新条件添加参数。
+在 `update()` 中，先用 `where` 声明原生 SQL 条件，再用 `patch` 绑定其中的命名参数。与占位符同名的键只用于条件。其他键按属性名或列名生成 `SET` 赋值，例如 `user.update().patch("name" to "Ada").by { it.id }`。未知键、空补丁或仅传条件参数却没有指定更新字段时，执行前会抛出异常。
 
 ```kotlin group="Case 3-3" name="kotlin" icon="kotlin" {7-12}
 val user: User = User(

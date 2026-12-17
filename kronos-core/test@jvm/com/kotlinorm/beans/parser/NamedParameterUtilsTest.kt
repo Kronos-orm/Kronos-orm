@@ -13,6 +13,20 @@ import kotlin.test.assertFailsWith
 
 class NamedParameterUtilsTest {
     @Test
+    fun escapedOffsetsAndParameterValuesAreIsolatedAcrossCacheHits() {
+        val sql = "SELECT \\:lit, :payload, :id"
+        repeat(3) { index ->
+            val bytes = ByteArray(1024)
+            val parsed = parseSqlStatement(sql, mapOf("payload" to bytes, "id" to index))
+            assertEquals("SELECT :lit, ?, ?", parsed.jdbcSql)
+            assertEquals(listOf("payload", "id"), parsed.jdbcParameterNames)
+            assertContentEquals(arrayOf<Any?>(bytes, index), parsed.jdbcParamList)
+            parsed.parameterNames.clear()
+            parsed.parameterIndexes.first()[0] = 0
+        }
+    }
+
+    @Test
     fun parseSql() {
         val sql = "xxx :a yyyy :b :c :a zzzzz"
         val parsedSql = parseSqlStatement(sql)

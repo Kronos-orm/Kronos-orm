@@ -23,13 +23,17 @@ import com.kotlinorm.utils.execute
 /**
  * Transactional execution facade for an ordered sequence of atomic mutation tasks.
  *
- * Adjacent tasks with identical named SQL are combined into a JDBC batch; non-adjacent tasks
+ * Adjacent tasks with compatible expanded SQL and bindings are combined into a JDBC batch; non-adjacent tasks
  * retain their original execution order. The aggregate result sums affected rows and exposes
  * the final executed task's insert id and stash.
  */
 class KronosActionTask {
     /** Ordered atomic mutations that will execute in one transaction. */
     internal val atomicTasks: MutableList<KronosAtomicActionTask> = mutableListOf()
+
+    // The last materialized tasks remain inspectable (including fallback UPSERT metadata).
+    // Each new execution starts from the unmodified plan captured before the first hook.
+    private val originalTasks: List<KronosAtomicActionTask> by lazy { atomicTasks.toList() }
 
     /** Hook invoked before this task is materialized for execution. */
     private var beforeExecute: (KronosActionTask.(KronosDataSourceWrapper) -> Unit)? = null
@@ -55,10 +59,10 @@ class KronosActionTask {
         wrapper: KronosDataSourceWrapper,
         transform: (KronosAtomicActionTask) -> KronosAtomicActionTask = { it }
     ) {
-        task.beforeExecute?.invoke(task, wrapper)
-        atomicTasks.addAll(task.atomicTasks.map(transform))
+        val prepared = task.prepare(wrapper)
+        prepared.atomicTasks.mapTo(atomicTasks, transform)
         val currentAfterExecute = afterExecute
-        val nextAfterExecute = task.afterExecute
+        val nextAfterExecute = prepared.afterExecute
         if (nextAfterExecute != null) {
             afterExecute = { dataSource ->
                 currentAfterExecute?.invoke(this, dataSource)
@@ -67,20 +71,57 @@ class KronosActionTask {
         }
     }
 
-    /**
-     * Groups only adjacent tasks with identical SQL, preserving global execution order.
-     *
-     * For example, `a, a, b, a` becomes `(a, a), (b), (a)` rather than merging both
-     * `a` runs across the intervening statement.
-     */
-    private fun groupBySql(listOfTask: List<KronosAtomicActionTask>): List<List<KronosAtomicActionTask>> {
-        return listOfTask.fold(mutableListOf<MutableList<KronosAtomicActionTask>>()) { acc, task ->
-            if (acc.isEmpty() || acc.last().last().sql != task.sql) {
-                acc.add(mutableListOf(task))
-            } else {
-                acc.last().add(task)
+    // Hooks may replace the entire plan or append further hooks. Keep the original reusable.
+    private fun prepare(wrapper: KronosDataSourceWrapper): KronosActionTask {
+        val hook = beforeExecute ?: return this
+        val plan = KronosActionTask()
+        plan.atomicTasks.addAll(originalTasks)
+        plan.afterExecute = afterExecute
+        hook.invoke(plan, wrapper)
+        return plan
+    }
+
+    private fun KronosAtomicActionTask.compatibleWith(first: KronosAtomicActionTask): Boolean {
+        return sql == first.sql && operationType == first.operationType &&
+            generatedKeyField == null && first.generatedKeyField == null &&
+            listParameterOccurrences == first.listParameterOccurrences && stash == first.stash
+    }
+
+    private fun groupEnd(start: Int, first: KronosAtomicActionTask): Int {
+        val shape = if (first.listParameterOccurrences.isEmpty()) null else first.parsed()
+        var end = start + 1
+        while (end < atomicTasks.size && atomicTasks[end].compatibleWith(first)) {
+            if (shape != null) {
+                val next = atomicTasks[end].parsed()
+                if (next.jdbcSql != shape.jdbcSql || next.jdbcParameterNames != shape.jdbcParameterNames) break
             }
-            acc
+            end++
+        }
+        return end
+    }
+
+    private fun executeGroups(wrapper: KronosDataSourceWrapper): KronosOperationResult {
+        var start = 0
+        var total = 0
+        var unknown = 0
+        var last: KronosOperationResult? = null
+        while (start < atomicTasks.size) {
+            val first = atomicTasks[start]
+            val end = groupEnd(start, first)
+            val task = if (end == start + 1) first else KronosAtomicBatchTask(
+                first.sql, Array(end - start) { atomicTasks[start + it].paramMap },
+                first.operationType, first.statement, stash = first.stash.toMutableMap(),
+                listParameterOccurrences = first.listParameterOccurrences
+            )
+            last = task.execute(wrapper)
+            total += last.affectedRows
+            unknown += last.unknownRowCountEntries
+            start = end
+        }
+        return KronosOperationResult(total, last?.lastInsertId).also { result ->
+            result.unknownRowCountEntries = unknown
+            last?.let { result.stash.putAll(it.stash) }
+            afterExecute?.invoke(result, wrapper)
         }
     }
 
@@ -92,38 +133,13 @@ class KronosActionTask {
      */
     fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult {
         val dataSource = wrapper.orDefault()
-        @Suppress("UNCHECKED_CAST")
         return dataSource.transact {
-            beforeExecute?.invoke(this@KronosActionTask, dataSource)
-
-            val groupedTasks = groupBySql(atomicTasks).map {
-                val first = it.first()
-                if (it.size > 1) {
-                    KronosAtomicBatchTask(
-                        first.sql,
-                        it.map { task -> task.paramMap }.toTypedArray(),
-                        first.operationType,
-                        first.statement,
-                        stash = first.stash.toMutableMap(),
-                        generatedKeyField = first.generatedKeyField,
-                        listParameterOccurrences = first.listParameterOccurrences
-                    )
-                } else {
-                    first
-                }
+            val plan = prepare(dataSource)
+            if (plan !== this@KronosActionTask) {
+                atomicTasks.clear()
+                atomicTasks.addAll(plan.atomicTasks)
             }
-
-            val results = groupedTasks.map {
-                it.execute(dataSource)
-            }
-            val affectRows = results.sumOf { it.affectedRows }
-            val lastResult = results.lastOrNull()
-            KronosOperationResult(affectRows, lastResult?.lastInsertId).apply {
-                if(results.isNotEmpty()) {
-                    stash.putAll(results.last().stash)
-                }
-                afterExecute?.invoke(this, dataSource)
-            }
+            plan.executeGroups(dataSource)
         } as KronosOperationResult
     }
 
@@ -154,17 +170,19 @@ class KronosActionTask {
         fun List<KronosActionTask>.merge(): KronosActionTask {
             return KronosActionTask().apply {
                 atomicTasks.addAll(flatMap { it.atomicTasks })
-                if(any { it.beforeExecute != null }) {
-                    beforeExecute = { wrapper -> forEach { it.beforeExecute?.invoke(this, wrapper) } }
-                }
-                if (any { it.afterExecute != null }) {
-                    afterExecute = { wrapper -> forEach { it.afterExecute?.invoke(this, wrapper) } }
+                if (any { it.beforeExecute != null }) {
+                    beforeExecute = { wrapper ->
+                        atomicTasks.clear()
+                        this@merge.forEach { appendPrepared(it, wrapper) }
+                    }
+                } else if (any { it.afterExecute != null }) {
+                    afterExecute = { wrapper -> this@merge.forEach { it.afterExecute?.invoke(this, wrapper) } }
                 }
             }
         }
     }
 
-    private val firstTask by lazy { atomicTasks.firstOrNull() }
+    private val firstTask get() = atomicTasks.firstOrNull()
 
     operator fun component1(): String {
         return firstTask?.sql ?: ""

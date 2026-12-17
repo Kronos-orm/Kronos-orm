@@ -563,9 +563,13 @@ fun shardStage(repository: Path, seed: Path, group: String) {
         "tvos" to "tvosSimulatorArm64", "watchos" to "watchosSimulatorArm64",
         "linux" to "linuxX64", "windows" to "mingwX64",
     ).getValue(group)
-    script("ci", listOf("native", "--target", runtimeTarget), root = projected, environment = mapOf("KRONOS_SOURCE_SHA" to sourceRevision()))
-    if (group == "linux") script("ci", listOf("native", "--target", "linuxArm64", "--link-only"), root = projected, environment = mapOf("KRONOS_SOURCE_SHA" to sourceRevision()))
-    copyTree(projected.resolve("build/reports"), repositoryRoot.resolve("build/reports"))
+    try {
+        script("ci", listOf("native", "--target", runtimeTarget), root = projected, environment = mapOf("KRONOS_SOURCE_SHA" to sourceRevision()))
+        if (group == "linux") script("ci", listOf("native", "--target", "linuxArm64", "--link-only"), root = projected, environment = mapOf("KRONOS_SOURCE_SHA" to sourceRevision()))
+    } finally {
+        val reports = projected.resolve("build/reports")
+        if (reports.exists()) copyTree(reports, repositoryRoot.resolve("build/reports"))
+    }
 }
 fun assembleShards(repository: Path, metadata: Path, inputs: List<Path>) {
     require(!repository.exists())

@@ -1,0 +1,142 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > PolymerizationFunctions</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.functions.bundled.exts</a>
+</div>
+
+<h1>Coverage Summary for Class: PolymerizationFunctions (com.kotlinorm.functions.bundled.exts)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">PolymerizationFunctions</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    72.2%
+  </span>
+  <span class="absValue">
+    (13/18)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    72.2%
+  </span>
+  <span class="absValue">
+    (13/18)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    72.2%
+  </span>
+  <span class="absValue">
+    (13/18)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;package com.kotlinorm.functions.bundled.exts
+&nbsp;import com.kotlinorm.functions.SqlAggregateScope
+&nbsp;import com.kotlinorm.functions.SqlOrderedAggregateScope
+&nbsp;expect object PolymerizationFunctions {
+&nbsp;    /** AVG mapped as Double; floating-point precision applies. */
+&nbsp;    fun SqlAggregateScope.avgDouble(x: Number?): Double?
+&nbsp;
+&nbsp;    fun SqlAggregateScope.count(): Long?
+&nbsp;    fun SqlAggregateScope.count(x: Any?): Long?
+&nbsp;    fun SqlAggregateScope.sum(x: Byte?): Long?
+&nbsp;    fun SqlAggregateScope.sum(x: Short?): Long?
+&nbsp;    fun SqlAggregateScope.sum(x: Int?): Long?
+&nbsp;    fun SqlAggregateScope.sum(x: Long?): Long?
+&nbsp;    fun SqlAggregateScope.sum(x: Float?): Double?
+&nbsp;    fun SqlAggregateScope.sum(x: Double?): Double?
+&nbsp;    fun &lt;T : Comparable&lt;T&gt;&gt; SqlAggregateScope.max(x: T?): T?
+&nbsp;    fun SqlAggregateScope.max(x: Any?): Any?
+&nbsp;    fun &lt;T : Comparable&lt;T&gt;&gt; SqlAggregateScope.min(x: T?): T?
+&nbsp;    fun SqlAggregateScope.min(x: Any?): Any?
+&nbsp;    fun SqlOrderedAggregateScope.groupConcat(x: Any?): Any?
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-17 02:09</div>
+</div>
+</body>
+</html>

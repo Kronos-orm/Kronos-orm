@@ -1,0 +1,384 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > KronosActionTask</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.task</a>
+</div>
+
+<h1>Coverage Summary for Class: KronosActionTask (com.kotlinorm.beans.task)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">KronosActionTask</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.4%
+  </span>
+  <span class="absValue">
+    (17/18)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    82%
+  </span>
+  <span class="absValue">
+    (41/50)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.5%
+  </span>
+  <span class="absValue">
+    (63/66)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.4%
+  </span>
+  <span class="absValue">
+    (402/426)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">KronosActionTask$Companion</td>
+<td class="coverageStat">
+  <span class="percent">
+    80%
+  </span>
+  <span class="absValue">
+    (4/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    60%
+  </span>
+  <span class="absValue">
+    (6/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.8%
+  </span>
+  <span class="absValue">
+    (15/16)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    82.9%
+  </span>
+  <span class="absValue">
+    (107/129)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    91.3%
+  </span>
+  <span class="absValue">
+    (21/23)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    78.3%
+  </span>
+  <span class="absValue">
+    (47/60)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.1%
+  </span>
+  <span class="absValue">
+    (78/82)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.7%
+  </span>
+  <span class="absValue">
+    (509/555)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.beans.task
+&nbsp;
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.utils.DataSourceUtil.orDefault
+&nbsp;import com.kotlinorm.utils.execute
+&nbsp;
+&nbsp;/**
+&nbsp; * Transactional execution facade for an ordered sequence of atomic mutation tasks.
+&nbsp; *
+&nbsp; * Adjacent tasks with compatible expanded SQL and bindings are combined into a JDBC batch; non-adjacent tasks
+&nbsp; * retain their original execution order. The aggregate result sums affected rows and exposes
+&nbsp; * the final executed task&#39;s insert id and stash.
+&nbsp; */
+<b class="fc">&nbsp;class KronosActionTask {</b>
+&nbsp;    /** Ordered atomic mutations that will execute in one transaction. */
+<b class="fc">&nbsp;    internal val atomicTasks: MutableList&lt;KronosAtomicActionTask&gt; = mutableListOf()</b>
+&nbsp;
+&nbsp;    // The last materialized tasks remain inspectable (including fallback UPSERT metadata).
+&nbsp;    // Each new execution starts from the unmodified plan captured before the first hook.
+<b class="fc">&nbsp;    private val originalTasks: List&lt;KronosAtomicActionTask&gt; by lazy { atomicTasks.toList() }</b>
+&nbsp;
+&nbsp;    /** Hook invoked before this task is materialized for execution. */
+&nbsp;    private var beforeExecute: (KronosActionTask.(KronosDataSourceWrapper) -&gt; Unit)? = null
+&nbsp;
+&nbsp;    /** Hook invoked with the aggregate result after all mutations complete successfully. */
+<b class="fc">&nbsp;    var afterExecute: (KronosOperationResult.(KronosDataSourceWrapper) -&gt; Unit)? =</b>
+&nbsp;        null
+&nbsp;
+&nbsp;    /** Replaces the before-execute hook and returns this task for fluent configuration. */
+&nbsp;    fun doBeforeExecute(beforeExecute: KronosActionTask.(KronosDataSourceWrapper) -&gt; Unit): KronosActionTask {
+<b class="fc">&nbsp;        this.beforeExecute = beforeExecute</b>
+<b class="fc">&nbsp;        return this</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Replaces or clears the after-execute hook and returns this task. */
+&nbsp;    fun doAfterExecute(afterExecute: (KronosOperationResult.(KronosDataSourceWrapper) -&gt; Unit)?): KronosActionTask {
+<b class="fc">&nbsp;        this.afterExecute = afterExecute</b>
+<b class="fc">&nbsp;        return this</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    internal fun appendPrepared(
+&nbsp;        task: KronosActionTask,
+&nbsp;        wrapper: KronosDataSourceWrapper,
+<b class="fc">&nbsp;        transform: (KronosAtomicActionTask) -&gt; KronosAtomicActionTask = { it }</b>
+&nbsp;    ) {
+<b class="fc">&nbsp;        val prepared = task.prepare(wrapper)</b>
+<b class="fc">&nbsp;        prepared.atomicTasks.mapTo(atomicTasks, transform)</b>
+<b class="fc">&nbsp;        val currentAfterExecute = afterExecute</b>
+<b class="fc">&nbsp;        val nextAfterExecute = prepared.afterExecute</b>
+<b class="pc">&nbsp;        if (nextAfterExecute != null) {</b>
+<b class="nc">&nbsp;            afterExecute = { dataSource -&gt;</b>
+<b class="nc">&nbsp;                currentAfterExecute?.invoke(this, dataSource)</b>
+<b class="nc">&nbsp;                nextAfterExecute.invoke(this, dataSource)</b>
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    // Hooks may replace the entire plan or append further hooks. Keep the original reusable.
+&nbsp;    private fun prepare(wrapper: KronosDataSourceWrapper): KronosActionTask {
+<b class="fc">&nbsp;        val hook = beforeExecute ?: return this</b>
+<b class="fc">&nbsp;        val plan = KronosActionTask()</b>
+<b class="fc">&nbsp;        plan.atomicTasks.addAll(originalTasks)</b>
+<b class="fc">&nbsp;        plan.afterExecute = afterExecute</b>
+<b class="fc">&nbsp;        hook.invoke(plan, wrapper)</b>
+<b class="fc">&nbsp;        return plan</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun KronosAtomicActionTask.compatibleWith(first: KronosAtomicActionTask): Boolean {
+<b class="fc">&nbsp;        return sql == first.sql &amp;&amp; operationType == first.operationType &amp;&amp;</b>
+<b class="fc">&nbsp;            generatedKeyField == null &amp;&amp; first.generatedKeyField == null &amp;&amp;</b>
+<b class="pc">&nbsp;            listParameterOccurrences == first.listParameterOccurrences &amp;&amp; stash == first.stash</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun groupEnd(start: Int, first: KronosAtomicActionTask): Int {
+<b class="fc">&nbsp;        val shape = if (first.listParameterOccurrences.isEmpty()) null else first.parsed()</b>
+<b class="fc">&nbsp;        var end = start + 1</b>
+<b class="fc">&nbsp;        while (end &lt; atomicTasks.size &amp;&amp; atomicTasks[end].compatibleWith(first)) {</b>
+<b class="fc">&nbsp;            if (shape != null) {</b>
+<b class="fc">&nbsp;                val next = atomicTasks[end].parsed()</b>
+<b class="pc">&nbsp;                if (next.jdbcSql != shape.jdbcSql || next.jdbcParameterNames != shape.jdbcParameterNames) break</b>
+&nbsp;            }
+<b class="fc">&nbsp;            end++</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return end</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun executeGroups(wrapper: KronosDataSourceWrapper): KronosOperationResult {
+<b class="fc">&nbsp;        var start = 0</b>
+<b class="fc">&nbsp;        var total = 0</b>
+<b class="fc">&nbsp;        var unknown = 0</b>
+<b class="fc">&nbsp;        var last: KronosOperationResult? = null</b>
+<b class="fc">&nbsp;        while (start &lt; atomicTasks.size) {</b>
+<b class="fc">&nbsp;            val first = atomicTasks[start]</b>
+<b class="fc">&nbsp;            val end = groupEnd(start, first)</b>
+<b class="fc">&nbsp;            val task = if (end == start + 1) first else KronosAtomicBatchTask(</b>
+<b class="fc">&nbsp;                first.sql, Array(end - start) { atomicTasks[start + it].paramMap },</b>
+<b class="fc">&nbsp;                first.operationType, first.statement, stash = first.stash.toMutableMap(),</b>
+<b class="fc">&nbsp;                listParameterOccurrences = first.listParameterOccurrences</b>
+&nbsp;            )
+<b class="fc">&nbsp;            last = task.execute(wrapper)</b>
+<b class="fc">&nbsp;            total += last.affectedRows</b>
+<b class="fc">&nbsp;            unknown += last.unknownRowCountEntries</b>
+<b class="fc">&nbsp;            start = end</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return KronosOperationResult(total, last?.lastInsertId).also { result -&gt;</b>
+<b class="fc">&nbsp;            result.unknownRowCountEntries = unknown</b>
+<b class="fc">&nbsp;            last?.let { result.stash.putAll(it.stash) }</b>
+<b class="fc">&nbsp;            afterExecute?.invoke(result, wrapper)</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Executes all atomic tasks in one transaction.
+&nbsp;     *
+&nbsp;     * @param wrapper wrapper to use, or `null` to resolve the configured default
+&nbsp;     * @return aggregate affected rows, final insert id, and final task stash
+&nbsp;     */
+<b class="fc">&nbsp;    fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult {</b>
+<b class="fc">&nbsp;        val dataSource = wrapper.orDefault()</b>
+<b class="fc">&nbsp;        return dataSource.transact {</b>
+<b class="fc">&nbsp;            val plan = prepare(dataSource)</b>
+<b class="fc">&nbsp;            if (plan !== this@KronosActionTask) {</b>
+<b class="fc">&nbsp;                atomicTasks.clear()</b>
+<b class="fc">&nbsp;                atomicTasks.addAll(plan.atomicTasks)</b>
+&nbsp;            }
+<b class="fc">&nbsp;            plan.executeGroups(dataSource)</b>
+&nbsp;        } as KronosOperationResult
+&nbsp;    }
+&nbsp;
+&nbsp;    companion object {
+&nbsp;        fun List&lt;KronosAtomicActionTask&gt;.toKronosActionTask(): KronosActionTask {
+<b class="fc">&nbsp;            return KronosActionTask().also {</b>
+<b class="fc">&nbsp;                it.atomicTasks.addAll(this)</b>
+<b class="fc">&nbsp;            }</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        /**
+&nbsp;         * Wraps one atomic task and copies its stash into the wrapped task.
+&nbsp;         *
+&nbsp;         * @return a new action task containing this atomic task
+&nbsp;         */
+&nbsp;        fun KronosAtomicActionTask.toKronosActionTask(): KronosActionTask {
+<b class="fc">&nbsp;            return KronosActionTask().also {</b>
+<b class="fc">&nbsp;                it.atomicTasks.add(this)</b>
+<b class="fc">&nbsp;                it.atomicTasks.forEach { task -&gt; task.stash.putAll(stash) }</b>
+<b class="fc">&nbsp;            }</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        /**
+&nbsp;         * Concatenates action tasks while preserving atomic-task order and hooks.
+&nbsp;         *
+&nbsp;         * @return a new action task containing all source tasks
+&nbsp;         */
+&nbsp;        fun List&lt;KronosActionTask&gt;.merge(): KronosActionTask {
+<b class="fc">&nbsp;            return KronosActionTask().apply {</b>
+<b class="fc">&nbsp;                atomicTasks.addAll(flatMap { it.atomicTasks })</b>
+<b class="fc">&nbsp;                if (any { it.beforeExecute != null }) {</b>
+<b class="fc">&nbsp;                    beforeExecute = { wrapper -&gt;</b>
+<b class="fc">&nbsp;                        atomicTasks.clear()</b>
+<b class="fc">&nbsp;                        this@merge.forEach { appendPrepared(it, wrapper) }</b>
+&nbsp;                    }
+<b class="pc">&nbsp;                } else if (any { it.afterExecute != null }) {</b>
+<b class="nc">&nbsp;                    afterExecute = { wrapper -&gt; this@merge.forEach { it.afterExecute?.invoke(this, wrapper) } }</b>
+&nbsp;                }
+<b class="fc">&nbsp;            }</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private val firstTask get() = atomicTasks.firstOrNull()</b>
+&nbsp;
+&nbsp;    operator fun component1(): String {
+<b class="pc">&nbsp;        return firstTask?.sql ?: &quot;&quot;</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    operator fun component2(): Map&lt;String, Any?&gt; {
+<b class="pc">&nbsp;        return firstTask?.paramMap ?: mapOf()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    operator fun component3(): MutableList&lt;KronosAtomicActionTask&gt; {
+<b class="fc">&nbsp;        return atomicTasks</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-17 02:09</div>
+</div>
+</body>
+</html>

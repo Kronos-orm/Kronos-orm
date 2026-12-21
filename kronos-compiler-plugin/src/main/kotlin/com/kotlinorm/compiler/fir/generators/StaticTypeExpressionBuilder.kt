@@ -25,6 +25,7 @@ import com.kotlinorm.compiler.utils.StaticTypeArgumentClassId
 import com.kotlinorm.compiler.utils.StaticTypeInfoClassId
 import com.kotlinorm.compiler.utils.StaticTypeRefClassId
 import com.kotlinorm.compiler.utils.StaticTypeVarianceClassId
+import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
 import org.jetbrains.kotlin.fir.expressions.FirExpression
@@ -34,6 +35,7 @@ import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.resolve.substitution.substitutorByMap
 import org.jetbrains.kotlin.fir.resolve.toSymbol
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+import org.jetbrains.kotlin.fir.symbols.impl.FirClassifierSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirTypeParameterSymbol
@@ -46,6 +48,7 @@ import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjectionOut
 import org.jetbrains.kotlin.fir.types.ConeStarProjection
 import org.jetbrains.kotlin.fir.types.ConeTypeParameterLookupTag
 import org.jetbrains.kotlin.fir.types.ConeTypeParameterType
+import org.jetbrains.kotlin.fir.types.ConeTypeProjection
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.coneType
 import org.jetbrains.kotlin.fir.types.constructClassLikeType
@@ -56,6 +59,7 @@ import org.jetbrains.kotlin.fir.types.withArguments
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.ClassIdBasedLocality
 import org.jetbrains.kotlin.name.StandardClassIds
+import org.jetbrains.kotlin.types.Variance
 
 /**
  * Typed query terminals need a concrete runtime target. In generic code even List<T> may
@@ -73,54 +77,83 @@ internal fun staticTypeInfo(session: FirSession, type: ConeKotlinType): FirExpre
  */
 internal fun entityStaticTypeInfo(session: FirSession, type: ConeKotlinType): FirExpression? {
     val declared = type.fullyExpandedType(session)
-    val classifier = declared.toSymbol(session)
-    val parents = when {
-        declared is ConeErrorType -> return null
-        declared is ConeClassLikeType && classifier is FirRegularClassSymbol ->
-            declared.directParents(session, classifier) ?: return null
-        declared is ConeTypeParameterType && classifier is FirTypeParameterSymbol ->
-            classifier.fir.bounds.map { bound ->
-                (bound as? FirResolvedTypeRef)?.coneType?.fullyExpandedType(session) ?: return null
-            }
-        else -> return null
+    val classifier = declared.toSymbol(session) ?: return null
+    val parents = declared.metadataParents(session, classifier) ?: return null
+    val shape = if (declared is ConeClassLikeType) {
+        declared.containerShape(session)
+    } else {
+        parameterShape(session, parents)
     }
-    // Bind each immediate parent independently. A missing reference invalidates the descriptor.
+    return buildTypeInfo(session, declared, classifier as? FirRegularClassSymbol, parents, shape ?: return null)
+}
+
+/** A field's immediate parents come from either its instantiated class or its declared parameter bounds. */
+private fun ConeKotlinType.metadataParents(
+    session: FirSession,
+    classifier: FirClassifierSymbol<*>,
+): List<ConeKotlinType>? = when {
+    this is ConeErrorType -> null
+    this is ConeClassLikeType && classifier is FirRegularClassSymbol -> directParents(session, classifier)
+    this is ConeTypeParameterType && classifier is FirTypeParameterSymbol -> classifier.expandedBounds(session)
+    else -> null
+}
+
+/** Resolve the complete bound list before following a container or emitting its static references. */
+private fun FirTypeParameterSymbol.expandedBounds(session: FirSession): List<ConeKotlinType>? {
+    return fir.bounds.map { bound ->
+        (bound as? FirResolvedTypeRef)?.coneType?.fullyExpandedType(session) ?: return null
+    }
+}
+
+/**
+ * Materialize one Core descriptor from the resolved parent list and container shape.
+ * Preserve the absence of an element type for a star projection. Enum keys belong
+ * to concrete enum declarations only, never to a parameter bounded by an enum.
+ */
+private fun buildTypeInfo(
+    session: FirSession,
+    declared: ConeKotlinType,
+    classifier: FirRegularClassSymbol?,
+    parents: List<ConeKotlinType>,
+    shape: ContainerShape,
+): FirExpression? {
+    // Only references are nested, so recursive bounds cannot cause infinite descriptor expansion.
     val references = parents.map { staticTypeRef(session, it) ?: return null }
-    val refSymbol = session.symbolProvider.getClassLikeSymbolByClassId(StaticTypeRefClassId) as? FirRegularClassSymbol
-        ?: return null
-    val refList = listExpression(session, refSymbol.constructType(emptyArray(), false), references) ?: return null
-    val shape = when (declared) {
-        is ConeClassLikeType -> declared.containerShape(session) ?: return null
-        else -> parameterShape(session, parents) ?: return null
-    }
-    val container = enumEntry(session, StaticContainerKindClassId, shape.kind) ?: return null
-    val infoArguments = linkedMapOf<String, FirExpression>(
+    val arguments = linkedMapOf<String, FirExpression>(
         "type" to (staticTypeRef(session, declared) ?: return null),
-        "directSupertypes" to refList,
-        "containerKind" to container,
+        "directSupertypes" to (metadataList(session, StaticTypeRefClassId, references) ?: return null),
+        "containerKind" to (enumEntry(session, StaticContainerKindClassId, shape.kind) ?: return null),
         "isKPojo" to booleanLiteral(declared.isKPojoLikeType(session)),
+        "declarationVariances" to (classifier.declarationVariances(session) ?: return null),
     )
-    // A star projection has no concrete element. Preserve the star in the root descriptor.
-    shape.element?.let { infoArguments["elementType"] = staticTypeRef(session, it) ?: return null }
-    val varianceClass = session.symbolProvider.getClassLikeSymbolByClassId(StaticTypeVarianceClassId)
-        as? FirRegularClassSymbol ?: return null
-    val variances = (classifier as? FirRegularClassSymbol)?.fir?.typeParameters.orEmpty().map { parameter ->
+    shape.element?.let { arguments["elementType"] = staticTypeRef(session, it) ?: return null }
+    if (classifier?.classKind == ClassKind.ENUM_CLASS) {
+        arguments["enumKey"] = stringLiteral(classifier.classId.asFqNameString())
+    }
+    return construct(session, StaticTypeInfoClassId, arguments)
+}
+
+/** Even an empty metadata list carries its Core element type for FIR2IR. */
+internal fun metadataList(session: FirSession, elementId: ClassId, values: List<FirExpression>): FirExpression? {
+    val element = session.symbolProvider.getClassLikeSymbolByClassId(elementId) as? FirRegularClassSymbol ?: return null
+    return listExpression(session, element.constructType(emptyArray(), false), values)
+}
+
+/**
+ * Keep declaration-site variance distinct from projections at the use site.
+ * A type parameter has no parameters of its own and therefore emits an empty list.
+ */
+private fun FirRegularClassSymbol?.declarationVariances(session: FirSession): FirExpression? {
+    val entries = this?.fir?.typeParameters.orEmpty().map { parameter ->
+        // The Core enum uses IN and OUT rather than the compiler's IN_VARIANCE and OUT_VARIANCE.
         val name = when (parameter.symbol.fir.variance) {
-            org.jetbrains.kotlin.types.Variance.INVARIANT -> "INVARIANT"
-            org.jetbrains.kotlin.types.Variance.IN_VARIANCE -> "IN"
-            org.jetbrains.kotlin.types.Variance.OUT_VARIANCE -> "OUT"
+            Variance.INVARIANT -> "INVARIANT"
+            Variance.IN_VARIANCE -> "IN"
+            Variance.OUT_VARIANCE -> "OUT"
         }
         enumEntry(session, StaticTypeVarianceClassId, name) ?: return null
     }
-    infoArguments["declarationVariances"] = listExpression(
-        session,
-        varianceClass.constructType(emptyArray(), false),
-        variances,
-    ) ?: return null
-    if (classifier is FirRegularClassSymbol && classifier.classKind == org.jetbrains.kotlin.descriptors.ClassKind.ENUM_CLASS) {
-        infoArguments["enumKey"] = stringLiteral(classifier.classId.asFqNameString())
-    }
-    return construct(session, StaticTypeInfoClassId, infoArguments)
+    return metadataList(session, StaticTypeVarianceClassId, entries)
 }
 
 /**
@@ -136,21 +169,8 @@ private fun staticTypeRef(session: FirSession, type: ConeKotlinType): FirExpress
         is ConeTypeParameterType -> (type.toSymbol(session) as? FirTypeParameterSymbol)?.staticKey()
         else -> null
     } ?: return null
-    val argumentSymbol = session.symbolProvider.getClassLikeSymbolByClassId(StaticTypeArgumentClassId)
-        as? FirRegularClassSymbol ?: return null
-    val arguments = type.typeArguments.map { projection ->
-        // Core uses the Kotlin projection names, including STAR for an absent child.
-        val variance = projection.kind.name
-        val value = (projection as? ConeKotlinTypeProjection)
-            ?.type?.fullyExpandedType(session)
-        if (variance != "STAR" && value == null) return null
-        val named = linkedMapOf<String, FirExpression>(
-            "variance" to (enumEntry(session, StaticTypeVarianceClassId, variance) ?: return null),
-        )
-        if (value != null) named["type"] = staticTypeRef(session, value) ?: return null
-        construct(session, StaticTypeArgumentClassId, named) ?: return null
-    }
-    val args = listExpression(session, argumentSymbol.constructType(emptyArray(), false), arguments) ?: return null
+    val arguments = type.typeArguments.map { staticTypeArgument(session, it) ?: return null }
+    val args = metadataList(session, StaticTypeArgumentClassId, arguments) ?: return null
     return construct(
         session,
         StaticTypeRefClassId,
@@ -160,6 +180,22 @@ private fun staticTypeRef(session: FirSession, type: ConeKotlinType): FirExpress
             "arguments" to args,
         ),
     )
+}
+
+/**
+ * Preserve each use-site projection, including a star without a child reference.
+ * A failed nested type lookup invalidates the descriptor instead of dropping
+ * the argument, which would change the meaning of every following position.
+ */
+private fun staticTypeArgument(session: FirSession, projection: ConeTypeProjection): FirExpression? {
+    val variance = enumEntry(session, StaticTypeVarianceClassId, projection.kind.name) ?: return null
+    val arguments = linkedMapOf<String, FirExpression>("variance" to variance)
+    // Only a star may omit the actual type from the Core constructor.
+    if (projection != ConeStarProjection) {
+        val value = (projection as? ConeKotlinTypeProjection)?.type?.fullyExpandedType(session) ?: return null
+        arguments["type"] = staticTypeRef(session, value) ?: return null
+    }
+    return construct(session, StaticTypeArgumentClassId, arguments)
 }
 
 /**
@@ -199,23 +235,25 @@ private fun parameterShape(
 ): ContainerShape? {
     var result = ContainerShape("NONE")
     for (bound in bounds) {
-        val shape = when (bound) {
-            is ConeClassLikeType -> bound.containerShape(session) ?: return null
-            is ConeTypeParameterType -> {
-                // Never expand a cyclic bound twice.
-                if (!seen.add(bound.lookupTag)) continue
-                val symbol = bound.toSymbol(session) as? FirTypeParameterSymbol ?: return null
-                val parents = symbol.fir.bounds.map {
-                    (it as? FirResolvedTypeRef)?.coneType?.fullyExpandedType(session) ?: return null
-                }
-                parameterShape(session, parents, seen) ?: return null
-            }
-            else -> return null
-        }
+        // Repeated parameter bounds contribute no new container information.
+        if (bound is ConeTypeParameterType && !seen.add(bound.lookupTag)) continue
+        val shape = bound.boundShape(session, seen) ?: return null
         if (shape.kind == "MAP") return shape
         if (shape.kind == "ITERABLE") result = shape
     }
     return result
+}
+
+/** Follow a parameter bound recursively, stopping once its concrete container is known. */
+private fun ConeKotlinType.boundShape(
+    session: FirSession,
+    seen: MutableSet<ConeTypeParameterLookupTag>,
+): ContainerShape? {
+    if (this is ConeClassLikeType) return containerShape(session)
+    if (this !is ConeTypeParameterType) return null
+    val symbol = toSymbol(session) as? FirTypeParameterSymbol ?: return null
+    val bounds = symbol.expandedBounds(session) ?: return null
+    return parameterShape(session, bounds, seen)
 }
 
 /**

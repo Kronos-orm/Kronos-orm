@@ -20,6 +20,7 @@ package com.kotlinorm.compiler.fir.dsl.condition
 
 import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
 import com.kotlinorm.compiler.fir.resolvers.Scalar
+import com.kotlinorm.compiler.fir.utils.Comparison
 import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.comparison
 import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
@@ -91,25 +92,37 @@ private fun FirExpression.literalNull() = this is FirLiteralExpression && value 
  * along the entire path so a similar-looking guard on a different relation cannot be discarded.
  */
 private fun FirWhenExpression.guardedField(): FirPropertyAccessExpression? {
-    if (subjectVariable != null || branches.size != 2 || branches.last().condition !is FirElseIfTrueCondition) return null
-    if (branches.any { it.hasGuard || it.result.statements.size != 1 }) return null
+    if (!hasSimpleAlternatives()) return null
     val comparison = branches.first().condition.comparison() ?: return null
-    val guarded = when {
-        comparison.left.literalNull() -> comparison.right
-        comparison.right.literalNull() -> comparison.left
-        else -> return null
-    }.propertyChain() ?: return null
-    // The absent branch must supply null and the present branch must read the guarded path.
-    val nullIndex = when (comparison.kind) {
+    val guarded = comparison.nullCheckedPath() ?: return null
+    val field = fieldWhenPresent(comparison.kind) ?: return null
+
+    // A guard on user.manager cannot authorize a read of user.department.name.
+    val relation = field.explicitReceiver?.propertyChain() ?: return null
+    if (relation.size != guarded.size) return null
+    return field.takeIf { relation.indices.all { relation[it].callable() == guarded[it].callable() } }
+}
+
+/** Require an unconditional else and exactly one expression on each control-flow path. */
+private fun FirWhenExpression.hasSimpleAlternatives(): Boolean =
+    subjectVariable == null && branches.size == 2 && branches.last().condition is FirElseIfTrueCondition &&
+        branches.none { it.hasGuard || it.result.statements.size != 1 }
+
+/** Support both path == null and null == path, without treating two arbitrary fields as a null guard. */
+private fun Comparison.nullCheckedPath(): List<FirPropertyAccessExpression>? = when {
+    left.literalNull() -> right.propertyChain()
+    right.literalNull() -> left.propertyChain()
+    else -> null
+}
+
+/** Only a null result on the absent branch allows the access to collapse to a relation field. */
+private fun FirWhenExpression.fieldWhenPresent(kind: String): FirPropertyAccessExpression? {
+    val nullIndex = when (kind) {
         "EQ" -> 0
         "NOT_EQ" -> 1
         else -> return null
     }
     val absent = branches[nullIndex].result.statements.single() as? FirExpression ?: return null
     if (!absent.literalNull()) return null
-    val field = branches[1 - nullIndex].result.statements.single() as? FirPropertyAccessExpression ?: return null
-    val relation = field.explicitReceiver?.propertyChain() ?: return null
-    if (relation.size != guarded.size) return null
-    if (relation.indices.any { relation[it].callable() != guarded[it].callable() }) return null
-    return field
+    return branches[1 - nullIndex].result.statements.single() as? FirPropertyAccessExpression
 }

@@ -155,18 +155,11 @@ fun verifyTransitions(root: Path, repository: Path, gradle: String) {
 }
 
 /**
- * Consume the same staged artifacts in an independent Maven build. A private local
- * repository prevents accidental reuse of installed snapshots. The application must
- * contribute two factories through a single execution-level service provider.
+ * Keep the Maven fixture independent of the Gradle plugin marker and generated sources.
+ * Pin both plugins to the staged project and compiler versions.
  */
-fun verifyMaven(root: Path, repository: Path, maven: String) {
+fun writeMavenProject(root: Path) {
     val current = versions()
-    val sources = root.resolve("src/main/kotlin/probe").createDirectories()
-    writeRuntimeProbe(root)
-    for (name in listOf("First", "Second")) {
-        sources.resolve("$name.kt").writeText("package probe\nclass $name : com.kotlinorm.interfaces.KPojo\n")
-    }
-    // Maven gets neither the Gradle marker nor generated Gradle sources.
     root.resolve("pom.xml").writeText("""
         <project xmlns="http://maven.apache.org/POM/4.0.0">
           <modelVersion>4.0.0</modelVersion>
@@ -196,6 +189,20 @@ fun verifyMaven(root: Path, repository: Path, maven: String) {
           </build>
         </project>
     """.trimIndent())
+}
+
+/**
+ * Consume the same staged artifacts in an independent Maven build. A private local
+ * repository prevents accidental reuse of installed snapshots. The application must
+ * contribute two factories through a single execution-level service provider.
+ */
+fun verifyMaven(root: Path, repository: Path, maven: String) {
+    val sources = root.resolve("src/main/kotlin/probe").createDirectories()
+    writeRuntimeProbe(root)
+    for (name in listOf("First", "Second")) {
+        sources.resolve("$name.kt").writeText("package probe\nclass $name : com.kotlinorm.interfaces.KPojo\n")
+    }
+    writeMavenProject(root)
     val local = root.resolve("maven-local")
     copyTree(repository.resolve("com/kotlinorm"), local.resolve("com/kotlinorm"))
     run(listOf(maven, "-B", "-Dmaven.repo.local=$local", "package",

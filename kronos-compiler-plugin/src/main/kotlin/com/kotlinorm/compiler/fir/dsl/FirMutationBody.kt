@@ -129,39 +129,48 @@ internal class FirMutationBody(
         for (original in block.statements) {
             if (!valid) return
             val statement = (original as? FirReturnExpression)?.result ?: original
-            val incrementCall = statement as? FirFunctionCall
-            val operation = incrementCall?.mutationIncrementOrNull()
-            val updated = when {
-                statement is FirVariableAssignment && owns(statement.lValue) ->
-                    assignment(statement, sqlOnly)
-                // SQL-only writes may not mutate an incoming or captured object,
-                // even when another statement has a valid assignment to the row.
-                sqlOnly && statement is FirVariableAssignment &&
-                    (statement.lValue as? FirPropertyAccessExpression)?.callable()?.let(localVariables::contains) != true -> null
-                incrementCall != null && operation != null && ownsIncrement(incrementCall) ->
-                    increment(incrementCall, operation, sqlOnly)
-                // The DSL increment itself is a placeholder. Keeping an unowned one as-is
-                // inside a SQL-only callback would silently discard a requested write.
-                sqlOnly && operation != null -> null
+            val updated = planWrite(statement)
+            // A rejected write invalidates the callback. Unchanged statements still need a visit.
+            when {
+                updated == null -> valid = false
+                updated === statement -> original.accept(this)
                 else -> {
-                    original.accept(this)
-                    continue
+                    if (!sqlOnly) statement.acceptChildren(this)
+                    updates[original] = preserveReturn(original, updated)
+                    blocks += block
                 }
             }
-            if (updated == null) {
-                valid = false
-                return
-            }
-            // Kotlin evaluation still runs for a set callback and can contain nested writes.
-            if (!sqlOnly) statement.acceptChildren(this)
-            updates[original] = if (original is FirReturnExpression && updated is FirExpression) {
-                buildReturnExpression {
-                    source = original.source
-                    target = original.target
-                    result = updated
-                }
-            } else updated
-            blocks += block
+        }
+    }
+
+    /** Return the original node for ordinary Kotlin code, a recorder for writes, or null to reject. */
+    private fun planWrite(statement: FirStatement): FirStatement? = when (statement) {
+        is FirVariableAssignment -> planAssignment(statement)
+        is FirFunctionCall -> planIncrement(statement)
+        else -> statement
+    }
+
+    /** A SQL-only callback can assign to local variables but never to a captured or incoming row. */
+    private fun planAssignment(statement: FirVariableAssignment): FirStatement? {
+        if (owns(statement.lValue)) return assignment(statement, sqlOnly)
+        val target = (statement.lValue as? FirPropertyAccessExpression)?.callable()
+        return statement.takeIf { !sqlOnly || target?.let(localVariables::contains) == true }
+    }
+
+    /** Reject unowned DSL increments in SQL-only callbacks so a placeholder cannot discard a write. */
+    private fun planIncrement(statement: FirFunctionCall): FirStatement? {
+        val operation = statement.mutationIncrementOrNull() ?: return statement
+        if (ownsIncrement(statement)) return increment(statement, operation, sqlOnly)
+        return statement.takeUnless { sqlOnly }
+    }
+
+    /** A recorder replacing a returned expression must still exit the same labeled callback. */
+    private fun preserveReturn(original: FirStatement, updated: FirStatement): FirStatement {
+        if (original !is FirReturnExpression || updated !is FirExpression) return updated
+        return buildReturnExpression {
+            source = original.source
+            target = original.target
+            result = updated
         }
     }
 

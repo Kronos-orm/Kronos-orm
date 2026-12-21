@@ -28,20 +28,12 @@ import org.jetbrains.kotlin.ir.symbols.IrFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.util.copyTo
 
-/**
- * Sets the dispatch or extension receiver parameter of a function.
- * Only supports IrParameterKind.DispatchReceiver and IrParameterKind.ExtensionReceiver.
- */
-operator fun IrFunction.set(paramKind: IrParameterKind, param: IrValueParameter?) {
-    if (param == null) throw IllegalArgumentException("Parameter must not be null")
-    val pos = when (paramKind) {
-        IrParameterKind.DispatchReceiver -> 0
-        IrParameterKind.ExtensionReceiver -> 1
-        else -> throw IllegalArgumentException("Unsupported parameter kind: $paramKind")
-    }
-    parameters = parameters.toMutableList().apply {
-        set(pos, param.copyTo(this@set, kind = paramKind))
-    }
+/** Give a concrete override its own dispatch receiver while preserving all other parameters. */
+internal fun IrFunction.bindDispatchReceiver(receiver: IrValueParameter) {
+    val index = parameters.indexOfFirst { it.kind == IrParameterKind.DispatchReceiver }
+    check(index >= 0) { "Missing dispatch receiver for $name" }
+    val copy = receiver.copyTo(this, kind = IrParameterKind.DispatchReceiver)
+    parameters = parameters.toMutableList().apply { this[index] = copy }
 }
 
 /**

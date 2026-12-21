@@ -17,8 +17,6 @@
 package com.kotlinorm.compiler.fir.projection
 
 import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
-import com.kotlinorm.compiler.fir.dsl.insert.InsertRows
-import com.kotlinorm.compiler.fir.dsl.insert.insertRows
 import com.kotlinorm.compiler.fir.dsl.condition.KronosConditionDiagnostics
 import com.kotlinorm.compiler.fir.dsl.function.isSqlAggregate
 import com.kotlinorm.compiler.fir.dsl.function.isSqlOver
@@ -48,12 +46,9 @@ import com.kotlinorm.compiler.utils.CompareToFunctionName
 import com.kotlinorm.compiler.utils.ContainsFunctionName
 import com.kotlinorm.compiler.utils.EqualsFunctionName
 import com.kotlinorm.compiler.utils.GeneratedProjectionFieldIdentifierRegex
-import com.kotlinorm.compiler.utils.InsertClauseClassId
 import com.kotlinorm.compiler.utils.InsertFunctionNames
 import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
 import com.kotlinorm.compiler.utils.KTableForSelectClassId
-import com.kotlinorm.compiler.utils.MappingAnnotations
-import com.kotlinorm.compiler.utils.PrimaryKeyAnnotationClassId
 import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
 import com.kotlinorm.compiler.utils.SelectClauseClassId
 import com.kotlinorm.compiler.utils.SelectGroupByFunctionName
@@ -75,10 +70,7 @@ import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirOptInUsageBaseCh
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirOptInUsageBaseChecker.loadExperimentalityForMarkerAnnotation
 import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
-import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
-import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
-import org.jetbrains.kotlin.fir.declarations.getBooleanArgument
 import org.jetbrains.kotlin.fir.declarations.processAllDeclarations
 import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
 import org.jetbrains.kotlin.fir.expressions.FirCollectionLiteral
@@ -103,7 +95,6 @@ import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
-import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
 import org.jetbrains.kotlin.name.Name
@@ -222,12 +213,17 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         if (!inProjection) return
         val terminal = call.scalarQueryTerminal() ?: return
         if (terminal == ScalarQueryTerminal.FIRST) return
-        val query = call.explicitReceiver ?: call.extensionReceiver ?: call.dispatchReceiver ?: return
-        val queryType = query.safeResolvedType() as? ConeClassLikeType ?: return
-        val selectedType = queryType.selectedTypeArgumentOrNull(selectFromIndex = 1) as? ConeClassLikeType ?: return
-        val model = KronosProjectionRegistry.find(context.session, selectedType.lookupTag.classId)
+        val selected = call.selectedRowType() ?: return
+        val model = KronosProjectionRegistry.find(context.session, selected.lookupTag.classId)
         if (model?.fields?.size == 1) return
         reporter.reportOn(call.source, KronosProjectionDiagnostics.SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN)
+    }
+
+    /** Resolve the selected row independently of whether the terminal is an extension or member. */
+    private fun FirFunctionCall.selectedRowType(): ConeClassLikeType? {
+        val query = explicitReceiver ?: extensionReceiver ?: dispatchReceiver ?: return null
+        val queryType = query.safeResolvedType() as? ConeClassLikeType ?: return null
+        return queryType.selectedTypeArgumentOrNull(selectFromIndex = 1) as? ConeClassLikeType
     }
 
     /** A false result prunes the call and its children from this traversal. */
@@ -368,80 +364,13 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         }
     }
 
-    /**
-     * Validate INSERT SELECT values against the target entity's insertable column order. Check
-     * arity before comparing individual values by class ID so a missing value cannot shift the
-     * type checks. Leave null literals and unresolved Kotlin expressions to their other checks.
-     */
+    /** Validate only a resolved INSERT SELECT callback with a known target shape. */
     context(context: CheckerContext, reporter: DiagnosticReporter)
     private fun checkInsertSelectValueCount(call: FirFunctionCall) {
         val targetFieldTypes = call.insertTargetFieldTypes() ?: return
         val lambda = call.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
         val returned = lambda.anonymousFunction.dslBody?.lastExpression()?.projectionExpression() ?: return
-        if (returned.hasResolutionError()) return
-
-        // A matrix has one target mapping per row. Never compare the number of rows
-        // with the target width, even when those two counts happen to be equal.
-        val rows = when (val shape = (returned as? FirExpression)?.insertRows()) {
-            InsertRows.Invalid -> return // InsertRowsChecker owns structural diagnostics.
-            is InsertRows.Matrix -> shape.rows
-            else -> listOf(returned.collectionLiteralItemsOrNull() ?: return)
-        }
-        if (rows.first().size != targetFieldTypes.size) {
-            reporter.reportOn(returned.source ?: call.source, KronosProjectionDiagnostics.INSERT_SELECT_VALUE_COUNT_MISMATCH)
-            return
-        }
-        // All rows have equal width. Check cells individually to highlight the wrong
-        // expression in a later row without duplicating a shape error on every row.
-        for (row in rows) {
-            for ((index, value) in row.withIndex()) {
-                if (value.isNullLiteral()) continue
-                val valueType = value.insertSelectValueType() ?: continue
-                if (!valueType.hasSameClassId(targetFieldTypes[index])) {
-                    reporter.reportOn(value.source ?: returned.source, KronosProjectionDiagnostics.INSERT_SELECT_VALUE_TYPE_MISMATCH)
-                }
-            }
-        }
-    }
-
-    context(context: CheckerContext)
-    private fun FirFunctionCall.insertTargetFieldTypes(): List<ConeKotlinType>? {
-        val returnType = safeResolvedType() as? ConeClassLikeType ?: return null
-        if (returnType.lookupTag.classId != InsertClauseClassId) return null
-
-        val targetArgument = returnType.typeArguments.firstOrNull() as? ConeKotlinTypeProjection ?: return null
-        return targetArgument.type.targetInsertableFieldTypes()
-    }
-
-    /**
-     * Collect the resolved types of target columns in declaration traversal order. Skip relations,
-     * ignored columns and identity primary keys because those properties do not consume a value
-     * from the INSERT SELECT selector.
-     */
-    context(context: CheckerContext)
-    private fun ConeKotlinType.targetInsertableFieldTypes(): List<ConeKotlinType>? {
-        val classSymbol = toClassSymbol(context.session) ?: return null
-        val fieldTypes = mutableListOf<ConeKotlinType>()
-        classSymbol.processAllDeclarations(context.session, FirResolvePhase.STATUS) { symbol ->
-            val property = (symbol as? FirPropertySymbol)?.fir ?: return@processAllDeclarations
-            if (property.isTargetInsertableColumn()) {
-                val propertyType = (property.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return@processAllDeclarations
-                fieldTypes += propertyType
-            }
-        }
-        return fieldTypes
-    }
-
-    context(context: CheckerContext)
-    private fun FirProperty.isTargetInsertableColumn(): Boolean {
-        if (!isKronosColumn(context.session)) return false
-        return !isIdentityPrimaryKey()
-    }
-
-    context(context: CheckerContext)
-    private fun FirProperty.isIdentityPrimaryKey(): Boolean {
-        val primaryKey = getAnnotationByClassId(PrimaryKeyAnnotationClassId, context.session) ?: return false
-        return primaryKey.getBooleanArgument(MappingAnnotations.primaryKeyIdentity) == true
+        if (!returned.hasResolutionError()) checkInsertSelectRows(call, returned, targetFieldTypes)
     }
 
     /**
@@ -620,16 +549,6 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
     private fun FirStatement.safeResolvedType(): ConeKotlinType? = (this as? FirExpression)?.coneTypeOrNull
 
     context(context: CheckerContext)
-    private fun FirStatement.insertSelectValueType(): ConeKotlinType? {
-        val statement = projectionStatementOrNull() ?: return null
-        return when (statement) {
-            is FirPropertyAccessExpression,
-            is FirLiteralExpression -> statement.safeResolvedType()
-            else -> null
-        }
-    }
-
-    context(context: CheckerContext)
     private fun ConeKotlinType.sourceFieldNames(): Set<String> {
         val classSymbol = toClassSymbol(context.session) ?: return emptySet()
         val names = linkedSetOf<String>()
@@ -716,16 +635,6 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         }
     }
 
-    private fun FirStatement.isNullLiteral(): Boolean {
-        val literal = projectionStatementOrNull() as? FirLiteralExpression ?: return false
-        return literal.value == null
-    }
-
-    private fun ConeKotlinType.hasSameClassId(other: ConeKotlinType): Boolean {
-        val left = this as? ConeClassLikeType ?: return true
-        val right = other as? ConeClassLikeType ?: return true
-        return left.lookupTag.classId == right.lookupTag.classId
-    }
 
 }
 

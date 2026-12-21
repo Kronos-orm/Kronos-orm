@@ -99,16 +99,7 @@ internal class ProviderContributionResolver(
     private fun resolveEnums(roots: Collection<IrClass>, errorReporter: ErrorReporter): List<IrClass> {
         val required = roots.toMutableSet()
         val discovered = linkedSetOf<IrClass>()
-        for (model in factories) {
-            for (property in model.properties) {
-                if (property.isIgnoredForAll()) continue
-                val serialized = property.hasAnnotation(SerializeAnnotationFqName)
-                if (!serialized && property.hasAnnotation(CascadeAnnotationFqName)) continue
-                val type = property.declaredType() ?: continue
-                if (!serialized) type.concreteEnumClassOrNull()?.let(required::add)
-                type.collectConcreteEnumLeaves(discovered)
-            }
-        }
+        collectFieldEnums(required, discovered)
         return (required + discovered).filter { it.belongsToModule() }.filter { enumClass ->
             val accessible = enumClass.isAccessibleFromGeneratedProvider()
             if (!accessible && enumClass in required) {
@@ -119,6 +110,23 @@ internal class ProviderContributionResolver(
             }
             accessible
         }.sortedBy { it.fqNameWhenAvailable?.asString() ?: it.name.asString() }
+    }
+
+    /**
+     * A direct enum column needs a registered factory. Serialized values can instead
+     * delegate to their codec, so their enum leaves are optional metadata.
+     */
+    private fun collectFieldEnums(required: MutableSet<IrClass>, discovered: MutableSet<IrClass>) {
+        for (model in factories) {
+            for (property in model.properties) {
+                if (property.isIgnoredForAll()) continue
+                val serialized = property.hasAnnotation(SerializeAnnotationFqName)
+                if (!serialized && property.hasAnnotation(CascadeAnnotationFqName)) continue
+                val type = property.declaredType() ?: continue
+                if (!serialized) type.concreteEnumClassOrNull()?.let(required::add)
+                type.collectConcreteEnumLeaves(discovered)
+            }
+        }
     }
 
     /**

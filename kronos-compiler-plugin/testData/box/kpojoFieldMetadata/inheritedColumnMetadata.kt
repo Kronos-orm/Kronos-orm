@@ -18,6 +18,7 @@ import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.Serialize
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.annotations.Version
+import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.interfaces.KPojo
 import kotlin.reflect.typeOf
@@ -78,18 +79,32 @@ fun box(): String {
     val columns = user.__columns.associateBy { it.name }
     if (columns.getValue("label").columnName != "user_label") return "Fail: inherited label won"
 
+    verifyVersion(user, columns.getValue("revision"))?.let { return it }
+    return verifyItems(columns.getValue("items"))
+}
+
+/** Check that the inherited version strategy uses the child's table and resolved type. */
+private fun verifyVersion(user: InheritedUser, revision: Field): String? {
     // A strategy inherited from Middle<U> must bind the child's table and Long type.
-    val revision = columns.getValue("revision")
     if (revision.type != KColumnType.BIGINT || revision.kType != typeOf<Long?>()) return "Fail: revision type"
     val strategy = user.__optimisticLock
     if (!strategy.enabled || strategy.field.columnName != "row_version" ||
         strategy.field.tableName != "inherited_users" || strategy.field.kType != revision.kType
     ) return "Fail: inherited version strategy"
 
+    return null
+}
+
+/** Verify annotation inheritance separately from the descriptor built after generic substitution. */
+private fun verifyItems(items: Field): String {
     // Both the nullable collection and its nullable element survive two substitutions.
-    val items = columns.getValue("items")
     if (!items.serializable || items.columnName != "stored_items") return "Fail: inherited annotations"
     if (items.kType != typeOf<List<Long?>?>()) return "Fail: inherited KType was ${items.kType}"
+    return verifyItemDescriptor(items)
+}
+
+/** The collection and its element each retain their own nullability and element metadata. */
+private fun verifyItemDescriptor(items: Field): String {
     val info = items.typeInfo ?: return "Fail: missing inherited type descriptor"
     val element = info.type.arguments.single().type ?: return "Fail: missing inherited type argument"
     if (!info.type.nullable || element.key != "kotlin.Long" || !element.nullable || info.elementType != element) {

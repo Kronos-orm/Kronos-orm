@@ -16,7 +16,6 @@
 
 package com.kotlinorm.compiler.utils
 
-import com.kotlinorm.compiler.backend.utils.set
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull

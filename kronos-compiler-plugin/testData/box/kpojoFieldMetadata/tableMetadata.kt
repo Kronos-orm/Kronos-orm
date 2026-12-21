@@ -17,7 +17,7 @@ private const val TENANT = "tenant"
 private const val ONLINE = true
 
 @Table(EVENT_TABLE)
-@TableIndex("idx_event", arrayOf(TENANT, "id"), concurrently = ONLINE)
+@TableIndex("idx_event", [TENANT, "id"], concurrently = ONLINE)
 class IndexedEvent(val id: Long = 0, val tenant: String = "") : KPojo
 
 /**
@@ -32,7 +32,7 @@ fun box(): String {
     }
     val index = event.__tableIndexes.singleOrNull() ?: return "Fail: missing event index"
     if (!index.concurrently || !index.columns.contentEquals(arrayOf("tenant", "id"))) {
-        return "Fail: arrayOf index or const flag"
+        return "Fail: index columns or const flag"
     }
 
     // Keep the original literal and named-argument cases as independent checks.

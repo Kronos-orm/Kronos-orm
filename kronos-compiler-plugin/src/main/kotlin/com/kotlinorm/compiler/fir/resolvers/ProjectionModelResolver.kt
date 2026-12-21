@@ -107,7 +107,9 @@ internal class ProjectionModelResolver(private val session: FirSession) {
     private val aliases = ProjectionAliasIndex()
 
     /**
-     * Extracts one select projection model from the lambda body.
+     * Resolve the visible projection and the row context used by subsequent callbacks.
+     * Identity selections retain the original entity. For a computed projection, determine
+     * the source columns still visible after exclusions before merging the output aliases.
      */
     fun buildProjectionModel(
         callInfo: CallInfo,
@@ -116,10 +118,10 @@ internal class ProjectionModelResolver(private val session: FirSession) {
         val lambda = callInfo.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return null
         val joinLambda = if (isJoinSelect) callInfo.nearestJoinSourceLambda() else null
         val sourceType = callInfo.selectSourceType(lambda.anonymousFunction, joinLambda) ?: return null
-        val sourceDeclaration = sourceType.toClassSymbol(session)?.fir?.source
         val returned = lambda.anonymousFunction.dslBody?.lastExpression() ?: return null
         val sourceValues = lambda.anonymousFunction.valueParameters.projectionSourceValueAccessors()
         if (returned.isIdentitySourceProjection(sourceType, sourceValues)) return null
+        // Alias occurrences belong to this particular callback, even across reused column labels.
         val aliasScopeId = aliases.scopeId(lambda.anonymousFunction.symbol)
         val receiverBindings = projectionReceiverBindings(
             lambda.anonymousFunction,
@@ -136,23 +138,35 @@ internal class ProjectionModelResolver(private val session: FirSession) {
         ).withUniqueProjectionNames()
         if (fields.isEmpty()) return null
 
-        val name = Name.identifier("$GeneratedProjectionClassPrefix${mangleProjectionName(sourceType, fields)}")
-        val effectiveSourceFields = effectiveSourceFields(returned, sourceType, sourceValues)
-        val effectiveSourceNames = effectiveSourceFields.mapTo(linkedSetOf()) { it.name }
-        val shadowedSourceNames = fields.mapNotNullTo(linkedSetOf()) { field ->
-            field.name.takeIf { name ->
-                name in effectiveSourceNames && !(field.isSourceAlias && field.sourceName == name)
-            }
-        }
-        val contextFields = mergeContextFields(effectiveSourceFields, fields)
-        val contextName = Name.identifier("$GeneratedContextClassPrefix${mangleProjectionName(sourceType, contextFields)}")
+        val sourceFields = effectiveSourceFields(returned, sourceType, sourceValues)
+        return createProjectionModel(callInfo, lambda, sourceType, fields, sourceFields)
+    }
+
+    /**
+     * Create a result symbol for materialized rows and a separate context symbol for later clauses.
+     * Name both from their visible fields before adding storage details such as cascade keys.
+     * The query file owns the classes even when the entity is declared in a dependency.
+     */
+    private fun createProjectionModel(
+        callInfo: CallInfo,
+        lambda: FirAnonymousFunctionExpression,
+        sourceType: ConeKotlinType,
+        fields: List<KronosProjectionField>,
+        sourceFields: List<KronosProjectionField>
+    ): KronosProjectionModel? {
         val anchor = callInfo.callSite.source ?: lambda.source ?: return null
+        val sourceDeclaration = sourceType.toClassSymbol(session)?.fir?.source
+        val name = Name.identifier("$GeneratedProjectionClassPrefix${mangleProjectionName(sourceType, fields)}")
+        // Diagnose a shadowed source name only when it remains visible after exclusions.
+        val shadowedSourceNames = shadowedSourceNames(sourceFields, fields)
+        val contextFields = mergeContextFields(sourceFields, fields)
+        val contextName = Name.identifier("$GeneratedContextClassPrefix${mangleProjectionName(sourceType, contextFields)}")
         val classId = ClassId(GeneratedProjectionPackageFqName, FqName.topLevel(name), isLocal = false)
         val contextClassId = ClassId(GeneratedProjectionPackageFqName, FqName.topLevel(contextName), isLocal = false)
         val symbol = FirRegularClassSymbol(classId)
         val contextSymbol = FirRegularClassSymbol(contextClassId)
         val storage = ProjectionStorageResolver(session, sourceType)
-        val model = KronosProjectionModel(
+        return KronosProjectionModel(
             classId = classId,
             name = name,
             symbol = symbol,
@@ -168,7 +182,18 @@ internal class ProjectionModelResolver(private val session: FirSession) {
             queryFile = callInfo.containingFile.symbol,
             cascadeKeys = storage.cascadeKeys(fields),
         )
-        return model
+    }
+
+    /** Reusing the original field under its own name does not hide a different source column. */
+    private fun shadowedSourceNames(
+        sourceFields: List<KronosProjectionField>,
+        fields: List<KronosProjectionField>
+    ): Set<Name> {
+        val sourceNames = sourceFields.mapTo(linkedSetOf()) { it.name }
+        return fields.mapNotNullTo(linkedSetOf()) { field ->
+            val unchanged = field.isSourceAlias && field.sourceName == field.name
+            field.name.takeIf { !unchanged && it in sourceNames }
+        }
     }
 
     /**

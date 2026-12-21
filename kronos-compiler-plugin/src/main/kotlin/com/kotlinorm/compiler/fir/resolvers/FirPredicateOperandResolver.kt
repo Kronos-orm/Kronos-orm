@@ -81,15 +81,16 @@ internal class FirPredicateOperandResolver(private val scalar: FirScalarExpressi
     fun isKotlinValue(expr: FirExpression): Boolean {
         if (expr is FirPropertyAccessExpression && expr.callable()?.callableId == KotlinValueOperand) return true
         if (hasSqlRowReference(expr)) return false
-        if (expr is FirQualifiedAccessExpression) {
-            val symbol = expr.callable() ?: return false
-            // Local variables and value parameters may have no callable ID. Their symbol
-            // still identifies an already resolved Kotlin value.
-            if (symbol.callableId?.classId == KTableForConditionClassId) return false
-            if (expr.explicitReceiver?.resolvedType?.isKPojoLikeType(calls.session) == true) return false
-        }
-        if (expr is FirFunctionCall && (expr.sqlModifier() != null || expr.sqlFunctionKind() != FunctionKind.OTHER)) return false
-        return true
+        if (expr is FirQualifiedAccessExpression && !isCapturedValue(expr)) return false
+        if (expr !is FirFunctionCall) return true
+        return expr.sqlModifier() == null && expr.sqlFunctionKind() == FunctionKind.OTHER
+    }
+
+    /** Local symbols can lack a callable ID. Reject unresolved names, DSL properties and entity fields. */
+    private fun isCapturedValue(expr: FirQualifiedAccessExpression): Boolean {
+        val symbol = expr.callable() ?: return false
+        if (symbol.callableId?.classId == KTableForConditionClassId) return false
+        return expr.explicitReceiver?.resolvedType?.isKPojoLikeType(calls.session) != true
     }
 
     /**
@@ -126,9 +127,7 @@ internal class FirPredicateOperandResolver(private val scalar: FirScalarExpressi
 
     /** Preserve the zero-argument stdlib Char overloads, including the Char-returning variants. */
     private fun FirFunctionCall.readsCharValue(receiver: FirExpression?): Boolean {
-        val field = receiver as? FirPropertyAccessExpression ?: return false
-        val row = field.explicitReceiver as? FirPropertyAccessExpression ?: return false
-        if (!scalar.rows.contains(row)) return false
+        if (directRowField(receiver) == null) return false
         val symbol = callable() as? FirNamedFunctionSymbol ?: return false
         val id = symbol.callableId
         return id.packageName == KotlinStdlib.text && id.classId == null && id.callableName in charCaseFunctions &&
@@ -140,17 +139,26 @@ internal class FirPredicateOperandResolver(private val scalar: FirScalarExpressi
      * The SQL function node is unchanged. Explicit SQL functions retain their declared name.
      */
     private fun nativeOperand(expr: FirExpression, value: Scalar): Scalar? {
-        val selector = (if (expr is FirSafeCallExpression) expr.selector else expr) as? FirQualifiedAccessExpression
-            ?: return value
-        val id = selector.callable()?.callableId ?: return value
-        if (id.packageName != KotlinStdlib.text && id.classId != StringClassId) return value
-        val receiver = if (expr is FirSafeCallExpression) expr.receiver else selector.explicitReceiver
-        val field = receiver as? FirPropertyAccessExpression ?: return value
-        val row = field.explicitReceiver as? FirPropertyAccessExpression ?: return value
-        if (!scalar.rows.contains(row)) return value
+        val field = nativeStringField(expr) ?: return value
         val name = field.callable()?.name?.asString() ?: return null
         val named = calls.emit(expr, CompiledHelper.NATIVE_OPERAND, value.expression, calls.text(name)) ?: return null
         return Scalar(named, true)
+    }
+
+    /** A safe call's selector uses a synthetic receiver. Read the source receiver instead. */
+    private fun nativeStringField(expr: FirExpression): FirPropertyAccessExpression? {
+        val selector = (if (expr is FirSafeCallExpression) expr.selector else expr) as? FirQualifiedAccessExpression
+            ?: return null
+        val id = selector.callable()?.callableId ?: return null
+        if (id.packageName != KotlinStdlib.text && id.classId != StringClassId) return null
+        return directRowField(if (expr is FirSafeCallExpression) expr.receiver else selector.explicitReceiver)
+    }
+
+    /** A captured object or a nested property cannot supply the current row's parameter name. */
+    private fun directRowField(receiver: FirExpression?): FirPropertyAccessExpression? {
+        val field = receiver as? FirPropertyAccessExpression ?: return null
+        val row = field.explicitReceiver as? FirPropertyAccessExpression ?: return null
+        return field.takeIf { scalar.rows.contains(row) }
     }
 
     private companion object {

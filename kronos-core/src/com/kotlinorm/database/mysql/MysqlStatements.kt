@@ -14,7 +14,9 @@ import com.kotlinorm.database.DatabaseStatements
 import com.kotlinorm.database.DatabaseSyncTable
 import com.kotlinorm.database.asInt
 import com.kotlinorm.database.cell
+import com.kotlinorm.database.decimalColumnType
 import com.kotlinorm.database.sameColumnAttributesAs
+import com.kotlinorm.database.sizedColumnType
 import com.kotlinorm.database.toColumnDefinition
 import com.kotlinorm.database.toCreateIndexStatement
 import com.kotlinorm.enums.KColumnType
@@ -200,57 +202,33 @@ object MysqlStatements : DatabaseStatements() {
         }
     }
 
+    private val integerWidths = mapOf(TINYINT to 4, SMALLINT to 6, MEDIUMINT to 9, INT to 11, SERIAL to 11, BIGINT to 20)
+
+    private val physicalNames = mapOf(
+        UNDEFINED to "VARCHAR(255)", BIT to "TINYINT(1)", SERIAL to "INT",
+        NCHAR to "CHAR", NVARCHAR to "VARCHAR", XML to "TEXT",
+        LONGVARBINARY to "LONGBLOB", UUID to "CHAR(36)",
+    )
+
     /**
-     * Use MySQL column definitions for both the live schema comparison and ALTER TABLE.
-     * The integer widths and default decimal precision follow the existing CREATE TABLE mapping.
+     * Use the storage name and width for each MySQL column. SERIAL shares the INT
+     * mapping and the integer display width must never be replaced by a SIGNED cast.
      */
-    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
-        BIT -> "TINYINT(1)"
-        TINYINT -> if (length > 0) "TINYINT($length)" else "TINYINT(4)"
-        SMALLINT -> if (length > 0) "SMALLINT($length)" else "SMALLINT(6)"
-        // SIGNED is a cast target. A stored field needs its physical integer type.
-        INT, SERIAL -> if (length > 0) "INT($length)" else "INT(11)"
-        MEDIUMINT -> if (length > 0) "MEDIUMINT($length)" else "MEDIUMINT(9)"
-        BIGINT -> if (length > 0) "BIGINT($length)" else "BIGINT(20)"
-        FLOAT -> if (length > 0 && scale > 0) "FLOAT($length,$scale)" else "FLOAT"
-        DOUBLE -> if (length > 0 && scale > 0) "DOUBLE($length,$scale)" else "DOUBLE"
-        DECIMAL -> when {
-            length > 0 && scale > 0 -> "DECIMAL($length,$scale)"
-            length > 0 -> "DECIMAL($length,0)"
-            else -> "DECIMAL(10,0)"
+    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String {
+        val name = physicalNames[type] ?: type.type
+        // SERIAL uses the INT display width even when the caller omits a size.
+        integerWidths[type]?.let { return sizedColumnType(name, length, it) }
+        return when (type) {
+            FLOAT, DOUBLE -> floatingPointType(name, length, scale)
+            DECIMAL, NUMERIC -> decimalColumnType(name, length, scale, defaultPrecision = 10)
+            CHAR, NCHAR, VARCHAR, NVARCHAR, BINARY, VARBINARY -> sizedColumnType(name, length)
+            else -> name
         }
-        NUMERIC -> when {
-            length > 0 && scale > 0 -> "NUMERIC($length,$scale)"
-            length > 0 -> "NUMERIC($length,0)"
-            else -> "NUMERIC(10,0)"
-        }
-        REAL -> "REAL"
-        CHAR, NCHAR -> if (length > 0) "CHAR($length)" else "CHAR(255)"
-        VARCHAR, NVARCHAR -> if (length > 0) "VARCHAR($length)" else "VARCHAR(255)"
-        TEXT, XML -> "TEXT"
-        MEDIUMTEXT -> "MEDIUMTEXT"
-        LONGTEXT -> "LONGTEXT"
-        DATE -> "DATE"
-        TIME -> "TIME"
-        DATETIME -> "DATETIME"
-        TIMESTAMP -> "TIMESTAMP"
-        BINARY -> "BINARY(${length.takeIf { it > 0 } ?: 255})"
-        VARBINARY -> "VARBINARY(${length.takeIf { it > 0 } ?: 255})"
-        LONGVARBINARY, LONGBLOB -> "LONGBLOB"
-        BLOB -> "BLOB"
-        MEDIUMBLOB -> "MEDIUMBLOB"
-        CLOB -> "CLOB"
-        JSON -> "JSON"
-        ENUM -> "ENUM"
-        NCLOB -> "NCLOB"
-        UUID -> "CHAR(36)"
-        YEAR -> "YEAR"
-        SET -> "SET"
-        GEOMETRY -> "GEOMETRY"
-        POINT -> "POINT"
-        LINESTRING -> "LINESTRING"
-        else -> "VARCHAR(255)"
     }
+
+    /** Approximate numbers include a size only when both components are specified. */
+    private fun floatingPointType(name: String, length: Int, scale: Int): String =
+        if (length > 0 && scale > 0) "$name($length,$scale)" else name
 
     private fun getKColumnType(type: String, length: Int, scale: Int): KColumnType {
         if (type.lowercase() in listOf("int", "smallint", "tinyint", "bigint") && length == 1) {

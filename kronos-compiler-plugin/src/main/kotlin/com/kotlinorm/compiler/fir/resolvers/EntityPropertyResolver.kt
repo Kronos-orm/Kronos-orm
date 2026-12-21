@@ -269,50 +269,89 @@ internal fun FirClass.completeEntityProperties(session: FirSession): List<Entity
  * have been checked. Only an unambiguous override can replace the first
  * occurrence, and it keeps that occurrence's position in the column list.
  */
-@OptIn(SymbolInternals::class)
 private fun FirClass.collectEntityProperties(
     session: FirSession,
     hidden: Set<Name>,
     path: Set<FirClassSymbol<*>>,
     substitute: (ConeKotlinType) -> ConeKotlinType,
 ): List<EntityProperty>? {
-    val fields = linkedMapOf<Name, EntityProperty>()
-    for (property in declaredEntityProperties()) {
-        if (property.name in hidden) continue
-        if (path.isNotEmpty()) {
-            val visibility = property.status.visibility
-            if (Visibilities.isPrivate(visibility)) continue
-            // Kotlin also exposes internal declarations to friends and dependent source sets.
-            when (visibility) {
-                Visibilities.Internal -> if (!session.moduleData.canSeeInternalsOf(property.moduleData)) continue
-                Visibilities.Public, Visibilities.Protected -> Unit
-                else -> return null
-            }
-        }
-        fields[property.name] = property.asEntityProperty(symbol, substitute) ?: return null
-    }
-
-    // Only members of a more specific class can mask a declaration. A previous
-    // sibling is never considered a more specific class on the next path.
+    val fields = localEntityFields(session, hidden, path.isNotEmpty(), substitute) ?: return null
+    // Freeze local overrides before merging siblings. A property discovered on
+    // the first inheritance path does not hide an override on the second path.
     val overridden = hidden + fields.keys
+    val ancestors = path + symbol
     for (reference in superTypeRefs) {
         val declared = (reference as? FirResolvedTypeRef)?.coneType ?: return null
         val type = substitute(declared).fullyExpandedType(session) as? ConeClassLikeType ?: return null
-        val id = type.lookupTag.classId
-        if (id == KPojoClassId || id == StandardClassIds.Any) continue
-        // Local classes can share a short name and ClassId. Only a repeated symbol on
-        // this path proves an inheritance cycle, including through nested local scopes.
-        val parent = type.toSymbol(session) as? FirRegularClassSymbol ?: return null
-        if (parent in path || parent == symbol) return null
-        val substitution = parent.propertySubstitution(session, type) ?: return null
-        val inherited = parent.fir.collectEntityProperties(session, overridden, path + symbol, substitution) ?: return null
-        for (field in inherited) {
-            val name = field.declaration.name
-            val previous = fields.putIfAbsent(name, field) ?: continue
-            fields[name] = previous.mergeInherited(field, session) ?: return null
-        }
+        val inherited = type.inheritedFields(session, overridden, ancestors) ?: return null
+        if (!fields.mergeInheritedFields(inherited, session)) return null
     }
     return fields.values.toList()
+}
+
+/**
+ * Select declared properties in source order. Only inherited fields have a
+ * visibility boundary, so a private field of the entity itself is still mapped.
+ * An unknown visibility leaves the entire list unresolved.
+ */
+private fun FirClass.localEntityFields(
+    session: FirSession,
+    hidden: Set<Name>,
+    inherited: Boolean,
+    substitute: (ConeKotlinType) -> ConeKotlinType,
+): MutableMap<Name, EntityProperty>? {
+    val fields = linkedMapOf<Name, EntityProperty>()
+    for (property in declaredEntityProperties()) {
+        if (property.name in hidden) continue
+        // A source override owns the name before annotations are interpreted.
+        if (inherited && !(property.inheritableFrom(session) ?: return null)) continue
+        fields[property.name] = property.asEntityProperty(symbol, substitute) ?: return null
+    }
+    return fields
+}
+
+/** Internal declarations can cross a Kotlin module boundary only through an allowed dependency or friend. */
+private fun FirProperty.inheritableFrom(session: FirSession): Boolean? {
+    val visibility = status.visibility
+    if (Visibilities.isPrivate(visibility)) return false
+    return when (visibility) {
+        Visibilities.Internal -> session.moduleData.canSeeInternalsOf(moduleData)
+        Visibilities.Public, Visibilities.Protected -> true
+        else -> null
+    }
+}
+
+/**
+ * Bind a single inheritance edge. A local parent can share its class ID with
+ * another declaration, so only a repeated symbol on this path proves a cycle.
+ * Keep a missing parent distinct from the two known roots with no entity fields.
+ */
+@OptIn(SymbolInternals::class)
+private fun ConeClassLikeType.inheritedFields(
+    session: FirSession,
+    hidden: Set<Name>,
+    ancestors: Set<FirClassSymbol<*>>,
+): List<EntityProperty>? {
+    val id = lookupTag.classId
+    if (id == KPojoClassId || id == StandardClassIds.Any) return emptyList()
+    val parent = toSymbol(session) as? FirRegularClassSymbol ?: return null
+    if (parent in ancestors) return null
+    // Bind type arguments at this edge before recursing into the parent's own hierarchy.
+    val substitution = parent.propertySubstitution(session, this) ?: return null
+    return parent.fir.collectEntityProperties(session, hidden, ancestors, substitution)
+}
+
+/** Keep the first column position even when a more specific override wins a later diamond path. */
+private fun MutableMap<Name, EntityProperty>.mergeInheritedFields(
+    inherited: List<EntityProperty>,
+    session: FirSession,
+): Boolean {
+    for (field in inherited) {
+        val name = field.declaration.name
+        val previous = putIfAbsent(name, field) ?: continue
+        this[name] = previous.mergeInherited(field, session) ?: return false
+    }
+    return true
 }
 
 /** Bind class parameters by symbol. A raw or star parent cannot supply a concrete property type. */

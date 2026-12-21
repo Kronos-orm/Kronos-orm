@@ -17,6 +17,7 @@
 // Verifies projection getters visited in a caller file retain their originating select's metadata and runtime mapping.
 
 // FILE: caller.kt
+import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
 
 /**
@@ -25,26 +26,38 @@ import com.kotlinorm.orm.select.select
  */
 fun box(): String {
     val wrapper = CrossFileProjectionWrapper()
-    // The original select and its intermediate projection are in a file visited later.
-    val nested = crossFileReselection().select { [it.id, it.label.alias("renamed")] }.first(wrapper)
-    if (nested.renamed != "Ada" || nested.__tableName != "cross_file_person") {
-        return "Fail: reselected ${nested.renamed} from ${nested.__tableName}"
-    }
+    verifyReselection(wrapper)?.let { return it }
     val row = crossFileSelection().first(wrapper)
     val renamed: String? = row.renamed
     val id: Int? = row.id
     if (renamed != "Ada" || id != 7) return "Fail: projected values were $id/$renamed"
-    val names = row.__columns.map { it.name }
-    if (names != listOf("id", "renamed")) return "Fail: projected columns were $names"
-    val data = row.toDataMap()
-    if (data != mapOf("id" to 7, "renamed" to "Ada")) return "Fail: projected mapping was $data"
-    if (row.__tableName != "cross_file_person") return "Fail: table was ${row.__tableName}"
+    verifyProjectionMetadata(row)?.let { return it }
     // Reading through KPojo must observe the alias setter rather than a second backing field.
     row.renamed = "Grace"
     if (row.renamed != "Grace" || row.toDataMap()["renamed"] != "Grace") return "Fail: stale alias storage"
     row.renamed = null
     if (row.renamed != null || row.toDataMap()["renamed"] != null) return "Fail: null alias assignment"
     return "OK"
+}
+
+/** The intermediate query is declared later, yet its renamed field must already be usable here. */
+private fun verifyReselection(wrapper: CrossFileProjectionWrapper): String? {
+    // The original select and its intermediate projection are in a file visited later.
+    val nested = crossFileReselection().select { [it.id, it.label.alias("renamed")] }.first(wrapper)
+    if (nested.renamed != "Ada" || nested.__tableName != "cross_file_person") {
+        return "Fail: reselected ${nested.renamed} from ${nested.__tableName}"
+    }
+    return null
+}
+
+/** Access metadata through the public contract while the caller still uses typed getters and setters. */
+private fun verifyProjectionMetadata(row: KPojo): String? {
+    val names = row.__columns.map { it.name }
+    if (names != listOf("id", "renamed")) return "Fail: projected columns were $names"
+    val data = row.toDataMap()
+    if (data != mapOf("id" to 7, "renamed" to "Ada")) return "Fail: projected mapping was $data"
+    if (row.__tableName != "cross_file_person") return "Fail: table was ${row.__tableName}"
+    return null
 }
 
 // FILE: selection.kt

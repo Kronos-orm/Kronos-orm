@@ -367,21 +367,40 @@ fun candidateManifest(repository: Path, group: String) {
             .associate { repository.relativize(it).toString().replace('\\', '/') to digest(it) },
     ))
 }
+/**
+ * Verify the requested artifact family as well as its manifest and bytes. Only the
+ * Android instrumentation workflow explicitly requests an APK pair. All repository
+ * candidates, including platform shards, must still contain the editor publication.
+ */
 fun readCandidate(repository: Path, group: String? = null, payloadsOnly: Boolean = false): com.fasterxml.jackson.databind.JsonNode {
     val model = jsonMapper.readTree(repository.resolve("ci-candidate.json").toFile())
     require(model["sha"].asText() == sourceRevision()) { "Candidate belongs to a different source revision" }
     require(model["versions"] == jsonMapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(versions())) { "Candidate tool versions differ" }
     require(model["toolchain"].asText() == digest(repositoryRoot.resolve("kotlin"))) { "Candidate Toolchain wrapper mismatch" }
     if (group != null) require(model["group"].asText() == group) { "Wrong candidate group: $group" }
-    if (!payloadsOnly) verifyEditorPublication(repository, versions().getValue("version"))
-    val actual = tree(repository).filter { it.isRegularFile() && it.name != "ci-candidate.json" }
-        .map { repository.relativize(it).toString().replace('\\', '/') }.toSet()
-    require(payloadsOnly || actual == model["files"].fieldNames().asSequence().toSet()) { "Candidate inventory changed" }
+    verifyCandidateInventory(repository, group, payloadsOnly, model["files"])
     for ((name, hash) in model["files"].properties().asSequence().filter { !payloadsOnly || it.key.endsWith(".jar") || it.key.endsWith(".klib") || it.key.endsWith(".apk") }) {
         val file = repository.resolve(name).normalize()
         require(file.startsWith(repository.normalize()) && digest(file) == hash.asText()) { "Candidate digest mismatch: $name" }
     }
     return model
+}
+
+/**
+ * APK pairs have no Maven directories. Only the installing workflow may request
+ * that layout. Full repository checks always require the editor compiler artifact.
+ * Consumer receipts can cover a subset of the published files.
+ */
+fun verifyCandidateInventory(repository: Path, group: String?, payloadsOnly: Boolean, files: com.fasterxml.jackson.databind.JsonNode) {
+    val actual = tree(repository).filter { it.isRegularFile() && it.name != "ci-candidate.json" }
+        .map { repository.relativize(it).toString().replace('\\', '/') }.toSet()
+    // Do not allow a manifest to opt itself out of compiler publication checks.
+    if (group == "android") {
+        require(actual == setOf("app.apk", "test.apk")) { "Expected only the application and instrumentation APKs" }
+    } else if (!payloadsOnly) {
+        verifyEditorPublication(repository, versions().getValue("version"))
+    }
+    require(payloadsOnly || actual == files.fieldNames().asSequence().toSet()) { "Candidate inventory changed" }
 }
 fun validateConsumedPayloads(files: Set<String>, family: String, consumer: String) {
     require(family in setOf("jvm", "native", "apk")) { "Unexpected consumer artifact family" }
@@ -943,7 +962,7 @@ cli {
             "metadata-stage" -> metadataStage(repository, Path.of(requireNotNull(options.one("--seed"))).toAbsolutePath().normalize())
             "shard-stage" -> shardStage(repository, Path.of(requireNotNull(options.one("--seed"))).toAbsolutePath().normalize(), requireNotNull(options.one("--group")))
             "assemble" -> assembleShards(repository, Path.of(requireNotNull(options.one("--seed"))).toAbsolutePath().normalize(), options.values.getValue("--input").map { Path.of(it).toAbsolutePath().normalize() })
-            "check-candidate" -> readCandidate(repository)
+            "check-candidate" -> readCandidate(repository, options.one("--group"))
             "stamp" -> candidateManifest(repository, requireNotNull(options.one("--group")))
             "receipt" -> consumerReceipt(repository, output, requireNotNull(options.one("--group")), requireNotNull(options.one("--family")))
             "verify-consumers" -> verifyConsumers(repository, Path.of(requireNotNull(options.one("--seed"))), Path.of(requireNotNull(options.one("--input"))))

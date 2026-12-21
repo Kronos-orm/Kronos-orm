@@ -96,47 +96,51 @@ fun DeclarationIrBuilder.createTableComment(irClass: IrClass): IrExpressionBody 
     return irExprBody(irString(declaration?.resolvedTableComment(file).orEmpty()))
 }
 
+/** @TableIndex and KTableIndex declare the same ordered parameters. */
+private object IndexParameter {
+    const val NAME = 0
+    const val COLUMNS = 1
+    const val TYPE = 2
+    const val METHOD = 3
+    const val CONCURRENTLY = 4
+}
+
 /**
- * Generates: var __tableIndexes: MutableList<KTableIndex> = mutableListOf(KTableIndex(...), ...)
- *
- * Reads @TableIndex annotations from the class and constructs KTableIndex instances.
- * The @TableIndex annotation parameters (name, columns, type, method, concurrently)
- * map directly to the KTableIndex constructor parameters.
+ * Materialize the resolved indexes in declaration order. The FIR list is authoritative even
+ * when empty. Only declarations without that list need to read @TableIndex from IR.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
 fun DeclarationIrBuilder.createTableIndexes(irClass: IrClass): IrExpressionBody {
-    val kTableIndexSymbol = context.referenceClass(KTableIndexClassId)
-        ?: error("KTableIndex class not found")
-    val kTableIndexConstructor = kTableIndexSymbol.constructors.first()
-    val listType = kTableIndexSymbol.defaultType
+    val indexClass = context.referenceClass(KTableIndexClassId) ?: error("KTableIndex class not found")
+    val constructor = indexClass.constructors.first()
+    val indexes = (irClass.metadata as? FirMetadataSource.Class)?.fir?.entityIndexes ?: irClass.readTableIndexes()
 
-    val indexes = (irClass.metadata as? FirMetadataSource.Class)?.fir?.entityIndexes
-        ?: irClass.annotations.filter { it.isAnnotation(AnnotationFqNames.TableIndex) }.map { annotation ->
-            EntityIndex(
-                annotation.arguments.getOrNull(0).stringValue(),
-                annotation.arguments.getOrNull(1).stringArrayValue(),
-                annotation.arguments.getOrNull(2).stringValue(),
-                annotation.arguments.getOrNull(3).stringValue(),
-                annotation.arguments.getOrNull(4).booleanValue(),
-            )
-        }
-
-    val indexExpressions = indexes.map { (name, columns, type, method, concurrently) ->
-        irCall(kTableIndexConstructor).apply {
-            arguments[0] = irString(name)
-            arguments[1] = irVararg(
-                context.irBuiltIns.stringType,
-                columns.map { irString(it) }
-            )
-            arguments[2] = irString(type)
-            arguments[3] = irString(method)
-            arguments[4] = irBoolean(concurrently)
+    // Copy each column into a new vararg so no expression is shared with the annotation.
+    val expressions = indexes.map { index ->
+        irCall(constructor).apply {
+            arguments[IndexParameter.NAME] = irString(index.name)
+            arguments[IndexParameter.COLUMNS] = irVararg(context.irBuiltIns.stringType, index.columns.map { irString(it) })
+            arguments[IndexParameter.TYPE] = irString(index.type)
+            arguments[IndexParameter.METHOD] = irString(index.method)
+            arguments[IndexParameter.CONCURRENTLY] = irBoolean(index.concurrently)
         }
     }
-
-    return irExprBody(buildMutableListOf(listType, indexExpressions))
+    return irExprBody(buildMutableListOf(indexClass.defaultType, expressions))
 }
+
+/** Read annotation constants from IR-only classes using the annotation's defaults for omitted options. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun IrClass.readTableIndexes(): List<EntityIndex> =
+    annotations.filter { it.isAnnotation(AnnotationFqNames.TableIndex) }.map { annotation ->
+        EntityIndex(
+            name = annotation.arguments.getOrNull(IndexParameter.NAME).stringValue(),
+            columns = annotation.arguments.getOrNull(IndexParameter.COLUMNS).stringArrayValue(),
+            type = annotation.arguments.getOrNull(IndexParameter.TYPE).stringValue(),
+            method = annotation.arguments.getOrNull(IndexParameter.METHOD).stringValue(),
+            concurrently = annotation.arguments.getOrNull(IndexParameter.CONCURRENTLY).booleanValue(),
+        )
+    }
 
 /**
  * Generates the concrete `typeOf<DeclaredClass>()` initializer for `KPojo.__kType`.

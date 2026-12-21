@@ -92,25 +92,12 @@ class KronosProjectionCallRefinementExtension(
         callInfo: CallInfo,
         symbol: FirNamedFunctionSymbol
     ): CallReturnType? {
-        // An independently declared ToSelect/ToFilter need not be passed to a DSL
-        // entry point. The first invocation is a resolved use of the local lambda.
-        if (symbol.isCallbackInvoke()) {
-            val callbacks = callInfo.explicitReceiver?.callbackCandidates().orEmpty()
-            if (callbacks.isEmpty() || callbacks.any { !sqlTransformer.accepts(it.lambda) }) return null
-            val returnTypes = callbacks.map { it.lambda.returnTypeRef as? FirResolvedTypeRef ?: return null }
-            val result = returnTypes.first()
-            if (returnTypes.any { it.coneType != result.coneType }) return null
-            return CallReturnType(result)
-        }
+        if (symbol.isCallbackInvoke()) return callbackReturnType(callInfo)
         if (sqlTransformer.hasStoredCallbackArgument(symbol.callableId, callInfo.explicitReceiver, callInfo.arguments)) {
             return (symbol.fir.returnTypeRef as? FirResolvedTypeRef)?.let { CallReturnType(it) }
         }
         projections.recordAliasedExpressionType(callInfo, symbol)
-        val isJoinProjection = symbol.callableId.isProjectionEntryPoint() && isJoinSelectCall(callInfo, symbol)
-        val isJoinPredicate = symbol.callableId.isJoinPredicate()
-        if (isJoinPredicate || isJoinProjection || symbol.callableId in ProjectionSymbols.postJoinCallbacks) {
-            callInfo.bindJoinRows(onPredicate = isJoinPredicate)
-        }
+        bindProjectionRows(callInfo, symbol)
 
         scalarFirstOrNullType(callInfo, symbol)?.let { type ->
             return CallReturnType(buildResolvedTypeRef {
@@ -133,12 +120,38 @@ class KronosProjectionCallRefinementExtension(
             return CallReturnType(typeRef)
         }
 
-        if (!isBareSelectCall(symbol, callInfo)) {
-            return sqlTransformer.returnType(symbol, callInfo.arguments)?.let { CallReturnType(it) }
-        }
+        return selectOrCallbackType(callInfo, symbol)
+    }
 
-        val model = projections.buildProjectionModel(callInfo, isJoinSelectCall(callInfo, symbol))
-            ?: return sqlTransformer.returnType(symbol, callInfo.arguments)?.let { CallReturnType(it) }
+    /** A shared invoke may select among several local DSL lambdas. Require a common result type. */
+    private fun callbackReturnType(callInfo: CallInfo): CallReturnType? {
+        val callbacks = callInfo.explicitReceiver?.callbackCandidates().orEmpty()
+        if (callbacks.isEmpty() || callbacks.any { !sqlTransformer.accepts(it.lambda) }) return null
+        val returnTypes = callbacks.map { it.lambda.returnTypeRef as? FirResolvedTypeRef ?: return null }
+        val result = returnTypes.first()
+        if (returnTypes.any { it.coneType != result.coneType }) return null
+        return CallReturnType(result)
+    }
+
+    /** Bind ON predicates before null extension and post-join clauses after it. */
+    private fun bindProjectionRows(callInfo: CallInfo, symbol: FirNamedFunctionSymbol) {
+        val isJoinProjection = symbol.callableId.isProjectionEntryPoint() && isJoinSelectCall(callInfo, symbol)
+        val isJoinPredicate = symbol.callableId.isJoinPredicate()
+        if (isJoinPredicate || isJoinProjection || symbol.callableId in ProjectionSymbols.postJoinCallbacks) {
+            callInfo.bindJoinRows(onPredicate = isJoinPredicate)
+        }
+    }
+
+    /**
+     * Ordinary callbacks retain their declared type. A projection publishes both its
+     * result and context classes before exposing the refined return type to later calls.
+     */
+    private fun selectOrCallbackType(callInfo: CallInfo, symbol: FirNamedFunctionSymbol): CallReturnType? {
+        val model = if (isBareSelectCall(symbol, callInfo)) {
+            projections.buildProjectionModel(callInfo, isJoinSelectCall(callInfo, symbol))
+        } else null
+        if (model == null) return sqlTransformer.returnType(symbol, callInfo.arguments)?.let { CallReturnType(it) }
+        // Bind both symbols before a downstream callback requests either generated shape.
         KronosProjectionRegistry.register(session, model)
         KronosProjectionDeclarationGenerationExtension.ensureProjectionClassBound(session, model)
         KronosProjectionDeclarationGenerationExtension.ensureContextClassBound(session, model)

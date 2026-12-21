@@ -16,26 +16,34 @@
 
 package com.kotlinorm.compiler.model
 
+private val defaultColumnTypes = mapOf(
+    "kotlin.Boolean" to "BIT",
+    "kotlin.Byte" to "TINYINT",
+    "kotlin.Short" to "SMALLINT",
+    "kotlin.Int" to "INT",
+    "kotlin.Long" to "BIGINT",
+    "kotlin.Float" to "FLOAT",
+    "kotlin.Double" to "DOUBLE",
+    "java.math.BigDecimal" to "DECIMAL",
+    "kotlin.Char" to "CHAR",
+    "kotlin.String" to "VARCHAR",
+    // Portable and JVM temporal types share the same SQL storage.
+    "java.util.Date" to "DATE",
+    "java.sql.Date" to "DATE",
+    "java.time.LocalDate" to "DATE",
+    "kotlinx.datetime.LocalDate" to "DATE",
+    "java.time.LocalTime" to "TIME",
+    "kotlinx.datetime.LocalTime" to "TIME",
+    "java.time.LocalDateTime" to "DATETIME",
+    "kotlinx.datetime.LocalDateTime" to "DATETIME",
+    "java.sql.Timestamp" to "TIMESTAMP",
+    "kotlin.time.Instant" to "TIMESTAMP",
+    "kotlinx.datetime.Instant" to "TIMESTAMP",
+    "kotlin.ByteArray" to "BLOB",
+)
+
 /**
  * Infer the default SQL type when @ColumnType is absent. Source metadata and
  * backend-only properties must use the same mapping, including portable aliases.
  */
-internal fun columnTypeForClassifier(classifier: String?): String = when (classifier) {
-    "kotlin.Boolean" -> "BIT"
-    "kotlin.Byte" -> "TINYINT"
-    "kotlin.Short" -> "SMALLINT"
-    "kotlin.Int" -> "INT"
-    "kotlin.Long" -> "BIGINT"
-    "kotlin.Float" -> "FLOAT"
-    "kotlin.Double" -> "DOUBLE"
-    "java.math.BigDecimal" -> "DECIMAL"
-    "kotlin.Char" -> "CHAR"
-    "kotlin.String" -> "VARCHAR"
-    // Portable and JVM temporal types share the same SQL storage.
-    "java.util.Date", "java.sql.Date", "java.time.LocalDate", "kotlinx.datetime.LocalDate" -> "DATE"
-    "java.time.LocalTime", "kotlinx.datetime.LocalTime" -> "TIME"
-    "java.time.LocalDateTime", "kotlinx.datetime.LocalDateTime" -> "DATETIME"
-    "java.sql.Timestamp", "kotlin.time.Instant", "kotlinx.datetime.Instant" -> "TIMESTAMP"
-    "kotlin.ByteArray" -> "BLOB"
-    else -> "VARCHAR"
-}
+internal fun columnTypeForClassifier(classifier: String?): String = defaultColumnTypes[classifier] ?: "VARCHAR"

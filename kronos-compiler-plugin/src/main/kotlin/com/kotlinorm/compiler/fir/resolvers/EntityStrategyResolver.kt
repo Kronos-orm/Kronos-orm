@@ -25,26 +25,12 @@ import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 
 /**
- * Describe the winning source for one entity strategy member.
- * A class-level disable wins, then the first annotated property, then the
- * process-wide Kronos default.
- */
-internal sealed interface EntityStrategySelection {
-    data object Disabled : EntityStrategySelection
-    data class Property(val property: EntityProperty, val enabled: Boolean) : EntityStrategySelection
-    data object Global : EntityStrategySelection
-}
-
-/**
  * Resolve strategy precedence without inventing a fallback for unresolved annotation values.
  * Return null until the annotation identity or enable argument is known.
  */
 internal fun ResolvedEntity.resolveEntityStrategy(annotationName: FqName): EntityStrategySelection? {
     val annotationId = ClassId.topLevel(annotationName)
-    if (declaration.annotations.any { it.toAnnotationClassIdSafe(session) == null }) return null
-    declaration.getAnnotationByClassId(annotationId, session)?.let { annotation ->
-        if (!(annotation.strategyEnabled(session) ?: return null)) return EntityStrategySelection.Disabled
-    }
+    if (!(allowsStrategy(annotationId) ?: return null)) return EntityStrategySelection.Disabled
 
     // Local declarations precede all inherited fields. Once a local winner is
     // known, neither a later inferred property nor an unresolved parent can change it.
@@ -56,8 +42,25 @@ internal fun ResolvedEntity.resolveEntityStrategy(annotationName: FqName): Entit
         )
     }
 
-    // Inherited annotations need the substituted property type and the effective override.
+    return resolveInheritedStrategy(annotationId)
+}
+
+/** An omitted class policy allows a field strategy. An unresolved annotation cannot imply permission. */
+private fun ResolvedEntity.allowsStrategy(annotationId: ClassId): Boolean? {
+    if (declaration.annotations.any { it.toAnnotationClassIdSafe(session) == null }) return null
+    val annotation = declaration.getAnnotationByClassId(annotationId, session) ?: return true
+    return annotation.strategyEnabled(session)
+}
+
+/**
+ * Consult the inherited fields only after checking local declarations. The
+ * resolved list already applies override precedence and type substitution.
+ * An unresolved parent can still supply the winning strategy, so only select
+ * the global default after all inherited fields have been inspected.
+ */
+private fun ResolvedEntity.resolveInheritedStrategy(annotationId: ClassId): EntityStrategySelection? {
     for (field in properties ?: return null) {
+        // Local declarations have already been considered without resolving any parents.
         if (field.owner == owner) continue
         val property = field.declaration
         if (property.annotations.any { it.toAnnotationClassIdSafe(session) == null }) return null

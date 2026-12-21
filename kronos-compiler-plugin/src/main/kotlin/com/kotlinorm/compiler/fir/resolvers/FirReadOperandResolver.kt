@@ -112,10 +112,8 @@ internal class FirReadOperandResolver(
         if (id.callableName != SelectAliasFunctionNameIdentifier) return null
         // Restrict fallback matching to a query member, excluding unrelated extensions.
         val owner = id.classId ?: return null
-        return call.takeIf {
-            owner in tableScopes || owner == KronosFunctionExprClassId || owner == KSelectableClassId ||
-                (it.extensionReceiver == null && operand(it)?.let(::query) != null)
-        }
+        if (owner in aliasOwners) return call
+        return call.takeIf { it.extensionReceiver == null && operand(it)?.let(::query) != null }
     }
 
     /** Get the value at the call site before considering implicit scope receivers. */
@@ -131,6 +129,23 @@ internal class FirReadOperandResolver(
         val id = call.callable()?.callableId ?: return null
         if (id.classId !in tableScopes || id.callableName != OperatorNameConventions.MINUS) return null
         return call.takeIf { it.resolvedType.isKPojoLikeType(calls.session) }
+    }
+
+    /**
+     * Resolve the right side of one row subtraction in source order. Reject the entire
+     * exclusion when any item is not a property, since a partial list would leak columns.
+     */
+    fun excludedColumns(minus: FirFunctionCall): List<String>? {
+        val argument = minus.argumentList.arguments.singleOrNull() ?: return null
+        return items(argument).map { item ->
+            // Both row.id and User::id identify the same property in entity metadata.
+            val property = when (item) {
+                is FirCallableReferenceAccess -> item.callable()
+                is FirPropertyAccessExpression -> item.callable()
+                else -> null
+            } as? FirPropertySymbol ?: return null
+            property.name.asString()
+        }
     }
 
     /** Match a sort DSL member so ordinary Kotlin calls with similar names stay intact. */
@@ -153,11 +168,17 @@ internal class FirReadOperandResolver(
     /** A selector can name a captured source row of the same model instead of its callback parameter. */
     fun isWholeSource(expression: FirExpression): Boolean {
         if (isRow(expression)) return true
-        if (expression !is FirPropertyAccessExpression && expression !is FirThisReceiverExpression) return false
-        val type = expression.resolvedType.fullyExpandedType(calls.session)
+        val type = capturedModelType(expression) ?: return false
         val sourceType = row?.symbol?.resolvedReturnType?.fullyExpandedType(calls.session) as? ConeClassLikeType
-        return type is ConeClassLikeType && !type.isMarkedNullable && type.lookupTag.classId == sourceType?.lookupTag?.classId &&
-            type.isKPojoLikeType(calls.session) && !expression.referencesRow(scalar.rows)
+        return type.lookupTag.classId == sourceType?.lookupTag?.classId
+    }
+
+    /** Captured models must be non-null entities independent of the active callback's row. */
+    private fun capturedModelType(owner: FirExpression): ConeClassLikeType? {
+        if (owner !is FirPropertyAccessExpression && owner !is FirThisReceiverExpression) return null
+        val type = owner.resolvedType.fullyExpandedType(calls.session) as? ConeClassLikeType ?: return null
+        if (type.isMarkedNullable || !type.isKPojoLikeType(calls.session)) return null
+        return type.takeUnless { owner.referencesRow(scalar.rows) }
     }
 
     /**
@@ -180,10 +201,7 @@ internal class FirReadOperandResolver(
     private fun modelColumn(expression: FirExpression): FirFunctionCall? {
         val access = expression as? FirPropertyAccessExpression ?: return null
         val owner = access.explicitReceiver ?: access.dispatchReceiver ?: return null
-        if (owner !is FirPropertyAccessExpression && owner !is FirThisReceiverExpression) return null
-        if (owner.referencesRow(scalar.rows)) return null
-        val type = owner.resolvedType.fullyExpandedType(calls.session) as? ConeClassLikeType ?: return null
-        if (type.isMarkedNullable || !type.isKPojoLikeType(calls.session)) return null
+        if (capturedModelType(owner) == null) return null
         val property = access.callable() as? FirPropertySymbol ?: return null
         if (!property.fir.isStoredInEntityMetadata(calls.session)) return null
         return calls.emit(access, CompiledHelper.COLUMN, owner, calls.text(property.name.asString()))
@@ -231,6 +249,7 @@ internal class FirReadOperandResolver(
 
     private companion object {
         val tableScopes = setOf(KTableForSelectClassId, KTableForSortClassId)
+        val aliasOwners = tableScopes + setOf(KronosFunctionExprClassId, KSelectableClassId)
         val readScopes = tableScopes + KTableForReferenceClassId
         val sortDirections = setOf(SortAscendingFunctionName, SortDescendingFunctionName)
         val literalTypes = setOf(

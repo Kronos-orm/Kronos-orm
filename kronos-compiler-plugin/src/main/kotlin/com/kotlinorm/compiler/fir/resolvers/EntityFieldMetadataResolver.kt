@@ -34,23 +34,6 @@ import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.Name
 
-/** Literal metadata needed to construct a runtime Field without re-reading annotations in IR. */
-internal data class ResolvedEntityField(
-    val property: FirProperty,
-    val valueType: ConeKotlinType,
-    val isColumn: Boolean,
-    val columnName: String?,
-    val columnType: String,
-    val length: Int,
-    val scale: Int,
-    val primaryKey: String,
-    val dateFormat: String?,
-    val defaultValue: String?,
-    val nullable: Boolean,
-    val serialized: Boolean,
-    val ignored: Set<String>,
-)
-
 /**
  * Resolve source field literals that are stable before declaration generation.
  * For @ColumnType(DECIMAL, 10, 2), the constructor binds 10 and 2 to length and scale.
@@ -60,7 +43,7 @@ internal data class ResolvedEntityField(
 internal fun EntityProperty.resolveEntityField(
     session: FirSession,
     mapping: EntityPropertyMapping,
-): ResolvedEntityField? = declaration.resolveFieldMetadata(session, storageType, publicType, mapping)
+): EntityFieldMetadata? = declaration.resolveFieldMetadata(session, storageType, publicType, mapping)
 
 /**
  * Infer SQL type from the actual stored value and determine relations from
@@ -71,29 +54,25 @@ private fun FirProperty.resolveFieldMetadata(
     storageType: ConeKotlinType,
     publicType: ConeKotlinType,
     mapped: EntityPropertyMapping,
-): ResolvedEntityField? {
+): EntityFieldMetadata? {
     if (name in entityMetadataNames) return null
     val column = getAnnotationByClassId(FieldAnnotations.column, session)
     val columnType = getAnnotationByClassId(FieldAnnotations.columnType, session)
     val primary = getAnnotationByClassId(PrimaryKeyAnnotationClassId, session)
     val date = getAnnotationByClassId(FieldAnnotations.dateFormat, session)
     val default = getAnnotationByClassId(FieldAnnotations.default, session)
-    // An unresolved positional argument must not be treated as an omitted default.
-    if (primary != null && !primary.hasResolvedArgumentMapping()) return null
-    if (columnType != null && !columnType.hasResolvedArgumentMapping()) return null
-    val primaryKey = if (primary == null) "NOT" else primary.primaryKeyType(session) ?: return null
-    val explicitType = columnType?.findArgumentByName(FieldAnnotations.type)
-        ?.extractEnumValueArgumentInfo()?.enumEntryName?.asString()
-    if (columnType != null && explicitType == null) return null
-    val classifier = (storageType.fullyExpandedType(session) as? ConeClassLikeType)?.lookupTag?.classId
-    return ResolvedEntityField(
+    // An explicit annotation owns its entire type choice. Only an absent
+    // annotation can delegate to inference from the actual backing field.
+    val sqlType = columnType.resolveSqlType(session, storageType) ?: return null
+    val primaryKey = primary.primaryKeyType(session) ?: return null
+    return EntityFieldMetadata(
         property = this,
         valueType = storageType,
         isColumn = mapped.isColumn(publicType.representsKPojoRelation(session)),
         columnName = column?.let { it.constantString(session, MappingAnnotations.name) ?: return null },
-        columnType = explicitType ?: columnTypeForClassifier(classifier?.asFqNameString()),
-        length = columnType.optionalDimension(session, FieldAnnotations.length) ?: return null,
-        scale = columnType.optionalDimension(session, FieldAnnotations.scale) ?: return null,
+        columnType = sqlType.name,
+        length = sqlType.length,
+        scale = sqlType.scale,
         primaryKey = primaryKey,
         dateFormat = date?.let { it.constantString(session, FieldAnnotations.pattern) ?: return null },
         defaultValue = default?.let { it.constantString(session, FieldAnnotations.value) ?: return null },
@@ -103,8 +82,33 @@ private fun FirProperty.resolveFieldMetadata(
     )
 }
 
+/** SQL dimensions belong to the same annotation as the type and must resolve together. */
+private data class SqlColumnType(val name: String, val length: Int = 0, val scale: Int = 0)
+
+/**
+ * Infer the SQL type only for an unannotated property. Wait for Kotlin to
+ * associate positional arguments with parameter names before reading the enum
+ * or its optional dimensions, otherwise an unresolved type could be lost.
+ */
+private fun FirAnnotation?.resolveSqlType(session: FirSession, storageType: ConeKotlinType): SqlColumnType? {
+    if (this == null) {
+        val classifier = (storageType.fullyExpandedType(session) as? ConeClassLikeType)?.lookupTag?.classId
+        return SqlColumnType(columnTypeForClassifier(classifier?.asFqNameString()))
+    }
+    // Explicit dimensions are meaningful only after positional arguments have names.
+    if (!hasResolvedArgumentMapping()) return null
+    val name = findArgumentByName(FieldAnnotations.type)?.extractEnumValueArgumentInfo()?.enumEntryName ?: return null
+    return SqlColumnType(
+        name.asString(),
+        optionalDimension(session, FieldAnnotations.length) ?: return null,
+        optionalDimension(session, FieldAnnotations.scale) ?: return null,
+    )
+}
+
 /** Preserve the first enabled primary-key policy in the order defined by Core. */
-private fun FirAnnotation.primaryKeyType(session: FirSession): String? {
+private fun FirAnnotation?.primaryKeyType(session: FirSession): String? {
+    if (this == null) return "NOT"
+    if (!hasResolvedArgumentMapping()) return null
     for ((name, key) in MappingAnnotations.primaryKeyOptions) {
         if (findArgumentByName(name) == null) continue
         if (constantBoolean(session, name) ?: return null) return key

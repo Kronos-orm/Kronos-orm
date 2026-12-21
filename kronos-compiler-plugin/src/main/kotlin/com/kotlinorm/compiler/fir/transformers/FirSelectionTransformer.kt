@@ -30,7 +30,6 @@ import org.jetbrains.kotlin.fir.declarations.FirValueParameter
 import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
-import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.name.ClassId
@@ -89,7 +88,7 @@ internal class FirSelectionTransformer(
      */
     private fun projection(value: FirExpression): FirFunctionCall? {
         val aliasCall = operands.alias(value)
-        val alias = if (aliasCall == null) "" else {
+        val alias = if (aliasCall == null) null else {
             aliasCall.argumentList.arguments.singleOrNull()?.stringLiteralValue() ?: return null
         }
         val operand = aliasCall?.let(operands::operand) ?: value
@@ -99,35 +98,39 @@ internal class FirSelectionTransformer(
         val exclusion = operands.columnExclusion(operand)
         if (exclusion != null) {
             // Excluding columns produces several output items, so it cannot have one alias.
-            return if (aliasCall == null) expandExclusion(exclusion) else null
+            return if (alias == null) expandExclusion(exclusion) else null
         }
-        val firstOrNullQuery = operands.firstOrNullQuery(operand)
+        return projectItem(value, operand, alias)
+    }
+
+    /**
+     * Scalar terminals inside a projection contribute a subquery to the enclosing SQL.
+     * A bare query is only a projection item when explicitly labelled. Other operands
+     * retain ordinary scalar resolution and cannot implicitly execute a Kotlin query.
+     */
+    private fun projectItem(value: FirExpression, operand: FirExpression, alias: String?): FirFunctionCall? {
         val findQuery = operands.findQuery(operand)
         if (findQuery != null) {
             return calls.emit(
-                value,
-                CompiledHelper.FIND_SUBQUERY,
-                scope(),
-                findQuery.first,
-                findQuery.second,
-                calls.text(alias)
+                value, CompiledHelper.FIND_SUBQUERY, scope(), findQuery.first, findQuery.second, calls.text(alias.orEmpty())
             )
         }
-        val query = firstOrNullQuery ?: if (aliasCall != null) operands.query(operand) else null
-        if (query != null) {
-            val helper = if (firstOrNullQuery != null) {
-                CompiledHelper.FIRST_OR_NULL_SUBQUERY
-            } else {
-                CompiledHelper.SUBQUERY
-            }
-            return calls.emit(value, helper, scope(), query, calls.text(alias))
+        // Preserve the terminal's row limit even when the user also names the result.
+        val first = operands.firstOrNullQuery(operand)
+        if (first != null) {
+            return calls.emit(value, CompiledHelper.FIRST_OR_NULL_SUBQUERY, scope(), first, calls.text(alias.orEmpty()))
         }
+        val query = if (alias != null) operands.query(operand) else null
+        if (query != null) return calls.emit(value, CompiledHelper.SUBQUERY, scope(), query, calls.text(alias.orEmpty()))
+        return projectScalar(value, operand, alias)
+    }
+
+    /** Keep captured Kotlin literals separate from the DSL's raw SQL strings. */
+    private fun projectScalar(value: FirExpression, operand: FirExpression, alias: String?): FirFunctionCall? {
         val expression = operand.withoutCasts()
         val item = operands.scalarItem(expression)
-        if (item != null) return calls.emit(value, CompiledHelper.PROJECT, scope(), item, calls.text(alias))
-
-        // An aliased Kotlin scalar becomes a literal, separate from the DSL's raw SQL strings.
-        if (aliasCall == null) return null
+        if (item != null) return calls.emit(value, CompiledHelper.PROJECT, scope(), item, calls.text(alias.orEmpty()))
+        if (alias == null) return null
         val captured = operands.capturedProjectionValue(expression) ?: return null
         return calls.emit(value, CompiledHelper.PROJECT_VALUE, scope(), captured, calls.text(alias))
     }
@@ -143,15 +146,7 @@ internal class FirSelectionTransformer(
         var owner: FirExpression
         while (true) {
             // Read the outer subtraction first. The set deduplicates repeated exclusions.
-            val argument = minus.argumentList.arguments.singleOrNull() ?: return null
-            for (item in operands.items(argument)) {
-                val property = when (item) {
-                    is FirCallableReferenceAccess -> item.callable()
-                    is FirPropertyAccessExpression -> item.callable()
-                    else -> null
-                } as? FirPropertySymbol ?: return null
-                excluded += property.name.asString()
-            }
+            excluded.addAll(operands.excludedColumns(minus) ?: return null)
             owner = operands.operand(minus) ?: return null
             minus = operands.columnExclusion(owner) ?: break
         }

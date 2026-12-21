@@ -23,6 +23,7 @@ import com.kotlinorm.compiler.backend.symbols.pairClassSymbol
 import com.kotlinorm.compiler.backend.symbols.typeOfFunctionSymbol
 import com.kotlinorm.compiler.backend.utils.dispatchReceiver
 import com.kotlinorm.compiler.backend.utils.entityProperties
+import com.kotlinorm.compiler.backend.utils.invoke
 import com.kotlinorm.compiler.backend.utils.isIgnoredForAll
 import com.kotlinorm.compiler.backend.utils.isIgnoredForFromMap
 import com.kotlinorm.compiler.backend.utils.isIgnoredForToMap
@@ -90,19 +91,25 @@ fun DeclarationIrBuilder.createFromMapData(irClass: IrClass, irFunction: IrFunct
     }
 }
 
-/** Pass the complete field KType and serialization flag to the codec once per present value. */
+/**
+ * Decode each present map entry using the declared property type and serialization policy.
+ * The shared hydration loop checks key presence before reading, so a missing key leaves
+ * the current property intact while an explicit null reaches the decoder.
+ */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
 fun DeclarationIrBuilder.createSafeFromMapData(irClass: IrClass, irFunction: IrFunction): IrBlockBody =
     hydratePresentFields(irClass, irFunction) { property ->
         val fieldType = property.backingField!!.type
-        val decoded = irCall(getSafeValueSymbol).apply {
-            arguments[0] = irGet(irFunction.parameters.dispatchReceiver!!)
-            arguments[1] = irCall(typeOfFunctionSymbol).apply { typeArguments[0] = fieldType }
-            arguments[2] = irGet(irFunction.parameters.valueParameters.first())
-            arguments[3] = irString(property.name.asString())
-            arguments[4] = irBoolean(property.isSerialized())
-        }
+        // getSafeValue is a top-level function. The entity is its first regular argument.
+        val decoded = getSafeValueSymbol(
+            this,
+            irGet(irFunction.parameters.dispatchReceiver!!),
+            irCall(typeOfFunctionSymbol).apply { typeArguments[0] = fieldType },
+            irGet(irFunction.parameters.valueParameters.first()),
+            irString(property.name.asString()),
+            irBoolean(property.isSerialized()),
+        )
         IrTypeOperatorCallImpl(startOffset, endOffset, fieldType, IrTypeOperator.CAST, fieldType, decoded)
     }
 

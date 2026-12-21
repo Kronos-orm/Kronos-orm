@@ -34,6 +34,7 @@ import com.kotlinorm.compiler.utils.KotlinStdlib
 import com.kotlinorm.compiler.utils.PredicateGate
 import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+import org.jetbrains.kotlin.fir.expressions.FirBlock
 import org.jetbrains.kotlin.fir.expressions.FirCollectionLiteral
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
@@ -70,38 +71,67 @@ internal class FirPredicateCallResolver(
     fun resolve(call: FirFunctionCall, negated: Boolean): FirExpression? {
         val id = call.callable()?.callableId ?: return null
         val method = id.callableName
-        if (method in iterablePredicates) {
-            return IterableCondition(scalar, scope).resolve(call, negated)
-        }
-        val args = call.argumentList.arguments
         val dsl = id.classId == KTableForConditionClassId
-        if (dsl && method == exists) {
-            val query = args.singleOrNull() ?: return null
-            return calls.emit(call, CompiledHelper.EXISTS, scope(), query, calls.text(if (negated) "NOT_EXISTS" else "EXISTS"))
+        return when {
+            method in iterablePredicates -> IterableCondition(scalar, scope).resolve(call, negated)
+            dsl && method == exists -> existence(call, negated)
+            id == KotlinStdlib.runFunction && call.explicitReceiver == null -> runtimeBlock(call, negated)
+            else -> receiverPredicate(call, id, negated)
         }
-        if (id == KotlinStdlib.runFunction && call.explicitReceiver == null) {
-            return runtimeBlock(call, negated)
-        }
+    }
+
+    /** EXISTS uses the query directly, without evaluating or converting its selected value. */
+    private fun existence(call: FirFunctionCall, negated: Boolean): FirExpression? {
+        val query = call.argumentList.arguments.singleOrNull() ?: return null
+        val operator = calls.text(if (negated) "NOT_EXISTS" else "EXISTS")
+        return calls.emit(call, CompiledHelper.EXISTS, scope(), query, operator)
+    }
+
+    /**
+     * Handle receiver operators before resolving a comparison. Negation changes the child
+     * predicate, whereas a dynamic gate controls whether the child contributes SQL at all.
+     */
+    private fun receiverPredicate(call: FirFunctionCall, id: CallableId, negated: Boolean): FirExpression? {
         val receiver = call.explicitReceiver ?: return null
         if (id.isBooleanNot()) return predicate(receiver, !negated)
-        if (dsl && method == asSql && !receiver.referencesRow(scalar.rows)) {
+        if (isRawCondition(id, receiver)) {
             return calls.emit(call, CompiledHelper.RAW_CONDITION, scope(), receiver)
         }
+        // The gate runs in Kotlin, so it cannot depend on a database row.
         PredicateGate.resolve(id)?.let { gate ->
-            val test = args.singleOrNull() ?: return null
+            val test = call.argumentList.arguments.singleOrNull() ?: return null
             if (test.referencesRow(scalar.rows)) return null
-            return gatedCondition(call, test, predicate(receiver, negated) ?: return null, gate == PredicateGate.EXCLUDE_IF)
+            val child = predicate(receiver, negated) ?: return null
+            return gatedCondition(call, test, child, gate == PredicateGate.EXCLUDE_IF)
         }
-        if (method == OperatorNameConventions.CONTAINS) {
+        return comparison(call, id, receiver, negated)
+    }
+
+    /** An explicit raw condition must be independent of the placeholder row. */
+    private fun isRawCondition(id: CallableId, receiver: FirExpression): Boolean =
+        id.classId == KTableForConditionClassId && id.callableName == asSql && !receiver.referencesRow(scalar.rows)
+
+    /**
+     * Resolve range, tuple and collection membership before trying string patterns.
+     * Once a tuple is recognized, a failed subquery match must not become a scalar IN.
+     */
+    private fun comparison(
+        call: FirFunctionCall,
+        id: CallableId,
+        receiver: FirExpression,
+        negated: Boolean
+    ): FirExpression? {
+        val args = call.argumentList.arguments
+        if (id.callableName == OperatorNameConventions.CONTAINS) {
+            // Kotlin lowers both range checks and collection membership to contains.
             closedRange(call, negated)?.let { return it }
-            if (dsl || id.packageName == KotlinStdlib.collections) {
+            if (id.classId == KTableForConditionClassId || id.packageName == KotlinStdlib.collections) {
                 val argument = args.singleOrNull() ?: return null
                 if (receiver.isQuery()) {
                     tupleItems(argument)?.let { return tupleMembership(call, receiver, it, negated) }
                 }
-                val column = operands.resolve(argument)?.takeIf { it.column }
-                if (column != null && receiver.isMembershipSource() && !receiver.referencesRow(scalar.rows)) {
-                    return emit(call, "IN", column.expression, receiver, negated)
+                membershipColumn(receiver, argument)?.let { column ->
+                    return emit(call, "IN", column, receiver, negated)
                 }
             }
         }
@@ -109,19 +139,19 @@ internal class FirPredicateCallResolver(
         return comparePattern(call, id, receiver, argument, negated)
     }
 
+    /** IN requires a column on the left and a collection or query independent of that row. */
+    private fun membershipColumn(receiver: FirExpression, argument: FirExpression): FirExpression? {
+        val column = operands.resolve(argument)?.takeIf { it.column } ?: return null
+        if (!receiver.isMembershipSource() || receiver.referencesRow(scalar.rows)) return null
+        return column.expression
+    }
+
     /**
      * Preserve the Kotlin prefix of a run block and lower its returned predicate. A prefix that
      * depends on a row, or a return targeting another lambda, cannot be moved into this expression.
      */
     private fun runtimeBlock(call: FirFunctionCall, negated: Boolean): FirExpression? {
-        val argument = call.argumentList.arguments.singleOrNull()?.projectionStatementOrNull()
-            as? FirAnonymousFunctionExpression ?: return null
-        val lambda = argument.anonymousFunction
-        val body = lambda.body ?: return null
-        val last = body.statements.lastOrNull() ?: return null
-        val end = last as? FirReturnExpression
-        if (end != null && end.target.labeledElement !== lambda) return null
-
+        val body = runtimeBody(call) ?: return null
         // A multi-statement inline lambda can retain local declarations and their symbol identities.
         // Decline nested returns because their target would disappear with the original run call.
         val prefix = body.statements.dropLast(1)
@@ -134,6 +164,19 @@ internal class FirPredicateCallResolver(
             statements += prefix
             statements += value
         }
+    }
+
+    /** Inlining a run block must not redirect a non-local return to the condition callback. */
+    private fun runtimeBody(call: FirFunctionCall): FirBlock? {
+        val argument = call.argumentList.arguments.singleOrNull()?.projectionStatementOrNull()
+            as? FirAnonymousFunctionExpression ?: return null
+        val lambda = argument.anonymousFunction
+        val body = lambda.body ?: return null
+        val last = body.statements.lastOrNull() ?: return null
+        val end = last as? FirReturnExpression
+        if (end != null && end.target.labeledElement !== lambda) return null
+
+        return body
     }
 
     /**
@@ -212,24 +255,29 @@ internal class FirPredicateCallResolver(
         negated: Boolean
     ): FirExpression? {
         val source = operands.resolve(receiver) ?: return null
-        if (id.classId == KTableForConditionClassId && id.callableName in rangePredicates
-            && argument is FirFunctionCall && hasValueBounds(argument) && source.column
-        ) {
+        if (isBoundedRange(id, source, argument)) {
             return emit(call, dslMethods.getValue(id.callableName.asString()), source.expression, argument, negated)
         }
         val value = operands.resolve(argument) ?: return null
-        val dsl = id.classId == KTableForConditionClassId
-        val name = id.callableName.asString()
         if (!source.column) {
-            // The collection or selectable is the Kotlin receiver of contains. SQL places
-            // the column on the left of IN. A text predicate keeps the receiver on the left.
-            if (!dsl || name != "contains" || !value.column || !receiver.isMembershipSource()) return null
+            // Collection membership places the argument column on the left of IN.
+            if (!isDslMembership(id, receiver, value)) return null
             return emit(call, "IN", value.expression, source.expression, negated)
         }
-        val operators = if (dsl) dslMethods else textMethods
-        val kind = operators[name] ?: return null
+        val operators = if (id.classId == KTableForConditionClassId) dslMethods else textMethods
+        val kind = operators[id.callableName.asString()] ?: return null
         return emit(call, kind, source.expression, value.expression, negated)
     }
+
+    /** The two endpoints of a DSL range are parameters, not SQL column references. */
+    private fun isBoundedRange(id: CallableId, source: Scalar, argument: FirExpression): Boolean =
+        source.column && id.classId == KTableForConditionClassId && id.callableName in rangePredicates &&
+            argument is FirFunctionCall && hasValueBounds(argument)
+
+    /** Distinguish collection containment from the text operation with the same name. */
+    private fun isDslMembership(id: CallableId, receiver: FirExpression, value: Scalar): Boolean =
+        value.column && id.classId == KTableForConditionClassId && id.callableName == OperatorNameConventions.CONTAINS &&
+            receiver.isMembershipSource()
 
     // A progression or an open-ended range may have a different upper bound or step.
     private fun closedRange(call: FirFunctionCall, negated: Boolean): FirExpression? {

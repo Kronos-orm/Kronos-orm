@@ -32,6 +32,7 @@ import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.classId
 import org.jetbrains.kotlin.fir.types.isMarkedNullable
@@ -66,15 +67,8 @@ internal class NativeInitializationExtension(
      */
     override fun transform(call: FirFunctionCall, originalSymbol: FirNamedFunctionSymbol): FirFunctionCall {
         val candidates = session.symbolProvider.getTopLevelFunctionSymbols(aggregate.parent(), aggregate.shortName())
-        val target = candidates.singleOrNull { function ->
-            val parameter = function.fir.valueParameters.singleOrNull()
-            function.fir.origin.fromSource && !function.fir.status.isSuspend && function.fir.receiverParameter == null &&
-                function.typeParameterSymbols.isEmpty() &&
-                parameter != null && parameter.defaultValue != null &&
-                !parameter.symbol.resolvedReturnType.isMarkedNullable &&
-                parameter.symbol.resolvedReturnType.classId == GeneratedRegistryClassId &&
-                function.resolvedReturnType.isUnit
-        } ?: error("Missing generated Native dependency entry '$aggregate'; apply the Kronos Gradle plugin.")
+        val target = candidates.singleOrNull { it.isRegistryEntry() }
+            ?: error("Missing generated Native dependency entry '$aggregate'; apply the Kronos Gradle plugin.")
         // No explicit arguments means the source skeleton retains control of registry selection.
         return buildFunctionCall {
             source = call.source
@@ -86,6 +80,19 @@ internal class NativeInitializationExtension(
                 resolvedSymbol = target
             }
         }
+    }
+
+    /** Reject unrelated overloads before looking at the default registry parameter. */
+    private fun FirNamedFunctionSymbol.isRegistryEntry(): Boolean {
+        if (!fir.origin.fromSource || fir.status.isSuspend || fir.receiverParameter != null) return false
+        if (typeParameterSymbols.isNotEmpty() || !resolvedReturnType.isUnit) return false
+        val parameter = fir.valueParameters.singleOrNull() ?: return false
+        return parameter.defaultValue != null && parameter.symbol.resolvedReturnType.isRegistryType()
+    }
+
+    /** Only a non-null registry can be passed to every generated provider. */
+    private fun ConeKotlinType.isRegistryType(): Boolean {
+        return !isMarkedNullable && classId == GeneratedRegistryClassId
     }
 
     override fun ownsSymbol(symbol: FirRegularClassSymbol) = false

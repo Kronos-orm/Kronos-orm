@@ -18,9 +18,9 @@
 
 package com.kotlinorm.compiler.fir.generators
 
+import com.kotlinorm.compiler.fir.resolvers.EntityFieldMetadata
 import com.kotlinorm.compiler.fir.resolvers.EntityProperty
 import com.kotlinorm.compiler.fir.resolvers.ResolvedEntity
-import com.kotlinorm.compiler.fir.resolvers.ResolvedEntityField
 import com.kotlinorm.compiler.fir.resolvers.annotationArrayElements
 import com.kotlinorm.compiler.fir.resolvers.constantStrings
 import com.kotlinorm.compiler.fir.resolvers.containsLocalEntityClassifier
@@ -84,11 +84,27 @@ internal fun buildEntityFieldExpression(
  * Emit the resolved mapping exactly once. Delegated storage belongs to the delegate,
  * so it must never be exposed as the declared property's KType or static descriptor.
  */
-private fun ResolvedEntityField.toFieldExpression(
+private fun EntityFieldMetadata.toFieldExpression(
     session: FirSession,
     owner: FirClassSymbol<*>,
     tableName: String?,
 ): FirExpression? {
+    val arguments = columnArguments(session) ?: return null
+    arguments["tableName"] = tableNameExpression(session, owner.classId, tableName) ?: return null
+    property.getAnnotationByClassId(CascadeAnnotationClassId, session)?.let {
+        arguments["cascade"] = it.buildCascade(session) ?: return null
+    }
+    // Unannotated fields can share Core's immutable empty rules.
+    if (ignored.isNotEmpty()) arguments["ignoreRules"] = buildIgnoreRules(session, this) ?: return null
+    if (!addStorageMetadata(session, arguments)) return null
+    return construct(session, FieldClassId, arguments)
+}
+
+/**
+ * Bind SQL column identity, type and dimensions before adding the table-specific
+ * arguments. Missing explicit column names use the configured naming strategy.
+ */
+private fun EntityFieldMetadata.columnArguments(session: FirSession): MutableMap<String, FirExpression>? {
     val field = this
     val arguments = linkedMapOf<String, FirExpression>()
     arguments["columnName"] = field.columnName?.let(::stringLiteral)
@@ -96,29 +112,30 @@ private fun ResolvedEntityField.toFieldExpression(
     arguments["name"] = stringLiteral(property.name.asString())
     arguments["type"] = enumEntry(session, KColumnTypeClassId, field.columnType) ?: return null
     arguments["primaryKey"] = enumEntry(session, PrimaryKeyTypeClassId, field.primaryKey) ?: return null
-    field.dateFormat?.let { arguments["dateFormat"] = stringLiteral(it) }
-    arguments["tableName"] = tableNameExpression(session, owner.classId, tableName) ?: return null
-    property.getAnnotationByClassId(CascadeAnnotationClassId, session)?.let {
-        arguments["cascade"] = it.buildCascade(session) ?: return null
-    }
-    if (property.delegate == null) {
-        val type = field.valueType
-        arguments["kType"] = typeOfExpression(session, type) ?: return null
-        // A field containing a local class keeps its exact KType. Core's optional
-        // descriptor is absent only when no stable classifier key can exist.
-        val descriptor = entityStaticTypeInfo(session, type)
-        if (descriptor != null) arguments["typeInfo"] = descriptor
-        else if (!type.containsLocalEntityClassifier(session)) return null
-    }
+    dateFormat?.let { arguments["dateFormat"] = stringLiteral(it) }
+    // Zero dimensions use the Field constructor defaults.
     arguments["isColumn"] = booleanLiteral(field.isColumn)
     if (field.length != 0) arguments["length"] = intLiteral(field.length)
     if (field.scale != 0) arguments["scale"] = intLiteral(field.scale)
     field.defaultValue?.let { arguments["defaultValue"] = stringLiteral(it) }
     arguments["nullable"] = booleanLiteral(field.nullable)
     arguments["serializable"] = booleanLiteral(field.serialized)
-    // Unannotated fields can share Core's immutable empty rules.
-    if (field.ignored.isNotEmpty()) arguments["ignoreRules"] = buildIgnoreRules(session, field) ?: return null
-    return construct(session, FieldClassId, arguments)
+    return arguments
+}
+
+/**
+ * Keep delegated properties free of storage metadata. A local class has an
+ * exact KType even though it lacks a stable module-level descriptor key.
+ */
+private fun EntityFieldMetadata.addStorageMetadata(
+    session: FirSession,
+    arguments: MutableMap<String, FirExpression>,
+): Boolean {
+    if (property.delegate != null) return true
+    arguments["kType"] = typeOfExpression(session, valueType) ?: return false
+    val descriptor = entityStaticTypeInfo(session, valueType) ?: return valueType.containsLocalEntityClassifier(session)
+    arguments["typeInfo"] = descriptor
+    return true
 }
 
 /**
@@ -130,16 +147,15 @@ internal fun ResolvedEntity.buildEntityColumnsExpression(): FirExpression? {
     val columns = properties ?: return null
     val tableName = (table ?: return null).name
     // An unresolved property invalidates the entire list. Only ALL actually excludes a field.
-    val fields = columns.mapNotNull { property ->
+    val fields = ArrayList<FirExpression>(columns.size)
+    for (property in columns) {
         val mapping = property.declaration.resolvedEntityMapping(session) ?: return null
         // A fully ignored column never needs SQL dimensions or codec metadata.
-        if (mapping.ignores(MappingAction.ALL)) return@mapNotNull null
+        if (mapping.ignores(MappingAction.ALL)) continue
         val resolved = property.resolveEntityField(session, mapping) ?: return null
-        resolved.toFieldExpression(session, owner, tableName) ?: return null
+        fields += resolved.toFieldExpression(session, owner, tableName) ?: return null
     }
-    val fieldType = session.symbolProvider.getClassLikeSymbolByClassId(FieldClassId)
-        ?.constructType(emptyArray(), false) ?: return null
-    return listExpression(session, fieldType, fields)
+    return metadataList(session, FieldClassId, fields)
 }
 
 /**
@@ -202,7 +218,7 @@ private fun enumArray(session: FirSession, enumClassId: ClassId, expression: Fir
 }
 
 /** Materialize immutable ignore rules through their public annotation factory. */
-private fun buildIgnoreRules(session: FirSession, field: ResolvedEntityField): FirExpression? {
+private fun buildIgnoreRules(session: FirSession, field: EntityFieldMetadata): FirExpression? {
     if (field.ignored.isEmpty()) return null
     val ignoreClass = session.symbolProvider.getClassLikeSymbolByClassId(IgnoreRulesCompanionId)
         as? FirRegularClassSymbol ?: return null

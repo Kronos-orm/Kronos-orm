@@ -51,12 +51,23 @@ fun WindowMatrixOrder.collectWindowMatrixItems(block: ToSelect<WindowMatrixOrder
 fun expectWindowMatrix(condition: Boolean, message: () -> String): String? =
     if (condition) null else "Fail: ${message()}"
 
+/** Apply one naming strategy to filter, aggregate and partition checks in the same process. */
 fun box(): String {
     with(Kronos) {
         fieldNamingStrategy = lineHumpNamingStrategy
         tableNamingStrategy = lineHumpNamingStrategy
     }
 
+    verifyFilterEffects()
+    verifyAggregateOrdering()
+    return verifyWindowPartition()
+}
+
+/**
+ * The two comparisons must both contribute to the aggregate filter. The intervening
+ * Kotlin side effect remains observable and must run once when collecting the callback.
+ */
+private fun verifyFilterEffects() {
     var effects = 0
     val combined = WindowMatrixOrder().collectWindowMatrixItems { row ->
         count().filter {
@@ -65,10 +76,17 @@ fun box(): String {
             row.amount != row.createdAt
         }.over { sortedBy(row.id) }.alias("combined")
     }.single() as SqlSelectItem.Expr
+    // Inspect the function inside OVER rather than the enclosing window.
     val aggregate = (combined.expr as SqlExpr.Window).expr as SqlExpr.Function
     check(effects == 1)
     check((aggregate.filter as SqlExpr.Binary).operator == SqlBinaryOperator.And)
+}
 
+/**
+ * Verify that window ordering, aggregate-local ordering, and WITHIN GROUP bind to
+ * their own expressions. Explicit descending order must coexist with implicit ascending.
+ */
+private fun verifyAggregateOrdering() {
     val aggregates = WindowMatrixOrder().collectWindowMatrixItems {
         [
             count().filter { it.userId == it.id }.over { sortedBy(it.id.desc()) }.alias("matched"),
@@ -76,12 +94,19 @@ fun box(): String {
             percentileCont(0.5).withinGroup(it.amount.asc()).alias("median")
         ]
     }.map { (it as SqlSelectItem.Expr).expr }
+    // Keep the assertion order aligned with the three selected expressions.
     val filtered = aggregates[0] as SqlExpr.Window
     check((filtered.expr as SqlExpr.Function).filter != null)
     check(filtered.window.orderBy.single().ordering == SqlOrdering.Desc)
     check((aggregates[1] as SqlExpr.Function).orderBy.map { it.ordering } == listOf(SqlOrdering.Desc, SqlOrdering.Asc))
     check(((aggregates[2] as SqlExpr.Function).withinGroup.single().expr as SqlExpr.Column).columnName == "amount")
+}
 
+/**
+ * Check both a column and a function in PARTITION BY. Preserve their physical column
+ * names, and inspect the independent ORDER BY entries for explicit and default directions.
+ */
+private fun verifyWindowPartition(): String {
     val item = WindowMatrixOrder().collectWindowMatrixItems {
         rowNumber()
             .over {
@@ -101,6 +126,7 @@ fun box(): String {
     val defaultOrder = window.orderBy.getOrNull(1)
     val defaultColumn = defaultOrder?.expr as? SqlExpr.Column
 
+    // Include the actual lowered expression in each failure to identify the incorrect slot.
     val failures = listOfNotNull(
         expectWindowMatrix(item.alias == "rn") { "alias was ${item.alias}" },
         expectWindowMatrix(window.partitionBy.size == 2) { "partition size was ${window.partitionBy.size}" },

@@ -58,17 +58,18 @@ fun alignAndroid(workspace: Path, version: String, kotlin: String) {
 }
 
 /** Align every Kotlin plugin in a JVM build, including Vert.x serialization. */
-fun alignKotlinPlugin(build: Path, plugin: String, version: String) = replaceOne(
-    build, """kotlin\s*\("${Regex.escape(plugin)}"\) version "[^"]+"""",
-    "kotlin(\"$plugin\") version \"$version\""
-)
+fun alignKotlinPlugin(build: Path, plugin: String, version: String) {
+    replaceOne(
+        build, """kotlin\s*\("${Regex.escape(plugin)}"\) version "[^"]+"""",
+        "kotlin(\"$plugin\") version \"$version\""
+    )
+}
 
 /**
- * Match both the producer and the consuming compiler. Ktor reads a second version
- * from gradle.properties, Spring uses a catalog plus project properties, and both
- * Maven projects derive compiler and library dependencies from their POM properties.
+ * Align applications that declare Kotlin directly in their plugin blocks.
+ * Ktor also reads a project property while Vert.x applies the serialization plugin.
  */
-fun alignJvm(workspace: Path, version: String, kotlin: String) {
+fun alignKotlinApplications(workspace: Path, version: String, kotlin: String) {
     for (name in listOf("ktor", "vertx")) {
         val project = workspace.resolve("kronos-example-$name")
         val build = project.resolve("build.gradle.kts")
@@ -78,7 +79,15 @@ fun alignJvm(workspace: Path, version: String, kotlin: String) {
         alignPlugin(build, "com.kotlinorm.kronos-gradle-plugin", version)
         for (artifact in listOf("kronos-core", "kronos-jdbc-wrapper")) alignDependency(build, artifact, version)
     }
+}
 
+/**
+ * Match both the producer and the consuming compiler. Ktor reads a second version
+ * from gradle.properties, Spring uses a catalog plus project properties, and both
+ * Maven projects derive compiler and library dependencies from their POM properties.
+ */
+fun alignJvm(workspace: Path, version: String, kotlin: String) {
+    alignKotlinApplications(workspace, version, kotlin)
     // Keep plugin aliases and independent version properties in sync.
     val spring = workspace.resolve("kronos-example-spring-boot")
     val gradle = spring.resolve("gradle-project")

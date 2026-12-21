@@ -693,6 +693,26 @@ class DatabaseStatementsTest {
         )
     }
 
+    /** Oracle NUMERIC discards an unscaled precision, unlike DECIMAL and the other dialects. */
+    @Test
+    fun exactNumberDefaultsRespectTheDialect() {
+        val numeric = type("value", KColumnType.NUMERIC, length = 12)
+        assertEquals("NUMERIC(10,0)", columnType(OracleStatements, numeric))
+        assertEquals("NUMERIC(10,0)", columnType(Dm8Statements, numeric))
+        assertEquals("NUMERIC(12,0)", columnType(MysqlStatements, numeric))
+        assertEquals("NUMERIC(12,0)", columnType(MssqlStatements, numeric))
+        assertEquals("NUMERIC(12,0)", columnType(PostgresqlStatements, numeric))
+        assertEquals("NUMERIC(12,0)", columnType(H2Statements, numeric))
+    }
+
+    /** At the exact size limit the column stays bounded. Existing cases cover the next larger size. */
+    @Test
+    fun varyingStringsStayBoundedAtTheDialectLimit() {
+        assertEquals("VARCHAR(8000)", columnType(MssqlStatements, type("text", KColumnType.VARCHAR, 8_000)))
+        assertEquals("NVARCHAR(4000)", columnType(MssqlStatements, type("text", KColumnType.NVARCHAR, 4_000)))
+        assertEquals("VARCHAR(10485760)", columnType(PostgresqlStatements, type("text", KColumnType.VARCHAR, 10_485_760)))
+    }
+
     @Test
     fun `mysql column definitions cover every type branch`() {
         val cases = listOf(

@@ -28,10 +28,9 @@ import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataKey
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataRegistry
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
-import org.jetbrains.kotlin.fir.declarations.processAllDeclarations
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+import org.jetbrains.kotlin.fir.scopes.impl.declaredMemberScope
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
-import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
 
 /**
  * Determines which entity constructors a generated provider can invoke without arguments.
@@ -102,11 +101,11 @@ internal fun FirRegularClass.hasGeneratedProviderConstructor(session: FirSession
     return found
 }
 
+/** Query only constructor symbols at STATUS. A factory never needs to resolve ordinary class members. */
 @OptIn(SymbolInternals::class)
 private fun FirRegularClass.forEachFactoryConstructor(session: FirSession, action: (FirConstructor) -> Unit) {
-    symbol.processAllDeclarations(session, FirResolvePhase.STATUS) { declaration ->
-        if (declaration is FirConstructorSymbol) action(declaration.fir)
-    }
+    val scope = session.declaredMemberScope(this, memberRequiredPhase = FirResolvePhase.STATUS)
+    scope.processDeclaredConstructors { action(it.fir) }
 }
 
 internal fun FirRegularClass.hasCascadeReferenceFactory(session: FirSession): Boolean =

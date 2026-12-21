@@ -35,6 +35,10 @@ private class Element(private val text: String) {
     }
 }
 
+/**
+ * Expand two captured elements into separate OR branches. Validate both predicates
+ * and then check that building them read each captured getter exactly once.
+ */
 fun box(): String {
     val values = listOf(Element("east"), Element("west"))
     val minimum = 5
@@ -43,11 +47,18 @@ fun box(): String {
     }.map { it.id }.toSqlQuery() as SqlQuery.Select
     val result = query.where as? SqlExpr.Binary ?: return "Fail: missing predicate in $query"
     if (result.operator != SqlBinaryOperator.Or) return "Fail: unexpected root $result"
+    // Validate both sides to catch accidental reuse of only the first mapped expression.
     for (arm in listOf(result.left, result.right)) {
-        if (arm !is SqlExpr.Binary || arm.operator != SqlBinaryOperator.And) return "Fail: arm was $arm"
-        if (arm.left !is SqlExpr.Like) return "Fail: match was ${arm.left}"
-        if ((arm.right as? SqlExpr.Binary)?.operator != SqlBinaryOperator.GreaterThan) return "Fail: bound was ${arm.right}"
+        verifyArm(arm)?.let { return it }
     }
     if (values.any { it.reads != 1 }) return "Fail: getter reads were ${values.map { it.reads }}"
     return "OK"
+}
+
+/** Each OR arm must combine the element-specific match with the same captured lower bound. */
+private fun verifyArm(arm: SqlExpr): String? {
+    if (arm !is SqlExpr.Binary || arm.operator != SqlBinaryOperator.And) return "Fail: arm was $arm"
+    if (arm.left !is SqlExpr.Like) return "Fail: match was ${arm.left}"
+    if ((arm.right as? SqlExpr.Binary)?.operator != SqlBinaryOperator.GreaterThan) return "Fail: bound was ${arm.right}"
+    return null
 }

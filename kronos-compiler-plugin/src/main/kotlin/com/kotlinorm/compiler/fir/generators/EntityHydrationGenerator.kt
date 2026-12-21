@@ -73,22 +73,11 @@ internal fun generateEntityHydration(
     fields: List<MappedEntityField>,
     decode: Boolean,
 ): FirBlock? {
-    // Do not bind an unverified typeOf for a class type parameter in a generated override.
-    if (decode && fields.any { !it.property.storageType.isConcreteRuntimeType(session) }) return null
-    val mapClass = session.symbolProvider.getClassLikeSymbolByClassId(StandardClassIds.Map)
-        as? FirRegularClassSymbol ?: return null
-    val scope = session.declaredMemberScope(mapClass.fir, memberRequiredPhase = FirResolvePhase.STATUS)
-    val containsKey = scope.singleArgumentFunction(KotlinStdlib.mapContainsKey) ?: return null
-    val readValue = if (decode) {
-        val decoder = session.topLevelFunctions(GetSafeValueId)
-            .singleOrNull { it.fir.valueParameters.size == GET_SAFE_VALUE_PARAMETER_COUNT } ?: return null
-        val typeOf = session.topLevelFunctions(KotlinStdlib.typeOf)
-            .singleOrNull { it.fir.valueParameters.isEmpty() && it.fir.typeParameters.size == 1 } ?: return null
-        decodedValue(body, decoder, typeOf)
-    } else {
-        val get = scope.singleArgumentFunction(OperatorNameConventions.GET) ?: return null
-        directMapValue(session, body, get)
-    }
+    val mapScope = session.mapScope() ?: return null
+    val containsKey = mapScope.singleArgumentFunction(KotlinStdlib.mapContainsKey) ?: return null
+    val readValue = mapScope.valueReader(session, body, fields, decode) ?: return null
+    // Decoder results must match storage exactly. Only raw values use safe casts.
+    val operation = if (decode) FirOperation.AS else FirOperation.SAFE_AS
     return buildBlock {
         coneTypeOrNull = body.resultType
         for (field in fields) {
@@ -97,7 +86,6 @@ internal fun generateEntityHydration(
                 listOf(stringLiteral(field.property.name.asString())),
                 receiver = body.parameter(0)
             )
-            val operation = if (decode) FirOperation.AS else FirOperation.SAFE_AS
             val fieldType = if (decode) field.property.storageType else body.safeCastType(field.property)
             statements += assignWhenPresent(session, present) {
                 lValue = body.access(field.property)
@@ -107,6 +95,42 @@ internal fun generateEntityHydration(
         }
         statements += body.returnStatement(body.receiver().castTo(body.resultType, FirOperation.AS))
     }
+}
+
+/** Select the raw Map.get path or the codec path once before visiting the mapped properties. */
+private fun FirScope.valueReader(
+    session: FirSession,
+    body: EntityBodyBuilder,
+    fields: List<MappedEntityField>,
+    decode: Boolean,
+): ((MappedEntityField) -> FirExpression)? {
+    if (decode) return session.safeValueReader(body, fields)
+    val get = singleArgumentFunction(OperatorNameConventions.GET) ?: return null
+    return directMapValue(session, body, get)
+}
+
+/** Resolve Map once per generated method so containsKey and get share the same declared scope. */
+private fun FirSession.mapScope(): FirScope? {
+    val mapClass = symbolProvider.getClassLikeSymbolByClassId(StandardClassIds.Map) as? FirRegularClassSymbol ?: return null
+    return declaredMemberScope(mapClass.fir, memberRequiredPhase = FirResolvePhase.STATUS)
+}
+
+/**
+ * Resolve the decoder and reified type supplier once for the entire safe reader.
+ * An unbound property type would produce an unusable typeOf argument, so refuse
+ * the method as a whole before attaching any field assignments.
+ */
+private fun FirSession.safeValueReader(
+    body: EntityBodyBuilder,
+    fields: List<MappedEntityField>,
+): ((MappedEntityField) -> FirExpression)? {
+    if (fields.any { !it.property.storageType.isConcreteRuntimeType(this) }) return null
+    // Resolve exact overloads before assembling the per-field call expressions.
+    val decoder = topLevelFunctions(GetSafeValueId)
+        .singleOrNull { it.fir.valueParameters.size == GET_SAFE_VALUE_PARAMETER_COUNT } ?: return null
+    val typeOf = topLevelFunctions(KotlinStdlib.typeOf)
+        .singleOrNull { it.fir.valueParameters.isEmpty() && it.fir.typeParameters.size == 1 } ?: return null
+    return decodedValue(body, decoder, typeOf)
 }
 
 /** Map's get and containsKey are declared members. Select a unique unary overload before emitting calls. */

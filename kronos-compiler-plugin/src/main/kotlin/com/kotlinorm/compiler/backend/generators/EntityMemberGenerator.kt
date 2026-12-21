@@ -16,7 +16,7 @@
 
 package com.kotlinorm.compiler.backend.generators
 
-import com.kotlinorm.compiler.backend.utils.set
+import com.kotlinorm.compiler.backend.utils.bindDispatchReceiver
 import com.kotlinorm.compiler.backend.utils.valueParameters
 import com.kotlinorm.compiler.fir.entity.KronosEntityKey
 import com.kotlinorm.compiler.utils.EntityStrategy
@@ -30,7 +30,6 @@ import org.jetbrains.kotlin.ir.builders.declarations.addDefaultSetter
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrDeclaration
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
-import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.expressions.IrExpressionBody
@@ -73,7 +72,7 @@ internal class EntityMemberGenerator(
     private fun IrSimpleFunction.completeBody() {
         if (isFakeOverride) {
             isFakeOverride = false
-            this[IrParameterKind.DispatchReceiver] = irClass.thisReceiver
+            bindDispatchReceiver(checkNotNull(irClass.thisReceiver))
         }
         body = generateBody(this)
     }

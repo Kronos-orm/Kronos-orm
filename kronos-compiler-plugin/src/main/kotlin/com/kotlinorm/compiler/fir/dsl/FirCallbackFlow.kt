@@ -122,9 +122,26 @@ internal class FirCallbackFlow(
      */
     private fun block(original: FirBlock, selector: Boolean, nested: Boolean = false): FirBlock? {
         if (nested && original !in nonLocalPaths) return original
+        val writer = BlockWriter()
+        original.statements.forEachIndexed { index, statement ->
+            val tail = selector && index == original.statements.lastIndex
+            if (!writer.append(statement, tail, nested)) return null
+        }
+        // Finish the last predicate group before publishing this block to its parent.
+        if (!writer.flush()) return null
+        return buildBlock {
+            source = original.source
+            coneTypeOrNull = original.resultType(selector)
+            statements.addAll(writer.output)
+        }
+    }
+
+    /** Each branch owns its statements and pending predicates. Never merge across sibling branches. */
+    private inner class BlockWriter {
         val output = mutableListOf<FirStatement>()
-        val pending = mutableListOf<FirExpression>()
-        // Flush before intervening Kotlin statements. addCondition combines successive groups with AND.
+        private val pending = mutableListOf<FirExpression>()
+
+        /** Collect predicates before an intervening Kotlin statement can change their captured values. */
         fun flush(): Boolean {
             if (pending.isEmpty()) return true
             output.addAll(emit(pending.last(), pending.dropLast(1)) ?: return false)
@@ -132,117 +149,164 @@ internal class FirCallbackFlow(
             collected = true
             return true
         }
-        original.statements.forEachIndexed { index, statement ->
-            val tail = selector && index == original.statements.lastIndex
+
+        /**
+         * Rewrite only statements on a result path or a path to a non-local return.
+         * A failed rewrite discards this writer, leaving the callback unchanged.
+         */
+        fun append(statement: FirStatement, tail: Boolean, nested: Boolean): Boolean {
             val exit = statement as? FirReturnExpression
-            val raw = exit?.result ?: statement as? FirExpression
-            val outerReturn = exit?.target?.labeledElement === lambda
-            val resultPath = tail || outerReturn
-            val delegated = if (resultPath && raw is FirFunctionCall) raw.selectorScope() else null
-            val value = delegated?.body ?: raw
-            if (exit != null && outerReturn) returns.remove(exit)
-            if (nested && !outerReturn && statement !in nonLocalPaths) {
+            if (exit != null && exit.target.labeledElement === lambda) {
+                // A non-local return produces the callback's result even from a nested scope.
+                returns.remove(exit)
+                return rewriteResult(exit.result, exit)
+            }
+            if (nested && statement !in nonLocalPaths) {
                 output += statement
-                return@forEachIndexed
+                return true
             }
-            if (!nested && exit != null && !outerReturn) return null
-            // Emit a single compiledFilter around simple predicate branches. This keeps
-            // the subject temporary inside the when expression, including on backends
-            // that do not retain anonymous-function FIR metadata.
-            val predicateBranch = if (condition && resultPath && value is FirWhenExpression &&
-                value.branches.all { arm -> arm.result.statements.singleOrNull() !is FirReturnExpression }
-            ) emit(value, pending.toList()) else null
-            val branch = when (value) {
-                is FirWhenExpression -> predicateBranch == null && value.isKotlinBranch()
-                is FirBlock, is FirTryExpression -> true
-                else -> false
+            if (tail && exit == null) return rewriteResult(statement as? FirExpression ?: return false, null)
+            return rewriteStatement(statement, exit, nested)
+        }
+
+        /** Keep simple predicate branches together to retain the lifetime of the when subject. */
+        private fun predicateBranch(value: FirExpression): List<FirFunctionCall>? {
+            if (!condition || value !is FirWhenExpression) return null
+            if (value.branches.any { it.result.statements.singleOrNull() is FirReturnExpression }) return null
+            return emit(value, pending.toList())
+        }
+
+        /**
+         * Recurse into non-terminal branches without collecting ordinary Kotlin results.
+         * Only nested scopes may contain returns that target a different lambda.
+         */
+        private fun rewriteStatement(statement: FirStatement, exit: FirReturnExpression?, nested: Boolean): Boolean {
+            if (!nested && exit != null) return false
+            val value = exit?.result ?: statement as? FirExpression
+            if (value == null || !value.requiresControlFlow()) return appendStatement(statement, value, nested)
+            if (!flush()) return false
+            val result = control(value, false, nested, null) ?: return false
+            return appendExit(exit, result, null)
+        }
+
+        /**
+         * Lift supported scope functions only at result positions. A callback exit from a
+         * nested lambda is treated as a direct result and cannot retain the inner receiver.
+         */
+        private fun rewriteResult(raw: FirExpression, exit: FirReturnExpression?): Boolean {
+            val delegated = (raw as? FirFunctionCall)?.selectorScope()
+            val value = delegated?.body ?: raw
+            val predicate = predicateBranch(value)
+            // A when already emitted as a predicate must not be lowered a second time.
+            val result = if (predicate == null && value.requiresControlFlow()) {
+                if (!flush()) return false
+                control(value, true, false, delegated)
+            } else {
+                appendResult(value, predicate)
             }
-            if (!resultPath && !branch) {
-                if (nested || statement in nonLocalPaths && value is FirFunctionCall &&
-                    value.coneTypeOrNull?.isBooleanOrNullableBoolean != true
-                ) {
-                    if (!flush()) return null
-                    output += statement
-                } else if (condition && value != null && value.coneTypeOrNull?.isBooleanOrNullableBoolean == true) {
-                    pending += value
-                } else {
-                    if (!flush()) return null
-                    // Calls such as check(with(this) { row.id == current }) consume actual
-                    // Kotlin values. This statement is not one of the callback's SQL predicates.
-                    output += statement
-                }
-                return@forEachIndexed
-            }
-            if (value == null) return null
-            // The DSL indexing overload can return Unit. Give the collector the source call
-            // before treating Unit as an ordinary Kotlin statement.
-            val unitResult = if (!condition && resultPath && !branch && value.isDslBracketSelector() && value.coneTypeOrNull?.isUnit == true) {
-                emit(value, emptyList())?.takeIf { it.isNotEmpty() }
-            } else null
-            val result = when {
-                resultPath && value is FirFunctionCall && value.retainsKotlinResult() -> {
-                    if (!flush()) return null
-                    value
-                }
-                branch -> {
-                    if (!flush()) return null
-                    control(value, resultPath, nested && !outerReturn, delegated) ?: return null
-                }
-                condition && resultPath && value is FirLiteralExpression && value.value == null -> {
-                    if (!flush()) return null
-                    // A mutation can distinguish an intentional empty predicate from a callback
-                    // that was never lowered. Preserve the original null as its Kotlin result.
-                    emitEmptyCondition?.let { collectEmpty ->
-                        output += collectEmpty(value) ?: return null
-                        collected = true
-                    }
-                    value
-                }
-                unitResult == null && (value.coneTypeOrNull?.isNothing == true || value.coneTypeOrNull?.isUnit == true) -> {
-                    if (value.coneTypeOrNull?.isUnit == true && value.referencesRow(scalar.rows)) return null
-                    if (!flush()) return null
-                    value
-                }
-                else -> {
-                    val calls = unitResult ?: predicateBranch
-                        ?: emit(value, pending.toList())?.takeIf { it.isNotEmpty() }
-                        ?: return null
-                    pending.clear()
-                    collected = true
-                    if (returnType.isUnit) {
-                        output.addAll(calls)
-                        buildUnitExpression { source = value.source }
-                    } else if (condition && preserveDeclaredBooleanResult && returnType.isBooleanOrNullableBoolean) {
-                        // Reusable ToFilter callbacks can also run as Kotlin functions.
-                        // Preserve their neutral false result after recording the predicate.
-                        output.addAll(calls)
-                        buildLiteralExpression(value.source, ConstantValueKind.Boolean, false, setType = true)
-                    } else {
-                        val type = calls.last().coneTypeOrNull ?: return null
-                        if (type.isSubtypeOf(returnType, scalar.calls.session)) {
-                            output.addAll(calls.dropLast(1))
-                            calls.last()
-                        } else {
-                            // The collector result has type Any?. A typed callback can still
-                            // return an unused JVM primitive or a nullable reference result.
-                            output.addAll(calls)
-                            neutralResult(value) ?: return null
-                        }
-                    }
-                }
-            }
-            if (delegated != null && result.usesScopeReceiver(delegated.lambda)) return null
+            return appendExit(exit, result ?: return false, delegated)
+        }
+
+        /** Only Kotlin branches need new blocks. SQL predicates already carry their own subject. */
+        private fun FirExpression.requiresControlFlow() = when (this) {
+            is FirWhenExpression -> isKotlinBranch()
+            is FirBlock, is FirTryExpression -> true
+            else -> false
+        }
+
+        /**
+         * Rebuild a return with its original target. Reject any receiver reference that would
+         * outlive its owner after a scope function was lifted into the parent callback.
+         */
+        private fun appendExit(exit: FirReturnExpression?, result: FirExpression, delegated: SelectorScope?): Boolean {
+            if (delegated != null && result.usesScopeReceiver(delegated.lambda)) return false
             output += if (exit == null) result else buildReturnExpression {
                 source = exit.source
                 target = exit.target
                 this.result = result
             }
+            return true
         }
-        if (!flush()) return null
-        return buildBlock {
-            source = original.source
-            coneTypeOrNull = original.resultType(selector)
-            statements.addAll(output)
+
+        /** Ordinary Boolean statements in a condition form a group. Nested Kotlin code stays intact. */
+        private fun appendStatement(statement: FirStatement, value: FirExpression?, nested: Boolean): Boolean {
+            if (!nested && condition && value != null && value.coneTypeOrNull?.isBooleanOrNullableBoolean == true) {
+                pending += value
+            } else {
+                if (!flush()) return false
+                output += statement
+            }
+            return true
+        }
+
+        /**
+         * Preserve explicit callback delegation, an intentional null predicate, and Kotlin
+         * control-flow exits. A Unit-valued bracket selector still needs to record its columns.
+         */
+        private fun appendResult(value: FirExpression, predicate: List<FirFunctionCall>?): FirExpression? {
+            if (value is FirFunctionCall && value.retainsKotlinResult()) return value.takeIf { flush() }
+            if (condition && value is FirLiteralExpression && value.value == null) {
+                if (!flush()) return null
+                // A mutation distinguishes an explicit empty condition from an uncompiled callback.
+                emitEmptyCondition?.let { collectEmpty ->
+                    output += collectEmpty(value) ?: return null
+                    collected = true
+                }
+                return value
+            }
+            return collectSelector(value, predicate)
+        }
+
+        /**
+         * Record ordinary results and Unit-valued indexing selectors. Kotlin Unit statements
+         * may run unchanged only if they do not read SQL row values.
+         */
+        private fun collectSelector(value: FirExpression, predicate: List<FirFunctionCall>?): FirExpression? {
+            val unit = value.coneTypeOrNull?.isUnit == true
+            val selector = if (unit) collectBracketSelector(value) else null
+            if (selector == null && (value.coneTypeOrNull?.isNothing == true || unit)) {
+                return preserveKotlinExit(value)
+            }
+            // A predicate branch can already contain the pending group. Emit it exactly once.
+            val calls = selector ?: predicate ?: emit(value, pending.toList())?.takeIf { it.isNotEmpty() } ?: return null
+            pending.clear()
+            collected = true
+            return callbackResult(value, calls)
+        }
+
+        /** Nothing ends the path. Unit can execute in Kotlin only if it never reads a SQL row. */
+        private fun preserveKotlinExit(value: FirExpression): FirExpression? {
+            if (value.coneTypeOrNull?.isUnit == true && value.referencesRow(scalar.rows)) return null
+            return value.takeIf { flush() }
+        }
+
+        /** A bracket selector records its columns despite returning Unit to Kotlin. */
+        private fun collectBracketSelector(value: FirExpression): List<FirFunctionCall>? {
+            if (condition || !value.isDslBracketSelector()) return null
+            return emit(value, emptyList())?.takeIf { it.isNotEmpty() }
+        }
+
+        /**
+         * Keep the declared Kotlin return type after recording SQL. When a collector returns
+         * the expected type it can itself supply the result, otherwise emit a neutral value.
+         */
+        private fun callbackResult(value: FirExpression, calls: List<FirFunctionCall>): FirExpression? {
+            if (returnType.isUnit) {
+                output.addAll(calls)
+                return buildUnitExpression { source = value.source }
+            }
+            // Reusable predicates may also be invoked directly as Kotlin functions.
+            if (condition && preserveDeclaredBooleanResult && returnType.isBooleanOrNullableBoolean) {
+                output.addAll(calls)
+                return buildLiteralExpression(value.source, ConstantValueKind.Boolean, false, setType = true)
+            }
+            val type = calls.last().coneTypeOrNull ?: return null
+            if (type.isSubtypeOf(returnType, scalar.calls.session)) {
+                output.addAll(calls.dropLast(1))
+                return calls.last()
+            }
+            output.addAll(calls)
+            return neutralResult(value)
         }
     }
 

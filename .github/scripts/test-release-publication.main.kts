@@ -119,6 +119,20 @@ try {
         check(downloads.get() == before + 1) { "Concurrent downloads raced instead of sharing one verified result" }
     } finally { executor.shutdownNow() }
     println("Verified download contracts passed: filename digests, offline hit, URL binding, concurrency, download and extracted SDK corruption repair")
+    // A passing driver-error test must not hide a subsequent failed assertion.
+    val excerpt = toolchainFailureExcerpt("java.sql.SQLException: No suitable driver\nPassed driver()\nFailed mapping()\nexpected: 1")
+    check(excerpt == "Failed mapping()\nexpected: 1")
+    // The instrumentation runner consumes a pair of APKs without a Maven repository.
+    val android = directory.resolve("android")
+    android.resolve("app.apk").write("app")
+    candidateManifest(android, "android")
+    rejects { readCandidate(android, "android") }
+    android.resolve("test.apk").write("test")
+    candidateManifest(android, "android")
+    readCandidate(android, "android")
+    rejects { readCandidate(android, "jvm") }
+    android.resolve("app.apk").write("changed")
+    rejects { readCandidate(android, "android") }
     val candidate = directory.resolve("candidate")
     val evidence = directory.resolve("resolved"); Files.createDirectories(evidence)
     val payloads = listOf("kronos-core-jvm", "kronos-syntax-jvm").map { artifact ->

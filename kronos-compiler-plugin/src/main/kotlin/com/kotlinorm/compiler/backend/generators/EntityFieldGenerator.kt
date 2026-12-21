@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-@file:Suppress("DEPRECATION", "TooManyFunctions")
+@file:Suppress("DEPRECATION")
 
 package com.kotlinorm.compiler.backend.generators
 
@@ -28,6 +28,7 @@ import com.kotlinorm.compiler.backend.symbols.kColumnTypeSymbol
 import com.kotlinorm.compiler.backend.symbols.kronosObjectSymbol
 import com.kotlinorm.compiler.backend.symbols.typeOfFunctionSymbol
 import com.kotlinorm.compiler.backend.utils.dispatchReceiver
+import com.kotlinorm.compiler.backend.utils.findAnnotation
 import com.kotlinorm.compiler.backend.utils.isColumnType
 import com.kotlinorm.compiler.model.columnTypeForClassifier
 import com.kotlinorm.compiler.utils.MappingAnnotations
@@ -57,23 +58,48 @@ import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
+import org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression
 import org.jetbrains.kotlin.ir.expressions.IrGetEnumValue
 import org.jetbrains.kotlin.ir.expressions.IrVararg
 import org.jetbrains.kotlin.ir.expressions.impl.IrGetEnumValueImpl
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
-import org.jetbrains.kotlin.ir.types.defaultType
-import org.jetbrains.kotlin.ir.util.isAnnotation
+import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.classFqName
-import org.jetbrains.kotlin.name.FqName
+import org.jetbrains.kotlin.ir.types.defaultType
+
+/** Core Field constructor slots. The optional kDoc slot before typeInfo retains its default. */
+private object FieldParameter {
+    const val COLUMN_NAME = 0
+    const val NAME = 1
+    const val TYPE = 2
+    const val PRIMARY_KEY = 3
+    const val DATE_FORMAT = 4
+    const val TABLE_NAME = 5
+    const val CASCADE = 6
+    const val K_TYPE = 7
+    const val IGNORE_RULES = 8
+    const val IS_COLUMN = 9
+    const val LENGTH = 10
+    const val SCALE = 11
+    const val DEFAULT_VALUE = 12
+    const val NULLABLE = 13
+    const val SERIALIZABLE = 14
+    const val TYPE_INFO = 16
+}
+
+/** The annotation and the KCascade constructor have the same parameter order and defaults. */
+private object CascadeParameter {
+    const val PROPERTIES = 0
+    const val TARGET_PROPERTIES = 1
+    const val ON_DELETE = 2
+    const val DEFAULT_VALUE = 3
+    const val USAGE = 4
+}
 
 /**
- * Builds a Field IR from an IrProperty
- *
- * This is the core function that constructs a Field IR node from property metadata.
- * It reads annotations and property type to determine field characteristics.
- *
- * @param irProperty The property to build field from
- * @return Field IR expression
+ * Build the metadata for one IR-backed property, shared by the columns list and field strategies.
+ * A projected field can belong to a different source table, so prefer the supplied table expression
+ * and then the metadata owner before looking up the property's declaring class.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBuilderWithScope)
@@ -83,117 +109,94 @@ fun buildFieldFromProperty(
     tableNameExpr: IrExpression? = null
 ): IrExpression {
     val propertyName = irProperty.name.asString()
-
-    // Get property type
     val propertyType = irProperty.backingField?.type ?: context.irBuiltIns.anyNType
-
-    // Map type to KColumnType
-    val columnTypeName = columnTypeForClassifier(propertyType.classFqName?.asString())
-
-    // Check @Column annotation for custom column name
-    val columnAnnotation = irProperty.annotation(ColumnAnnotationFqName)
-
-    // columnName: @Column("custom") or Kronos.fieldNamingStrategy.k2db(propertyName)
-    val columnNameExpr: IrExpression = columnAnnotation.stringArg(0)?.let { builder.irString(it) }
-        ?: buildNamingStrategyCall(propertyName)
-
-    // Check @ColumnType annotation
-    val columnTypeAnnotation = irProperty.annotation(ColumnTypeAnnotationFqName)
-    val columnTypeExpr = cloneEnumValue(columnTypeAnnotation.arg(0)) {
-        buildKColumnTypeEnum(columnTypeName)
+    val key = irProperty.findAnnotation(PrimaryKeyAnnotationFqName)
+    val table = tableNameExpr ?: irProperty.resolveTableName(metadataClass)
+    return builder.irCall(fieldConstructorSymbol).apply {
+        // Resolve the physical name once. Only unmapped names use the runtime strategy.
+        arguments[FieldParameter.COLUMN_NAME] = irProperty.findAnnotation(ColumnAnnotationFqName)
+            .stringArg(0)?.let { builder.irString(it) } ?: buildNamingStrategyCall(propertyName)
+        arguments[FieldParameter.NAME] = builder.irString(propertyName)
+        arguments[FieldParameter.TABLE_NAME] = table
+        arguments[FieldParameter.PRIMARY_KEY] = buildPrimaryKeyType(key)
+        arguments[FieldParameter.NULLABLE] = builder.irBoolean(
+            key == null && irProperty.findAnnotation(NonNullAnnotationFqName) == null
+        )
+        bindColumnDefinition(irProperty, propertyType)
+        bindPropertyStorage(irProperty, propertyType)
     }
-    val columnLengthExpr = columnTypeAnnotation.intArg(1)?.let { builder.irInt(it) }
-    val columnScaleExpr = columnTypeAnnotation.intArg(2)?.let { builder.irInt(it) }
+}
 
-    // Check @PrimaryKey annotation
-    val primaryKeyAnnotation = irProperty.annotation(PrimaryKeyAnnotationFqName)
-    val primaryKeyExpr = buildPrimaryKeyType(primaryKeyAnnotation)
+/** Read the source table for projections and the declaring table for ordinary entity properties. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+context(context: IrPluginContext, builder: IrBuilderWithScope)
+private fun IrProperty.resolveTableName(metadataClass: IrClass?): IrExpression {
+    val owner = metadataClass ?: parent as? IrClass
+        ?: error(ErrorMessages.cannotFindClassForProperty(name.asString(), null))
+    return builder.getTableNameExpr(owner)
+}
 
-    // Check @DateTimeFormat annotation
-    val dateTimeFormatAnnotation = irProperty.annotation(DateTimeFormatAnnotationFqName)
-    val dateFormatExpr = dateTimeFormatAnnotation.stringArg(0)?.let { builder.irString(it) }
-
-    // Table name
-    val parent = irProperty.parent as? IrClass
-    val tableNameOwner = metadataClass ?: parent
-    val resolvedTableNameExpr = tableNameExpr ?: builder.getTableNameExpr(
-        tableNameOwner ?: error(ErrorMessages.cannotFindClassForProperty(propertyName, null))
-    )
-
-    // Check @Default annotation
-    val defaultValueAnnotation = irProperty.annotation(DefaultValueAnnotationFqName)
-    val defaultValueExpr = defaultValueAnnotation.stringArg(0)?.let { builder.irString(it) }
-
-    // Check @NonNull annotation
-    val nonNullAnnotation = irProperty.annotation(NonNullAnnotationFqName)
-    val nullable = nonNullAnnotation == null && primaryKeyAnnotation == null
-
-    // Check @Serialize annotation
-    val serializeAnnotation = irProperty.annotation(SerializeAnnotationFqName)
-    val serializable = serializeAnnotation != null
-
-    // Check @Cascade annotation
-    val cascadeAnnotation = irProperty.annotation(CascadeAnnotationFqName)
-
-    // Check @Ignore annotation
-    val ignoreAnnotation = irProperty.annotation(IgnoreAnnotationFqName)
-
-    // Cascade-related fields keep the same column-name extraction rules as generated KPojo metadata.
-    val cascadeExpr: IrExpression = if (cascadeAnnotation != null) {
-        builder.irCall(kCascadeConstructorSymbol).apply {
-            arguments[0] = cloneStringVararg(cascadeAnnotation.arg(0))
-            arguments[1] = cloneStringVararg(cascadeAnnotation.arg(1))
-            arguments[2] = cloneEnumValue(cascadeAnnotation.arg(2)) { null }
-            arguments[3] = cloneStringVararg(cascadeAnnotation.arg(3))
-            arguments[4] = cloneEnumVararg(cascadeAnnotation.arg(4))
-        }
-    } else {
-        builder.irNull()
+/**
+ * Apply SQL annotations independently of Kotlin storage. An omitted length, scale or default
+ * must remain an omitted constructor argument so that Core owns the default values.
+ */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+context(context: IrPluginContext, builder: IrBuilderWithScope)
+private fun IrFunctionAccessExpression.bindColumnDefinition(property: IrProperty, propertyType: IrType) {
+    val column = property.findAnnotation(ColumnTypeAnnotationFqName)
+    // Only infer the SQL type when the annotation has no explicit enum value.
+    arguments[FieldParameter.TYPE] = cloneEnumValue(column.arg(0)) {
+        buildKColumnTypeEnum(columnTypeForClassifier(propertyType.classFqName?.asString()))
     }
+    arguments[FieldParameter.LENGTH] = column.intArg(1)?.let { builder.irInt(it) }
+    arguments[FieldParameter.SCALE] = column.intArg(2)?.let { builder.irInt(it) }
+    arguments[FieldParameter.DEFAULT_VALUE] = property.findAnnotation(DefaultValueAnnotationFqName)
+        .stringArg(0)?.let { builder.irString(it) }
+    arguments[FieldParameter.DATE_FORMAT] = property.findAnnotation(DateTimeFormatAnnotationFqName)
+        .stringArg(0)?.let { builder.irString(it) }
+    arguments[FieldParameter.IS_COLUMN] = builder.irBoolean(property.isColumnType())
+}
 
-    val kTypeExpr: IrExpression = if (irProperty.isDelegated) {
-        builder.irNull()
-    } else {
-        builder.irCall(typeOfFunctionSymbol).apply {
-            typeArguments[0] = propertyType
-        }
-    }
-    val typeInfoExpr = if (irProperty.isDelegated) null else buildStaticTypeInfo(propertyType)
-
-    // Unannotated fields share the constructor default. @Ignore alone is excluded from entity metadata.
-    val ignoreRules = ignoreAnnotation?.let { annotation ->
-        builder.irCall(ignoreRulesFactorySymbol).apply {
+/**
+ * Attach the mapper's policy and storage type. A delegated property's backing field stores
+ * the delegate itself, so exposing that type to the codec would decode the wrong object.
+ */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+context(context: IrPluginContext, builder: IrBuilderWithScope)
+private fun IrFunctionAccessExpression.bindPropertyStorage(property: IrProperty, propertyType: IrType) {
+    arguments[FieldParameter.SERIALIZABLE] = builder.irBoolean(property.findAnnotation(SerializeAnnotationFqName) != null)
+    arguments[FieldParameter.CASCADE] = buildCascade(property.findAnnotation(CascadeAnnotationFqName))
+    // Unannotated properties share the immutable Core default.
+    property.findAnnotation(IgnoreAnnotationFqName)?.let { annotation ->
+        arguments[FieldParameter.IGNORE_RULES] = builder.irCall(ignoreRulesFactorySymbol).apply {
             dispatchReceiver = builder.irGetObject(ignoreRulesCompanionSymbol)
             arguments[1] = cloneEnumVararg(annotation.arg(0)) ?: builder.irNull()
         }
     }
-
-    val isColumn = irProperty.isColumnType()
-
-    // Build Field constructor call with all parameters
-    return builder.irCall(fieldConstructorSymbol).apply {
-        arguments[0] = columnNameExpr                          // columnName
-        arguments[1] = builder.irString(propertyName)          // name
-        arguments[2] = columnTypeExpr                          // type
-        arguments[3] = primaryKeyExpr                          // primaryKey
-        arguments[4] = dateFormatExpr                          // dateFormat
-        arguments[5] = resolvedTableNameExpr                   // tableName
-        arguments[6] = cascadeExpr                             // cascade
-        arguments[7] = kTypeExpr                               // kType
-        if (ignoreRules != null) arguments[8] = ignoreRules
-        arguments[9] = builder.irBoolean(isColumn)             // isColumn
-        if (columnLengthExpr != null) arguments[10] = columnLengthExpr  // length
-        if (columnScaleExpr != null) arguments[11] = columnScaleExpr    // scale
-        arguments[12] = defaultValueExpr                       // defaultValue
-        arguments[13] = builder.irBoolean(nullable)            // nullable
-        arguments[14] = builder.irBoolean(serializable)        // serializable
-        if (typeInfoExpr != null) arguments[16] = typeInfoExpr // typeInfo
+    if (property.isDelegated) {
+        arguments[FieldParameter.K_TYPE] = builder.irNull()
+        return
     }
+    arguments[FieldParameter.K_TYPE] = builder.irCall(typeOfFunctionSymbol).apply { typeArguments[0] = propertyType }
+    arguments[FieldParameter.TYPE_INFO] = buildStaticTypeInfo(propertyType)
 }
 
+/**
+ * Copy @Cascade arguments into a fresh KCascade expression without reparenting annotation nodes.
+ * A missing argument uses the matching constructor default, including the full usage list.
+ */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun IrProperty.annotation(fqName: FqName): IrConstructorCall? =
-    annotations.firstOrNull { it.isAnnotation(fqName) }
+context(context: IrPluginContext, builder: IrBuilderWithScope)
+private fun buildCascade(annotation: IrConstructorCall?): IrExpression {
+    if (annotation == null) return builder.irNull()
+    return builder.irCall(kCascadeConstructorSymbol).apply {
+        arguments[CascadeParameter.PROPERTIES] = cloneStringVararg(annotation.arg(CascadeParameter.PROPERTIES))
+        arguments[CascadeParameter.TARGET_PROPERTIES] = cloneStringVararg(annotation.arg(CascadeParameter.TARGET_PROPERTIES))
+        arguments[CascadeParameter.ON_DELETE] = cloneEnumValue(annotation.arg(CascadeParameter.ON_DELETE)) { null }
+        arguments[CascadeParameter.DEFAULT_VALUE] = cloneStringVararg(annotation.arg(CascadeParameter.DEFAULT_VALUE))
+        arguments[CascadeParameter.USAGE] = cloneEnumVararg(annotation.arg(CascadeParameter.USAGE))
+    }
+}
 
 private fun IrConstructorCall?.arg(index: Int): IrExpression? =
     this?.arguments?.getOrNull(index)
@@ -220,15 +223,17 @@ private fun buildNamingStrategyCall(propertyName: String): IrExpression {
 }
 
 /**
- * Builds a KColumnType enum value expression
+ * Resolve an inferred column type against the enum from the active Core dependency.
+ * Use its IR symbol so the generated field points to the same enum as the entity's module.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBuilderWithScope)
 private fun buildKColumnTypeEnum(columnTypeName: String): IrExpression {
     val kColumnTypeEnumSymbol = kColumnTypeSymbol
     val kColumnTypeEnum = kColumnTypeEnumSymbol.owner
+    // Search only enum entries, excluding generated methods and the companion object.
     val enumEntry = kColumnTypeEnum.declarations
-        .filterIsInstance<org.jetbrains.kotlin.ir.declarations.IrEnumEntry>()
+        .filterIsInstance<IrEnumEntry>()
         .first { it.name.asString() == columnTypeName }
     return IrGetEnumValueImpl(
         builder.startOffset, builder.endOffset,
@@ -238,18 +243,20 @@ private fun buildKColumnTypeEnum(columnTypeName: String): IrExpression {
 }
 
 /**
- * Builds a PrimaryKeyType enum value from @PrimaryKey annotation
+ * Resolve the Core key strategy. An absent annotation means a regular property, while a bare
+ * `@PrimaryKey` uses DEFAULT. Explicit flags follow the order defined by the annotation.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBuilderWithScope)
 private fun buildPrimaryKeyType(primaryKeyAnnotation: IrConstructorCall?): IrExpression {
     val primaryKeyTypeSymbol = context.referenceClass(PrimaryKeyTypeClassId) ?: error("PrimaryKeyType not found")
     val entries = primaryKeyTypeSymbol.owner.declarations
-        .filterIsInstance<org.jetbrains.kotlin.ir.declarations.IrEnumEntry>()
+        .filterIsInstance<IrEnumEntry>()
 
     val entryName = if (primaryKeyAnnotation == null) {
         "NOT"
     } else {
+        // Only literal true selects an option. Omitted arguments retain their false defaults.
         val enabledIndex = primaryKeyAnnotation.arguments
             .indexOfFirst { it is IrConst && it.value == true }
         when {

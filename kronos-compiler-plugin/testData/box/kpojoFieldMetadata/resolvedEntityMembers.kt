@@ -4,6 +4,7 @@ import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.ColumnType
 import com.kotlinorm.annotations.TableIndex
 import com.kotlinorm.annotations.Version
+import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.interfaces.KPojo
 
@@ -88,6 +89,14 @@ private fun verifyExplicitStorage(): String? {
     if (inherited.type != KColumnType.INT || inherited.kType != kotlin.reflect.typeOf<Int>()) {
         return "wrong inherited number"
     }
+    return verifyVersionStorage(row, fields)
+}
+
+/**
+ * Check the codec descriptor and optimistic lock against the same stored field.
+ * A write through the dynamic setter must then reach both access paths.
+ */
+private fun verifyVersionStorage(row: ExplicitRow, fields: Map<String, Field>): String? {
     // Metadata and codec selection must agree even though the getter exposes a wider type.
     val revision = fields["revision"] ?: return "missing revision"
     if (revision.type != KColumnType.BIGINT || revision.kType != kotlin.reflect.typeOf<Long>()) {
@@ -118,15 +127,32 @@ private fun verifyScopedRows(): String? {
     }
     class LocalRow(val id: Int = 1, val payload: LocalPayload? = null) : LocalBase<Long, LocalPayload>(), KPojo
 
-    // The nested class and the local declaration must have independent storage.
-    val nested = EntityContainer.NestedRow()
-    nested["value"] = "updated"
-    if (nested.toDataMap()["value"] != "updated") return "missing nested storage"
+    verifyNestedStorage()?.let { return it }
     val local = LocalRow()
     val field = local.__columns.singleOrNull { it.name == "inherited" } ?: return "missing local parent"
     if (field.columnName != "parent_value" || field.kType != kotlin.reflect.typeOf<Long?>()) {
         return "wrong local parent type or column"
     }
+    verifyPayloadTypes<LocalPayload>(local)?.let { return it }
+    if (field.typeInfo?.type?.key != "kotlin.Long") return "lost sibling descriptor"
+    local["id"] = 2
+    if (local.toDataMap()["id"] != 2) return "missing local storage"
+    return null
+}
+
+/** The nested declaration has its own storage, independent of the local row. */
+private fun verifyNestedStorage(): String? {
+    val nested = EntityContainer.NestedRow()
+    nested["value"] = "updated"
+    if (nested.toDataMap()["value"] != "updated") return "missing nested storage"
+    return null
+}
+
+/**
+ * Verify that a classifier with no stable key retains its exact local type both
+ * directly and as a generic argument. Reification keeps the local class at the call site.
+ */
+private inline fun <reified LocalPayload> verifyPayloadTypes(local: KPojo): String? {
     // The local classifier has no stable descriptor key, including after
     // substitution into the inherited list. Both fields retain exact KTypes.
     val payload = local.__columns.single { it.name == "payload" }
@@ -137,9 +163,6 @@ private fun verifyScopedRows(): String? {
     if (history.typeInfo != null || history.kType != kotlin.reflect.typeOf<List<LocalPayload?>>()) {
         return "unstable inherited element metadata"
     }
-    if (field.typeInfo?.type?.key != "kotlin.Long") return "lost sibling descriptor"
-    local["id"] = 2
-    if (local.toDataMap()["id"] != 2) return "missing local storage"
     return null
 }
 
@@ -152,13 +175,7 @@ fun box(): String {
     verifyScopedRows()?.let { return it }
     verifyExplicitStorage()?.let { return it }
     val row = LateRow()
-    val age = row.__columns.singleOrNull { it.name == "age" } ?: return "missing age"
-    if (age.columnName != "user_age" || age.kType != kotlin.reflect.typeOf<Int>()) return "wrong metadata"
-    // Kotlin evaluates scalar arguments and each element of the annotation array.
-    val index = row.__tableIndexes.singleOrNull() ?: return "missing index"
-    if (age.length != 10 || !index.concurrently || index.columns.singleOrNull() != "user_age") {
-        return "incorrect constant expression"
-    }
+    verifyLateMetadata(row)?.let { return it }
     if ("computed" in snapshot(row)) return "computed has no storage"
 
     // Generated accessors write real storage without changing Kotlin's public property contract.
@@ -166,4 +183,16 @@ fun box(): String {
     row["label"] = "updated"
     if (row.age != 21 || row.computed != 22 || row["label"] != "updated") return "wrong storage"
     return if (snapshot(row)["age"] == 21) "OK" else "wrong snapshot"
+}
+
+/** Verify the late-inferred property type, computed index columns and scalar annotation arguments. */
+private fun verifyLateMetadata(row: LateRow): String? {
+    val age = row.__columns.singleOrNull { it.name == "age" } ?: return "missing age"
+    if (age.columnName != "user_age" || age.kType != kotlin.reflect.typeOf<Int>()) return "wrong metadata"
+    // Kotlin evaluates scalar arguments and each element of the annotation array.
+    val index = row.__tableIndexes.singleOrNull() ?: return "missing index"
+    if (age.length != 10 || !index.concurrently || index.columns.singleOrNull() != "user_age") {
+        return "incorrect constant expression"
+    }
+    return null
 }

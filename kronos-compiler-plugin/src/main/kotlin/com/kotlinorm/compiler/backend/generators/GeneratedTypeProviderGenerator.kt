@@ -147,6 +147,11 @@ internal class GeneratedProviderRoots(
  * produce a compiler error when the generated package cannot reference the enum declaration.
  */
 internal object GeneratedTypeProviderGenerator {
+    // IR argument slots include the GeneratedTypeRegistrar dispatch receiver.
+    private const val KPOJO_SIGNATURE_SLOT = 3
+    private const val KPOJO_FACTORY_SLOT = 4
+    private const val ENUM_FACTORY_SLOT = 3
+
     /**
      * Adds the configured provider class to [moduleFragment].
      *
@@ -418,8 +423,8 @@ internal object GeneratedTypeProviderGenerator {
                         typeArguments[0] = klass.defaultType
                     }
                     arguments[2] = irString(ownerId)
-                    arguments[3] = irString(constructor.signature(klass))
-                    arguments[4] = buildKPojoFactory(pluginContext, contribute, constructor)
+                    arguments[KPOJO_SIGNATURE_SLOT] = irString(constructor.signature(klass))
+                    arguments[KPOJO_FACTORY_SLOT] = buildKPojoFactory(pluginContext, contribute, constructor)
                 }
             }
             enumClasses.forEach { enumClass ->
@@ -430,7 +435,7 @@ internal object GeneratedTypeProviderGenerator {
                         typeArguments[0] = enumClass.defaultType
                     }
                     arguments[2] = buildStringList(pluginContext, entries.map { it.name.asString() })
-                    arguments[3] = buildEnumFactory(pluginContext, contribute, enumClass, entries)
+                    arguments[ENUM_FACTORY_SLOT] = buildEnumFactory(pluginContext, contribute, enumClass, entries)
                 }
             }
             staticMetadataTypes.forEach { type ->

@@ -13,7 +13,10 @@ import com.kotlinorm.database.DatabaseStatements
 import com.kotlinorm.database.DatabaseSyncTable
 import com.kotlinorm.database.asInt
 import com.kotlinorm.database.cell
+import com.kotlinorm.database.decimalColumnType
+import com.kotlinorm.database.precisionColumnType
 import com.kotlinorm.database.sameColumnAttributesAs
+import com.kotlinorm.database.sizedColumnType
 import com.kotlinorm.database.toColumnDefinition
 import com.kotlinorm.database.toCreateIndexStatement
 import com.kotlinorm.enums.KColumnType
@@ -205,51 +208,45 @@ object OracleStatements : DatabaseStatements() {
     private fun Field.oracleColumnDefinition() =
         toColumnDefinition(::getColumnType).copy(name = SqlIdentifier.of(columnName.uppercase()))
 
+    private const val MAX_TIME_PRECISION = 9
+
+    private val physicalNames = mapOf(
+        // The catalog reader distinguishes integer widths by NUMBER precision.
+        BIT to "NUMBER(1)", TINYINT to "NUMBER(3)", SMALLINT to "NUMBER(5)",
+        MEDIUMINT to "NUMBER(7)", BIGINT to "NUMBER(19)", SERIAL to "NUMBER", YEAR to "NUMBER(4)",
+        REAL to "BINARY_FLOAT", DOUBLE to "BINARY_DOUBLE",
+        VARCHAR to "VARCHAR2", NVARCHAR to "NVARCHAR2",
+        TEXT to "CLOB", MEDIUMTEXT to "CLOB", LONGTEXT to "CLOB",
+        MEDIUMBLOB to "BLOB", LONGBLOB to "BLOB", LONGVARBINARY to "BLOB",
+        TIME to "TIMESTAMP(0)", DATETIME to "TIMESTAMP(6)", XML to "XMLType",
+        UUID to "CHAR(36)", ENUM to "VARCHAR2(255)", SET to "VARCHAR2(1000)",
+        GEOMETRY to "SDO_GEOMETRY", POINT to "SDO_GEOMETRY", LINESTRING to "SDO_GEOMETRY",
+        UNDEFINED to "VARCHAR2(255)",
+    )
+
     /**
-     * Render the Oracle storage type used by both CREATE TABLE and ALTER TABLE.
-     * The metadata reader distinguishes integer widths by the precision of NUMBER.
+     * Keep Oracle storage lengths independent from the NUMBER precision used for integers.
+     * DM8 reuses this mapping, including Oracle's distinct VARCHAR2 and NVARCHAR2 names.
      */
-    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
-        // Keep these precisions aligned with getKColumnType when reading the catalog.
-        BIT -> "NUMBER(1)"
-        TINYINT -> "NUMBER(3)"
-        SMALLINT -> "NUMBER(5)"
-        MEDIUMINT -> "NUMBER(7)"
-        INT -> "NUMBER(${length.takeIf { it > 0 } ?: 10})"
-        BIGINT -> "NUMBER(19)"
-        SERIAL -> "NUMBER"
-        REAL -> "BINARY_FLOAT"
-        FLOAT -> if (length > 0) "FLOAT($length)" else "BINARY_DOUBLE"
-        DOUBLE -> "BINARY_DOUBLE"
-        DECIMAL -> when {
-            length > 0 && scale > 0 -> "NUMBER($length,$scale)"
-            length > 0 -> "NUMBER($length,0)"
-            else -> "NUMBER(10,0)"
+    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String {
+        val name = physicalNames[type] ?: type.type
+        return when (type) {
+            // Exact numeric types differ in how a missing scale affects the declared precision.
+            INT, DECIMAL, NUMERIC -> exactNumberType(type, length, scale)
+            FLOAT -> precisionColumnType(name, length, unsized = "BINARY_DOUBLE")
+            CHAR, NCHAR, VARCHAR, NVARCHAR -> sizedColumnType(name, length)
+            BINARY, VARBINARY -> sizedColumnType("RAW", length, defaultLength = 2000)
+            TIMESTAMP -> "TIMESTAMP(${scale.coerceIn(0, MAX_TIME_PRECISION)})"
+            else -> name
         }
-        NUMERIC -> when {
-            length > 0 && scale > 0 -> "NUMERIC($length,$scale)"
-            else -> "NUMERIC(10,0)"
-        }
-        CHAR -> "CHAR(${length.takeIf { it > 0 } ?: 255})"
-        VARCHAR -> "VARCHAR2(${length.takeIf { it > 0 } ?: 255})"
-        NVARCHAR -> "NVARCHAR2(${length.takeIf { it > 0 } ?: 255})"
-        NCHAR -> "NCHAR(${length.takeIf { it > 0 } ?: 255})"
-        TEXT, MEDIUMTEXT, LONGTEXT, CLOB -> "CLOB"
-        NCLOB -> "NCLOB"
-        BINARY, VARBINARY -> "RAW(${length.takeIf { it > 0 } ?: 2000})"
-        BLOB, MEDIUMBLOB, LONGBLOB, LONGVARBINARY -> "BLOB"
-        DATE -> "DATE"
-        TIME -> "TIMESTAMP(0)"
-        DATETIME -> "TIMESTAMP(6)"
-        TIMESTAMP -> "TIMESTAMP(${scale.coerceIn(0, 9)})"
-        JSON -> "JSON"
-        XML -> "XMLType"
-        UUID -> "CHAR(36)"
-        ENUM -> "VARCHAR2(255)"
-        SET -> "VARCHAR2(1000)"
-        GEOMETRY, POINT, LINESTRING -> "SDO_GEOMETRY"
-        YEAR -> "NUMBER(4)"
-        else -> "VARCHAR2(255)"
+    }
+
+    /** NUMERIC retains its default precision unless both precision and scale are positive. */
+    private fun exactNumberType(type: KColumnType, precision: Int, scale: Int): String = when (type) {
+        INT -> sizedColumnType("NUMBER", precision, defaultLength = 10)
+        DECIMAL -> decimalColumnType("NUMBER", precision, scale, defaultPrecision = 10)
+        NUMERIC -> if (precision > 0 && scale > 0) "NUMERIC($precision,$scale)" else "NUMERIC(10,0)"
+        else -> error("Not an exact Oracle number: $type")
     }
 
     private fun getKColumnType(type: String, length: Int, scale: Int): KColumnType =

@@ -40,13 +40,19 @@ private fun gated(disabled: Boolean): SqlExpr? {
 
 fun box(): String {
     reads = 0
+    verifyDisabledGate()?.let { return it }
+    val enabled = gated(false) as? SqlExpr.Binary ?: return "Fail: missing enabled condition"
+    if (reads != 1) return "Fail: enabled getter ran $reads times"
+    if ((enabled.left as? SqlExpr.Binary)?.operator != SqlBinaryOperator.Equal) return "Fail: gate was ${enabled.left}"
+    return "OK"
+}
+
+/** A disabled gate must skip the getter without dropping the negated membership and prefix checks. */
+private fun verifyDisabledGate(): String? {
     val predicate = gated(true) as? SqlExpr.Binary ?: return "Fail: missing negated condition"
     if (reads != 0) return "Fail: disabled getter ran $reads times"
     if (predicate.operator != SqlBinaryOperator.And) return "Fail: root was $predicate"
     if ((predicate.left as? SqlExpr.In)?.withNot != true) return "Fail: membership was ${predicate.left}"
     if ((predicate.right as? SqlExpr.Like)?.withNot != true) return "Fail: prefix was ${predicate.right}"
-    val enabled = gated(false) as? SqlExpr.Binary ?: return "Fail: missing enabled condition"
-    if (reads != 1) return "Fail: enabled getter ran $reads times"
-    if ((enabled.left as? SqlExpr.Binary)?.operator != SqlBinaryOperator.Equal) return "Fail: gate was ${enabled.left}"
-    return "OK"
+    return null
 }

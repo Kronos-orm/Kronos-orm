@@ -25,6 +25,7 @@ import org.jetbrains.kotlin.GeneratedDeclarationKey
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
+import org.jetbrains.kotlin.fir.declarations.FirDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
 import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.extensions.FirDeclarationGenerationExtension
@@ -71,14 +72,15 @@ class KronosEntityDeclarationGenerationExtension(session: FirSession) : FirDecla
         if (!owner.canOwnEntityMembers() || !owner.isKPojoClass(session)) return emptySet()
         // Inspect only source declarations. Querying the generated scope here would re-enter this extension.
         val names = (KPojoMembers.methods + entityMetadataNames).toMutableSet()
-        for (member in owner.declarations) when (member) {
-            is FirNamedFunction -> if (member.overridesEntityMethod()) names.remove(member.name)
-            is FirProperty -> if (member.receiverParameter == null && member.name in entityMetadataNames) {
-                names.remove(member.name)
-            }
-            else -> Unit
-        }
+        for (member in owner.declarations) member.entityOverrideName()?.let(names::remove)
         return names
+    }
+
+    /** Member extensions and unrelated operators do not implement a KPojo contract member. */
+    private fun FirDeclaration.entityOverrideName(): Name? = when (this) {
+        is FirNamedFunction -> name.takeIf { overridesEntityMethod() }
+        is FirProperty -> name.takeIf { receiverParameter == null && it in entityMetadataNames }
+        else -> null
     }
 
     /**

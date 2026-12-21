@@ -47,6 +47,14 @@ fun box(): String {
     if (row.immutable != "after") return "Fail: dynamic set did not update val storage"
     if (row["missing"] != null) return "Fail: dynamic set added an unknown property"
 
+    return verifyExport(row)
+}
+
+/**
+ * Computed and delegated properties participate in column metadata but do not
+ * provide writable storage. Check export order before attempting an incompatible write.
+ */
+private fun verifyExport(row: StoredName): String {
     // A SQL field need not be a writable Kotlin slot. Never expose a delegate object.
     val columns = row.__columns.map { it.name }
     if (columns != listOf("name", "immutable", "computed", "delegated")) return "Fail: columns were $columns"

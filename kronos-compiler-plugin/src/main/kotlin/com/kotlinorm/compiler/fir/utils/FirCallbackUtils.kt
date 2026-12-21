@@ -185,24 +185,59 @@ internal data class CallbackCandidate(val lambda: FirAnonymousFunction, val reus
  */
 internal fun FirExpression.callbackCandidates(): List<CallbackCandidate> {
     directLambda()?.let { return listOf(CallbackCandidate(it, reusable = false)) }
-    val callbacks = linkedMapOf<FirAnonymousFunction, Boolean>()
-    val visitedAliases = mutableSetOf<FirPropertySymbol>()
+    return CallbackCollector().collect(this)
+}
 
-    // A branch selecting the callback yields an expression. A jump out of the caller yields no callback.
-    fun FirBlock.resultOrNull(): FirExpression? =
-        (statements.lastOrNull() as? FirExpression)?.takeUnless { it is FirReturnExpression }
+/**
+ * Keep one ordered result per callback identity. A lambda reached both directly
+ * and through a stored alias must retain the reusable contract in either order.
+ * This state belongs to one argument traversal and cannot leak into another call.
+ */
+private class CallbackCollector {
+    private val callbacks = linkedMapOf<FirAnonymousFunction, Boolean>()
+    private val visitedAliases = mutableSetOf<FirPropertySymbol>()
 
-    /** Record only source lambdas and follow aliases whose values cannot be reassigned. */
-    fun visit(value: FirExpression?, reusable: Boolean) {
+    fun collect(argument: FirExpression): List<CallbackCandidate> {
+        visit(argument, reusable = false)
+        return callbacks.map { (lambda, reusable) -> CallbackCandidate(lambda, reusable) }
+    }
+
+    /**
+     * Follow expression wrappers without entering the body of a selected callback.
+     * A vararg carries independent values, whereas a branch contributes only its
+     * result. Other expressions cannot supply a source lambda for rewriting.
+     */
+    private fun visit(value: FirExpression?, reusable: Boolean) {
         when (value) {
             is FirAnonymousFunctionExpression -> {
                 val lambda = value.anonymousFunction
-                callbacks[lambda] = callbacks[lambda] == true || reusable
+                // Once shared, even a later direct reference must keep this callback reusable.
+                callbacks[lambda] = reusable || callbacks[lambda] == true
             }
             is FirWrappedArgumentExpression -> visit(value.expression, reusable)
             is FirVarargArgumentsExpression -> value.arguments.forEach { visit(it, reusable) }
             is FirSmartCastExpression -> visit(value.originalExpression, reusable)
             is FirCheckNotNullCall -> visit(value.argumentList.arguments.singleOrNull(), reusable)
+            is FirPropertyAccessExpression -> visitAlias(value)
+            else -> visitResult(value, reusable)
+        }
+    }
+
+    /** Only a stable local val can identify the same callback at every read. */
+    private fun visitAlias(value: FirPropertyAccessExpression) {
+        val symbol = value.callable() as? FirPropertySymbol ?: return
+        val property = symbol.fir
+        if (!property.isLocal || property.isVar || property.delegate != null) return
+        if (visitedAliases.add(symbol)) visit(property.initializer, reusable = true)
+    }
+
+    /**
+     * Visit all potential callback results in source order. Conditions, earlier
+     * statements and finally blocks affect control flow but cannot supply the
+     * selected callback, so leave them to Kotlin's ordinary evaluation.
+     */
+    private fun visitResult(value: FirExpression?, reusable: Boolean) {
+        when (value) {
             is FirBlock -> visit(value.resultOrNull(), reusable)
             is FirWhenExpression -> value.branches.forEach { visit(it.result.resultOrNull(), reusable) }
             is FirElvisExpression -> {
@@ -210,20 +245,15 @@ internal fun FirExpression.callbackCandidates(): List<CallbackCandidate> {
                 visit(value.rhs, reusable)
             }
             is FirTryExpression -> {
+                // A catch can yield a different callback from the successful try expression.
                 visit(value.tryBlock.resultOrNull(), reusable)
                 value.catches.forEach { visit(it.block.resultOrNull(), reusable) }
-            }
-            is FirPropertyAccessExpression -> {
-                val symbol = value.callable() as? FirPropertySymbol ?: return
-                val property = symbol.fir
-                if (property.isLocal && !property.isVar && property.delegate == null && visitedAliases.add(symbol)) {
-                    visit(property.initializer, reusable = true)
-                }
             }
             else -> Unit
         }
     }
 
-    visit(this, reusable = false)
-    return callbacks.map { (lambda, reusable) -> CallbackCandidate(lambda, reusable) }
+    /** A jump out of the caller yields no callback at this call site. */
+    private fun FirBlock.resultOrNull(): FirExpression? =
+        (statements.lastOrNull() as? FirExpression)?.takeUnless { it is FirReturnExpression }
 }

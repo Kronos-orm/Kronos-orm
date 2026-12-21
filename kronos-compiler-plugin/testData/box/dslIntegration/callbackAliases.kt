@@ -34,19 +34,17 @@ private fun bindings(row: CallbackRow, predicate: ToFilter<CallbackRow, Boolean?
     return scope.parameterValues.toMap()
 }
 
+/**
+ * Reuse the same row and captured counter across selection, filter and nested callbacks.
+ * Every invocation must increment it once, even on a labeled return from an inline scope.
+ */
 fun box(): String {
     var effects = 0
     val row = CallbackRow()
-    val selection: ToSelect<CallbackRow, Any?> = {
-        effects++
-        [it.name, it.id]
-    }
-    val alias = selection
-    val expected = listOf("name", "id")
-    if (collect(row, fields = alias) != expected) return "aliased selection"
-    if (collect(row, selection) != expected) return "reused selection"
-    if (collect(row) { effects++; it.id } != listOf("id")) return "direct selection"
+    verifySelections(row) { effects++ }?.let { return it }
     if (effects != 3) return "prefix ran $effects times"
+
+    // The same predicate alias must follow both the early and fallthrough paths.
     var early = true
     val predicate: ToFilter<CallbackRow, Boolean?> = checkRow@{ current ->
         current.id > 1
@@ -57,10 +55,7 @@ fun box(): String {
         }
         current.name == "late"
     }
-    val shared = predicate
-    if (bindings(row, predicate = shared) != mapOf("idMin" to 1, "name" to "early")) return "early predicate"
-    early = false
-    if (bindings(row, predicate) != mapOf("idMin" to 1, "name" to "late")) return "late predicate"
+    verifyPredicate(row, predicate) { early = false }?.let { return it }
 
     val nested: ToSelect<CallbackRow, Any?> = fields@{ current ->
         with(current) {
@@ -75,6 +70,35 @@ fun box(): String {
     early = true
     if (collect(row, nested) != listOf("id", "name")) return "nested selection"
     if (effects != 7) return "nested scopes ran ${effects - 3} times"
+    verifyStandalone(row)?.let { return it }
+    verifyConditional(row, early) { effects++ }?.let { return it }
+    if (effects != 8) return "conditional alias executed more than once"
+    return "OK"
+}
+
+/**
+ * Compare a named alias with its source lambda and a direct trailing lambda.
+ * Forward each side effect to the shared counter used by the later filter tests.
+ */
+private fun verifySelections(row: CallbackRow, record: () -> Unit): String? {
+    val selection: ToSelect<CallbackRow, Any?> = {
+        record()
+        [it.name, it.id]
+    }
+    // Reusing the same callback must not append fields from its previous execution.
+    val alias = selection
+    val expected = listOf("name", "id")
+    if (collect(row, fields = alias) != expected) return "aliased selection"
+    if (collect(row, selection) != expected) return "reused selection"
+    if (collect(row) { record(); it.id } != listOf("id")) return "direct selection"
+    return null
+}
+
+/**
+ * Calling a filter alias directly must record both predicate statements, even when
+ * the compiler cannot discover the callback through an ORM function argument.
+ */
+private fun verifyStandalone(row: CallbackRow): String? {
     // Neither the declaration nor its alias is an argument to an ORM function.
     val local: ToFilter<CallbackRow, Boolean?> = {
         it.id > 4
@@ -86,12 +110,29 @@ fun box(): String {
     if (standalone.parameterValues != mapOf("idMin" to 4, "name" to "direct")) {
         return "standalone invocation lost a condition: ${standalone.parameterValues}"
     }
+    return null
+}
+
+/** Selecting between callbacks must preserve the chosen field and run only its side effects. */
+private fun verifyConditional(row: CallbackRow, early: Boolean, record: () -> Unit): String? {
     val conditional: ToSelect<CallbackRow, Any?> = if (early) {
-        { effects++; it.name }
+        { record(); it.name }
     } else {
-        { effects++; it.id }
+        { record(); it.id }
     }
     if (collect(row, conditional) != listOf("name")) return "conditional callback selection"
-    if (effects != 8) return "conditional alias executed more than once"
-    return "OK"
+    return null
+}
+
+/** Execute the alias before changing the captured branch flag and invoking the source predicate. */
+private fun verifyPredicate(
+    row: CallbackRow,
+    predicate: ToFilter<CallbackRow, Boolean?>,
+    useFallthrough: () -> Unit
+): String? {
+    val shared = predicate
+    if (bindings(row, predicate = shared) != mapOf("idMin" to 1, "name" to "early")) return "early predicate"
+    useFallthrough()
+    if (bindings(row, predicate) != mapOf("idMin" to 1, "name" to "late")) return "late predicate"
+    return null
 }

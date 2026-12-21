@@ -29,6 +29,7 @@ import org.jetbrains.kotlin.fir.backend.FirMetadataSource
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
+import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
@@ -102,10 +103,7 @@ class KronosProjectionIrTransformer(
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun redirectProjectionAccessorCall(call: IrCall): IrCall? {
         val property = call.symbol.owner.correspondingPropertySymbol?.owner ?: return null
-        val lazyProjectionClass = call.symbol.owner.parent as? IrClass ?: return null
-        if (!lazyProjectionClass.isGeneratedProjectionClass()) return null
-        val materializedProjectionClass = materializeGeneratedProjectionClass(lazyProjectionClass) ?: return null
-        val emitted = materializedProjectionClass.properties.firstOrNull { it.name == property.name } ?: return null
+        val emitted = call.emittedProperty(property) ?: return null
         // Never replace a setter's Unit result with the projected value type.
         val accessor = when (call.symbol) {
             property.getter?.symbol -> emitted.getter
@@ -118,6 +116,26 @@ class KronosProjectionIrTransformer(
         return call
     }
 
+    /** Look up a property only in the emitted class of its own generated receiver. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun IrCall.emittedProperty(property: IrProperty): IrProperty? {
+        val receiver = symbol.owner.parent as? IrClass ?: return null
+        if (!receiver.isGeneratedProjectionClass()) return null
+        val emitted = materializeGeneratedProjectionClass(receiver) ?: return null
+        return emitted.properties.firstOrNull { it.name == property.name }
+    }
+
+    /** Exclude regular helpers and foreign functions before reading positional type arguments. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun IrCall.isProjectionHelper(): Boolean =
+        symbol.owner.name == SelectGeneratedProjectionFunctionName &&
+            symbol.owner.kotlinFqName in ProjectionSymbols.generatedHelperNames
+
+    /** Both the result and context type arguments must denote FIR-generated classes. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun IrCall.generatedClassAt(index: Int): IrClass? =
+        typeArguments[index]?.classOrNull?.owner?.takeIf { it.isGeneratedProjectionClass() }
+
     /**
      * Preserve the selected helper and its source argument. Both generated class symbols must
      * be available before changing the call so that inline reification and the result type
@@ -125,16 +143,11 @@ class KronosProjectionIrTransformer(
      */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun bindProjectionTypes(call: IrCall): IrCall? {
-        val function = call.symbol.owner
-        if (function.name != SelectGeneratedProjectionFunctionName ||
-            function.kotlinFqName !in ProjectionSymbols.generatedHelperNames
-        ) return null
-
+        if (!call.isProjectionHelper()) return null
         val selectClass = call.type.classOrNull ?: return null
         val sourceType = call.typeArguments[ProjectionSymbols.sourceIndex] ?: return null
-        val projectionClass = call.typeArguments[ProjectionSymbols.resultIndex]?.classOrNull?.owner ?: return null
-        val contextClass = call.typeArguments[ProjectionSymbols.contextIndex]?.classOrNull?.owner ?: return null
-        if (!projectionClass.isGeneratedProjectionClass() || !contextClass.isGeneratedProjectionClass()) return null
+        val projectionClass = call.generatedClassAt(ProjectionSymbols.resultIndex) ?: return null
+        val contextClass = call.generatedClassAt(ProjectionSymbols.contextIndex) ?: return null
         val source = sourceType.classOrNull?.owner
         val materializedProjectionType = materializeGeneratedProjectionClass(projectionClass, source)?.symbol?.defaultType
             ?: return null

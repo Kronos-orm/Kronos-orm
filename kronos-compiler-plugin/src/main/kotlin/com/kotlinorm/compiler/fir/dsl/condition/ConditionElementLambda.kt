@@ -80,7 +80,14 @@ internal class ConditionElementLambda(private val original: FirAnonymousFunction
             }
         }
         val receiver = field.explicitReceiver ?: return field
-        if (target.fir.receiverParameter != null || field.dispatchReceiver !== receiver) return null
+        // An extension property may also capture a dispatch receiver outside the mapper.
+        if (target.fir.receiverParameter != null) return null
+        return rebindMember(field, receiver)
+    }
+
+    /** Rebuild ordinary property reads with the same receiver for dispatch and source access. */
+    private fun rebindMember(field: FirPropertyAccessExpression, receiver: FirExpression): FirExpression? {
+        if (field.dispatchReceiver !== receiver) return null
         val rebound = capture(receiver) ?: return null
         return buildPropertyAccessExpressionCopy(field) {
             explicitReceiver = rebound

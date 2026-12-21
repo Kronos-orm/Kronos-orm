@@ -92,18 +92,32 @@ internal class FirWriteValueResolver(private val scalar: FirScalarExpressionReso
      */
     fun referenceField(ref: FirCallableReferenceAccess, row: FirValueParameter?): FirFunctionCall? {
         val property = ref.callable() as? FirPropertySymbol ?: return null
-        val owner = when (val receiver = ref.explicitReceiver) {
-            is FirResolvedQualifier -> {
-                val parameter = row ?: return null
-                val type = (parameter.returnTypeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return null
-                // The column identity must include the other source's model and table.
-                if (type.lookupTag.classId != property.callableId?.classId) {
-                    return scalar.calls.qualifiedColumn(ref, property, rows = scalar.rows)
-                }
-                parameter.accessForProperty(ref, property) ?: return null
-            }
-            else -> receiver ?: return null
+        val receiver = ref.explicitReceiver ?: return null
+        if (receiver !is FirResolvedQualifier) return boundColumn(ref, property, receiver)
+        return unboundColumn(ref, property, row ?: return null)
+    }
+
+    /** Bind User::id to the mapped row only when that row represents User. */
+    private fun unboundColumn(
+        ref: FirCallableReferenceAccess,
+        property: FirPropertySymbol,
+        parameter: FirValueParameter,
+    ): FirFunctionCall? {
+        // A different model must retain its source's table identity.
+        val type = (parameter.returnTypeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return null
+        if (type.lookupTag.classId != property.callableId?.classId) {
+            return scalar.calls.qualifiedColumn(ref, property, rows = scalar.rows)
         }
+        val owner = parameter.accessForProperty(ref, property) ?: return null
+        return boundColumn(ref, property, owner)
+    }
+
+    /** Use the actual owner to distinguish a current row from an incoming insert row. */
+    private fun boundColumn(
+        ref: FirCallableReferenceAccess,
+        property: FirPropertySymbol,
+        owner: FirExpression,
+    ): FirFunctionCall? {
         if (!owner.resolvedType.isKPojoLikeType(scalar.calls.session)) return null
         return scalar.calls.emit(ref, scalar.columnReader(owner), owner, scalar.calls.text(property.name.asString()))
     }

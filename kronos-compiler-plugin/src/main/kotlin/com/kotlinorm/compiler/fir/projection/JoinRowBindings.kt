@@ -104,16 +104,23 @@ private fun joinsFromReceiver(
     val scope = join.body?.source ?: join.source
     var current = receiver.joinInitializer(scope, visited)
     while (current is FirFunctionCall) {
-        val id = current.callable()?.callableId ?: return null
-        if (id.classId?.isJoinSourceClassId() == true) {
-            JoinStep.byName[id.callableName]?.let { steps += it }
-        } else if (id.classId != JoinedSelectQueryClassId && id != JoinSelectGeneratedProjectionCallableId) return null
+        if (!current.collectJoinStep(steps)) return null
         current = (current.explicitReceiver ?: current.dispatchReceiver).joinInitializer(scope, visited)
     }
     // The presence of the receiver by symbol also rules out a failed alias lookup.
     val sourceReceiver = current as? FirThisReceiverExpression ?: return null
     if (sourceReceiver.calleeReference.boundSymbol != join.receiverParameter?.symbol) return null
     return steps
+}
+
+/** Skip query-level clauses but reject chains that leave the current JOIN DSL. */
+private fun FirFunctionCall.collectJoinStep(steps: MutableList<JoinStep>): Boolean {
+    val id = callable()?.callableId ?: return false
+    if (id.classId?.isJoinSourceClassId() != true) {
+        return id.classId == JoinedSelectQueryClassId || id == JoinSelectGeneratedProjectionCallableId
+    }
+    JoinStep.byName[id.callableName]?.let { steps += it }
+    return true
 }
 
 /** Apply earlier JOINs in source order so each step knows the prefix it can null-extend. */

@@ -66,6 +66,13 @@ internal class FirMutationTransformer(private val scalar: FirScalarExpressionRes
         return scalar.calls.emit(target, CompiledHelper.COLUMN, receiver, scalar.calls.text(name))
     }
 
+    /** Both row.age and row::age identify a column. Other receivers cannot be incremented. */
+    private fun incrementField(target: FirExpression): FirFunctionCall? = when (target) {
+        is FirPropertyAccessExpression -> targetField(target)
+        is FirCallableReferenceAccess -> values.referenceField(target, null)
+        else -> null
+    }
+
     /**
      * Record a compound assignment to the verified row column.
      *
@@ -78,11 +85,7 @@ internal class FirMutationTransformer(private val scalar: FirScalarExpressionRes
         sqlOnly: Boolean
     ): FirFunctionCall? {
         val target = call.explicitReceiver ?: return null
-        val field = when (target) {
-            is FirPropertyAccessExpression -> targetField(target)
-            is FirCallableReferenceAccess -> values.referenceField(target, null)
-            else -> null
-        } ?: return null
+        val field = incrementField(target) ?: return null
         val argument = call.argumentList.arguments.singleOrNull() ?: return null
         if (!sqlOnly) {
             val sign = scalar.calls.text(operation.sign)
@@ -108,10 +111,7 @@ internal class FirMutationTransformer(private val scalar: FirScalarExpressionRes
         val rhs = statement.rValue
         val query = rhs.queryOperandOfCast(scalar.calls.session)
         if (sqlOnly || query != null) {
-            // Eliding a setter must not bypass Kotlin assignment type checks.
-            if (!rhs.resolvedType.isSubtypeOf(target.resolvedType, scalar.calls.session)) return null
-            val value = query ?: values.scalarValue(rhs) ?: return null
-            return scalar.calls.emit(rhs, CompiledHelper.SET, scope(), field, value)
+            return sqlAssignment(target, field, rhs, query)
         }
         // Keep the recorder inside the RHS so the original assignment evaluates it once.
         val recorded = scalar.calls.emit(rhs, CompiledHelper.ASSIGNMENT, scope(), field, rhs) ?: return null
@@ -120,5 +120,20 @@ internal class FirMutationTransformer(private val scalar: FirScalarExpressionRes
             lValue = target
             rValue = recorded
         }
+    }
+
+    /**
+     * SQL writes omit the Kotlin setter. Check the original expression's type
+     * before unwrapping a scalar query cast or lowering a column expression.
+     */
+    private fun sqlAssignment(
+        target: FirPropertyAccessExpression,
+        field: FirFunctionCall,
+        rhs: FirExpression,
+        query: FirExpression?,
+    ): FirFunctionCall? {
+        if (!rhs.resolvedType.isSubtypeOf(target.resolvedType, scalar.calls.session)) return null
+        val value = query ?: values.scalarValue(rhs) ?: return null
+        return scalar.calls.emit(rhs, CompiledHelper.SET, scope(), field, value)
     }
 }

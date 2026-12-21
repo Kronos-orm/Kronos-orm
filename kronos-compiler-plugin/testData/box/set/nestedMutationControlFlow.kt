@@ -41,6 +41,28 @@ fun box(): String {
         calls += i
         return "label-$i"
     }
+    verifyRecordedWrites(row, calls, ::value)?.let { return it }
+
+    // A captured flag chooses the write. The database evaluates the condition on the column.
+    val enabled = calls.size == 2
+    val (sql, params) = row.filter { it.id == 7 }.update { target ->
+        if (enabled) {
+            target.label = if (target.id > 1) "active" else "inactive"
+        } else {
+            target.label = value(5)
+        }
+    }.build(MutationDialect)
+    if ("CASE WHEN" !in sql || 7 !in params.values) return "Fail: SQL was $sql, params were $params"
+    if (calls.size != 2 || row.label != "label-2") return "Fail: update ran setters, calls were $calls, row was $row"
+    return "OK"
+}
+
+/**
+ * Inspect the original row and write recorder after running nested loops. The label
+ * factory updates the caller's call log so the subsequent update tests the same state.
+ * A continue, a break or an untaken branch must never enqueue an assignment.
+ */
+private fun verifyRecordedWrites(row: MutationRow, calls: List<Int>, value: (Int) -> String): String? {
     var names = emptyList<String>()
     var increments = emptyList<Number>()
     row.afterSet { target ->
@@ -62,20 +84,18 @@ fun box(): String {
         names = fields.map { it.name }
         increments = plusAssignFields.map { it.second }
     }
+    return verifyWriteOrder(row, calls, names, increments)
+}
+
+/** The visited labels and both increments must match the exact iteration order. */
+private fun verifyWriteOrder(
+    row: MutationRow,
+    calls: List<Int>,
+    names: List<String>,
+    increments: List<Number>
+): String? {
     if (calls != listOf(1, 2) || row.label != "label-2") return "Fail: calls were $calls, row was $row"
     if (names != listOf("label", "count", "count", "label")) return "Fail: fields were $names"
     if (increments != listOf(3, 4)) return "Fail: increments were $increments"
-
-    // A captured flag chooses the write. The database evaluates the condition on the column.
-    val enabled = calls.size == 2
-    val (sql, params) = row.filter { it.id == 7 }.update { target ->
-        if (enabled) {
-            target.label = if (target.id > 1) "active" else "inactive"
-        } else {
-            target.label = value(5)
-        }
-    }.build(MutationDialect)
-    if ("CASE WHEN" !in sql || 7 !in params.values) return "Fail: SQL was $sql, params were $params"
-    if (calls.size != 2 || row.label != "label-2") return "Fail: update ran setters, calls were $calls, row was $row"
-    return "OK"
+    return null
 }

@@ -86,16 +86,20 @@ internal class FirPredicateTransformer(
      * predicate. If one conjunct fails to lower, the caller must leave the whole callback unchanged.
      */
     fun collect(expr: FirExpression, guards: List<FirExpression>): List<FirFunctionCall>? {
+        // Keep the condition last so parameter order matches the original control flow.
         var guard: FirExpression? = null
-        // An optional guard can yield null. The condition scope drops only that missing term.
         for (source in guards) {
             val next = predicate(source) ?: return null
-            guard = if (guard == null) next else emit(expr, "AND", guard, next) ?: return null
+            guard = withGuard(expr, guard, next) ?: return null
         }
         val condition = predicate(expr) ?: return null
-        val result = if (guard == null) condition else emit(expr, "AND", guard, condition) ?: return null
+        val result = withGuard(expr, guard, condition) ?: return null
         return listOf(calls.emit(expr, CompiledHelper.FILTER, scope(), result) ?: return null)
     }
+
+    /** Never drop an existing guard when the AND helper cannot be resolved. */
+    private fun withGuard(expr: FirExpression, guard: FirExpression?, condition: FirExpression): FirExpression? =
+        if (guard == null) condition else emit(expr, "AND", guard, condition)
 
     /**
      * Dispatch resolved syntax while carrying negation to its leaves. This preserves SQL
@@ -105,6 +109,13 @@ internal class FirPredicateTransformer(
         return when (expr) {
             is FirWrappedExpression -> predicate(expr.expression, negated)
             is FirSmartCastExpression -> predicate(expr.originalExpression, negated)
+            else -> resolvedPredicate(expr, negated)
+        }
+    }
+
+    /** Dispatch on the resolved expression after removing Kotlin's wrappers and smart casts. */
+    private fun resolvedPredicate(expr: FirExpression, negated: Boolean): FirExpression? =
+        when (expr) {
             // Use scalar lowering to produce COALESCE before testing its Boolean result.
             is FirElvisExpression -> booleanColumn(expr, negated)
             is FirSafeCallExpression -> scalar.safeLetPredicate(expr, negated, scope()) ?: booleanColumn(expr, negated)
@@ -113,7 +124,6 @@ internal class FirPredicateTransformer(
             is FirFunctionCall -> callResolver.resolve(expr, negated)
             else -> comparison(expr, negated)
         }
-    }
 
     /** Read a Boolean column as a predicate without evaluating its placeholder value. */
     private fun booleanColumn(expr: FirExpression, negated: Boolean): FirExpression? {
@@ -128,39 +138,65 @@ internal class FirPredicateTransformer(
      */
     private fun comparison(expr: FirExpression, negated: Boolean): FirExpression? {
         val op = expr.comparison() ?: return null
-        if (expr is FirBooleanOperatorExpression) {
-            val left = predicate(op.left, negated) ?: return null
-            val right = predicate(op.right, negated) ?: return null
-            return emit(expr, op.kind, left, right, negated)
-        }
-        if (op.kind in equalityNullChecks) {
-            val kind = if (negated) inverse.getValue(op.kind) else op.kind
-            if (op.left is FirPropertyAccessExpression && op.right is FirPropertyAccessExpression &&
-                op.left.resolvedType == op.right.resolvedType && op.left.resolvedType.isKPojoLikeType(calls.session) &&
-                !scalar.rows.mayBeNull(op.left) && !scalar.rows.mayBeNull(op.right)
-            ) {
-                val lhsRow = scalar.rows.contains(op.left)
-                val rhsRow = scalar.rows.contains(op.right)
-                // A second row symbol denotes another table, never a captured entity value.
-                if (lhsRow == rhsRow) return null
-                // SQL identifiers always come from the row, even for captured == it.
-                val owner = if (lhsRow) op.left else op.right
-                val other = if (lhsRow) op.right else op.left
-                return calls.emit(expr, CompiledHelper.ENTITY_EQUALITY, scope(), owner, other, calls.text(kind))
-            }
-        }
+        if (expr is FirBooleanOperatorExpression) return logicalComparison(expr, op, negated)
+        // Negate equality once, before either whole-entity expansion or null normalization.
+        val effective = if (negated && op.kind in equalityNullChecks) op.copy(kind = inverse.getValue(op.kind)) else op
+        val left = op.left
+        val right = op.right
+        if (left is FirPropertyAccessExpression && right is FirPropertyAccessExpression &&
+            isEntityEquality(effective)
+        ) return entityEquality(expr, left, right, effective.kind)
+        return scalarComparison(expr, effective, negated)
+    }
+
+    /** De Morgan's law inverts the operator and passes the negation to both children. */
+    private fun logicalComparison(expr: FirExpression, op: Comparison, negated: Boolean): FirExpression? {
+        val left = predicate(op.left, negated) ?: return null
+        val right = predicate(op.right, negated) ?: return null
+        return emit(expr, op.kind, left, right, negated)
+    }
+
+    /** Nullable join rows and differently typed operands cannot expand into whole-entity equality. */
+    private fun isEntityEquality(op: Comparison): Boolean =
+        op.kind in equalityNullChecks && op.left.resolvedType == op.right.resolvedType &&
+            op.left.resolvedType.isKPojoLikeType(calls.session) &&
+            !scalar.rows.mayBeNull(op.left) && !scalar.rows.mayBeNull(op.right)
+
+    /**
+     * SQL identifiers come from the callback row even when the captured entity is on the left.
+     * Reject two table symbols or two captured objects instead of comparing either as row data.
+     */
+    private fun entityEquality(
+        expr: FirExpression,
+        left: FirPropertyAccessExpression,
+        right: FirPropertyAccessExpression,
+        kind: String
+    ): FirExpression? {
+        val leftRow = scalar.rows.contains(left)
+        if (leftRow == scalar.rows.contains(right)) return null
+        val owner = if (leftRow) left else right
+        val other = if (leftRow) right else left
+        return calls.emit(expr, CompiledHelper.ENTITY_EQUALITY, scope(), owner, other, calls.text(kind))
+    }
+
+    /**
+     * Normalize the SQL column to the left. For equality between a field and a SQL function
+     * keep the function as the column expression so Core uses its parameter naming rules.
+     */
+    private fun scalarComparison(expr: FirExpression, op: Comparison, negated: Boolean): FirExpression? {
         val first = operands.resolve(op.left) ?: return null
         val second = operands.resolve(op.right) ?: return null
-        val effective = if (negated && op.kind in equalityNullChecks) op.copy(kind = inverse.getValue(op.kind)) else op
         return when {
-            effective.kind in equalityNullChecks && first.column && second.column &&
-                op.left is FirPropertyAccessExpression && op.right is FirFunctionCall ->
-                columnComparison(expr, effective, second, first, true, negated)
-            first.column -> columnComparison(expr, effective, first, second, false, negated)
-            second.column -> columnComparison(expr, effective, second, first, true, negated)
+            first.column && second.column && prefersFunction(op) ->
+                columnComparison(expr, op, second, first, true, negated)
+            first.column -> columnComparison(expr, op, first, second, false, negated)
+            second.column -> columnComparison(expr, op, second, first, true, negated)
             else -> kotlinComparison(expr, op, negated)
         }
     }
+
+    private fun prefersFunction(op: Comparison): Boolean =
+        op.kind in equalityNullChecks && op.left is FirPropertyAccessExpression && op.right is FirFunctionCall
 
     /** Compare captured operands at Kotlin runtime and bind the resulting Boolean. */
     private fun kotlinComparison(expr: FirExpression, op: Comparison, negated: Boolean): FirExpression? {
@@ -176,16 +212,23 @@ internal class FirPredicateTransformer(
      * A condition depending on a database row is instead expressed as a SQL CASE.
      */
     private fun conditional(expr: FirWhenExpression, negated: Boolean): FirExpression? {
-        if (expr.subjectVariable?.initializer?.referencesRow(scalar.rows) == true ||
+        val rowDependent = expr.subjectVariable?.initializer?.referencesRow(scalar.rows) == true ||
             expr.branches.any { it.condition.referencesRow(scalar.rows) }
-        ) return rowConditional(expr, negated)
+        return if (rowDependent) rowConditional(expr, negated) else capturedConditional(expr, negated)
+    }
+
+    /**
+     * Evaluate captured branch guards in Kotlin and bind only the branch that runs.
+     * At least one real predicate must supply the condition type for absent branches.
+     */
+    private fun capturedConditional(expr: FirWhenExpression, negated: Boolean): FirExpression? {
         val arms = mutableListOf<Pair<FirExpression, FirExpression>>()
         var typeSource: FirExpression? = null
         for (branch in expr.branches) {
             val result = branch.result.statements.singleOrNull() as? FirExpression ?: return null
             if (result is FirReturnExpression) return null
             // A bare Boolean in a branch is not an explicit .asSql() condition.
-            val sql = if (result is FirLiteralExpression && (result.value == null || result.value is Boolean)) {
+            val sql = if (isBooleanLiteral(result)) {
                 nullArgument()
             } else {
                 val value = predicate(result, negated) ?: return null
@@ -206,32 +249,52 @@ internal class FirPredicateTransformer(
      * scalar lowering, which resolves FIR's synthetic subject references to the original column.
      */
     private fun rowConditional(expr: FirWhenExpression, negated: Boolean): FirExpression? {
-        if (expr.subjectVariable != null) {
-            val value = scalar.read(expr)?.takeIf { it.column }?.expression ?: return null
-            val condition = if (negated) {
-                calls.emit(expr, CompiledHelper.BINARY, calls.text("EQ"), value, booleanArgument(false)) ?: return null
-            } else value
-            return calls.emit(expr, CompiledHelper.RAW_CONDITION, scope(), condition)
-        }
+        if (expr.subjectVariable != null) return subjectCondition(expr, negated)
         var fallback: FirExpression = nullArgument()
+        // Each earlier test wraps the CASE built from the remaining branches.
         for (branch in expr.branches.asReversed()) {
             if (branch.hasGuard) return null
             val value = branch.result.statements.singleOrNull() as? FirExpression ?: return null
-            val then = when {
-                value is FirLiteralExpression && value.value == null -> nullArgument()
-                value is FirLiteralExpression && value.value is Boolean -> booleanArgument((value.value == true) xor negated)
-                else -> predicate(value, negated) ?: return null
-            }
-            fallback = if (branch.condition is FirElseIfTrueCondition) {
-                then
-            } else {
-                val test = predicate(branch.condition) ?: branch.condition.takeIf {
-                    operands.isKotlinValue(it) && it.resolvedType.isBooleanOrNullableBoolean
-                } ?: return null
-                calls.emit(expr, CompiledHelper.CASE, test, then, fallback) ?: return null
-            }
+            val then = branchValue(value, negated) ?: return null
+            fallback = caseBranch(expr, branch.condition, then, fallback) ?: return null
         }
         return calls.emit(expr, CompiledHelper.RAW_CONDITION, scope(), fallback)
+    }
+
+    /** Reuse scalar subject resolution and negate the final CASE without coercing SQL NULL. */
+    private fun subjectCondition(expr: FirWhenExpression, negated: Boolean): FirExpression? {
+        val value = scalar.read(expr)?.takeIf { it.column }?.expression ?: return null
+        val condition = if (negated) {
+            calls.emit(expr, CompiledHelper.BINARY, calls.text("EQ"), value, booleanArgument(false)) ?: return null
+        } else value
+        return calls.emit(expr, CompiledHelper.RAW_CONDITION, scope(), condition)
+    }
+
+    private fun isBooleanLiteral(value: FirExpression): Boolean =
+        value is FirLiteralExpression && (value.value == null || value.value is Boolean)
+
+    /** In a SQL CASE, Boolean literals are real values and negation preserves unknown. */
+    private fun branchValue(value: FirExpression, negated: Boolean): FirExpression? = when {
+        value is FirLiteralExpression && value.value == null -> nullArgument()
+        value is FirLiteralExpression && value.value is Boolean -> booleanArgument((value.value == true) xor negated)
+        else -> predicate(value, negated)
+    }
+
+    /**
+     * An else branch supplies the default value directly. Other tests must lower to SQL
+     * or be captured Boolean values safe to evaluate without reading the placeholder row.
+     */
+    private fun caseBranch(
+        expr: FirWhenExpression,
+        condition: FirExpression,
+        then: FirExpression,
+        fallback: FirExpression
+    ): FirExpression? {
+        if (condition is FirElseIfTrueCondition) return then
+        val test = predicate(condition) ?: condition.takeIf {
+            operands.isKotlinValue(it) && it.resolvedType.isBooleanOrNullableBoolean
+        } ?: return null
+        return calls.emit(expr, CompiledHelper.CASE, test, then, fallback)
     }
 
     /**
@@ -289,16 +352,34 @@ internal class FirPredicateTransformer(
         if (kind in equalityNullChecks && receiver.resolvedType.isKPojoLikeType(calls.session)) {
             return rowCondition(access, receiver, kind, negated)
         }
+        return fieldCondition(access, receiver, kind, negated)
+    }
+
+    /**
+     * A null test needs only a column. Other field shorthands compare against the source
+     * entity snapshot, which requires a direct field of a bound row.
+     */
+    private fun fieldCondition(
+        access: FirPropertyAccessExpression,
+        receiver: FirExpression,
+        kind: String,
+        negated: Boolean
+    ): FirExpression? {
         val column = operands.resolve(receiver)?.takeIf { it.column } ?: return null
         if (kind == "NULL" || kind == "NOT_NULL") {
             return emit(access, kind, column.expression, nullArgument(), negated)
         }
+        val source = sourceValue(access, receiver) ?: return null
+        return emit(access, kind, column.expression, source, negated)
+    }
+
+    /** Only a direct field of the bound row has a corresponding value on the source entity. */
+    private fun sourceValue(access: FirPropertyAccessExpression, receiver: FirExpression): FirExpression? {
         if (receiver !is FirPropertyAccessExpression) return null
         val owner = receiver.explicitReceiver as? FirPropertyAccessExpression ?: return null
         if (!scalar.rows.contains(owner)) return null
         val name = receiver.callable()?.name?.asString() ?: return null
-        val source = calls.emit(access, CompiledHelper.SOURCE_VALUE, scope(), calls.text(name)) ?: return null
-        return emit(access, kind, column.expression, source, negated)
+        return calls.emit(access, CompiledHelper.SOURCE_VALUE, scope(), calls.text(name))
     }
 
     /**
@@ -306,15 +387,10 @@ internal class FirPredicateTransformer(
      * the same callback row. Emit the complete exclusion list in one call to Core.
      */
     private fun rowCondition(origin: FirExpression, expr: FirExpression, kind: String, negated: Boolean): FirExpression? {
-        var row = expr
         val excluded = mutableListOf<FirPropertyAccessExpression>()
-        while (row is FirFunctionCall) {
-            val id = row.callable()?.callableId ?: return null
-            if (id.classId != KTableForConditionClassId || id.callableName != OperatorNameConventions.MINUS) return null
-            excluded += row.argumentList.arguments.singleOrNull() as? FirPropertyAccessExpression ?: return null
-            row = row.explicitReceiver ?: return null
-        }
-        if (row !is FirPropertyAccessExpression || !scalar.rows.contains(row)) return null
+        val row = exclusionSource(expr, excluded) ?: return null
+        if (!scalar.rows.contains(row)) return null
+        // Validate ownership before passing property names to Core.
         val names = excluded.map {
             if ((it.explicitReceiver as? FirPropertyAccessExpression)?.callable() != row.callable()) return null
             it.callable()?.name?.asString() ?: return null
@@ -322,6 +398,24 @@ internal class FirPredicateTransformer(
         val op = if (negated) inverse.getValue(kind) else kind
         val exclusions = calls.varargs(CompiledHelper.ROW_CONDITION, names.map(calls::text)) ?: return null
         return calls.emit(origin, CompiledHelper.ROW_CONDITION, scope(), row, calls.text(op), exclusions)
+    }
+
+    /**
+     * Follow the receivers of a row-minus-field chain to its original property access.
+     * Only the DSL minus operator can remove fields from the generated predicate.
+     */
+    private fun exclusionSource(
+        expr: FirExpression,
+        excluded: MutableList<FirPropertyAccessExpression>
+    ): FirPropertyAccessExpression? {
+        var row = expr
+        while (row is FirFunctionCall) {
+            val id = row.callable()?.callableId ?: return null
+            if (id.classId != KTableForConditionClassId || id.callableName != OperatorNameConventions.MINUS) return null
+            excluded += row.argumentList.arguments.singleOrNull() as? FirPropertyAccessExpression ?: return null
+            row = row.explicitReceiver ?: return null
+        }
+        return row as? FirPropertyAccessExpression
     }
 
     /**

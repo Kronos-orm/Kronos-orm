@@ -23,6 +23,7 @@ import com.kotlinorm.compiler.fir.resolvers.isStoredInEntityMetadata
 import com.kotlinorm.compiler.utils.CompiledHelper
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
+import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
@@ -64,7 +65,19 @@ internal fun FirRuntimeCalls.qualifiedColumn(
         return emit(ref, CompiledHelper.COLUMN, row, fieldName)
     }
 
-    // A cross-model reference can also be used outside a joined query, for example in a cascade.
+    return providerColumn(ref, owner, fieldName)
+}
+
+/**
+ * Resolve references outside the joined rows, such as a cascade into a different entity.
+ * The qualified helper uses the owner's reified type to obtain its generated factory.
+ */
+private fun FirRuntimeCalls.providerColumn(
+    ref: FirCallableReferenceAccess,
+    owner: ConeClassLikeType,
+    fieldName: FirExpression
+): FirFunctionCall? {
+    // Reject entities for which the provider cannot supply a reference instance.
     val model = owner.toClassSymbol(session)?.fir as? FirRegularClass ?: return null
     if (!model.hasCascadeReferenceFactory(session)) return null
     val symbol = resolve(CompiledHelper.QUALIFIED_COLUMN) ?: return null

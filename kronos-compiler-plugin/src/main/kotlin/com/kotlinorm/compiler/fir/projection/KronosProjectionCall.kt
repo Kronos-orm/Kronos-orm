@@ -35,6 +35,7 @@ import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
@@ -55,15 +56,7 @@ internal fun FirSession.generatedProjectionCall(
     // IDE navigation should still lead to the public select/map declaration.
     if (original.name !in ProjectionFunctionNames || hasProjectionNavigationHost(call.source)) return null
     val result = (refined.fir.returnTypeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return null
-    if (result.typeArguments.size != ProjectionSymbols.typeCount) return null
-    val types = result.typeArguments.map { (it as? ConeKotlinTypeProjection)?.type ?: return null }
-    val selected = types[ProjectionSymbols.resultIndex] as? ConeClassLikeType ?: return null
-    val context = types[ProjectionSymbols.contextIndex] as? ConeClassLikeType ?: return null
-    val selectedId = selected.lookupTag.classId
-    val contextId = context.lookupTag.classId
-    if (KronosProjectionRegistry.find(this, selectedId)?.classId != selectedId ||
-        KronosProjectionRegistry.find(this, contextId)?.contextClassId != contextId
-    ) return null
+    val types = projectionArguments(result) ?: return null
 
     fun FirNamedFunctionSymbol.receiverId() =
         ((fir.receiverParameter?.typeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType)?.lookupTag?.classId
@@ -95,4 +88,21 @@ internal fun FirSession.generatedProjectionCall(
             resolvedSymbol = target
         }
     }
+}
+
+/**
+ * Only reify the generated result and context of this session. Unrefined identity
+ * selectors also have three type arguments, but they keep the original Core entry point.
+ */
+private fun FirSession.projectionArguments(result: ConeClassLikeType): List<ConeKotlinType>? {
+    if (result.typeArguments.size != ProjectionSymbols.typeCount) return null
+    val types = result.typeArguments.map { (it as? ConeKotlinTypeProjection)?.type ?: return null }
+    val selected = types[ProjectionSymbols.resultIndex] as? ConeClassLikeType ?: return null
+    val context = types[ProjectionSymbols.contextIndex] as? ConeClassLikeType ?: return null
+    val selectedId = selected.lookupTag.classId
+    val contextId = context.lookupTag.classId
+    if (KronosProjectionRegistry.find(this, selectedId)?.classId != selectedId ||
+        KronosProjectionRegistry.find(this, contextId)?.contextClassId != contextId
+    ) return null
+    return types
 }

@@ -33,6 +33,7 @@ import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
 import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirFunctionCallChecker
+import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
 import org.jetbrains.kotlin.fir.expressions.impl.FirResolvedArgumentList
@@ -85,9 +86,7 @@ internal fun FirFunctionCall.attachResultDescriptor(session: FirSession, functio
         terminal = (function as? FirNamedFunctionSymbol)?.name,
         explicit = explicit?.key,
         typeOfTarget = { argument ->
-            val call = argument.argumentValue() as? FirFunctionCall ?: return
-            if (call.callable()?.callableId != KotlinStdlib.typeOf) return
-            call.concreteArgument(0)
+            argument.staticTypeOfArgument() ?: return
         },
         resultArgument = { name -> concreteArgument(function.typeParameterSymbols.indexOfFirst { it.name == name }) },
         nullable = { it.withNullability(true, session.typeContext) },
@@ -97,6 +96,13 @@ internal fun FirFunctionCall.attachResultDescriptor(session: FirSession, functio
     val mapping = LinkedHashMap(resolved.mapping)
     mapping[descriptor] = parameter
     replaceArgumentList(buildResolvedArgumentList(resolved.originalArgumentList ?: resolved, mapping))
+}
+
+/** Only the standard typeOf<T>() call carries a type we can safely describe at compile time. */
+private fun FirExpression.staticTypeOfArgument(): ConeKotlinType? {
+    val call = argumentValue() as? FirFunctionCall ?: return null
+    if (call.callable()?.callableId != KotlinStdlib.typeOf) return null
+    return call.concreteArgument(0)
 }
 
 /** An absent or unresolved type argument cannot provide a static descriptor. */

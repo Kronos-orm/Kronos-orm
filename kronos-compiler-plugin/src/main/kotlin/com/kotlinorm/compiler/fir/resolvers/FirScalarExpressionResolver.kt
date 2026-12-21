@@ -157,17 +157,18 @@ internal class FirScalarExpressionResolver(
             (op.right as? FirPropertyAccessExpression)?.callable() -> op.left
             else -> return null
         }
-        val other = when (value) {
-            is FirLiteralExpression -> value
-            is FirPropertyAccessExpression -> {
-                if (value.callable() == parameter) return null
-                read(value)?.expression ?: return null
-            }
-            else -> return null
-        }
+        val other = letComparisonValue(value, parameter) ?: return null
         val equal = (op.kind == "EQ") != negated
         return (if (equal) "EQ" else "NOT_EQ") to other
     }
+
+    /** The opposite operand survives outside let, so it cannot be the lambda parameter itself. */
+    private fun letComparisonValue(value: FirExpression, parameter: FirValueParameterSymbol): FirExpression? =
+        when (value) {
+            is FirLiteralExpression -> value
+            is FirPropertyAccessExpression -> if (value.callable() == parameter) null else read(value)?.expression
+            else -> null
+        }
 
     /** Translate the standard String.length property's receiver before resolving entity columns. */
     private fun property(expr: FirPropertyAccessExpression): Scalar? {
@@ -193,10 +194,7 @@ internal class FirScalarExpressionResolver(
      * Conflict updates preserve the distinction between the current target and the incoming row.
      */
     private fun column(expr: FirPropertyAccessExpression, owner: FirExpression): Scalar? {
-        val bound = owner is FirPropertyAccessExpression && rows.contains(owner)
-        // A qualified source can be captured, but a nested row expression would invoke a row getter.
-        if (!bound && (!insertSelect || owner.referencesRow(rows))) return null
-        if (!owner.resolvedType.isKPojoLikeType(calls.session)) return null
+        if (!isColumnOwner(owner)) return null
         val name = (expr.callable() as? FirPropertySymbol)?.name?.asString() ?: return null
         val reader = when {
             !rows.isConflict -> columnReader(owner)
@@ -204,6 +202,13 @@ internal class FirScalarExpressionResolver(
             else -> CompiledHelper.INCOMING
         }
         return Scalar(calls.emit(expr, reader, owner, calls.text(name)) ?: return null, true)
+    }
+
+    /** INSERT SELECT can capture another entity, but evaluating a nested row getter would lose SQL identity. */
+    private fun isColumnOwner(owner: FirExpression): Boolean {
+        val bound = owner is FirPropertyAccessExpression && rows.contains(owner)
+        if (!bound && (!insertSelect || owner.referencesRow(rows))) return false
+        return owner.resolvedType.isKPojoLikeType(calls.session)
     }
 
     /** Emit SQL for column-dependent binary operations. A captured left Elvis operand keeps Kotlin evaluation. */

@@ -154,19 +154,11 @@ internal class FirSqlTransformer(private val calls: FirRuntimeCalls) {
      * require lowering there because a SQL assignment can target a read-only model property.
      */
     private fun rewrite(lambda: FirAnonymousFunction, mode: CallbackMode) {
-        rewrittenCallbackModes[lambda] = mode
-        val changedCallbacks = lambda.bindNestedCorrelatedRows()
-        for (nested in changedCallbacks) {
-            rewrite(nested, rewrittenCallbackModes[nested] ?: CallbackMode.REUSABLE)
-        }
-        if (lambda.valueParameters.isEmpty()) return
-        if (lambda.hasCompiledDslBody && correlatedRowsAtRewrite[lambda] == lambda.correlatedRows.orEmpty()) return
+        bindNestedCallbacks(lambda, mode)
+        val type = rewriteReceiverType(lambda) ?: return
         val receiver = lambda.receiverParameter ?: return
-        val type = (receiver.typeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return
-        // IDE navigation and quick documentation must see the user's property symbols.
-        // Assignment callbacks still need rewriting to enforce scoped writes to val fields.
-        if (type.lookupTag.classId !in DslReceiverClassIds || preserveSource(type.lookupTag.classId, lambda)) return
         val body = lambda.dslBody ?: return
+        // Each emitted call needs a distinct this expression bound to the original receiver.
         fun scope() = buildThisReceiverExpression {
             coneTypeOrNull = type
             isImplicit = true
@@ -176,6 +168,27 @@ internal class FirSqlTransformer(private val calls: FirRuntimeCalls) {
             ?: return
         lambda.installDslBody(rewritten)
         correlatedRowsAtRewrite[lambda] = lambda.correlatedRows.orEmpty()
+    }
+
+    /**
+     * Bind outer rows before considering whether the enclosing callback has already
+     * been rewritten. Nested SQL predicates can gain a correlated row independently.
+     */
+    private fun bindNestedCallbacks(lambda: FirAnonymousFunction, mode: CallbackMode) {
+        rewrittenCallbackModes[lambda] = mode
+        for (nested in lambda.bindNestedCorrelatedRows()) {
+            rewrite(nested, rewrittenCallbackModes[nested] ?: CallbackMode.REUSABLE)
+        }
+    }
+
+    /** Keep navigation symbols in IDE sessions except where scoped writes require lowering. */
+    private fun rewriteReceiverType(lambda: FirAnonymousFunction): ConeClassLikeType? {
+        if (lambda.valueParameters.isEmpty()) return null
+        if (lambda.hasCompiledDslBody && correlatedRowsAtRewrite[lambda] == lambda.correlatedRows.orEmpty()) return null
+        val ref = lambda.receiverParameter?.typeRef as? FirResolvedTypeRef ?: return null
+        val type = ref.coneType as? ConeClassLikeType ?: return null
+        val id = type.lookupTag.classId
+        return type.takeIf { id in DslReceiverClassIds && !preserveSource(id, lambda) }
     }
 
     private fun preserveSource(receiver: ClassId, lambda: FirAnonymousFunction): Boolean =

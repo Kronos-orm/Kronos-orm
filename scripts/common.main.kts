@@ -453,14 +453,24 @@ fun toolchainEnvironment(repository: Path = bootstrapRepository): Map<String, St
         put("KOTLIN_CLI_NO_WELCOME_BANNER", "1")
     }
 
-/** Warnings and stack frames can push the compiler error out of the final log lines. */
-fun reportToolchainFailure(output: String) {
+/**
+ * Prefer JUnit failures and compiler diagnostics over exceptions from tests that
+ * deliberately exercise error paths. GitHub truncates long annotations, so start
+ * with the failed case and include the assertion before any trailing stack trace.
+ */
+fun toolchainFailureExcerpt(output: String): String {
     val lines = output.lines()
-    val error = Regex("ERROR:|^e: |^Failed |^Failures [(][0-9]+|Exception:|Diagnostic mismatch|Compilation failed", RegexOption.IGNORE_CASE)
-    val mismatch = lines.indexOfFirst { it.contains("Diagnostic mismatch ") }
-    val first = if (mismatch >= 0) mismatch else lines.indexOfFirst { error.containsMatchIn(it) && !it.contains("WARNING:") }
+    val failure = Regex("^Failed |^Failures [(][0-9]+|Diagnostic mismatch |^e: |Compilation failed")
+    val fallback = Regex("ERROR:|Exception:", RegexOption.IGNORE_CASE)
+    val first = lines.indexOfFirst { failure.containsMatchIn(it) }
+        .takeIf { it >= 0 }
+        ?: lines.indexOfFirst { fallback.containsMatchIn(it) && !it.contains("WARNING:") }
     val excerpt = if (first < 0) lines.takeLast(60) else lines.drop(first).take(60)
-    val message = excerpt.joinToString("\n").take(3800)
+    return excerpt.joinToString("\n").take(3800)
+}
+
+fun reportToolchainFailure(output: String) {
+    val message = toolchainFailureExcerpt(output)
         .replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     println("::error title=Kotlin Toolchain failed::$message")
 }

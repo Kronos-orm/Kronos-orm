@@ -43,6 +43,8 @@ class GenerateNativeMetadataTest {
                 "main/com/kotlinorm/generated/projection/${mainEntry}ProjectionMetadataAnchor.kt")))
             val testEntry = "KronosGeneratedTypeMetadata_c83bf2c80ae4adbc"
             val test = directory.resolve("test/com/kotlinorm/generated/native/$testEntry.kt").toFile().readText()
+            assertTrue("internal fun ${testEntry}Dependencies()" in test)
+            assertTrue("${testEntry}Dependencies(com.kotlinorm.utils.generatedTypeMetadataRegistry)" in test)
             assertEquals(listOf("com.kotlinorm.generated.native.${mainEntry}Dependencies(registry)",
                 "$testEntry(registry)"), test.lineSequence().map(String::trim).filter { it.endsWith("(registry)") }.toList())
         } finally { directory.toFile().deleteRecursively() }

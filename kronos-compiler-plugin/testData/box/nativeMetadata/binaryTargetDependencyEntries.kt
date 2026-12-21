@@ -62,7 +62,13 @@ fun installCommonDependency(registry: GeneratedTypeMetadataRegistry) {
     dependencyCalls += "common;"
 }
 
-fun installNativeMetadataDependencies(registry: GeneratedTypeMetadataRegistry = generatedTypeMetadataRegistry) {
+@PublishedApi
+internal fun installNativeMetadataDependencies() {
+    installNativeMetadataDependencies(generatedTypeMetadataRegistry)
+}
+
+@com.kotlinorm.annotations.InternalKronosApi
+fun installNativeMetadataDependencies(registry: GeneratedTypeMetadataRegistry) {
     installCommonDependency(registry)
     installNativeMetadata(registry)
 }

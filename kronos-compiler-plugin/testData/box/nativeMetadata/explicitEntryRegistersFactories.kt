@@ -15,6 +15,7 @@
  */
 
 // Verifies that the explicit Native entry installs full factories and rejects registrations after lookup.
+// FILE: generated.kt
 @file:OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
 
 package fixture
@@ -23,7 +24,6 @@ import com.kotlinorm.Kronos
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.utils.GeneratedTypeMetadataRegistry
 import com.kotlinorm.utils.generatedTypeMetadataRegistry
-import com.kotlinorm.utils.initializeKronosMetadata
 import kotlin.reflect.typeOf
 
 data class NativeEntryPojo(var id: Int = 0) : KPojo
@@ -39,15 +39,19 @@ fun installNativeMetadata(registry: GeneratedTypeMetadataRegistry) {
     registry.register(installNativeMetadataProvider())
 }
 
-fun installNativeMetadataDependencies(
-    registry: GeneratedTypeMetadataRegistry = generatedTypeMetadataRegistry
-) { installNativeMetadata(registry) }
+@PublishedApi
+internal fun installNativeMetadataDependencies() {
+    installNativeMetadataDependencies(generatedTypeMetadataRegistry)
+}
+
+@com.kotlinorm.annotations.InternalKronosApi
+fun installNativeMetadataDependencies(registry: GeneratedTypeMetadataRegistry) { installNativeMetadata(registry) }
 
 fun box(): String {
     if (installNativeMetadataProvider().id == "source-placeholder") {
         return "Fail: compiler did not install the configured provider identity"
     }
-    initializeKronosMetadata()
+    startApplication()
     installNativeMetadata(generatedTypeMetadataRegistry)
     val first = Kronos.createKPojo(typeOf<NativeEntryPojo>()) as NativeEntryPojo
     val second = Kronos.createKPojo(typeOf<NativeEntryPojo>()) as NativeEntryPojo
@@ -62,4 +66,16 @@ fun box(): String {
             "Fail: unexpected late registration failure: ${expected.message}"
         } else "OK"
     }
+}
+
+// FILE: application.kt
+package fixture
+
+import com.kotlinorm.utils.initializeKronosMetadata
+
+// Application code must compile without opting in to the generated registry API.
+private val startup = lazy { initializeKronosMetadata() }
+
+fun startApplication() {
+    startup.value
 }

@@ -41,9 +41,13 @@ fun installNativeMetadata(registry: GeneratedTypeMetadataRegistry) {
     registry.register(installNativeMetadataProvider())
 }
 
-fun installNativeMetadataDependencies(
-    registry: GeneratedTypeMetadataRegistry = generatedTypeMetadataRegistry
-) { installNativeMetadata(registry) }
+@PublishedApi
+internal fun installNativeMetadataDependencies() {
+    installNativeMetadataDependencies(generatedTypeMetadataRegistry)
+}
+
+@com.kotlinorm.annotations.InternalKronosApi
+fun installNativeMetadataDependencies(registry: GeneratedTypeMetadataRegistry) { installNativeMetadata(registry) }
 
 // FILE: projectionQuery.kt
 @file:OptIn(com.kotlinorm.annotations.InternalKronosApi::class)

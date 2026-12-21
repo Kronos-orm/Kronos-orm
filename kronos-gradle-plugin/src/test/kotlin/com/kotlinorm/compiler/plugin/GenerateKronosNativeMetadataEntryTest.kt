@@ -107,11 +107,15 @@ class GenerateKronosNativeMetadataEntryTest {
                     registry.register(installMetadataProvider())
                 }
 
+                /** Called by the compiler for initializeKronosMetadata(), including in public inline code. */
+                @PublishedApi
+                internal fun installMetadataDependencies() {
+                    installMetadataDependencies(com.kotlinorm.utils.generatedTypeMetadataRegistry)
+                }
+
                 /** Low-level Native registration entry; shared startup should call initializeKronosMetadata(). */
                 @com.kotlinorm.annotations.InternalKronosApi
-                public fun installMetadataDependencies(
-                    registry: GeneratedTypeMetadataRegistry = com.kotlinorm.utils.generatedTypeMetadataRegistry
-                ) {
+                public fun installMetadataDependencies(registry: GeneratedTypeMetadataRegistry) {
 
                     installMetadata(registry)
                 }

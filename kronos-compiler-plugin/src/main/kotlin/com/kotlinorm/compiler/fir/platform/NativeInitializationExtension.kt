@@ -16,7 +16,6 @@
 
 package com.kotlinorm.compiler.fir.platform
 
-import com.kotlinorm.compiler.utils.GeneratedRegistryClassId
 import com.kotlinorm.compiler.utils.InitializeMetadataId
 import com.kotlinorm.compiler.utils.nativeDependencyAggregate
 import org.jetbrains.kotlin.fir.FirSession
@@ -32,17 +31,14 @@ import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
-import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
-import org.jetbrains.kotlin.fir.types.classId
-import org.jetbrains.kotlin.fir.types.isMarkedNullable
 import org.jetbrains.kotlin.fir.types.isUnit
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 
 /**
  * Bind a direct initializeKronosMetadata() call to registerAppDependencies() when
- * the configured Native entry is registerApp. The source skeleton owns the default
+ * the configured Native entry is registerApp. The no-argument overload owns the
  * registry argument and the target linker supplies platform-specific dependencies.
  */
 @OptIn(FirExtensionApiInternals::class, SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
@@ -63,13 +59,14 @@ internal class NativeInitializationExtension(
     /**
      * Resolve the aggregate in the current compilation. Check the entire callable shape
      * before replacing the callee so a same-named overload cannot capture initialization.
-     * Keep the call position for diagnostics and let Kotlin supply the default registry.
+     * Keep the call position for diagnostics. The registry overload requires an internal
+     * opt-in that belongs to the generated file, never to the application caller.
      */
     override fun transform(call: FirFunctionCall, originalSymbol: FirNamedFunctionSymbol): FirFunctionCall {
         val candidates = session.symbolProvider.getTopLevelFunctionSymbols(aggregate.parent(), aggregate.shortName())
-        val target = candidates.singleOrNull { it.isRegistryEntry() }
+        val target = candidates.singleOrNull { it.isStartupEntry() }
             ?: error("Missing generated Native dependency entry '$aggregate'; apply the Kronos Gradle plugin.")
-        // No explicit arguments means the source skeleton retains control of registry selection.
+        // Both the public API and its generated implementation take no arguments.
         return buildFunctionCall {
             source = call.source
             coneTypeOrNull = target.resolvedReturnType
@@ -82,18 +79,10 @@ internal class NativeInitializationExtension(
         }
     }
 
-    /** Reject unrelated overloads before looking at the default registry parameter. */
-    private fun FirNamedFunctionSymbol.isRegistryEntry(): Boolean {
-        if (!fir.origin.fromSource || fir.status.isSuspend || fir.receiverParameter != null) return false
-        if (typeParameterSymbols.isNotEmpty() || !resolvedReturnType.isUnit) return false
-        val parameter = fir.valueParameters.singleOrNull() ?: return false
-        return parameter.defaultValue != null && parameter.symbol.resolvedReturnType.isRegistryType()
-    }
-
-    /** Only a non-null registry can be passed to every generated provider. */
-    private fun ConeKotlinType.isRegistryType(): Boolean {
-        return !isMarkedNullable && classId == GeneratedRegistryClassId
-    }
+    /** Only bind the local startup function. Cross-module calls use the registry overload. */
+    private fun FirNamedFunctionSymbol.isStartupEntry(): Boolean =
+        fir.origin.fromSource && !fir.status.isSuspend && fir.receiverParameter == null &&
+            typeParameterSymbols.isEmpty() && fir.valueParameters.isEmpty() && resolvedReturnType.isUnit
 
     override fun ownsSymbol(symbol: FirRegularClassSymbol) = false
     override fun anchorElement(symbol: FirRegularClassSymbol) = error("Native initialization declares no classes")

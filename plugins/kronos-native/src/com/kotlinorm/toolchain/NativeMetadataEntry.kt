@@ -84,11 +84,15 @@ internal fun writeNativeMetadataEntry(
                 registry.register($providerName())
             }
 
+            /** Called by the compiler for initializeKronosMetadata(), including in public inline code. */
+            @PublishedApi
+            internal fun $aggregateName() {
+                $aggregateName(com.kotlinorm.utils.generatedTypeMetadataRegistry)
+            }
+
             /** Low-level Native registration entry; shared startup should call initializeKronosMetadata(). */
             @com.kotlinorm.annotations.InternalKronosApi
-            public fun $aggregateName(
-                registry: GeneratedTypeMetadataRegistry = com.kotlinorm.utils.generatedTypeMetadataRegistry
-            ) {
+            public fun $aggregateName(registry: GeneratedTypeMetadataRegistry) {
             @@DEPENDENCIES@@
                 $functionName(registry)
             }

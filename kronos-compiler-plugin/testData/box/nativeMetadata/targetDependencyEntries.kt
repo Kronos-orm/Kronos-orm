@@ -46,7 +46,13 @@ fun installTargetDependency(registry: GeneratedTypeMetadataRegistry) { calls += 
 // A same-name call in the aggregate must not hide the target's actual registry entry.
 fun installTargetDependency(label: String) { calls += "$label;" }
 
-fun installNativeMetadataDependencies(registry: GeneratedTypeMetadataRegistry = generatedTypeMetadataRegistry) {
+@PublishedApi
+internal fun installNativeMetadataDependencies() {
+    installNativeMetadataDependencies(generatedTypeMetadataRegistry)
+}
+
+@com.kotlinorm.annotations.InternalKronosApi
+fun installNativeMetadataDependencies(registry: GeneratedTypeMetadataRegistry) {
     installTargetDependency("label")
     installCommonDependency(registry)
     installNativeMetadata(registry)

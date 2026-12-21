@@ -78,13 +78,18 @@ modules.forEach { module ->
                     override fun contributeTo(registrar: GeneratedTypeRegistrar) {}
                 }
 
+                @com.kotlinorm.annotations.InternalKronosApi
                 fun $name(registry: GeneratedTypeMetadataRegistry) {
                     registry.register(${name}Provider())
                 }
 
-                fun ${name}Dependencies(
-                    registry: GeneratedTypeMetadataRegistry = com.kotlinorm.utils.generatedTypeMetadataRegistry
-                ) {
+                @PublishedApi
+                internal fun ${name}Dependencies() {
+                    ${name}Dependencies(com.kotlinorm.utils.generatedTypeMetadataRegistry)
+                }
+
+                @com.kotlinorm.annotations.InternalKronosApi
+                fun ${name}Dependencies(registry: GeneratedTypeMetadataRegistry) {
                 @@DEPENDENCIES@@
                     $name(registry)
                 }

@@ -1,6 +1,6 @@
 product:
   type: kmp/lib
-  platforms: [jvm, macosArm64, macosX64, iosArm64, iosSimulatorArm64, linuxX64]
+  platforms: [jvm, macosArm64, iosArm64, iosSimulatorArm64, linuxX64]
 
 apply:
   - //common.module-template.yaml

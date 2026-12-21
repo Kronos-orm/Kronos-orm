@@ -35,8 +35,33 @@ fun verifySqliteSource(workspace: Path) {
     println("SQLite ${lock.path("version").asText()}: source and header match source-lock.json")
 }
 
+/**
+ * Both modules at f9d5386 declare the pre-2.5 Apple target set. Check the pinned files
+ * before editing either module so an upstream change cannot silently drop another target.
+ * Keep the iOS x64 simulator and both Linux architectures in the consumer graph.
+ */
+fun alignNativeTargets(example: Path) {
+    val shared = example.resolve("shared/build.gradle.kts")
+    val entities = example.resolve("platform-entities/build.gradle.kts")
+    require(digest(shared) == "70846076cc05f9696ae7addba900944bf45c87f0c21527143484772202a4ecb9" &&
+        digest(entities) == "8acacddd45afaa2071f3e46f52c0ae0d9f65bc4967289e929c563a82fa2d7ed0") {
+        "Native example build changed since f9d5386. Review the Kotlin 2.5 target declarations."
+    }
+    // The shared module uses a desktop list and standalone calls. The entity module
+    // separates targets with semicolons, so the surrounding syntax must be removed too.
+    replaceOne(shared, """macosX64\(\), """, "")
+    replaceOne(shared, """^    tvosX64\(\)\n""", "")
+    replaceOne(shared, """^    watchosX64\(\)\n""", "")
+    replaceOne(shared, """^    val hostTargetName = .+$""", "    val hostTargetName = \"macosArm64\"")
+    for (target in listOf("macosX64", "tvosX64", "watchosX64")) {
+        replaceOne(entities, Regex.escape("$target(); "), "")
+    }
+}
+
 fun alignNative(workspace: Path, version: String, kotlin: String) {
-    val catalog = workspace.resolve("kronos-example-ios/gradle/libs.versions.toml")
+    val example = workspace.resolve("kronos-example-ios")
+    alignNativeTargets(example)
+    val catalog = example.resolve("gradle/libs.versions.toml")
     for ((key, value) in mapOf("kotlin" to kotlin, "kronos" to version)) {
         replaceOne(catalog, "^$key\\s*=\\s*\"[^\"]+\"", "$key = \"$value\"")
     }

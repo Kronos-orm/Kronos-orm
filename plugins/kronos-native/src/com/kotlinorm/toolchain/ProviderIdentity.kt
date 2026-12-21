@@ -18,7 +18,6 @@ package com.kotlinorm.toolchain
 
 import java.security.MessageDigest
 
-internal const val MODULE_COORDINATE_OPTION_NAME = "module-coordinate"
 private const val HASH_BYTE_MASK = 0xff
 private const val HEX_RADIX = 16
 private const val GENERATED_PROVIDER_HASH_LENGTH = 16

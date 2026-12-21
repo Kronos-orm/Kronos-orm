@@ -712,7 +712,7 @@ Affected rows: 1
 
 ```kotlin
 dependencies {
-    implementation("com.kotlinorm:kronos-logging:0.4.0")
+    implementation("com.kotlinorm:kronos-logging:0.5.0")
 }
 ```
 
@@ -794,15 +794,15 @@ DataGuardPlugin.enable {
 
 Codegen 用于 Database First 项目，从数据库表结构生成 Kotlin `KPojo` 实体类。
 
-脚本依赖使用 Kronos `0.4.0`，JDBC Driver 和连接池使用与数据库、JDK 匹配的最新稳定版：
+脚本依赖使用 Kronos `0.5.0`，JDBC Driver 和连接池使用与数据库、JDK 匹配的最新稳定版：
 
 ```kotlin
 #!/usr/bin/env kotlin
 
 @file:Repository("https://repo1.maven.org/maven2")
-@file:DependsOn("com.kotlinorm:kronos-codegen:0.4.0")
-@file:DependsOn("com.kotlinorm:kronos-core:0.4.0")
-@file:DependsOn("com.kotlinorm:kronos-jdbc-wrapper:0.4.0")
+@file:DependsOn("com.kotlinorm:kronos-codegen:0.5.0")
+@file:DependsOn("com.kotlinorm:kronos-core:0.5.0")
+@file:DependsOn("com.kotlinorm:kronos-jdbc-wrapper:0.5.0")
 @file:DependsOn("org.apache.commons:commons-dbcp2:<latest-stable>")
 @file:DependsOn("com.mysql:mysql-connector-j:<latest-stable>")
 ```
@@ -933,7 +933,7 @@ fun configureDatabase(source: KronosExecutionDataSource): KronosExecutionWrapper
 }
 ```
 
-构建 Apple 目标需 macOS 与 Xcode 16+；用 `xcodebuild -version` 检查当前选择，多个安装可用 `DEVELOPER_DIR` 指定。平台连接由应用管理。[iOS 与 Native SQLite 示例](https://github.com/Kronos-orm/kronos-example-ios) 提供调用共享 Kotlin CRUD 的 SwiftUI 应用、Apple/Linux AndroidX 驱动和 Windows SQLite C API 驱动；README 包含 XcodeGen 和 `KronosIosApp` scheme 的运行步骤，连接生命周期、事务与生成主键操作见 `database/native-sqlite`。共享配置用 `Kronos.timeZone = "Asia/Shanghai"`，Java 类型与 JDBC 配置放在 JVM source set。
+构建 Apple 目标需 Apple Silicon Mac 与 Xcode 16+。Kotlin/Native 2.5.0 不支持以 Intel Mac 为构建主机，JVM 构建和运行不受影响。`iosX64` 仍是可用的 iOS 模拟器目标。用 `xcodebuild -version` 检查当前选择，多个安装可用 `DEVELOPER_DIR` 指定。平台连接由应用管理。[iOS 与 Native SQLite 示例](https://github.com/Kronos-orm/kronos-example-ios) 提供调用共享 Kotlin CRUD 的 SwiftUI 应用、Apple/Linux AndroidX 驱动和 Windows SQLite C API 驱动；README 包含 XcodeGen 和 `KronosIosApp` scheme 的运行步骤，连接生命周期、事务与生成主键操作见 `database/native-sqlite`。共享配置用 `Kronos.timeZone = "Asia/Shanghai"`，Java 类型与 JDBC 配置放在 JVM source set。
 
 共享时间类型使用 `kotlin.time.Instant` 或 `kotlinx.datetime.LocalDateTime`。SQLite `CURRENT_TIMESTAMP` 为 UTC 的 `yyyy-MM-dd HH:mm:ss` 文本，读取到 Instant 时配置 `Kronos.timeZone = "UTC"`。公共 codec 同时支持 ISO 文本、字段 `@DateTimeFormat` 和全局 `defaultDateFormat`。
 
@@ -947,4 +947,4 @@ Native SQLite 示例的普通语句错误保留连接与已有数据；事务中
 
 ### Kotlin Toolchain 多模块接入
 
-使用 Toolchain 0.13.0、Kotlin 2.4.21，在每个模型或查询模块的 `settings.kotlin.compilerPlugins` 配置 `id: kronos-compiler-plugin` 与 `dependency: com.kotlinorm:kronos-compiler-plugin:0.4.0`，保持 `compileIncrementally: false`。单 JVM 模块的 provider 配置及注册文件见 SKILL.md；KMP 项目使用[完整示例](https://kotlinorm.com/#/documentation/zh-CN/getting-started/kmp)的 `module-coordinate` 和 `prepare.main.kts`，由脚本统一生成 main/test 注册及 Native 入口。共享源码用 `src/`，平台目录用 `src@jvm/`、`src@native/`；最终 Native 应用调用 `initializeKronosMetadata()`。
+使用 Toolchain 0.13.0、Kotlin 2.5.0，在每个模型或查询模块的 `settings.kotlin.compilerPlugins` 配置 `id: kronos-compiler-plugin` 与 `dependency: com.kotlinorm:kronos-compiler-plugin:0.5.0`，保持 `compileIncrementally: false`。单 JVM 模块的 provider 配置及注册文件见 SKILL.md；KMP 项目使用[完整示例](https://kotlinorm.com/#/documentation/zh-CN/getting-started/kmp)的 `module-coordinate` 和 `prepare.main.kts`，由脚本统一生成 main/test 注册及 Native 入口。共享源码用 `src/`，平台目录用 `src@jvm/`、`src@native/`；最终 Native 应用调用 `initializeKronosMetadata()`。

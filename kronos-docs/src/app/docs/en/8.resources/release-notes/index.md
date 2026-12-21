@@ -11,6 +11,7 @@
 
 - Replace `limit(n, m)` with `skip(m).take(n)` and `limit(n)` with `take(n)` in queries.
 - Upgrade the project to Kotlin `2.5.0` and Kronos `0.5.0`.
+- **Breaking change** Kronos no longer publishes `macosX64`, `tvosX64` or `watchosX64`. The 12 Native targets include `iosX64`. Kotlin/Native 2.5.0 cannot run on an Intel Mac as a build host. Move macOS Native builds to Apple Silicon. JVM builds and applications are unaffected.
 - In a projection, `firstOrNull()` is lowered to a nullable scalar subquery while outer result methods execute the query.
 - `find { ... }` returns the first matching row outside a projection and becomes a nullable scalar subquery inside a projection. Use `take` and `skip` to compose row limits and offsets.
 - `first()` in a scalar projection is rejected at compile time because SQL cannot guarantee a matching row.

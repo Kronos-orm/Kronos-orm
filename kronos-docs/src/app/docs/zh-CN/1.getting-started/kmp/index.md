@@ -4,18 +4,22 @@
 
 将 `KPojo` 模型和查询代码放在共享源码目录：Toolchain 使用 `src/`，Gradle 使用 `commonMain`。应用按平台提供数据库连接：JVM 使用 JDBC，Android/JVM 使用 `SQLiteDatabase`，Apple、Linux 和 Windows 使用 Native SQLite 适配器。
 
-Native 目标包括：
+Kronos 同时发布 JVM 构件和以下 12 个 Kotlin/Native 目标。
 
 - iOS：`iosArm64`、`iosSimulatorArm64`、`iosX64`。
-- macOS：`macosArm64`、`macosX64`。
-- tvOS：`tvosArm64`、`tvosSimulatorArm64`、`tvosX64`。
-- watchOS：`watchosArm64`、`watchosDeviceArm64`、`watchosSimulatorArm64`、`watchosX64`。
+- macOS：`macosArm64`。
+- tvOS：`tvosArm64`、`tvosSimulatorArm64`。
+- watchOS：`watchosArm64`、`watchosDeviceArm64`、`watchosSimulatorArm64`。
 - Linux：`linuxX64`、`linuxArm64`。
 - Windows：`mingwX64`。
 
 Android 应用按 {{ $.keyword("database/android-sqlite", ["Android SQLite"]) }} 配置。Android 使用 JVM 字节码；AndroidX SQLite 是 Native 示例使用的数据库驱动库。
 
-构建 Apple 目标需要 macOS 和 Xcode 16 或更新版本。用 `xcodebuild -version` 检查当前选中的 Xcode；安装多个版本时，通过 `DEVELOPER_DIR` 指定构建使用的 `Contents/Developer` 目录。
+## 在 macOS 上构建
+
+Kotlin/Native 2.5.0 要求使用 Apple Silicon Mac 作为 macOS 构建主机。Intel Mac 仍可构建和运行 JVM 应用。`iosX64` 面向 x86-64 架构的 iOS 模拟器，可以在 Apple Silicon Mac 上交叉编译。
+
+使用 Xcode 16 或更新版本。用 `xcodebuild -version` 检查当前选中的 Xcode。安装多个版本时，通过 `DEVELOPER_DIR` 指定构建使用的 `Contents/Developer` 目录。
 
 ## 配置 Kotlin Toolchain
 
@@ -79,7 +83,7 @@ settings:
 ```yaml name="models/module.yaml"
 product:
   type: kmp/lib
-  platforms: [jvm, macosArm64, macosX64, iosArm64, iosSimulatorArm64, linuxX64]
+  platforms: [jvm, macosArm64, iosArm64, iosSimulatorArm64, linuxX64]
 
 apply:
   - //common.module-template.yaml
@@ -121,7 +125,7 @@ settings:
 ```yaml group="Toolchain applications" name="native-app/module.yaml"
 product:
   type: macos/app
-  platforms: [macosArm64, macosX64]
+  platforms: [macosArm64]
 
 apply:
   - //common.module-template.yaml
@@ -151,7 +155,7 @@ kotlinc -script prepare.main.kts
 ./kotlin test -m models -p jvm
 ```
 
-在 Apple Silicon Mac 上运行 Native 应用和共享模型测试；Intel Mac 将平台改为 `macosX64`：
+在 Apple Silicon Mac 上运行 Native 应用和共享模型测试：
 
 ```bash name="macOS" icon="terminal"
 ./kotlin run -m native-app -p macosArm64

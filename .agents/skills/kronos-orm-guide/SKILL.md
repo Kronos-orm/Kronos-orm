@@ -65,18 +65,18 @@ KEFS editor setup is documented at `/documentation/en/resources/kefs` and `/docu
 product: jvm/app
 
 dependencies:
-  - com.kotlinorm:kronos-core:0.4.0
+  - com.kotlinorm:kronos-core:0.5.0
 
 settings:
   kotlin:
-    version: 2.4.21
+    version: 2.5.0
     compileIncrementally: false
     freeCompilerArgs:
       - -Xcollection-literals
       - -Xcontext-sensitive-resolution
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:0.4.0
+        dependency: com.kotlinorm:kronos-compiler-plugin:0.5.0
         options:
           generated-provider-id: com.example:app:main
           generated-provider-fq-name: com.kotlinorm.generated.factory.AppGeneratedTypeProvider
@@ -100,8 +100,8 @@ com.kotlinorm.generated.factory.AppGeneratedTypeProvider
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.21"
-    id("com.kotlinorm.kronos-gradle-plugin") version "0.4.0"
+    kotlin("jvm") version "2.5.0"
+    id("com.kotlinorm.kronos-gradle-plugin") version "0.5.0"
 }
 
 kotlin {
@@ -111,9 +111,9 @@ kotlin {
 }
 
 dependencies {
-    implementation("com.kotlinorm:kronos-core:0.4.0")
+    implementation("com.kotlinorm:kronos-core:0.5.0")
     // JDBC 包装器
-    implementation("com.kotlinorm:kronos-jdbc-wrapper:0.4.0")
+    implementation("com.kotlinorm:kronos-jdbc-wrapper:0.5.0")
     // JDBC Driver 使用和数据库/JDK 匹配的最新稳定版
     implementation("com.mysql:mysql-connector-j:<latest-stable>")
 }
@@ -125,7 +125,7 @@ dependencies {
 <dependency>
     <groupId>com.kotlinorm</groupId>
     <artifactId>kronos-core</artifactId>
-    <version>0.4.0</version>
+    <version>0.5.0</version>
 </dependency>
 ```
 
@@ -134,7 +134,7 @@ dependencies {
 <plugin>
     <groupId>org.jetbrains.kotlin</groupId>
     <artifactId>kotlin-maven-plugin</artifactId>
-    <version>2.4.21</version>
+    <version>2.5.0</version>
     <extensions>true</extensions>
     <configuration>
         <args>
@@ -149,15 +149,15 @@ dependencies {
         <dependency>
             <groupId>com.kotlinorm</groupId>
             <artifactId>kronos-maven-plugin</artifactId>
-            <version>0.4.0</version>
+            <version>0.5.0</version>
         </dependency>
     </dependencies>
 </plugin>
 ```
 
-要求：JDK 8+，Kotlin 2.4.21+
+要求：JDK 8+，Kotlin 2.5.0
 
-技能中的 Kronos 推荐稳定版本直接写 `0.4.0`。`kronos-docs` Markdown 的版本宏只用于 docs 源文件，不用于本使用指南。
+技能中的 Kronos 目标版本直接写 `0.5.0`。`kronos-docs` Markdown 的版本宏只用于 docs 源文件，不用于本使用指南。
 
 ### IntelliJ IDEA 编辑器支持
 
@@ -187,7 +187,9 @@ Kronos.connect(
 
 ### Kotlin Multiplatform
 
-Place portable KPojo models and queries in shared sources (`src/` for Toolchain, `commonMain` for Gradle); load the Kronos compiler plugin in every model/query module, and use `kronos-core` from the shared source set. Use Kotlin `2.4.21` with one Kronos version in the version catalog. Native targets cover iOS, macOS, tvOS, watchOS, Linux and Windows.
+Place portable KPojo models and queries in shared sources (`src/` for Toolchain, `commonMain` for Gradle); load the Kronos compiler plugin in every model/query module, and use `kronos-core` from the shared source set. Use Kotlin `2.5.0` with one Kronos version in the version catalog. The 12 Native targets are `iosArm64`, `iosSimulatorArm64`, `iosX64`, `macosArm64`, `tvosArm64`, `tvosSimulatorArm64`, `watchosArm64`, `watchosDeviceArm64`, `watchosSimulatorArm64`, `linuxX64`, `linuxArm64` and `mingwX64`.
+
+Use an Apple Silicon Mac with Xcode 16 or newer for Apple builds. Kotlin/Native 2.5.0 cannot use an Intel Mac as a build host. JVM builds and applications still work there. Keep `iosX64` as an iOS simulator target.
 
 Call `com.kotlinorm.utils.initializeKronosMetadata()` in the final Kotlin application/framework before database operations. Connect an application-owned `KronosExecutionDataSource` through `com.kotlinorm.wrappers.KronosExecutionWrapper`, then set `Kronos.dataSource = { wrapper }`. The Native reference application supplies SQLite drivers; its AndroidX Apple/Linux and SQLite C API Windows adapters belong to the application.
 
@@ -201,7 +203,7 @@ Android/JVM applications use the Gradle plugin, `kronos-core`, and an applicatio
 
 ```kotlin
 plugins {
-    id("com.kotlinorm.kronos-gradle-plugin") version "0.4.0"
+    id("com.kotlinorm.kronos-gradle-plugin") version "0.5.0"
 }
 
 kotlin {
@@ -211,8 +213,8 @@ kotlin {
 }
 
 dependencies {
-    implementation("com.kotlinorm:kronos-core:0.4.0")
-    implementation("com.kotlinorm:kronos-logging:0.4.0") // Logcat SQL output
+    implementation("com.kotlinorm:kronos-core:0.5.0")
+    implementation("com.kotlinorm:kronos-logging:0.5.0") // Logcat SQL output
 }
 ```
 
@@ -513,7 +515,7 @@ Found rows: 1
 
 ```kotlin
 dependencies {
-    implementation("com.kotlinorm:kronos-logging:0.4.0")
+    implementation("com.kotlinorm:kronos-logging:0.5.0")
 }
 ```
 
@@ -531,7 +533,7 @@ Kronos.logging.type = KLoggerType.JDK_LOGGER
 
 ```kotlin
 dependencies {
-    implementation("com.kotlinorm:kronos-logging:0.4.0")
+    implementation("com.kotlinorm:kronos-logging:0.5.0")
     implementation("commons-logging:commons-logging:<latest-stable>")
 }
 ```
@@ -652,15 +654,15 @@ DataGuardPlugin.disable()
 
 `kronos-codegen` 用于 Database First 项目，从数据库表结构生成 Kotlin `KPojo` 实体类。
 
-脚本依赖使用 Kronos `0.4.0`，JDBC Driver 和连接池使用与数据库、JDK 匹配的最新稳定版：
+脚本依赖使用 Kronos `0.5.0`，JDBC Driver 和连接池使用与数据库、JDK 匹配的最新稳定版：
 
 ```kotlin
 #!/usr/bin/env kotlin
 
 @file:Repository("https://repo1.maven.org/maven2")
-@file:DependsOn("com.kotlinorm:kronos-codegen:0.4.0")
-@file:DependsOn("com.kotlinorm:kronos-core:0.4.0")
-@file:DependsOn("com.kotlinorm:kronos-jdbc-wrapper:0.4.0")
+@file:DependsOn("com.kotlinorm:kronos-codegen:0.5.0")
+@file:DependsOn("com.kotlinorm:kronos-core:0.5.0")
+@file:DependsOn("com.kotlinorm:kronos-jdbc-wrapper:0.5.0")
 @file:DependsOn("org.apache.commons:commons-dbcp2:<latest-stable>")
 @file:DependsOn("com.mysql:mysql-connector-j:<latest-stable>")
 ```
@@ -903,7 +905,7 @@ val wrapper = KronosJdbcWrapper(dataSource) {
 
 物理 reader 在 `getObject` 前执行，只按 JDBC metadata/vendor 行为判断；处理后的 SQL `NULL` 必须返回 `Handled(null)`，不匹配时返回 `NotHandled`。UUID 等逻辑目标转换通过 `Kronos.registerValueCodec` 注册 `ValueCodec`，不要放进物理 reader。
 
-连接池和 JDBC Driver 推荐使用对应厂商发布的最新稳定版，并按数据库服务端版本和 JDK 选择兼容构件。Kronos 自身依赖示例使用 `0.4.0`。
+连接池和 JDBC Driver 推荐使用对应厂商发布的最新稳定版，并按数据库服务端版本和 JDK 选择兼容构件。Kronos 自身依赖示例使用 `0.5.0`。
 
 生产连接检查要覆盖连接池大小、连接/网络/查询/空闲超时、validation query 或 JDBC validation method、SSL/TLS 与证书配置、secret 来源、时区/编码 URL 参数，以及数据库服务端、JDK、认证和 TLS 能力对应的 driver 稳定分支。
 
@@ -2026,7 +2028,7 @@ val (sql, params, atomicTasks) = truncateTask
 
 ## 故障排查入口
 
-- 依赖坐标无法解析：检查 `com.kotlinorm:kronos-core:0.4.0`、`com.kotlinorm:kronos-jdbc-wrapper:0.4.0` 和数据库 driver 的当前稳定版。
+- 依赖坐标无法解析：检查 `com.kotlinorm:kronos-core:0.5.0`、`com.kotlinorm:kronos-jdbc-wrapper:0.5.0` 和数据库 driver 的当前稳定版。
 - 编译插件未生效：编译声明 `KPojo` 或 Kronos DSL 的模块，确认输出包含 `[Kronos] Kronos compiler plugin K2 initialized`；每个相关 source set 都要加载 Kronos 编译器插件。
 - 检查 KPojo generated members：`__kType`、`__tableName`、`__tableComment`、`__columns`、`__tableIndexes`、`__createTime`、`__updateTime`、`__logicDelete`、`__optimisticLock` 和 `toDataMap()` 依赖编译插件生成；出现 `__tableName must be overridden by the compiler plugin` 时检查 `configuration/compiler-plugins`。
 - projection alias / 标量子查询诊断：函数、聚合、窗口函数、原生 SQL 和标量子查询 select item 使用 `.alias("name")`；标量子查询作为值时选择一个字段并使用 `.limit(1)`。

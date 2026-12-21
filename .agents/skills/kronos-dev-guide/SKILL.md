@@ -94,8 +94,10 @@ scripts/run build bootstrap
 scripts/run build build -m kronos-core -p jvm
 scripts/run build test -m kronos-core -p jvm
 scripts/run build test -m kronos-compiler-plugin -p jvm --include-classes='*KPojoGeneratedBodiesBoxTest'
-scripts/run build test -m kronos-core -p macosX64
+scripts/run build test -m kronos-core -p macosArm64
 ```
+
+On macOS, Kotlin/Native 2.5.0 requires Apple Silicon. Use Xcode 16 or newer for Apple targets. On Intel Macs run the JVM commands above and delegate Native builds to a supported host. The 12 Native targets include the `iosX64` simulator target.
 
 Repeat `--include-classes` for multiple class globs. Use one module and platform before broadening the run. The bootstrap publishes the source-built compiler to `build/repository/bootstrap`, then stages its KEFS compatibility coordinate without changing the JAR. Root configuration lives in `project.yaml`, module configuration in `module.yaml`, and dependencies in `libs.versions.toml`.
 

@@ -1,6 +1,6 @@
 product:
   type: macos/app
-  platforms: [macosArm64, macosX64]
+  platforms: [macosArm64]
 
 apply:
   - //common.module-template.yaml

@@ -3,7 +3,7 @@
 
 ## Kotlin Multiplatform
 
-For shared models, Native targets and version-catalog configuration, see {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}.
+For shared models, the 12 Native targets, host requirements and version-catalog configuration, see {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}.
 
 ## Runtime and compiler plugin
 

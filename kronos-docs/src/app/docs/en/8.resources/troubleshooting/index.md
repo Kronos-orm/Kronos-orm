@@ -3,6 +3,10 @@
 
 Use this page to check setup, SQL generation, and runtime behavior.
 
+## Kotlin/Native fails to start on an Intel Mac
+
+Check the host architecture with `uname -m`. Kotlin/Native 2.5.0 requires Apple Silicon on macOS. Intel Macs can still run JVM tasks such as `./kotlin test -m models -p jvm`. See {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }} for the target list.
+
 ## Resolve dependency coordinates
 
 Use the stable Kronos version from the docs macro in docs pages and a current stable version for third-party drivers.

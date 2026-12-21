@@ -14,25 +14,13 @@ on:
       publication-artifact:
         required: true
         type: string
-      consumer-id:
-        description: Unique receipt and report identity; defaults to sqlite plus the platform group.
-        type: string
-        default: ''
-      shared-suites:
-        description: Execute root core, syntax and logging suites on this physical runner.
-        type: boolean
-        default: false
-      developer-directory:
-        description: Explicit Xcode selection for a runner image verified in runner-images.
-        type: string
-        default: ''
 permissions:
   contents: read
 env:
   ORG_GRADLE_PROJECT_kronosRepository: ${{ github.workspace }}/build/ci-publications
 jobs:
   runtime:
-    name: ${{ inputs.consumer-id == 'sqlite-macos-intel' && 'SQLite macos runtime (Intel)' || format('SQLite {0} runtime', inputs.group) }}
+    name: SQLite ${{ inputs.group }} runtime
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 75
     defaults:
@@ -40,8 +28,8 @@ jobs:
         shell: bash
     env:
       KRONOS_CONSUMER_EVIDENCE_DIR: ${{ github.workspace }}/consumer-resolution
-      CONSUMER_ID: ${{ inputs.consumer-id || format('sqlite-{0}', inputs.group) }}
-      DEVELOPER_DIR: ${{ inputs.developer-directory || (startsWith(inputs.runner, 'macos') && '/Applications/Xcode_26.4.app/Contents/Developer' || '') }}
+      CONSUMER_ID: sqlite-${{ inputs.group }}
+      DEVELOPER_DIR: ${{ startsWith(inputs.runner, 'macos') && '/Applications/Xcode_26.4.app/Contents/Developer' || '' }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -60,12 +48,7 @@ jobs:
       run: |
         case "$GROUP" in
           ios) target=iosSimulatorArm64 ;;
-          macos)
-            case "$RUNNER_ARCH" in
-              X64) test "$(uname -m)" = x86_64; target=macosX64 ;;
-              ARM64) test "$(uname -m)" = arm64; target=macosArm64 ;;
-              *) echo "Unsupported macOS runner architecture: $RUNNER_ARCH" >&2; exit 1 ;;
-            esac ;;
+          macos) target=macosArm64 ;;
           tvos) target=tvosSimulatorArm64 ;;
           watchos) target=watchosSimulatorArm64 ;;
           linux) target=linuxX64 ;;
@@ -73,20 +56,13 @@ jobs:
           *) exit 1 ;;
         esac
         if [ "$RUNNER_OS" = macOS ]; then
-          uname -m
+          test "$RUNNER_ARCH" = ARM64
+          test "$(uname -m)" = arm64
           xcodebuild -version
           xcode_major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p')
           test -n "$xcode_major" && test "$xcode_major" -ge 16
         fi
-        if [ "$CONSUMER_ID" = sqlite-macos-intel ]; then
-          test "$RUNNER_ARCH" = X64 && test "$target" = macosX64
-        fi
         echo "target=$target" >> "$GITHUB_OUTPUT"
-    - name: Execute shared Kotlin Native suites on this runner
-      if: inputs.shared-suites
-      env:
-        KRONOS_COMPILER_REPOSITORY: ${{ github.workspace }}/build/ci-publications
-      run: scripts/run ci native --target '${{ steps.runtime-target.outputs.target }}'
     - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
       if: inputs.group == 'windows'
       with:
@@ -101,11 +77,10 @@ jobs:
       working-directory: kronos-example-ios
       env:
         GROUP: ${{ inputs.group }}
-        NATIVE_RUNTIME_TARGET: ${{ steps.runtime-target.outputs.target }}
       run: |
         case "$GROUP" in
-          ios) tasks=(:shared:iosSimulatorArm64Test :shared:compileKotlinIosArm64 :shared:linkDebugFrameworkIosArm64 :shared:linkDebugFrameworkIosSimulatorArm64) ;;
-          macos) tasks=(":shared:${NATIVE_RUNTIME_TARGET}Test" ":shared:runDebugExecutable${NATIVE_RUNTIME_TARGET/macos/Macos}") ;;
+          ios) tasks=(:shared:iosSimulatorArm64Test :shared:compileKotlinIosArm64 :shared:compileKotlinIosX64 :shared:linkDebugFrameworkIosArm64 :shared:linkDebugFrameworkIosSimulatorArm64) ;;
+          macos) tasks=(:shared:macosArm64Test :shared:runDebugExecutableMacosArm64) ;;
           tvos) tasks=(:shared:tvosSimulatorArm64Test :shared:compileKotlinTvosArm64) ;;
           watchos) tasks=(:shared:watchosSimulatorArm64Test :shared:compileKotlinWatchosArm64 :shared:compileKotlinWatchosDeviceArm64) ;;
           linux) tasks=(:shared:linuxX64Test :shared:runDebugExecutableLinuxX64 :shared:linkDebugTestLinuxArm64 :shared:linkDebugExecutableLinuxArm64) ;;

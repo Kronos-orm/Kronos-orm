@@ -11,6 +11,7 @@
 
 - 查询分页用 `skip(m).take(n)` 替换 `limit(n, m)`，用 `take(n)` 替换 `limit(n)`。
 - 将项目升级到 Kotlin `2.5.0` 和 Kronos `0.5.0`。
+- **不兼容变更** 停止发布 `macosX64`、`tvosX64` 和 `watchosX64`。保留 `iosX64` 在内的 12 个 Native 目标。Kotlin/Native 2.5.0 不支持以 Intel Mac 为构建主机，请将 macOS 上的 Native 构建移至 Apple Silicon。JVM 构建和运行不受影响。
 - 在投影中，`firstOrNull()` 会前移为可空标量子查询，外层结果函数仍负责执行查询。
 - `find { ... }` 在投影外返回首个匹配行，在投影中作为可空标量子查询。使用 `take` 和 `skip` 组合行数限制与偏移。
 - 标量投影中的 `first()` 会在编译期报错，因为 SQL 无法保证一定存在匹配行。

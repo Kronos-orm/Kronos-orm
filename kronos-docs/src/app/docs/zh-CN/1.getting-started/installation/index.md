@@ -3,7 +3,7 @@
 
 ## Kotlin Multiplatform
 
-共享模型、Native 目标与版本目录配置见 {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}。
+共享模型、12 个 Native 目标、构建主机要求与版本目录配置见 {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}。
 
 ## 运行时和编译插件
 

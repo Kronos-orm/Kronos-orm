@@ -3,6 +3,10 @@
 
 安装、SQL 生成或运行结果需要检查时，可以从本页按入口定位。
 
+## Intel Mac 无法启动 Kotlin/Native
+
+运行 `uname -m` 检查主机架构。Kotlin/Native 2.5.0 需要 Apple Silicon Mac。Intel Mac 仍可执行 JVM 任务，例如 `./kotlin test -m models -p jvm`。支持的目标见 {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}。
+
 ## 检查依赖坐标
 
 Kronos 依赖使用文档宏中的稳定版本，第三方驱动使用匹配数据库和 JDK 的当前稳定版。

@@ -10,9 +10,5 @@ settings:
     jdk:
       version: 21
 
-dependencies:
-  - $libs.gson
-  - $libs.jackson.dataformat.toml
-
 pluginInfo:
   settingsClass: com.kotlinorm.toolchain.KronosNativeSettings

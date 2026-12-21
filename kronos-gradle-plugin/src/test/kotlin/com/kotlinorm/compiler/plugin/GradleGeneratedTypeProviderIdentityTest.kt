@@ -59,7 +59,7 @@ class GradleGeneratedTypeProviderIdentityTest {
         assertEquals("iosArm64Benchmark", nativeMetadataOwnerSourceSetName("benchmark", "iosArm64Benchmark"))
         val main = gradleGeneratedTypeProviderIdentity("gradle:example:app::commonMain")
         val benchmark = gradleGeneratedTypeProviderIdentity("gradle:example:app::iosArm64Benchmark")
-        val other = gradleGeneratedTypeProviderIdentity("gradle:example:app::macosX64Benchmark")
+        val other = gradleGeneratedTypeProviderIdentity("gradle:example:app::macosArm64Benchmark")
         assertNotEquals(main.id, benchmark.id)
         assertNotEquals(main.nativeEntryFqName, benchmark.nativeEntryFqName)
         assertNotEquals(other.nativeEntryFqName, benchmark.nativeEntryFqName)

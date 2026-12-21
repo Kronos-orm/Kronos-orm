@@ -4,18 +4,22 @@
 
 Put `KPojo` models and query code in shared sources: `src/` for Toolchain or `commonMain` for Gradle. Each application supplies a database connection for its platform: JDBC on the JVM, `SQLiteDatabase` on Android/JVM, and a Native SQLite adapter on Apple, Linux and Windows.
 
-The Native targets are:
+Kronos publishes 12 Kotlin/Native targets alongside the JVM artifacts.
 
 - iOS: `iosArm64`, `iosSimulatorArm64`, `iosX64`.
-- macOS: `macosArm64`, `macosX64`.
-- tvOS: `tvosArm64`, `tvosSimulatorArm64`, `tvosX64`.
-- watchOS: `watchosArm64`, `watchosDeviceArm64`, `watchosSimulatorArm64`, `watchosX64`.
+- macOS: `macosArm64`.
+- tvOS: `tvosArm64`, `tvosSimulatorArm64`.
+- watchOS: `watchosArm64`, `watchosDeviceArm64`, `watchosSimulatorArm64`.
 - Linux: `linuxX64`, `linuxArm64`.
 - Windows: `mingwX64`.
 
 Android applications use the {{ $.keyword("database/android-sqlite", ["Android SQLite"]) }} setup. The Android app consumes JVM bytecode; AndroidX SQLite is a driver library used by the Native example.
 
-Building Apple targets requires macOS and Xcode 16 or newer. Check the selected Xcode with `xcodebuild -version`; when multiple versions are installed, set `DEVELOPER_DIR` to the intended `Contents/Developer` directory.
+## Build on macOS
+
+Kotlin/Native 2.5.0 requires Apple Silicon on macOS. Intel Macs can still build and run JVM applications. The `iosX64` target produces code for the x86-64 iOS simulator and can be cross-compiled on Apple Silicon.
+
+Use Xcode 16 or newer. Check the active version with `xcodebuild -version`. If multiple versions are installed, set `DEVELOPER_DIR` to the intended `Contents/Developer` directory.
 
 ## Configure Kotlin Toolchain
 
@@ -79,7 +83,7 @@ The shared library resolves `kronos-core` for each target and exports it to both
 ```yaml name="models/module.yaml"
 product:
   type: kmp/lib
-  platforms: [jvm, macosArm64, macosX64, iosArm64, iosSimulatorArm64, linuxX64]
+  platforms: [jvm, macosArm64, iosArm64, iosSimulatorArm64, linuxX64]
 
 apply:
   - //common.module-template.yaml
@@ -121,7 +125,7 @@ settings:
 ```yaml group="Toolchain applications" name="native-app/module.yaml"
 product:
   type: macos/app
-  platforms: [macosArm64, macosX64]
+  platforms: [macosArm64]
 
 apply:
   - //common.module-template.yaml
@@ -151,7 +155,7 @@ kotlinc -script prepare.main.kts
 ./kotlin test -m models -p jvm
 ```
 
-Run the Native application and shared-model tests on an Apple Silicon Mac. Use `macosX64` on an Intel Mac:
+Run the Native application and shared-model tests on an Apple Silicon Mac:
 
 ```bash name="macOS" icon="terminal"
 ./kotlin run -m native-app -p macosArm64

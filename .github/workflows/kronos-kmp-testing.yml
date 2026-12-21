@@ -129,17 +129,6 @@ jobs:
       runner: macos-26
       publication-artifact: kmp-publication-repository
       example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
-  sqlite-macos-intel:
-    needs: publication
-    uses: ./.github/workflows/kronos-native-sqlite-example.yml
-    with:
-      group: macos
-      runner: macos-26-intel
-      developer-directory: /Applications/Xcode_26.4.1.app/Contents/Developer
-      consumer-id: sqlite-macos-intel
-      shared-suites: true
-      publication-artifact: kmp-publication-repository
-      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
   native-tvos:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -294,7 +283,7 @@ jobs:
       with:
         pattern: ci-*
         path: build/ci-inputs
-    - name: Assemble all six groups and verify all fifteen Native targets
+    - name: Assemble all six groups and verify all twelve Native targets
       run: |
         scripts/run release assemble --seed build/ci-inputs/ci-metadata --repository build/ci-complete \
           --input build/ci-inputs/ci-ios --input build/ci-inputs/ci-macos \
@@ -743,7 +732,6 @@ jobs:
     - sqlite-ios
     - native-macos
     - sqlite-macos
-    - sqlite-macos-intel
     - native-tvos
     - sqlite-tvos
     - native-watchos

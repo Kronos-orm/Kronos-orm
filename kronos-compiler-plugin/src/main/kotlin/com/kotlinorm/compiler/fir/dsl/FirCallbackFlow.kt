@@ -21,6 +21,7 @@ package com.kotlinorm.compiler.fir.dsl
 import com.kotlinorm.compiler.utils.KotlinStdlib
 import com.kotlinorm.compiler.fir.projection.ProjectionSymbols
 import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
+import com.kotlinorm.compiler.fir.utils.effectiveReceiver
 import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.callbackCandidates
 import com.kotlinorm.compiler.fir.utils.receiverClassId
@@ -246,15 +247,21 @@ internal class FirCallbackFlow(
         private fun appendResult(value: FirExpression, predicate: List<FirFunctionCall>?): FirExpression? {
             if (value is FirFunctionCall && value.retainsKotlinResult()) return value.takeIf { flush() }
             if (condition && value is FirLiteralExpression && value.value == null) {
-                if (!flush()) return null
-                // A mutation distinguishes an explicit empty condition from an uncompiled callback.
-                emitEmptyCondition?.let { collectEmpty ->
-                    output += collectEmpty(value) ?: return null
-                    collected = true
-                }
-                return value
+                return appendEmptyCondition(value)
             }
             return collectSelector(value, predicate)
+        }
+
+        /**
+         * Flush preceding predicates before recording an explicit null so a mutation can distinguish
+         * an empty filter from a callback that the plugin did not compile.
+         */
+        private fun appendEmptyCondition(value: FirLiteralExpression): FirExpression? {
+            if (!flush()) return null
+            val collectEmpty = emitEmptyCondition ?: return value
+            output += collectEmpty(value) ?: return null
+            collected = true
+            return value
         }
 
         /**
@@ -376,7 +383,7 @@ internal class FirCallbackFlow(
      */
     private fun FirFunctionCall.retainsKotlinResult(): Boolean {
         val id = callable()?.callableId ?: return false
-        val receiver = (explicitReceiver ?: extensionReceiver ?: dispatchReceiver)
+        val receiver = effectiveReceiver()
         val scope = lambda.receiverParameter?.symbol
         fun FirExpression?.isScope() = this is FirThisReceiverExpression && calleeReference.boundSymbol == scope
         return when (id) {

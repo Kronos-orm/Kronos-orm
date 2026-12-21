@@ -268,4 +268,13 @@ class ProjectionBoxTest : AbstractKronosJvmBoxSuite("projection") {
 
     @Test
     fun crossFileProjectionAccessorBeforeSelect() = box("crossFileProjectionAccessorBeforeSelect")
+
+    @Test
+    fun orderedScalarTerminal() = box("orderedScalarTerminal")
+
+    @Test
+    fun selectorOperandBoundaries() = box("selectorOperandBoundaries")
+
+    @Test
+    fun receiverOwnedProjection() = box("receiverOwnedProjection")
 }

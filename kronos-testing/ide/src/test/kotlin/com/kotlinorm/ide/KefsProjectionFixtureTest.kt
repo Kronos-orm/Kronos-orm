@@ -28,6 +28,7 @@ import org.jetbrains.kotlin.analysis.api.platform.modification.KotlinModificatio
 import org.jetbrains.kotlin.analysis.api.platform.modification.KotlinModificationEventListener
 import org.jetbrains.kotlin.analysis.api.platform.modification.KotlinModuleStateModificationEvent
 import org.jetbrains.kotlin.analysis.api.platform.modification.KotlinModuleStateModificationKind
+import org.jetbrains.kotlin.analysis.api.platform.modification.publishGlobalSourceModuleStateModificationEvent
 import org.jetbrains.kotlin.analysis.api.platform.modification.publishModuleStateModificationEvent
 import org.jetbrains.kotlin.analysis.api.platform.projectStructure.KotlinCompilerPluginsProvider
 import org.jetbrains.kotlin.analysis.api.platform.projectStructure.KotlinProjectStructureProvider
@@ -420,6 +421,10 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         assertPropertyDocumentation(file, propertyName, "Int?")
     }
 
+    /**
+     * Follow the containing class link from stock Quick Documentation. A sorting alias
+     * resolves to the generated context, which must expose the refined window type.
+     */
     private fun assertPropertyDocumentation(file: KtFile, propertyName: String, expectedType: String) {
         val html = quickDocumentation(file)
         println("KEFS property quick documentation: $html")
@@ -428,8 +433,12 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         val text = com.intellij.openapi.util.text.StringUtil.unescapeXmlEntities(
             definition.replace(Regex("<[^>]+>"), "")).replace(Regex("\\s+"), " ").trim()
         assertEquals("public final var $propertyName: $expectedType", text)
-        val link = Regex("href=\"(psi_element://com\\.kotlinorm\\.generated\\.projection\\.navigation\\.KronosSelectResult_[^\"]+)\"")
+        val link = Regex("href=\"(psi_element://com\\.kotlinorm\\.generated\\.projection\\.navigation\\.KronosSelect(?:Result|Context)_[^\"]+)\"")
             .find(html)?.groupValues?.get(1)
+        // A window alias belongs to the post-projection scope, not the selected row.
+        if (propertyName == "rn") {
+            assertTrue("Missing window context link: $html", link?.contains("KronosSelectContext_") == true)
+        }
         if (link != null) assertDocumentationLinkResolves(file, link)
     }
 
@@ -459,6 +468,11 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         assertDocumentationLinkResolves(file, link)
     }
 
+    /**
+     * Open links through the platform handler chain, including links from a popup that
+     * survived a module refresh. Reject unrelated Kotlin types and malformed links.
+     * A restored documentation pointer must preserve the exact class and fields.
+     */
     private fun assertDocumentationLinkResolves(file: KtFile, link: String, useFileTarget: Boolean = false) {
         val resolved = ApplicationManager.getApplication().executeOnPooledThread(Callable {
             ApplicationManager.getApplication().runReadAction(Computable {
@@ -470,6 +484,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
                     IdeDocumentationTargetProvider.getInstance(project)
                         .documentationTargets(myFixture.editor, file, myFixture.caretOffset).first()
                 }
+                // Check the registered handlers directly for links that stock Kotlin must keep.
                 val handlers = com.intellij.platform.backend.documentation.DocumentationLinkHandler.EP_NAME.extensionList
                 val projections = handlers.filter { it.toString() == "Kronos projection documentation links" }
                 assertTrue("Missing projection documentation handler", projections.isNotEmpty())
@@ -485,14 +500,32 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         assertNotNull("Projection type documentation link cannot be opened: $link", resolved)
         val destination = resolved.javaClass.getMethod("getTarget").invoke(resolved)
             as com.intellij.platform.backend.documentation.DocumentationTarget
+        assertProjectionDocumentation(destination, link)
+    }
+
+    /**
+     * The linked target must describe the same class after restoring its pointer.
+     * In particular, the context shown by an ORDER BY alias must contain the resolved
+     * window type, even if FIR first encountered the field before resolving its receiver.
+     */
+    private fun assertProjectionDocumentation(
+        destination: com.intellij.platform.backend.documentation.DocumentationTarget,
+        link: String
+    ) {
         val documentation = destination.computeDocumentation() as DocumentationData
-        assertTrue("Projection class documentation is empty: $link", documentation.html.contains("KronosSelectResult_"))
+        val className = link.substringAfterLast('.')
+        assertTrue("Wrong projection documentation: $link", documentation.html.contains(className))
+        if (className.startsWith("KronosSelectContext_")) {
+            assertTrue("Stale window alias: ${documentation.html}",
+                Regex("""rn: (?:kotlin[.])?Int[?]""").containsMatchIn(documentation.html))
+        }
         assertTrue("Projection class documentation omits its fields: $link", documentation.html.contains("uid") ||
             documentation.html.contains("rn") || documentation.html.contains("label"))
         assertNotNull("Projection class source cannot be opened: $link", destination.navigatable)
+        // IntelliJ uses a pointer to restore a popup after the initial read action.
         val restored = destination.createPointer().dereference()
         assertNotNull("Projection documentation pointer expired: $link", restored)
-        assertTrue((restored!!.computeDocumentation() as DocumentationData).html.contains("KronosSelectResult_"))
+        assertEquals(documentation.html, (restored!!.computeDocumentation() as DocumentationData).html)
     }
 
     private fun quickDocumentation(file: KtFile): String {
@@ -808,6 +841,11 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         assertDeclarationNavigation(physical, "uid", "Int?")
     }
 
+    /**
+     * IDE module updates must invalidate both resolve scopes and cached PSI references.
+     * Check a single-module update first, then the global source-module event used by
+     * project model refreshes. Keep the user's original file open through both events.
+     */
     @OptIn(KaPlatformInterface::class, KaImplementationDetail::class)
     fun testExternalModuleUpdateRebuildsNavigationSources() {
         val file = sourceFile("ModuleReloadProjection.kt", """
@@ -836,6 +874,15 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         assertDeclarationNavigation(file, "uid", "Int?")
         assertNotSame("Module update reused a stale declaration", obsolete, navigationFileAtCaret())
         assertOutsideAnalysisScope(file, listOf(obsolete))
+
+        // A global source refresh must also unlink the declaration rebuilt above.
+        WriteAction.runAndWait<RuntimeException> { project.publishGlobalSourceModuleStateModificationEvent() }
+        UIUtil.dispatchAllInvocationEvents()
+        assertNull("Global update retained the previous association", refreshed.resolveExtensionFileModule)
+        awaitFir(file)
+        assertDeclarationNavigation(file, "uid", "Int?")
+        assertNotSame("Global update reused a stale declaration", refreshed, navigationFileAtCaret())
+        assertOutsideAnalysisScope(file, listOf(obsolete, refreshed))
     }
 
     @OptIn(KaPlatformInterface::class, KaImplementationDetail::class)

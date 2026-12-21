@@ -25,6 +25,7 @@ import com.kotlinorm.compiler.fir.utils.accessForProperty
 import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
 import com.kotlinorm.compiler.fir.utils.isProjectionPair
+import com.kotlinorm.compiler.fir.utils.effectiveReceiver
 import com.kotlinorm.compiler.fir.utils.isSelectableQuery
 import com.kotlinorm.compiler.fir.utils.resolvedCollectionArguments
 import com.kotlinorm.compiler.fir.utils.scalarQueryTerminal
@@ -118,7 +119,7 @@ internal class FirReadOperandResolver(
 
     /** Get the value at the call site before considering implicit scope receivers. */
     fun operand(call: FirFunctionCall): FirExpression? =
-        call.explicitReceiver ?: call.extensionReceiver ?: call.dispatchReceiver
+        call.effectiveReceiver()
 
     /**
      * Match the entity-returning minus overload. Arithmetic subtraction resolves
@@ -211,18 +212,22 @@ internal class FirReadOperandResolver(
     fun query(expression: FirExpression): FirExpression? =
         expression.withoutCasts().takeIf { it.isSelectableQuery(calls.session, nullable = false) }
 
+    /** Terminal methods and extensions both require a non-null selectable receiver. */
+    private fun FirFunctionCall.scalarQueryReceiver(): FirExpression? =
+        effectiveReceiver()?.takeIf { it.isSelectableQuery(calls.session, nullable = false) }
+
     /** Return the query receiver only for Kronos' no-argument scalar result terminal. */
     fun firstOrNullQuery(expression: FirExpression): FirExpression? {
         val call = expression.withoutCasts() as? FirFunctionCall ?: return null
         if (call.scalarQueryTerminal() != ScalarQueryTerminal.FIRST_OR_NULL) return null
-        return operand(call)?.takeIf { it.isSelectableQuery(calls.session, nullable = false) }
+        return call.scalarQueryReceiver()
     }
 
     /** Return a Kronos find query and its predicate for scalar projection lowering. */
     fun findQuery(expression: FirExpression): Pair<FirExpression, FirExpression>? {
         val call = expression.withoutCasts() as? FirFunctionCall ?: return null
         if (call.scalarQueryTerminal() != ScalarQueryTerminal.FIND) return null
-        val query = operand(call)?.takeIf { it.isSelectableQuery(calls.session, nullable = false) } ?: return null
+        val query = call.scalarQueryReceiver() ?: return null
         val predicate = call.argumentList.arguments.singleOrNull() ?: return null
         return query to predicate
     }

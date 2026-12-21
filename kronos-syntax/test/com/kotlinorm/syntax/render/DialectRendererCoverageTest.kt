@@ -529,11 +529,4 @@ class DialectRendererCoverageTest {
                 from = listOf(table("user"))
             )
         )
-
-    private fun builtin(function: SqlBuiltinFunction, vararg args: SqlExpr): SqlExpr.Function =
-        SqlExpr.Function(
-            name = id(function.standardSqlName),
-            args = args.toList(),
-            builtinFunction = function
-        )
 }

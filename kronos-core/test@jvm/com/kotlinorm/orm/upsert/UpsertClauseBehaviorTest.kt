@@ -54,8 +54,64 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class UpsertClauseBehaviorTest : MysqlTestBase() {
+
+    @Test
+    fun incompleteCompositeUniqueKeyCannotBecomeAConflictTarget() {
+        val row = UpsertTenantUser(tenantId = 7, name = "missing email")
+        val error = assertFailsWith<IllegalArgumentException> {
+            row.upsert { it.name }.onConflict().build()
+        }
+        assertTrue(error.message.orEmpty().contains("Unable to infer upsert conflict target"))
+    }
+
+    @Test
+    fun conflictUpdateRequiresConflictModeBeforeInvokingTheCallback() {
+        val row = UpsertBehaviorUser(id = 7, name = "original")
+        val error = assertFailsWith<IllegalArgumentException> {
+            row.upsert().update { current, incoming -> current.name = incoming.name }
+        }
+        assertTrue(error.message.orEmpty().contains("onConflict"))
+        assertEquals("original", row.name)
+    }
+
+    /**
+     * A mutable set callback invokes the Kotlin setter and records its value for SQL.
+     * The probe and subsequent update must never evaluate the right-hand side again.
+     */
+    @Test
+    fun explicitSetSuppliesTheUpdateValueWhenTheProbeMatches() {
+        val wrapper = UpsertMatchWrapper(rowExists = true)
+        val row = UpsertBehaviorUser(id = 9, name = "before")
+        val names = mutableListOf("after", "unused")
+        val clause = row.upsert().on { it.id }.set { it.name = names.removeAt(0) }
+        assertEquals("after", row.name)
+
+        // Both consumers must see the same value even after the database probe.
+        clause.execute(wrapper)
+        assertEquals(mapOf("id" to 9, "nameNew" to "after"), wrapper.actions.single().params)
+        assertEquals(listOf("unused"), names.toList())
+    }
+
+    /** Unlike set, a conflict update records SQL without mutating the inserted entity. */
+    @Test
+    fun conflictUpdateKeepsTheOriginalInsertValue() {
+        val row = UpsertBehaviorUser(id = 9, name = "before")
+        val task = row.upsert().onConflict { it.id }.update { current, _ ->
+            current.name = "after"
+        }.build()
+        assertEquals("before", row.name)
+        assertEquals("before", task.atomicTasks.single().paramMap["name"])
+    }
+
+    @Test
+    fun nullSelectorAndEmptyCascadeFailBeforeTheProbe() {
+        val clause = UpsertBehaviorUser(id = 7).upsert()
+        assertFailsWith<EmptyFieldsException> { clause.on(null) }
+        assertFailsWith<EmptyFieldsException> { clause.cascade { emptyList<Any?>() } }
+    }
 
     @Test
     fun `on conflict build exposes complete syntax upsert statement`() {

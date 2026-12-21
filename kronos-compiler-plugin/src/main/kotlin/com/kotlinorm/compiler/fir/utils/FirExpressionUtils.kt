@@ -38,8 +38,13 @@ import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.name.CallableId
-import org.jetbrains.kotlin.name.ClassId
-import org.jetbrains.kotlin.util.OperatorNameConventions
+
+/**
+ * Prefer the receiver written in the source. When FIR binds it implicitly, the
+ * extension value is the operand and the dispatch receiver may just be the DSL scope.
+ */
+internal fun FirQualifiedAccessExpression.effectiveReceiver(): FirExpression? =
+    explicitReceiver ?: extensionReceiver ?: dispatchReceiver
 
 internal fun FirQualifiedAccessExpression.callable() =
     (calleeReference as? FirResolvedNamedReference)?.takeUnless { it is FirResolvedErrorReference }
@@ -111,11 +116,6 @@ internal tailrec fun FirExpression.withoutCasts(): FirExpression {
     val operand = castOperandOrNull() ?: return this
     return operand.withoutCasts()
 }
-
-/** Distinguishes values[0] from a get overload declared by a DSL collection scope. */
-internal fun FirExpression.isOrdinaryIndexLookup(dslScopes: Set<ClassId>): Boolean =
-    this is FirFunctionCall && calleeReference.name == OperatorNameConventions.GET &&
-        callable()?.callableId?.classId !in dslScopes
 
 /** Inspect a named or spread argument without changing the call's resolved parameter mapping. */
 internal tailrec fun FirExpression.argumentValue(): FirExpression =

@@ -160,35 +160,11 @@ fun verifyTransitions(root: Path, repository: Path, gradle: String) {
  */
 fun writeMavenProject(root: Path) {
     val current = versions()
-    root.resolve("pom.xml").writeText("""
-        <project xmlns="http://maven.apache.org/POM/4.0.0">
-          <modelVersion>4.0.0</modelVersion>
-          <groupId>probe</groupId><artifactId>maven-probe</artifactId><version>1</version>
-          <dependencies>
-            <dependency>
-              <groupId>com.kotlinorm</groupId><artifactId>kronos-core</artifactId>
-              <version>${current.getValue("version")}</version>
-            </dependency>
-            <dependency>
-              <groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId>
-              <version>${current.getValue("kotlin")}</version>
-            </dependency>
-          </dependencies>
-          <build>
-            <sourceDirectory>src/main/kotlin</sourceDirectory>
-            <plugins><plugin>
-              <groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-maven-plugin</artifactId>
-              <version>${current.getValue("kotlin")}</version>
-              <executions><execution><id>compile</id><goals><goal>compile</goal></goals></execution></executions>
-              <configuration><compilerPlugins><plugin>kronos-maven-plugin</plugin></compilerPlugins></configuration>
-              <dependencies><dependency>
-                <groupId>com.kotlinorm</groupId><artifactId>kronos-maven-plugin</artifactId>
-                <version>${current.getValue("version")}</version>
-              </dependency></dependencies>
-            </plugin></plugins>
-          </build>
-        </project>
-    """.trimIndent())
+    val template = repositoryRoot.resolve(".github/scripts/fixtures/gradle-incremental/maven-probe.xml")
+    val pom = Files.readString(template)
+        .replace("@KRONOS_VERSION@", current.getValue("version"))
+        .replace("@KOTLIN_VERSION@", current.getValue("kotlin"))
+    root.resolve("pom.xml").writeText(pom)
 }
 
 /**

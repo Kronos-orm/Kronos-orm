@@ -21,7 +21,6 @@ import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrValueParameter
-import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression
 import org.jetbrains.kotlin.ir.symbols.IrFunctionSymbol
@@ -43,58 +42,10 @@ val List<IrValueParameter>.valueParameters
     get() = filter { it.kind == IrParameterKind.Regular }
 
 /**
- * Finds and returns the extension receiver parameter from a list of IrValueParameters.
- */
-val List<IrValueParameter>.extensionReceiver
-    get() = find { it.kind == IrParameterKind.ExtensionReceiver }
-
-/**
  * Finds and returns the dispatch receiver parameter from a list of IrValueParameters.
  */
 val List<IrValueParameter>.dispatchReceiver
     get() = find { it.kind == IrParameterKind.DispatchReceiver }
-
-/**
- * Gets the extension receiver argument of an IrCall without using deprecated API
- */
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-val IrCall.extensionReceiverArgument: IrExpression?
-    get() = arguments.getOrNull(
-        symbol.owner.parameters.indexOfFirst { it.kind == IrParameterKind.ExtensionReceiver }
-    )
-
-/**
- * Gets the dispatch receiver argument of an IrCall without using deprecated API
- */
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-val IrCall.dispatchReceiverArgument: IrExpression?
-    get() = arguments.getOrNull(
-        symbol.owner.parameters.indexOfFirst { it.kind == IrParameterKind.DispatchReceiver }
-    )
-
-/**
- * Gets a value argument by index without using deprecated API
- */
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-fun IrCall.getValueArgumentSafe(index: Int): IrExpression? {
-    val regularParams = symbol.owner.parameters.valueParameters
-    if (index >= regularParams.size) return null
-    val paramIndex = symbol.owner.parameters.indexOf(regularParams[index])
-    return arguments.getOrNull(paramIndex)
-}
-
-/**
- * Gets all value arguments without using deprecated API
- */
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-val IrCall.valueArguments: List<IrExpression?>
-    get() {
-        val regularParams = symbol.owner.parameters.valueParameters
-        return regularParams.map { param ->
-            val paramIndex = symbol.owner.parameters.indexOf(param)
-            arguments.getOrNull(paramIndex)
-        }
-    }
 
 /**
  * Creates an IR function call using the given function symbol and arguments.

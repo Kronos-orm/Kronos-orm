@@ -461,26 +461,39 @@ open class SqliteSqlRenderer : StandardSqlRenderer(SqlDialect.SQLite) {
         column.defaultValue?.let { append(" DEFAULT ${renderExpr(it)}") }
     }
 
-    override fun renderUpsert(statement: SqlDmlStatement.Upsert): String = buildString {
-        append(if (statement.action == SqlUpsertAction.DoNothing) "INSERT OR IGNORE INTO " else "INSERT INTO ")
+    override fun renderUpsert(statement: SqlDmlStatement.Upsert): String =
+        renderSqliteUpsert(statement, clauseSeparator = " ", itemSeparator = " ")
+
+    /**
+     * Both printers must use the same SQLite conflict action. REPLACE would delete the existing
+     * row before insertion, bypassing assignment expressions and the conditional update guard.
+     * Only clause and item separators vary, so whitespace inside user expressions stays intact.
+     */
+    internal fun renderSqliteUpsert(
+        statement: SqlDmlStatement.Upsert,
+        clauseSeparator: String,
+        itemSeparator: String
+    ): String = buildString {
+        val action = statement.action
+        append(if (action == SqlUpsertAction.DoNothing) "INSERT OR IGNORE INTO " else "INSERT INTO ")
         append(renderTable(statement.table))
         append(statement.columns.joinToString(", ", " (", ")") { renderIdentifier(it) })
-        append(" VALUES (")
-        append(statement.values.joinToString(", ") { renderExpr(it) })
-        append(")")
-        when (val action = statement.action) {
-            SqlUpsertAction.DoNothing -> {}
-            is SqlUpsertAction.Update -> {
-                val target = statement.conflictTarget
-                val columns = if (target.columns.isNotEmpty()) target.columns else statement.primaryKeys
-                append(columns.joinToString(", ", " ON CONFLICT (", ")") { renderIdentifier(it) })
-                target.where?.let { append(" WHERE ${renderPredicate(it)}") }
-                append(" DO UPDATE SET ")
-                append(action.setPairs.joinToString(", ") { "${renderAssignmentTarget(it.target)} = ${renderExpr(it.value)}" })
-                action.where?.let { append(" WHERE ${renderPredicate(it)}") }
-            }
+        append(statement.values.joinToString(", ", "${clauseSeparator}VALUES (", ")") { renderExpr(it) })
+
+        // OR IGNORE already handles conflicts. Only an update has a target and assignments.
+        if (action is SqlUpsertAction.Update) {
+            val target = statement.conflictTarget
+            val columns = target.columns.ifEmpty { statement.primaryKeys }
+            append(columns.joinToString(", ", "${clauseSeparator}ON CONFLICT (", ")") { renderIdentifier(it) })
+            target.where?.let { append(" WHERE ${renderPredicate(it)}") }
+            append(" DO UPDATE SET")
+            append(action.setPairs.joinToString(",$itemSeparator", itemSeparator) {
+                "${renderAssignmentTarget(it.target)} = ${renderExpr(it.value)}"
+            })
+            // This predicate guards the update, independently of partial index selection above.
+            action.where?.let { append("${clauseSeparator}WHERE$itemSeparator${renderPredicate(it)}") }
         }
-        statement.returning?.let { append(" ${renderReturning(it)}") }
+        statement.returning?.let { append(clauseSeparator).append(renderReturning(it)) }
     }
 
     override fun renderLimit(limit: SqlLimit): String = buildString {

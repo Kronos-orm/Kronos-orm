@@ -1,6 +1,8 @@
 package com.kotlinorm.orm.update
 
 import com.kotlinorm.orm.select.filter
+import com.kotlinorm.exceptions.EmptyFieldsException
+import com.kotlinorm.testfixtures.cascade.onetoone.CarDetails
 import com.kotlinorm.testfixtures.entities.TestUser
 import com.kotlinorm.types.ToFilter
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
@@ -19,6 +21,23 @@ import kotlin.test.assertTrue
 private fun fallbackUsername(): String? = null
 
 class UpdateClauseBehaviorTest : MysqlTestBase() {
+
+    @Test
+    fun missingFieldSelectorsCannotBroadenTheMutation() {
+        val clause = CarDetails(id = 1).update()
+        assertFailsWith<EmptyFieldsException> { clause.set(null) }
+        assertFailsWith<EmptyFieldsException> { clause.by(null) }
+        assertFailsWith<EmptyFieldsException> { clause.by { emptyList<Any?>() } }
+        assertFailsWith<EmptyFieldsException> { clause.cascade(null) }
+        assertFailsWith<EmptyFieldsException> { clause.cascade { emptyList<Any?>() } }
+    }
+
+    @Test
+    fun explicitReferenceReenablesOnlyTheSelectedCascade() {
+        val clause = CarDetails(id = 1).update().cascade(false).cascade { [CarDetails::car] }
+        assertTrue(clause.context.cascadeEnabled)
+        assertEquals("car", clause.context.cascadeAllowed?.single()?.name)
+    }
 
     @Test
     fun `filtered writes reject a callback that supplies no SQL predicate`() {

@@ -188,4 +188,7 @@ class DslIntegrationBoxTest : AbstractKronosJvmBoxSuite("dslIntegration") {
     @Test
     fun scopeReceiverTailResults() = box("scopeReceiverTailResults")
 
+
+    @Test
+    fun primitiveSelectorReturns() = box("primitiveSelectorReturns")
 }

@@ -254,9 +254,10 @@ val SelectableQueryClassIds = setOf(
     OffsetPageQueryClassId, CursorPageQueryClassId, FilteredRowsClassId
 )
 
-fun ClassId.isJoinSourceClassId(): Boolean {
-    if (packageFqName != JoinPackageFqName) return false
-    val name = relativeClassName.asString()
-    return name == "JoinSource" ||
-        name.removePrefix("JoinSource").toIntOrNull()?.let { it in 2..MAX_JOIN_SOURCE_ARITY } == true
+/** Only classes emitted by the join generator are row sources. Reject padded or signed arities. */
+private val joinSourceClassIds = buildSet {
+    add(JoinSourceClassId)
+    for (arity in 2..MAX_JOIN_SOURCE_ARITY) add(ClassId.topLevel(FqName("$JoinSourceFqName$arity")))
 }
+
+fun ClassId.isJoinSourceClassId(): Boolean = this in joinSourceClassIds

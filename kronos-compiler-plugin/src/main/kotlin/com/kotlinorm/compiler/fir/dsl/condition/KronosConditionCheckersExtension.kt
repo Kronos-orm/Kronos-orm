@@ -18,6 +18,7 @@ package com.kotlinorm.compiler.fir.dsl.condition
 
 import com.kotlinorm.compiler.fir.dsl.function.SqlFunctionChecker
 import com.kotlinorm.compiler.fir.dsl.insert.InsertRowsChecker
+import com.kotlinorm.compiler.fir.utils.effectiveReceiver
 import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.directLambda
 import com.kotlinorm.compiler.fir.utils.dslBody
@@ -205,7 +206,7 @@ private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerK
 }
 
 private fun FirExpression.receiverExpression(): FirExpression? = when (this) {
-    is FirPropertyAccessExpression -> explicitReceiver ?: extensionReceiver ?: dispatchReceiver
+    is FirPropertyAccessExpression -> effectiveReceiver()
     else -> null
 }
 

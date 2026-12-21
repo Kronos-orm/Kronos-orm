@@ -26,6 +26,30 @@ import org.junit.jupiter.api.Test
  * structures after FIR resolution and IR rewriting.
  */
 class ConditionBoxTest : AbstractKronosJvmBoxSuite("condition") {
+    /** Exercise safe let equality, nullable operands and Kotlin-only callbacks. */
+    @Test
+    fun safeLetFilterBoundaries() = box("safeLetFilterBoundaries")
+
+    /** Verify that relation guards authorize only the corresponding mapped property path. */
+    @Test
+    fun guardedRelationBoundaries() = box("guardedRelationBoundaries")
+
+    /** Distinguish registered functions and Kotlin string overloads from runtime inputs. */
+    @Test
+    fun scopedFunctionArguments() = box("scopedFunctionArguments")
+
+    /** Verify predicate callback exits, implicit Boolean operands and bracket-based result selection. */
+    @Test
+    fun predicateCallbackExits() = box("predicateCallbackExits")
+
+    /** Compare direct iterable leaves with per-element mappers under nested negation. */
+    @Test
+    fun iterablePredicatePolarity() = box("iterablePredicatePolarity")
+
+    /** Verify SQL CASE predicates without evaluating conditions on a placeholder entity. */
+    @Test
+    fun rowDependentPredicateCases() = box("rowDependentPredicateCases")
+
     @Test
     fun transformedConditionsReturnWithoutReevaluatingCapturedValues() =
         box("transformedConditionsReturnWithoutReevaluatingCapturedValues")

@@ -257,4 +257,10 @@ class ProjectionDiagnosticsTest : AbstractKronosJvmDiagnosticsSuite("projection"
             if (oldValue == null) System.clearProperty(key) else System.setProperty(key, oldValue)
         }
     }
+
+    @Test
+    fun scalarTerminalAndInsertShape() = diagnostics("scalarTerminalAndInsertShape")
+
+    @Test
+    fun projectionSourceAndScalarBounds() = diagnostics("projectionSourceAndScalarBounds")
 }

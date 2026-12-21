@@ -24,8 +24,6 @@ import org.jetbrains.kotlin.ir.symbols.IrConstructorSymbol
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.util.constructors
-import org.jetbrains.kotlin.ir.util.getPropertyGetter
-import org.jetbrains.kotlin.ir.util.getPropertySetter
 import org.jetbrains.kotlin.ir.util.getSimpleFunction
 import org.jetbrains.kotlin.name.ClassId
 
@@ -47,14 +45,6 @@ internal fun IrClassSymbol.requiredConstructor(message: String): IrConstructorSy
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 internal fun IrClassSymbol.requiredFunction(name: String, message: String): IrSimpleFunctionSymbol =
     getSimpleFunction(name) ?: error(message)
-
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-internal fun IrClassSymbol.requiredGetter(name: String, message: String): IrSimpleFunctionSymbol =
-    getPropertyGetter(name) ?: error(message)
-
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-internal fun IrClassSymbol.requiredSetter(name: String, message: String): IrSimpleFunctionSymbol =
-    getPropertySetter(name) ?: error(message)
 
 internal fun Collection<IrSimpleFunctionSymbol>.firstRequired(message: String): IrSimpleFunctionSymbol =
     firstOrNull() ?: error(message)

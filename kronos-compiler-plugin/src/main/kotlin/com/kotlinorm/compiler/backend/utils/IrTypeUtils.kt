@@ -20,7 +20,6 @@ package com.kotlinorm.compiler.backend.utils
 
 import com.kotlinorm.compiler.utils.entityMetadataNames
 import com.kotlinorm.compiler.backend.symbols.kPojoClassSymbol
-import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
@@ -29,7 +28,6 @@ import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrSimpleType
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.IrTypeProjection
-import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.util.superTypes
 
 
@@ -67,12 +65,6 @@ fun IrType.isKPojoType(): Boolean {
     return isTypeOrSubtypeOf(kPojoClassSymbol)
 }
 
-/** Returns whether properties of this type represent SQL source fields in a DSL lambda. */
-context(context: IrPluginContext)
-fun IrType.isKronosSqlSourceType(): Boolean {
-    return isKPojoType() || classFqName?.parent() == GeneratedProjectionPackageFqName
-}
-
 /**
  * Gets the first type argument of this type (for generic types like List<T>)
  *
@@ -89,7 +81,7 @@ fun IrType.firstTypeArgument(): IrType? {
 context(context: IrPluginContext)
 fun IrProperty.isColumnType(): Boolean {
     if (name in entityMetadataNames) return false
-    val type = getter?.returnType ?: backingField?.type ?: return false
+    val type = declaredType() ?: return false
     return propertyMapping().isColumn(type.representsKPojoRelation())
 }
 

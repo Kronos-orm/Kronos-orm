@@ -6,7 +6,10 @@ import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableIndex
+import com.kotlinorm.beans.subquery.SubqueryOrder
 import com.kotlinorm.beans.subquery.SubqueryOrderArchive
+import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.union.union
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.DBType
@@ -102,6 +105,89 @@ class StaticDdlCacheKPojo : KPojo {
 }
 
 class TableOperationUtilTest {
+
+    @Test
+    fun absentCommentAndUnsupportedCommentBothProduceAnEmptyString() {
+        val sqlite = RecordingWrapper(DBType.SQLite)
+        val mysql = RecordingWrapper(DBType.Mysql, objectResult = null)
+        assertEquals("", queryTableComment("ledger", sqlite))
+        assertEquals(0, sqlite.queries.size)
+        assertEquals("", queryTableComment("ledger", mysql))
+        assertEquals(1, mysql.queries.size)
+    }
+
+    @Test
+    fun runtimePrimaryKeyCannotBeDroppedThroughANamingAlias() {
+        val schema = RecordingWrapper(DBType.Mysql).schema
+        val columns = listOf(Field("total_amount", "amount", KColumnType.BIGINT))
+        val byName = TableAlteration<Ledger>(schema, "ledger", columns, Field("other", "amount"))
+        val byPhysicalName = TableAlteration<Ledger>(schema, "ledger", columns, Field("TOTAL_AMOUNT", "key"))
+        assertFailsWith<IllegalArgumentException> { byName.dropColumn(Ledger::amount) }
+        assertFailsWith<IllegalArgumentException> { byPhysicalName.dropColumn(Ledger::amount) }
+    }
+
+    @Test
+    fun sqlServerModifyingAColumnDoesNotRecreateItsDefaultConstraint() {
+        val wrapper = RecordingWrapper(DBType.Mssql)
+        val column = Field("amount", "amount", KColumnType.BIGINT, defaultValue = "17")
+        val change = TableAlteration<Ledger>(wrapper.schema, "ledger", listOf(column), null)
+        change.modifyColumn(Ledger::amount)
+        val sql = change.plan().toSql().single()
+        assertEquals(true, sql.contains("ALTER COLUMN [amount] BIGINT"), sql)
+        assertEquals(false, sql.contains("DEFAULT"), sql)
+        assertEquals("17", column.defaultValue)
+    }
+
+    @Test
+    fun typedSchemaDefaultsAgreeWithTheNamedBuilders() {
+        val wrapper = RecordingWrapper(DBType.Mysql, objectResult = 1)
+        val schema = wrapper.schema
+        assertEquals(true, schema.exists("ledger"))
+        assertEquals(true, schema.exists<Ledger>())
+        assertEquals(schema.buildDropTableStatement("ledger"), schema.buildDropTableStatement<Ledger>())
+        assertEquals(schema.buildTruncateTableStatement("ledger"), schema.buildTruncateTableStatement<Ledger>())
+        assertEquals(SqlIdentifier.of("ledger"), schema.buildCreateTableStatement<Ledger>().tableName)
+        assertEquals(0, wrapper.actions.size)
+    }
+
+    /** Verify that a selectable source keeps its predicate through preview and execution. */
+    @Test
+    fun createTableFromSingleQueryPreservesItsParameters() {
+        val wrapper = RecordingWrapper(DBType.Mysql)
+        val source = SubqueryOrder().map { it.id }.where { it.status == 8 }
+        val bindings = mutableMapOf<String, Any?>()
+        val plan = wrapper.schema.buildCreateTableAsSelectStatement<SubqueryOrderArchive>(
+            query = source, parameterValues = bindings
+        )
+        assertEquals(SqlIdentifier.of("tb_subquery_order_archive"), plan.tableName)
+        assertEquals(mapOf("status" to 8), bindings.toMap())
+        wrapper.schema.createTable<SubqueryOrderArchive>(query = source)
+        assertEquals(bindings.toMap(), wrapper.actions.single().paramMap)
+    }
+
+    /**
+     * Previewing a UNION must allocate distinct parameter names without writing the table.
+     * Executing the same query then uses precisely the bindings calculated for the preview.
+     */
+    @Test
+    fun createTableFromUnionExecutesThePreviewWithIndependentBindings() {
+        val wrapper = RecordingWrapper(DBType.Mysql)
+        val source = union(
+            SubqueryOrder().map { it.id }.where { it.status == 8 },
+            SubqueryOrder().map { it.id }.where { it.status == 9 }
+        )
+        val bindings = mutableMapOf<String, Any?>()
+        val plan = wrapper.schema.buildCreateTableAsSelectStatement<SubqueryOrderArchive>(
+            query = source, parameterValues = bindings
+        )
+        assertEquals(SqlIdentifier.of("tb_subquery_order_archive"), plan.tableName)
+        assertEquals(mapOf("status" to 8, "status@1" to 9), bindings.toMap())
+        assertEquals(0, wrapper.actions.size)
+
+        // CTAS must execute once, regardless of the number of UNION branches.
+        wrapper.schema.createTable<SubqueryOrderArchive>(query = source)
+        assertEquals(bindings.toMap(), wrapper.actions.single().paramMap)
+    }
 
     @Test
     fun `column differ reports added modified deleted and moved columns`() {

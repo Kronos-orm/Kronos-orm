@@ -45,6 +45,26 @@ class KPojoFieldMetadataBoxTest : AbstractKronosJvmBoxSuite("kpojoFieldMetadata"
     @Test
     fun inheritedColumnMetadata() = box("inheritedColumnMetadata")
 
+    /** Verify annotations and runtime storage on an anonymous object with no named entity declaration. */
+    @Test
+    fun anonymousFieldMetadata() = box("anonymousFieldMetadata")
+
+    /** Verify that a local model binds its generic ancestors to concrete iterable and map types. */
+    @Test
+    fun scopedParameterMetadata() = box("scopedParameterMetadata")
+
+    /** Verify that binary visibility and local overrides affect inherited strategies and columns together. */
+    @Test
+    fun binaryFieldPolicies() = box("binaryFieldPolicies")
+
+    /** Verify compound relation policies and explicitly empty annotation arrays. */
+    @Test
+    fun cascadeFieldPolicies() = box("cascadeFieldPolicies")
+
+    /** Preserve nested projection variance and unsigned array elements in the runtime descriptors. */
+    @Test
+    fun projectedContainerMetadata() = box("projectedContainerMetadata")
+
     /**
      * Verifies generated common strategy metadata such as primary key and lifecycle fields.
      */

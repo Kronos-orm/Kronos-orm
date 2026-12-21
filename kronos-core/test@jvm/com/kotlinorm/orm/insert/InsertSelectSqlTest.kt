@@ -17,7 +17,11 @@
 package com.kotlinorm.orm.insert
 
 import com.kotlinorm.annotations.PrimaryKey
+import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForInsertSelect
+import com.kotlinorm.exceptions.EmptyFieldsException
+import com.kotlinorm.syntax.statement.SqlInsertMode
+import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.functions.compiledInsertRow
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.join.join
@@ -35,11 +39,54 @@ import com.kotlinorm.types.ToInsertSelect
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 internal data class InsertIdArchive(@PrimaryKey var id: Int? = null) : KPojo
 
 class InsertSelectSqlTest : MysqlTestBase() {
+    @Test
+    fun insertCascadeRequiresAReferenceWhenASelectorIsProvided() {
+        // Use a mapped primary key so validation reaches the cascade selector.
+        val clause = InsertIdArchive(id = 9).insert()
+        assertFailsWith<EmptyFieldsException> { clause.cascade(null) }
+        assertFailsWith<EmptyFieldsException> { clause.cascade { emptyList<Any?>() } }
+    }
+
+    @Test
+    fun callbackCannotMixRowsWithExistingValuesInEitherOrder() {
+        val flat = KTableForInsertSelect<SubqueryOrder>()
+        flat.addValue(listOf(1, 2))
+        assertFailsWith<IllegalArgumentException> { compiledInsertRow(flat, 3) }
+        assertEquals(listOf(listOf(listOf(1, 2))), flat.rows)
+        val nested = KTableForInsertSelect<SubqueryOrder>()
+        compiledInsertRow(nested, 1)
+        nested.values.add(3)
+        assertFailsWith<IllegalArgumentException> { nested.rows }
+    }
+
+    /**
+     * A target-aware mapping replaces the selection on both UNION branches.
+     * Binding the constant once keeps both filters independent of the target row.
+     */
+    @Test
+    fun unionTargetMappingPreservesBothPredicatesAndBindsOneValue() {
+        val query = union(
+            SubqueryOrder().map { it.id }.where { it.status == 8 },
+            SubqueryOrder().map { it.id }.where { it.status == 9 }
+        )
+        val mapping: (List<Field>) -> List<Any?> = { fields ->
+            assertEquals(listOf("id"), fields.map { it.name })
+            listOf(11)
+        }
+        val values = linkedMapOf<String, Any?>()
+        val statement = InsertIdArchive().insert().fromSource(query, mapping).toSqlStatement(values)
+        val union = assertIs<SqlQuery.Set>(assertIs<SqlInsertMode.Subquery>(statement.mode).query)
+        // Only the projections are identical. Each WHERE still owns its own status parameter.
+        assertEquals(assertIs<SqlQuery.Select>(union.left).select, assertIs<SqlQuery.Select>(union.right).select)
+        assertEquals(mapOf("status" to 8, "status@1" to 9, "id" to 11), values.toMap())
+    }
+
     @Test
     fun `one column rows preserve source paging and arithmetic`() {
         val (sql, _) = SubqueryOrder().map().sortedBy { it.id }.take(2)

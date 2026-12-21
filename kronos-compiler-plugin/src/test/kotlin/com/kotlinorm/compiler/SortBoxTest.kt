@@ -66,4 +66,10 @@ class SortBoxTest : AbstractKronosJvmBoxSuite("sort") {
     fun scopeFunctionTailSelectors() = box("scopeFunctionTailSelectors")
     @Test
     fun scopeValuesInExpressions() = box("scopeValuesInExpressions")
+
+    @Test
+    fun reusedConditionalSort() = box("reusedConditionalSort")
+
+    @Test
+    fun descendingFunctionModifiers() = box("descendingFunctionModifiers")
 }

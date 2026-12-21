@@ -22,17 +22,17 @@ import com.kotlinorm.compiler.fir.dsl.function.isSqlAggregate
 import com.kotlinorm.compiler.fir.dsl.function.isSqlOver
 import com.kotlinorm.compiler.fir.resolvers.isKronosColumn
 import com.kotlinorm.compiler.fir.transformers.FirSqlTransformer
+import com.kotlinorm.compiler.fir.utils.effectiveReceiver
 import com.kotlinorm.compiler.fir.utils.ProjectionSourceValueAccessors
 import com.kotlinorm.compiler.fir.utils.ScalarQueryTerminal
 import com.kotlinorm.compiler.fir.utils.callable
-import com.kotlinorm.compiler.fir.utils.collectionLiteralItemsOrNull
 import com.kotlinorm.compiler.fir.utils.directLambda
 import com.kotlinorm.compiler.fir.utils.dslBody
 import com.kotlinorm.compiler.fir.utils.hasCompiledDslBody
 import com.kotlinorm.compiler.fir.utils.isProjectionPair
 import com.kotlinorm.compiler.fir.utils.isProjectionSourceValueAccess
 import com.kotlinorm.compiler.fir.utils.isQueryTake
-import com.kotlinorm.compiler.fir.utils.isSelectableType
+import com.kotlinorm.compiler.fir.utils.isQuery
 import com.kotlinorm.compiler.fir.utils.lastExpression
 import com.kotlinorm.compiler.fir.utils.projectionItems
 import com.kotlinorm.compiler.fir.utils.projectionSourceValueAccessors
@@ -121,13 +121,6 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         SortDescendingFunctionName
     )
     private val PredicateSubqueryFunctionNames = SubqueryQuantifierFunctionNames + ContainsFunctionName
-    private val ScalarReceiverOnlyFunctionNames = setOf(
-        SelectAliasFunctionNameIdentifier,
-        SortAscendingFunctionName,
-        SortDescendingFunctionName
-    )
-    private val ScalarReceiverAndArgumentFunctionNames = setOf(CompareToFunctionName, EqualsFunctionName)
-
     /**
      * Check projection names and query shapes for calls seen by FIR. Revisit original subquery
      * operations removed by lowering before inspecting the active call, then restrict projection name
@@ -221,7 +214,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
 
     /** Resolve the selected row independently of whether the terminal is an extension or member. */
     private fun FirFunctionCall.selectedRowType(): ConeClassLikeType? {
-        val query = explicitReceiver ?: extensionReceiver ?: dispatchReceiver ?: return null
+        val query = effectiveReceiver() ?: return null
         val queryType = query.safeResolvedType() as? ConeClassLikeType ?: return null
         return queryType.selectedTypeArgumentOrNull(selectFromIndex = 1) as? ConeClassLikeType
     }
@@ -245,7 +238,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
     context(context: CheckerContext, reporter: DiagnosticReporter)
     private fun checkSelectProjection(expression: FirFunctionCall) {
         val lambda = expression.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
-        val returned = lambda.anonymousFunction.dslBody?.lastExpression()?.projectionExpression() ?: return
+        val returned = lambda.returnedProjection() ?: return
         val items = returned.projectionItems()
         if (items.isEmpty()) return
         val sourceType = expression.selectSourceType()
@@ -326,7 +319,6 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
     private fun checkScalarSubqueryLimitUsage(call: FirFunctionCall) {
         call.scalarSubqueryCandidates().forEach { candidate ->
             if (candidate.hasResolutionError()) return@forEach
-            if (!candidate.isKSelectableExpression()) return@forEach
             val projectionArity = candidate.scalarProjectionArity()
             if (projectionArity != null && projectionArity != 1) {
                 reporter.reportOn(candidate.source, KronosProjectionDiagnostics.SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN)
@@ -369,68 +361,8 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
     private fun checkInsertSelectValueCount(call: FirFunctionCall) {
         val targetFieldTypes = call.insertTargetFieldTypes() ?: return
         val lambda = call.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
-        val returned = lambda.anonymousFunction.dslBody?.lastExpression()?.projectionExpression() ?: return
+        val returned = lambda.returnedProjection() ?: return
         if (!returned.hasResolutionError()) checkInsertSelectRows(call, returned, targetFieldTypes)
-    }
-
-    /**
-     * Return selectable expressions only in positions that use a scalar query. Sort directions
-     * and aliases consume a receiver. Comparisons can place the scalar query on either side.
-     */
-    context(context: CheckerContext)
-    private fun FirFunctionCall.scalarSubqueryCandidates(): List<FirExpression> {
-        val name = calleeReference.name
-        if (name in ScalarReceiverOnlyFunctionNames) {
-            return receiverCandidates().filter { it.isKSelectableExpression() }
-        }
-        if (name in ScalarReceiverAndArgumentFunctionNames) {
-            return receiverCandidates().filter { it.isKSelectableExpression() } +
-                argumentList.arguments.filter { it.isKSelectableExpression() }
-        }
-        return emptyList()
-    }
-
-    /**
-     * Normalize the two predicate call shapes to a query and an expected width. For membership,
-     * the query is the receiver and the argument is either one field or a row-value tuple.
-     * Quantified comparisons take a query argument and require a one-column result.
-     */
-    context(context: CheckerContext)
-    private fun FirFunctionCall.predicateSubqueryCandidate(): PredicateSubqueryCandidate? {
-        val name = calleeReference.name
-        if (name == ContainsFunctionName) {
-            val query = receiverCandidates().firstOrNull { it.isKSelectableExpression() } ?: return null
-            val left = argumentList.arguments.firstOrNull() ?: return null
-            val tupleArity = left.rowValueTupleArity()
-            return PredicateSubqueryCandidate(
-                left = left,
-                query = query,
-                leftArity = tupleArity ?: 1,
-                tupleArity = tupleArity,
-            )
-        }
-
-        val query = argumentList.arguments.firstOrNull { it.isKSelectableExpression() } ?: return null
-        return PredicateSubqueryCandidate(
-            left = this,
-            query = query,
-            leftArity = 1,
-            tupleArity = null,
-        )
-    }
-
-    private fun FirFunctionCall.receiverCandidates(): List<FirExpression> {
-        return listOfNotNull(explicitReceiver, dispatchReceiver, extensionReceiver).distinct()
-    }
-
-    private fun FirExpression.rowValueTupleArity(): Int? {
-        return collectionLiteralItemsOrNull()?.size
-    }
-
-    context(context: CheckerContext)
-    private fun FirExpression.isKSelectableExpression(): Boolean {
-        val type = safeResolvedType() as? ConeClassLikeType ?: return false
-        return type.lookupTag.classId.isSelectableType()
     }
 
     /**
@@ -441,7 +373,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
     private fun FirExpression.hasLimitOneInChain(): Boolean {
         val call = projectionStatementOrNull() as? FirFunctionCall ?: return false
         if (call.callable()?.callableId?.isQueryTake() == true &&
-            call.receiverCandidates().any { it.isKSelectableExpression() } &&
+            call.receiverCandidates().any { it.isQuery() } &&
             call.argumentList.arguments.firstOrNull()?.intLiteralValue() == 1
         ) {
             return true
@@ -484,7 +416,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
 
     private fun FirFunctionCall.selectProjectionItems(): List<FirStatement>? {
         val lambda = argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return null
-        val returned = lambda.anonymousFunction.dslBody?.lastExpression()?.projectionExpression() ?: return null
+        val returned = lambda.returnedProjection() ?: return null
         return returned.projectionItems()
     }
 
@@ -537,9 +469,9 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         return KronosProjectionRegistry.find(context.session, contextType.lookupTag.classId)
     }
 
-    context(context: CheckerContext)
+    /** Inside user.run { map { ... } }, FIR binds the source as an implicit extension receiver. */
     private fun FirFunctionCall.selectSourceType(): ConeKotlinType? {
-        val receiverType = explicitReceiver?.safeResolvedType() ?: return null
+        val receiverType = effectiveReceiver()?.safeResolvedType() ?: return null
         val receiverClassType = receiverType as? ConeClassLikeType ?: return receiverType
         return receiverClassType.selectedTypeArgumentOrNull() ?: receiverType
     }
@@ -559,8 +491,10 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         return names
     }
 
-    private fun FirStatement.projectionExpression(): FirStatement {
-        return projectionStatementOrNull() ?: this
+    /** Inspect the original callback even when the active FIR body already emits SQL calls. */
+    private fun FirAnonymousFunctionExpression.returnedProjection(): FirStatement? {
+        val result = anonymousFunction.dslBody?.lastExpression() ?: return null
+        return result.projectionStatementOrNull() ?: result
     }
 
     /**
@@ -675,10 +609,3 @@ private enum class ProjectionItemOrigin {
     SourceField,
     ExplicitAlias
 }
-
-private data class PredicateSubqueryCandidate(
-    val left: FirExpression,
-    val query: FirExpression,
-    val leftArity: Int,
-    val tupleArity: Int?,
-)

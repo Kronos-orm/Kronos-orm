@@ -88,4 +88,7 @@ class SetBoxTest : AbstractKronosJvmBoxSuite("set") {
 
     @Test
     fun scopedMutationAliases() = box("scopedMutationAliases")
+
+    @Test
+    fun immutableConflictAssignments() = box("immutableConflictAssignments")
 }

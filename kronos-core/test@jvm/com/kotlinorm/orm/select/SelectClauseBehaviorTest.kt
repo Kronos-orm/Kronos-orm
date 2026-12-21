@@ -48,6 +48,17 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 
 class SelectClauseBehaviorTest : MysqlTestBase() {
+    @Test
+    fun `filter toList uses the entity type while projection keeps the same filter`() {
+        val wrapper = CapturingMysqlWrapper(typedRows = listOf(TestUser(2, "typed")))
+        val filtered = TestUser().filter { it.id == 2 }
+        val selected = filtered.map { it.username }.build(wrapper).atomicTask
+        assertEquals(mapOf("id" to 2), selected.paramMap)
+        assertEquals(emptyList(), wrapper.calls)
+        assertEquals(2, filtered.toList(wrapper).single().id)
+        assertEquals(listOf<QueryCall>(QueryCall.ToList(typeOf<TestUser>())), wrapper.calls)
+    }
+
 
     @Test
     fun `select ignore remains a column but is omitted only from the default projection`() {

@@ -26,7 +26,6 @@ import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirReturnExpression
 import org.jetbrains.kotlin.fir.expressions.FirStatement
-import org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression
 import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
 import org.jetbrains.kotlin.fir.expressions.FirWrappedExpression
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
@@ -35,7 +34,7 @@ import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirVariableSymbol
-import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+import org.jetbrains.kotlin.fir.types.classId
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.name.Name
@@ -104,9 +103,8 @@ internal fun List<FirValueParameter>.projectionSourceValueAccessors(): Projectio
 }
 
 internal fun ConeKotlinType?.hasSameClassIdAs(other: ConeKotlinType): Boolean {
-    val thisClass = this as? ConeClassLikeType ?: return false
-    val otherClass = other as? ConeClassLikeType ?: return false
-    return thisClass.lookupTag.classId == otherClass.lookupTag.classId
+    val id = this?.classId ?: return false
+    return id == other.classId
 }
 
 @OptIn(UnresolvedExpressionTypeAccess::class, SymbolInternals::class)
@@ -197,16 +195,16 @@ private fun org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression.re
     sourceType: ConeKotlinType,
     name: Name
 ): String? {
-    val sourceClassId = (sourceType as? ConeClassLikeType)?.lookupTag?.classId ?: return null
+    val sourceClassId = sourceType.classId ?: return null
     val symbol = (calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirPropertySymbol
         ?: return null
     return name.asString().takeIf { symbol.callableId?.classId == sourceClassId }
 }
 
 /**
- * Read a source-row subtraction as column exclusions. Collect exclusions already applied by
- * the receiver, then resolve each operand of the outer subtraction against the same source.
- * Stop if any operand fails validation so a partial exclusion cannot change the projection.
+ * Match the same binary minus operation as the selector transformer. A row or an earlier
+ * subtraction is the receiver. Only the right-hand argument can name excluded columns,
+ * even if FIR exposes the row as both the explicit and extension receiver.
  */
 internal fun FirFunctionCall.sourceMinusExcludedProjectionFieldNames(
     sourceType: ConeKotlinType,
@@ -214,97 +212,43 @@ internal fun FirFunctionCall.sourceMinusExcludedProjectionFieldNames(
     sourceValues: ProjectionSourceValueAccessors,
     resolvedType: (FirStatement) -> ConeKotlinType?
 ): Set<String>? {
-    if (calleeReference.name != ProjectionSymbols.excludeColumns) return null
-    val match = sourceMinusReceiverMatch(sourceType, sourceFieldNames, sourceValues, resolvedType)
-        ?: return null
-    val excludedNames = match.excludedNames
-    sourceMinusExcludedOperands(match.receiver, sourceType, sourceValues, resolvedType).forEach { argument ->
-        val names = argument.excludedProjectionSourceFieldNames(
-            sourceType,
-            sourceFieldNames,
-            sourceValues,
-            resolvedType
-        )
-        excludedNames += names ?: return null
+    val operands = sourceMinusOperands(sourceType, sourceValues, resolvedType) ?: return null
+    // Apply exclusions in source order. Reject the entire chain if a single item is unsupported.
+    val excluded = linkedSetOf<String>()
+    for (argument in operands.asReversed()) {
+        excluded += argument.excludedProjectionSourceFieldNames(
+            sourceType, sourceFieldNames, sourceValues, resolvedType
+        ) ?: return null
     }
-    return excludedNames
+    return excluded
 }
 
 /**
- * Find the source row in the subtraction call's receiver slots. A direct source access starts
- * with no exclusions. A nested subtraction carries its accumulated exclusions so an expression
- * such as row minus row.id minus row.name is processed from the inside out.
+ * Collect only right-hand arguments and verify that the innermost receiver is the source.
+ * An arithmetic subtraction on a property has the same name but a different receiver.
  */
-private fun FirFunctionCall.sourceMinusReceiverMatch(
+private fun FirFunctionCall.sourceMinusOperands(
     sourceType: ConeKotlinType,
-    sourceFieldNames: Set<String>,
     sourceValues: ProjectionSourceValueAccessors,
     resolvedType: (FirStatement) -> ConeKotlinType?
-): SourceMinusReceiverMatch? {
-    return sourceMinusReceiverCandidates().firstNotNullOfOrNull { candidate ->
-        when (val receiver = candidate.projectionStatementOrNull()) {
+): List<FirExpression>? {
+    val operands = mutableListOf<FirExpression>()
+    var current = this
+    // Peel from the outside inward so each call is inspected once, regardless of chain depth.
+    while (true) {
+        if (current.calleeReference.name != ProjectionSymbols.excludeColumns) return null
+        operands += current.argumentList.arguments.singleOrNull() ?: return null
+        val receiver = current.effectiveReceiver()
+        when (val owner = receiver?.projectionStatementOrNull()) {
+            is FirFunctionCall -> current = owner
             is FirPropertyAccessExpression -> {
-                if (!receiver.isProjectionSourceValueAccess(sourceType, sourceValues, resolvedType(receiver))) {
-                    null
-                } else {
-                    SourceMinusReceiverMatch(candidate, linkedSetOf())
-                }
+                if (!owner.isProjectionSourceValueAccess(sourceType, sourceValues, resolvedType(owner))) return null
+                return operands
             }
-
-            is FirFunctionCall -> receiver.sourceMinusExcludedProjectionFieldNames(
-                sourceType,
-                sourceFieldNames,
-                sourceValues,
-                resolvedType
-            )?.toCollection(linkedSetOf())?.let { excludedNames ->
-                SourceMinusReceiverMatch(candidate, excludedNames)
-            }
-
-            else -> null
+            else -> return null
         }
     }
 }
-
-private fun FirFunctionCall.sourceMinusReceiverCandidates(): List<FirStatement> =
-    listOfNotNull(explicitReceiver, extensionReceiver, dispatchReceiver)
-        .filterIsInstance<FirStatement>()
-
-/**
- * Identify the subtraction operands that may name excluded columns. Omit the matched source
- * receiver, the implicit DSL receiver, and duplicate row values represented in another FIR
- * receiver slot.
- */
-private fun FirFunctionCall.sourceMinusExcludedOperands(
-    sourceReceiver: FirStatement,
-    sourceType: ConeKotlinType,
-    sourceValues: ProjectionSourceValueAccessors,
-    resolvedType: (FirStatement) -> ConeKotlinType?
-): List<FirStatement> {
-    val receiverStatement = sourceReceiver.projectionStatementOrNull()
-    // A receiver can be represented both directly and by a FIR wrapper around the same node.
-    return (argumentList.arguments + sourceMinusReceiverCandidates()).filter { candidate ->
-        if (candidate === sourceReceiver || candidate.projectionStatementOrNull() === receiverStatement) {
-            return@filter false
-        }
-        if (candidate.projectionStatementOrNull() is FirThisReceiverExpression) return@filter false
-        val propertyAccess = candidate.projectionStatementOrNull() as? FirPropertyAccessExpression
-        val resolvedAccessType = propertyAccess?.let(resolvedType)
-        val isSourceValue = propertyAccess?.isProjectionSourceValueAccess(
-            sourceType,
-            sourceValues,
-            resolvedAccessType
-        ) == true || propertyAccess?.let { access ->
-            access.calleeReference.name in sourceValues.names &&
-                (resolvedAccessType ?: access.resolvedProjectionAccessType())?.hasSameClassIdAs(sourceType) != false
-        } == true
-        !isSourceValue
-    }
-}
-
-private data class SourceMinusReceiverMatch(
-    val receiver: FirStatement,
-    val excludedNames: LinkedHashSet<String>
-)
 
 /** Only the standard Kotlin pair builder can stand in for an explicit projection alias. */
 internal fun FirFunctionCall.isProjectionPair(): Boolean =

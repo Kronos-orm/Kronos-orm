@@ -100,11 +100,13 @@ internal class IterableCondition(
         val symbol = callable() ?: return null
         val id = symbol.callableId ?: return null
         if (id.packageName != KotlinStdlib.collections || id.classId != null) return null
-        val ref = symbol.fir.receiverParameter?.typeRef as? FirResolvedTypeRef ?: return null
-        val type = ref.coneType as? ConeClassLikeType ?: return null
-        if (type.lookupTag.classId != KotlinStdlib.iterable) return null
+        if (!isIterableReceiver(symbol.fir.receiverParameter?.typeRef as? FirResolvedTypeRef)) return null
         return id.callableName.asString().takeIf { it in quantifiers }
     }
+
+    /** Collection extension overloads for arrays have different SQL binding semantics. */
+    private fun isIterableReceiver(ref: FirResolvedTypeRef?): Boolean =
+        (ref?.coneType as? ConeClassLikeType)?.lookupTag?.classId == KotlinStdlib.iterable
 
     /** Replacing a multi-statement callback or a non-local return would lose Kotlin control flow. */
     private fun FirAnonymousFunctionExpression.predicateResult(): FirExpression? {

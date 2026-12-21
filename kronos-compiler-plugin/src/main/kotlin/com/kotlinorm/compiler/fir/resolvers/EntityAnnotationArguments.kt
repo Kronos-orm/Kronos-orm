@@ -48,7 +48,7 @@ internal fun FirAnnotation.hasResolvedArgumentMapping(): Boolean =
  * a pending constant expression. A cyclic initializer is left to Kotlin diagnostics.
  */
 @OptIn(SymbolInternals::class)
-private fun FirExpression.constantValue(): Any? {
+internal fun FirExpression.annotationConstant(): Any? {
     var value = argumentValue()
     if (value is FirLiteralExpression) return value.value
 
@@ -78,7 +78,7 @@ private fun FirAnnotation.evaluatedArgument(session: FirSession, name: Name): Fi
 /** Read the common literal or already bound reference without evaluating a whole annotation. */
 private fun FirAnnotation.constantArgument(session: FirSession, name: Name): Any? {
     val expression = findArgumentByName(name) ?: return null
-    return expression.constantValue() ?: evaluatedArgument(session, name)?.constantValue()
+    return expression.annotationConstant() ?: evaluatedArgument(session, name)?.annotationConstant()
 }
 
 /** A missing or not yet resolved argument has no value. Callers decide whether omission is legal. */
@@ -122,5 +122,5 @@ internal fun FirAnnotation.constantStrings(session: FirSession, name: Name): Lis
 
 /** Read the entire array in source order, without mixing partially folded and unresolved values. */
 private fun FirExpression.stringElements(): List<String>? {
-    return annotationArrayElements()?.map { it.constantValue() as? String ?: return null }
+    return annotationArrayElements()?.map { it.annotationConstant() as? String ?: return null }
 }

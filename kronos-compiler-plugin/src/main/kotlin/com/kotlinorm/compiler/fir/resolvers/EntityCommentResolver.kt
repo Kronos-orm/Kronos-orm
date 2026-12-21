@@ -18,14 +18,14 @@ package com.kotlinorm.compiler.fir.resolvers
 
 import com.kotlinorm.compiler.utils.extractDeclarationComment
 import com.kotlinorm.compiler.utils.realStartOffset
+import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.FirClass
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataKey
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataRegistry
 import org.jetbrains.kotlin.fir.declarations.FirFile
+import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirFileSymbol
-import org.jetbrains.kotlin.fir.FirSession
-import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
 import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
 import org.jetbrains.kotlin.text
 
@@ -57,32 +57,44 @@ internal fun FirClass.captureTableComment(session: FirSession, file: FirFileSymb
 private object EntityComment : FirDeclarationDataKey()
 private object SourceLines : FirDeclarationDataKey()
 private var FirClass.tableComment: String? by FirDeclarationDataRegistry.data(EntityComment)
-private var FirFile.commentLines: List<String>? by FirDeclarationDataRegistry.data(SourceLines)
+private var FirFile.commentSource: EntityCommentResolver? by FirDeclarationDataRegistry.data(SourceLines)
 
 /** Some compilations omit declaration checkers. Reuse the same FIR source in that case. */
 internal fun FirClass.resolvedTableComment(file: FirFile? = null): String = tableComment ?: readTableComment(file)
 
 /**
- * Extract class KDoc from the compiler's own source snapshot.
- * Prefer the file's line map and cache its split lines so adjacent declarations
- * share the same snapshot. When a file is unavailable, inspect the declaration
- * text alone. Missing text or invalid offsets leave the table comment empty.
+ * Cache the source once per FIR file. If the file is missing or has no text,
+ * declaration text starts at offset zero, independent of its offset in the file.
  */
 private fun FirClass.readTableComment(file: FirFile?): String {
     val declaration = source ?: return ""
-    if (file == null) return declaration.text?.lines()?.commentAt(0).orEmpty()
-    val lines = file.commentLines ?: file.source?.text?.lines()?.also { file.commentLines = it }
-        ?: return declaration.text?.lines()?.commentAt(0).orEmpty()
+    val snapshot = file?.commentSnapshot()
+        ?: return EntityCommentResolver(declaration.text).commentAt(0)
     val offset = declaration.startOffset
     if (offset < 0) return ""
-    // Some source providers expose text and offsets without building a line map.
-    val line = file.sourceFileLinesMapping?.getLineByOffset(offset)
-        ?: file.source?.text?.takeIf { offset <= it.length }?.subSequence(0, offset)?.count { it == '\n' }
-        ?: return ""
-    return lines.commentAt(line)
+    return snapshot.commentAt(offset, file.sourceFileLinesMapping?.getLineByOffset(offset))
 }
 
-private fun List<String>.commentAt(line: Int): String {
-    if (line !in indices) return ""
-    return extractDeclarationComment(this, line..realStartOffset(this, line)).orEmpty()
+/** Avoid re-reading a PSI document and re-splitting the same file for every entity. */
+private fun FirFile.commentSnapshot(): EntityCommentResolver? {
+    commentSource?.let { return it }
+    val text = source?.text ?: return null
+    return EntityCommentResolver(text).also { commentSource = it }
+}
+
+/**
+ * Resolve a table's comment from the same text snapshot as its declaration.
+ * Compiler line numbers take precedence. Without a line map use the same
+ * CR, LF and CRLF rules as lines() so classic Mac source offsets also work.
+ */
+internal class EntityCommentResolver(private val text: CharSequence) {
+    private val lines = text.lines()
+
+    /** Invalid source positions cannot be associated with a nearby entity's comment. */
+    fun commentAt(offset: Int, mappedLine: Int? = null): String {
+        if (offset !in 0..text.length) return ""
+        val line = mappedLine ?: text.subSequence(0, offset).lineSequence().count() - 1
+        if (line !in lines.indices) return ""
+        return extractDeclarationComment(lines, line..realStartOffset(lines, line)).orEmpty()
+    }
 }

@@ -105,6 +105,12 @@ private fun FirTypeParameterSymbol.expandedBounds(session: FirSession): List<Con
     }
 }
 
+/** Keep the entire parent list or defer the descriptor if any reference is unresolved. */
+private fun directParentReferences(session: FirSession, parents: List<ConeKotlinType>): FirExpression? {
+    val references = parents.map { staticTypeRef(session, it) ?: return null }
+    return metadataList(session, StaticTypeRefClassId, references)
+}
+
 /**
  * Materialize one Core descriptor from the resolved parent list and container shape.
  * Preserve the absence of an element type for a star projection. Enum keys belong
@@ -118,10 +124,10 @@ private fun buildTypeInfo(
     shape: ContainerShape,
 ): FirExpression? {
     // Only references are nested, so recursive bounds cannot cause infinite descriptor expansion.
-    val references = parents.map { staticTypeRef(session, it) ?: return null }
+    val references = directParentReferences(session, parents) ?: return null
     val arguments = linkedMapOf<String, FirExpression>(
         "type" to (staticTypeRef(session, declared) ?: return null),
-        "directSupertypes" to (metadataList(session, StaticTypeRefClassId, references) ?: return null),
+        "directSupertypes" to references,
         "containerKind" to (enumEntry(session, StaticContainerKindClassId, shape.kind) ?: return null),
         "isKPojo" to booleanLiteral(declared.isKPojoLikeType(session)),
         "declarationVariances" to (classifier.declarationVariances(session) ?: return null),

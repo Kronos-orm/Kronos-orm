@@ -36,12 +36,54 @@ data class FactoryProviderRequiredUser(
     var id: Int,
 ) : KPojo
 
-fun box(): String {
-    val identity = generatedProviderIdentity("kronos-test:main")
-    val providerClass = Class.forName(identity.second)
-    val provider = providerClass.getDeclaredConstructor().newInstance() as GeneratedTypeProvider
+class FactoryContainer {
+    class SecondaryOnly private constructor(val name: String, val id: Int) : KPojo {
+        internal constructor(id: Int = 42) : this("secondary", id)
+    }
+}
+
+/**
+ * A private primary constructor cannot be called by the provider. The internal
+ * secondary constructor can be called without arguments and must apply its own default.
+ */
+private fun verifySecondaryFactory(contributions: List<KPojoContribution>) {
+    val type = typeOf<FactoryContainer.SecondaryOnly>()
+    val contribution = contributions.single { it.type == type }
+    val row = contribution.factory.create(type)
+    check(row is FactoryContainer.SecondaryOnly)
+    check(row.id == 42)
+    check(row.name == "secondary")
+}
+
+/**
+ * A local class is eligible when its constructor is self-contained. Even if
+ * every declared parameter is optional, reading a value from this function
+ * makes construction outside the lexical scope impossible.
+ */
+private fun verifyLocalFactories(contributions: List<KPojoContribution>, seed: Int) {
+    class Independent(val id: Int = 7) : KPojo
+    class Capturing : KPojo {
+        val id = seed
+    }
+
+    // Keep the captured value live and prove that no detached factory was published for it.
+    check(Capturing().id == seed)
+    check(contributions.none { it.type == typeOf<Capturing>() })
+    val type = typeOf<Independent>()
+    val entry = contributions.single { it.type == type }
+    val row = entry.factory.create(type)
+    check(row is Independent)
+    check(row.id == 7)
+}
+
+/**
+ * Read the generated provider through the registrar contract. Keep the factory
+ * itself so each test can create fresh instances and inspect constructor defaults.
+ */
+private fun GeneratedTypeProvider.collectFactories(): List<KPojoContribution> {
     val contributions = mutableListOf<KPojoContribution>()
-    provider.contributeTo(object : GeneratedTypeRegistrar {
+    // Registration must only describe the factories, never instantiate the models.
+    contributeTo(object : GeneratedTypeRegistrar {
         override fun registerKPojo(
             type: KType,
             ownerId: String,
@@ -54,23 +96,40 @@ fun box(): String {
         override fun registerEnum(type: KType, entryNames: List<String>, factory: EnumFactory) = Unit
     })
 
+    return contributions
+}
+
+/** Check public no-argument invocation and ensure required constructor arguments exclude a factory. */
+fun box(): String {
+    val identity = generatedProviderIdentity("kronos-test:main")
+    val providerClass = Class.forName(identity.second)
+    val provider = providerClass.getDeclaredConstructor().newInstance() as GeneratedTypeProvider
+    check(provider.id == identity.first)
+    val contributions = provider.collectFactories()
+    check(contributions.none { it.type == typeOf<FactoryProviderRequiredUser>() })
+    verifySecondaryFactory(contributions)
+    verifyLocalFactories(contributions, seed = 19)
+    return verifyPrimaryFactory(contributions)
+}
+
+/**
+ * A successful factory must preserve the owner and constructor identity.
+ * Calling it twice must apply the nullable defaults to distinct instances.
+ */
+private fun verifyPrimaryFactory(contributions: List<KPojoContribution>): String {
     val contribution = contributions.singleOrNull { it.type == typeOf<FactoryProviderUser>() }
         ?: return "Fail: factory did not contribute ${typeOf<FactoryProviderUser>()}"
     val first = contribution.factory.create(typeOf<FactoryProviderUser>()) as? FactoryProviderUser
     val second = contribution.factory.create(typeOf<FactoryProviderUser>()) as? FactoryProviderUser
-    return when {
-        provider.id != identity.first -> "Fail: provider id was ${provider.id}"
-        contributions.any { it.type == typeOf<FactoryProviderRequiredUser>() } -> "Fail: required constructor was contributed"
-        first == null -> "Fail: factory did not match ${typeOf<FactoryProviderUser>()}"
-        contribution.ownerId != "FactoryProviderUser" -> "Fail: owner id was ${contribution.ownerId}"
-        !contribution.constructorSignature.startsWith("FactoryProviderUser(") ->
-            "Fail: constructor signature was ${contribution.constructorSignature}"
-        first.id != null -> "Fail: id was ${first.id}"
-        first.name != null -> "Fail: name was ${first.name}"
-        second == null -> "Fail: second factory result was null"
-        first === second -> "Fail: factory reused an instance"
-        else -> "OK"
-    }
+    // Verify constructor metadata separately from the values created by the factory.
+    check(contribution.ownerId == "FactoryProviderUser")
+    check(contribution.constructorSignature.startsWith("FactoryProviderUser("))
+    checkNotNull(first)
+    checkNotNull(second)
+    check(first.id == null)
+    check(first.name == null)
+    check(first !== second)
+    return "OK"
 }
 
 fun generatedProviderIdentity(moduleCoordinate: String): Pair<String, String> {

@@ -392,19 +392,12 @@ class PrettySqlRenderer(
         }
     }
 
-    private fun renderPrettySqliteUpsert(statement: SqlDmlStatement.Upsert): String = buildString {
-        append("INSERT OR REPLACE INTO ")
-        append(renderCompactTable(statement.table))
-        append(" ")
-        append(renderColumnList(statement.columns))
-        append("\nVALUES (")
-        append(statement.values.joinToString(", ") { renderExprPretty(it) })
-        append(")")
-        statement.returning?.let {
-            append("\n")
-            append(renderReturning(it))
-        }
-    }
+    private fun renderPrettySqliteUpsert(statement: SqlDmlStatement.Upsert): String =
+        (compactRenderer as SqliteSqlRenderer).renderSqliteUpsert(
+            statement,
+            clauseSeparator = "\n",
+            itemSeparator = "\n$indent"
+        )
 
     private fun renderColumnList(columns: List<SqlIdentifier>): String =
         columns.joinToString(", ", "(", ")") { renderIdentifier(it) }

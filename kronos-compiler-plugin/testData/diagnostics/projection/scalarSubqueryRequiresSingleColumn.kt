@@ -42,7 +42,7 @@ fun invalidScalarProjectionMultipleColumns() {
                 <!KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN!>ProjectionScalarShapeOrder()
                     .map { order -> [order.amount, order.status] }
                     .where { order -> order.userId == it.id }
-                    .limit(1)<!>
+                    .take(1)<!>
                     .alias("lastAmount")
             ]
         }
@@ -55,7 +55,7 @@ fun invalidScalarComparisonMultipleColumns() {
             it.status > <!KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN!>ProjectionScalarShapeOrder()
                 .map { other -> [other.status, other.amount] }
                 .where { other -> other.userId == it.userId }
-                .limit(1)<!>
+                .take(1)<!>
         }
 }
 
@@ -66,7 +66,7 @@ fun invalidScalarComparisonReceiverMultipleColumns() {
             <!KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN!>ProjectionScalarShapeOrder()
                 .map { other -> [other.status, other.amount] }
                 .where { other -> other.userId == it.userId }
-                .limit(1)<!> < it.status
+                .take(1)<!> < it.status
         }
 }
 
@@ -77,7 +77,7 @@ fun validScalarSubquerySingleColumn() {
             it.status > ProjectionScalarShapeOrder()
                 .map { other -> other.status }
                 .where { other -> other.userId == it.userId }
-                .limit(1)
+                .take(1)
         }
 
     ProjectionScalarShapeOrder()
@@ -86,6 +86,6 @@ fun validScalarSubquerySingleColumn() {
             ProjectionScalarShapeOrder()
                 .map { other -> other.status }
                 .where { other -> other.userId == it.userId }
-                .limit(1) < it.status
+                .take(1) < it.status
         }
 }

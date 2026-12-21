@@ -53,7 +53,17 @@ open class KTableForCondition<T : KPojo>(
     val parameterFields: MutableMap<String, Field> = mutableMapOf()
     private val parameterNameCounter: MutableMap<String, Int> = mutableMapOf()
 
+    /** A resolved callback can deliberately produce no predicate, for example through takeIf. */
+    private var conditionWritten = false
+
+    internal fun requireMutationCondition() {
+        require(conditionWritten || sqlExpr != null) {
+            "The write filter did not produce a SQL condition. Use a supported Kronos predicate."
+        }
+    }
+
     fun addCondition(expr: SqlExpr?) {
+        conditionWritten = true
         if (expr == null) return
         sqlExpr = sqlExpr?.let { SqlExpr.Binary(it, SqlBinaryOperator.And, expr) } ?: expr
     }
@@ -768,7 +778,7 @@ open class KTableForCondition<T : KPojo>(
      * receiver represents the SQL predicate produced by the expression on the left. [boolean] is evaluated
      * as ordinary Kotlin code and does not become part of the generated SQL.
      *
-     * Example: `where { (it.age >= minAge).takeIf(minAge != null) }`
+     * Example `User().filter { (it.age >= minAge).takeIf(enabled) }`
      *
      * @param boolean whether this SQL predicate should be kept
      * @return a compiler-rewritten placeholder value

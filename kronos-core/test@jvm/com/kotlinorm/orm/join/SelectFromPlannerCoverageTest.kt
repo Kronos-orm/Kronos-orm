@@ -7,6 +7,7 @@
 
 package com.kotlinorm.orm.join
 
+import com.kotlinorm.orm.select.ScalarSubqueryTerminal
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.KTableForSort
@@ -371,7 +372,7 @@ class SelectFromPlannerCoverageTest : MysqlTestBase() {
             leftJoin { user.id == relation.id2 }
                 .select { user.id }
                 .orderBy { user.id.desc() }
-                .limit(5)
+                .take(5)
         }
         val statement = query.buildTotalCountTask().atomicTask.statement as SqlQuery.Select
 
@@ -629,6 +630,7 @@ class SelectFromPlannerCoverageTest : MysqlTestBase() {
             KTableForSelect.ProjectionItem.ScalarSubqueryValue(
                 query = scalar,
                 alias = "scalarValue",
+                terminal = ScalarSubqueryTerminal.NONE,
                 item = SqlSelectItem.Expr(SqlExpr.Subquery(scalar.toSqlQuery()), alias = "scalarValue")
             ),
             KTableForSelect.ProjectionItem.SelectItemValue(

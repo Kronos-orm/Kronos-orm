@@ -81,6 +81,7 @@ fun box(): String {
         tableNamingStrategy = lineHumpNamingStrategy
     }
 
+    checkNullableLetComparison("abc", null)
     checkSafeStringProjection()
     checkSubjectProjection()
     checkJoinedProjection()
@@ -179,4 +180,23 @@ private fun checkJoinedProjection() {
     val columns = output.map { it.expr as SqlExpr.Column }
     check(columns.map { it.columnName } == listOf("username", "username")) { columns }
     check(columns.first().tableName != columns.last().tableName) { columns }
+}
+
+private fun checkNullableLetComparison(value: String, missing: String?) {
+    val statement = ProjectionFilterReceiverUser().map { row ->
+        [
+            row.username?.let { it == value }.alias("matches"),
+            row.username?.let { name -> missing == name }.alias("absent"),
+            row.username?.let { name -> name != missing }.alias("present")
+        ]
+    }.toSqlQuery() as SqlQuery.Select
+    val expressions = statement.select.map { (it as SqlSelectItem.Expr).expr }
+    check((expressions[0] as SqlExpr.Binary).operator == SqlBinaryOperator.Equal)
+    check((expressions[1] as SqlExpr.Case).default == SqlExpr.BooleanLiteral(false))
+    check((expressions[2] as SqlExpr.Case).default == SqlExpr.BooleanLiteral(true))
+    val filtered = ProjectionFilterReceiverUser().filter { row -> row.username?.let { it == value } }
+        .map { it.id }.toSqlQuery() as SqlQuery.Select
+    val predicate = filtered.where as SqlExpr.Binary
+    check(predicate.operator == SqlBinaryOperator.Equal)
+    check(predicate.right is SqlExpr.Parameter)
 }

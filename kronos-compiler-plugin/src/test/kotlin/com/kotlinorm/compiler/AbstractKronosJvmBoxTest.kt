@@ -23,9 +23,11 @@ import com.kotlinorm.compiler.plugin.GeneratedProviderIdKey
 import com.kotlinorm.compiler.plugin.NativeProviderEntryFqNameKey
 import com.kotlinorm.compiler.plugin.NativeProviderIdKey
 import com.kotlinorm.compiler.plugin.NativeProviderDependencyEntriesKey
+import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.cli.jvm.config.addJvmClasspathRoots
 import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
+import org.jetbrains.kotlin.compiler.plugin.registerExtension
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.test.FirParser
 import org.jetbrains.kotlin.test.builders.TestConfigurationBuilder
@@ -223,6 +225,10 @@ private class KronosCompilerPluginConfigurator(
         module: TestModule,
         configuration: CompilerConfiguration
     ) {
+        // Observe FIR2IR output before the production extension can synthesize missing members.
+        if (module.files.any { it.name == "resolvedEntityMembers.kt" }) {
+            IrGenerationExtension.registerExtension(EntityImplementationVerifier)
+        }
         with(registrar) {
             registerExtensions(configuration)
         }

@@ -18,6 +18,7 @@
 
 package com.kotlinorm.compiler.fir.dsl
 
+import com.kotlinorm.compiler.utils.CompiledHelper
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
@@ -31,8 +32,8 @@ import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
 import org.jetbrains.kotlin.name.FqName
-import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.builder.buildTypeProjectionWithVariance
 import org.jetbrains.kotlin.fir.types.resolvedType
@@ -44,25 +45,41 @@ internal class FirRuntimeCalls(val session: FirSession) {
     fun text(value: String) = buildLiteralExpression(null, ConstantValueKind.String, value, setType = true)
 
     fun function(origin: FirExpression, name: String, values: List<FirExpression>): FirFunctionCall? {
-        val symbol = session.symbolProvider.getTopLevelFunctionSymbols(
-            FqName("com.kotlinorm.functions"), Name.identifier("compiledFunction")
-        ).singleOrNull() ?: return null
-        val parameter = symbol.fir.valueParameters.lastOrNull()?.takeIf { it.isVararg } ?: return null
-        val arrayType = parameter.returnTypeRef as? FirResolvedTypeRef ?: return null
-        val operands = buildVarargArgumentsExpression {
-            coneTypeOrNull = arrayType.coneType
-            coneElementTypeOrNull = session.builtinTypes.nullableAnyType.coneType
-            arguments.addAll(values)
-        }
-        return emit(origin, "compiledFunction", text(name), operands)
+        val operands = varargs(CompiledHelper.FUNCTION, values) ?: return null
+        return emit(origin, CompiledHelper.FUNCTION, text(name), operands)
     }
 
-    fun emit(origin: FirExpression, name: String, vararg args: FirExpression): FirFunctionCall? =
-        invoke(origin, FqName("com.kotlinorm.functions.$name"), *args)
+    fun resolve(helper: CompiledHelper) = resolve(helper.fqName)
 
+    private fun resolve(id: FqName) =
+        session.symbolProvider.getTopLevelFunctionSymbols(id.parent(), id.shortName()).singleOrNull()
+
+    /**
+     * Construct the recorded argument list from the helper's declared vararg element type.
+     * A failure to resolve that type prevents the callback from being partially lowered.
+     */
+    fun varargs(helper: CompiledHelper, values: List<FirExpression>): FirExpression? {
+        val symbol = resolve(helper) ?: return null
+        val parameter = symbol.fir.valueParameters.lastOrNull()?.takeIf { it.isVararg } ?: return null
+        val type = (parameter.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return null
+        val element = (type.typeArguments.singleOrNull() as? ConeKotlinTypeProjection)?.type ?: return null
+        return buildVarargArgumentsExpression {
+            coneTypeOrNull = type
+            coneElementTypeOrNull = element
+            arguments.addAll(values)
+        }
+    }
+
+    fun emit(origin: FirExpression, helper: CompiledHelper, vararg args: FirExpression): FirFunctionCall? =
+        invoke(origin, helper.fqName, *args)
+
+    /**
+     * Bind a helper call to its resolved declaration and map each generated value to its parameter.
+     * Keep the originating expression's source range for FIR2IR. The assignment recorder alone
+     * infers a type argument from the value because its result feeds the original Kotlin setter.
+     */
     fun invoke(origin: FirExpression, id: FqName, vararg args: FirExpression): FirFunctionCall? {
-        val symbol = session.symbolProvider.getTopLevelFunctionSymbols(id.parent(), id.shortName()).singleOrNull()
-            ?: return null
+        val symbol = resolve(id) ?: return null
         val parameters = symbol.fir.valueParameters
         if (parameters.size < args.size || parameters.drop(args.size).any { it.defaultValue == null }) return null
         val result = symbol.fir.returnTypeRef as? FirResolvedTypeRef ?: return null
@@ -73,7 +90,7 @@ internal class FirRuntimeCalls(val session: FirSession) {
                 coneTypeOrNull = result.coneType
             } else {
                 // compiledAssignment<T> records the value while preserving the original setter's type.
-                if (id.shortName().asString() != "compiledAssignment" || symbol.fir.typeParameters.size != 1) return null
+                if (id != CompiledHelper.ASSIGNMENT.fqName || symbol.fir.typeParameters.size != 1) return null
                 val valueType = args.last().resolvedType
                 coneTypeOrNull = valueType
                 typeArguments += buildTypeProjectionWithVariance {

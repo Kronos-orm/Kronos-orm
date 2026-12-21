@@ -17,8 +17,19 @@
 // Verifies projection getters visited in a caller file retain their originating select's metadata and runtime mapping.
 
 // FILE: caller.kt
+import com.kotlinorm.orm.select.select
+
+/**
+ * Read and update an aliased projection in an earlier file than its query. This exercises
+ * both lazy accessor symbols and verifies that the generated mapping shares their storage.
+ */
 fun box(): String {
     val wrapper = CrossFileProjectionWrapper()
+    // The original select and its intermediate projection are in a file visited later.
+    val nested = crossFileReselection().select { [it.id, it.label.alias("renamed")] }.first(wrapper)
+    if (nested.renamed != "Ada" || nested.__tableName != "cross_file_person") {
+        return "Fail: reselected ${nested.renamed} from ${nested.__tableName}"
+    }
     val row = crossFileSelection().first(wrapper)
     val renamed: String? = row.renamed
     val id: Int? = row.id
@@ -28,6 +39,11 @@ fun box(): String {
     val data = row.toDataMap()
     if (data != mapOf("id" to 7, "renamed" to "Ada")) return "Fail: projected mapping was $data"
     if (row.__tableName != "cross_file_person") return "Fail: table was ${row.__tableName}"
+    // Reading through KPojo must observe the alias setter rather than a second backing field.
+    row.renamed = "Grace"
+    if (row.renamed != "Grace" || row.toDataMap()["renamed"] != "Grace") return "Fail: stale alias storage"
+    row.renamed = null
+    if (row.renamed != null || row.toDataMap()["renamed"] != null) return "Fail: null alias assignment"
     return "OK"
 }
 
@@ -40,6 +56,8 @@ import com.kotlinorm.orm.select.select
 data class CrossFilePerson(var id: Int? = null, var name: String? = null) : KPojo
 
 fun crossFileSelection() = CrossFilePerson().select { [it.id, it.name.alias("renamed")] }
+
+fun crossFileReselection() = crossFileSelection().select { [it.id, it.renamed.alias("label")] }
 
 // FILE: wrapper.kt
 import com.kotlinorm.beans.task.KronosAtomicBatchTask

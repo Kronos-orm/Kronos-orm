@@ -7,11 +7,19 @@
 
 package com.kotlinorm.orm.join
 
+import com.kotlinorm.annotations.Column
+import com.kotlinorm.annotations.ColumnType
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.annotations.UnsafeProjectionOverride
+import com.kotlinorm.beans.dsl.KTableForSelect
+import com.kotlinorm.beans.dsl.KTableForSort
 import com.kotlinorm.beans.dsl.SourceIdentityScope
+import com.kotlinorm.enums.KColumnType
+import com.kotlinorm.functions.compiledAll
 import com.kotlinorm.functions.compiledColumn
+import com.kotlinorm.functions.compiledExcept
+import com.kotlinorm.functions.compiledSort
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -43,6 +51,62 @@ class SelectFromSourceIdentityTest : MysqlTestBase() {
             assertEquals(a.tableName, compiledColumn(first, "name").tableName)
         }
         assertEquals(physical, compiledColumn(second, "id").tableName)
+    }
+
+    /**
+     * A whole-row recorder must assign the same source alias as an explicit field
+     * recorder. Check projection, exclusion and ordering within one self-join frame.
+     */
+    @Test
+    fun wholeRowRecordersUseJoinedSourceAliases() {
+        val first = SourceIdentityCustomer()
+        val second = SourceIdentityCustomer()
+        val frame = SourceIdentityScope.frame(listOf(first, second))
+        val selection = KTableForSelect<SourceIdentityCustomer>()
+        val exclusion = KTableForSelect<SourceIdentityCustomer>()
+        val sort = KTableForSort<SourceIdentityCustomer>()
+        SourceIdentityScope.withFrame(frame) {
+            // Different objects of the same entity type must keep distinct aliases.
+            compiledAll(selection, first)
+            compiledExcept(exclusion, first, "id")
+            compiledSort(sort, second, "desc")
+            assertTrue(selection.fields.isNotEmpty())
+            assertTrue(exclusion.fields.isNotEmpty())
+            assertTrue(sort.sortedItems.isNotEmpty())
+            assertEquals(setOf(frame.aliasForSource(first)), selection.fields.map { it.tableName }.toSet())
+            assertEquals(setOf(frame.aliasForSource(first)), exclusion.fields.map { it.tableName }.toSet())
+            assertEquals(
+                setOf(frame.aliasForSource(second)),
+                sort.sortedItems.map { (it as KTableForSort.SortItem.FieldItem).field.tableName }.toSet()
+            )
+        }
+    }
+
+    /**
+     * Use the live second source for class-qualified fields in both read clauses.
+     * Its constructor requires arguments and the first source also has a name
+     * field. Reading the wrong metadata would lose both the table and the options.
+     */
+    @Test
+    fun qualifiedJoinedFieldDoesNotRequireAProviderConstructor() {
+        val customer = SourceIdentityCustomer()
+        val label = RequiredJoinedLabel(1, "example")
+        val query = customer.join(label) { first, second ->
+            innerJoin { first.id == second.id }
+                .map { [first.name] }
+                .groupBy { [first.name, RequiredJoinedLabel::name] }
+                .orderBy { (RequiredJoinedLabel::name).desc() }
+        }
+        val group = query.context.groupByFields.single { it.tableName == label.__tableName }
+        val order = query.context.orderByItems.single() as KTableForSort.SortItem.FieldItem
+        // Both recorders must retain the real column definition and type metadata.
+        for (field in listOf(group, order.field)) {
+            assertEquals(label.__tableName, field.tableName)
+            assertEquals("required_label", field.columnName)
+            assertEquals(KColumnType.VARCHAR, field.type)
+            assertEquals(48, field.length)
+            assertEquals(typeOf<String>(), field.kType)
+        }
     }
 
     // Infer the generated property type without executing a query.
@@ -198,6 +262,27 @@ class SelectFromSourceIdentityTest : MysqlTestBase() {
 
         assertEquals("source_identity_invoice__k1", outerFrame.existingAliasFor(outer))
         assertEquals("source_identity_invoice__k2", innerFrame.existingAliasFor(inner))
+    }
+
+    /**
+     * Reproduce a left-to-right comparison with the joined row on the right.
+     * No further access to the inner row occurs before the planner needs its alias.
+     */
+    @Test
+    fun `last outer read reserves both correlated aliases`() {
+        val outer = SourceIdentityInvoice()
+        val inner = SourceIdentityInvoice()
+        val parent = SourceIdentityScope.frame(listOf(SourceIdentityCustomer(), outer))
+        val child = SourceIdentityScope.frame(listOf(inner))
+
+        SourceIdentityScope.withFrame(parent) {
+            SourceIdentityScope.withFrame(child) {
+                // The first operand is still an ordinary physical table reference.
+                assertEquals(inner.__tableName, SourceIdentityScope.resolveTableName(inner, inner.__tableName))
+                assertEquals("source_identity_invoice__k2", SourceIdentityScope.resolveTableName(outer, outer.__tableName))
+            }
+        }
+        assertEquals("source_identity_invoice__k1", child.existingAliasFor(inner))
     }
 
     @Test
@@ -416,3 +501,12 @@ private class MutableSourceIdentityPojo(
 
 @Table("outer_join_row")
 data class OuterJoinRow(@PrimaryKey var id: Int = 0) : KPojo
+
+
+@Table("source_identity_required_joined_label")
+data class RequiredJoinedLabel(
+    val id: Int,
+    @Column("required_label")
+    @ColumnType(KColumnType.VARCHAR, length = 48)
+    val name: String
+) : KPojo

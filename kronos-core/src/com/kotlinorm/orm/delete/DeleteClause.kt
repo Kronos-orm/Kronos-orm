@@ -111,7 +111,8 @@ class DeleteClause<T : KPojo>(pojo: T, private val targetType: KType) {
     /**
      * 构建删除语句的条件部分。
      *
-     * 该函数允许用户指定一个删除条件，用于过滤需要被删除的数据。如果未指定条件，则默认删除所有匹配的数据。
+     * 传入回调后先收集并检查本次谓词，再与已有条件合并。已编译条件可以按无值策略省略。
+     * 未记录 SQL 谓词的回调会报错，避免删除范围意外扩大。
      *
      * @param deleteCondition 一个函数，用于定义删除操作的条件。该函数接收一个 [ToFilter] 类型的参数，
      *                        并返回一个 [Boolean?] 类型的值，用于指示是否满足删除条件。如果为 null，则表示删除所有数据。
@@ -119,12 +120,12 @@ class DeleteClause<T : KPojo>(pojo: T, private val targetType: KType) {
      */
     fun where(deleteCondition: ToFilter<T, Boolean?>? = null): DeleteClause<T> {
         if (deleteCondition == null) return this
-        // 如果指定了删除条件，执行条件函数，并设置条件
         context.pojo.afterFilter(context.sourceBinding) filter@ { filterTable ->
             with(context) {
                 this@filter.sourceValues = sourceValues.toMutableMap()
                 this@filter.operationType = operationType
                 deleteCondition(filterTable)
+                this@filter.requireMutationCondition()
                 this@filter.sqlExpr?.let { expr ->
                     context.andWhere(expr)
                     this@filter.parameterValues.forEach { (name, value) ->

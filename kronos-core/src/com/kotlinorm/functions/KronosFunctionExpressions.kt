@@ -32,6 +32,11 @@ object KronosFunctionExpressions {
         }
     }
 
+    /**
+     * Build the SQL expression for a resolved function name. Arithmetic renders as an operator
+     * tree, and known built-ins keep their canonical identity for dialect-specific rendering.
+     * Other names remain ordinary function calls, including registered custom SQL functions.
+     */
     fun call(functionName: String, args: List<SqlExpr> = emptyList()): KronosFunctionExpr {
         operatorExpr(functionName, args)?.let {
             return KronosFunctionExpr(expr = it, functionName = functionName)
@@ -110,6 +115,10 @@ object KronosFunctionExpressions {
         else -> SqlExpr.StringLiteral(toString())
     }
 
+    /**
+     * Build left-associative arithmetic for two or more operands. Keep operand order so
+     * subtraction and division follow the same evaluation order as the written expression.
+     */
     private fun operatorExpr(functionName: String, args: List<SqlExpr>): SqlExpr? {
         val operator = when (functionName.lowercase()) {
             "add" -> SqlBinaryOperator.Plus

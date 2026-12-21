@@ -33,9 +33,13 @@ import com.kotlinorm.orm.pagination.CursorSpec
 import com.kotlinorm.orm.pagination.OffsetPageQuery
 import com.kotlinorm.orm.pagination.checkedCursorFetchSize
 import com.kotlinorm.orm.pagination.checkedPageOffset
+import com.kotlinorm.orm.select.skipping
+import com.kotlinorm.orm.select.taking
 import com.kotlinorm.orm.sql.SqlQueryPlan
 import com.kotlinorm.orm.sql.toSqlParameterEq
 import com.kotlinorm.syntax.limit.SqlLimit
+import com.kotlinorm.syntax.order.SqlOrdering
+import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlLock
 import com.kotlinorm.types.ToFilter
 import com.kotlinorm.types.ToReference
@@ -102,15 +106,22 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
         )
     }
 
-    fun single(): JoinedSelectQuery<Source, Selected, Context> = limit(1)
+    fun single(): JoinedSelectQuery<Source, Selected, Context> = take(1)
 
     @PublishedApi
     internal override fun prepareFirstResult() {
-        limit(1)
+        take(1)
     }
 
-    fun limit(capacity: Int): JoinedSelectQuery<Source, Selected, Context> {
-        context.limit = if (capacity >= 0) SqlLimit.limit(capacity) else null
+    /** Keep an earlier, tighter bound, including zero, when fetching a first result. */
+    fun take(count: Int): JoinedSelectQuery<Source, Selected, Context> {
+        context.limit = context.limit.taking(count)
+        return this
+    }
+
+    /** Set the SQL offset independently so either order of skip and take keeps both clauses. */
+    fun skip(count: Int): JoinedSelectQuery<Source, Selected, Context> {
+        context.limit = context.limit.skipping(count)
         return this
     }
 
@@ -119,10 +130,24 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
         return this
     }
 
-    fun orderBy(fields: ToSort<Context, Any?>): JoinedSelectQuery<Source, Selected, Context> {
+    /** Apply ordering using the joined projection context. */
+    fun sortedBy(fields: ToSort<Context, Any?>): JoinedSelectQuery<Source, Selected, Context> {
+        return applySort(fields, SqlOrdering.Asc)
+    }
+
+    /** Sort bare joined fields descending while honoring explicit asc()/desc() directions. */
+    fun sortedByDescending(fields: ToSort<Context, Any?>): JoinedSelectQuery<Source, Selected, Context> {
+        return applySort(fields, SqlOrdering.Desc)
+    }
+
+    /** Resolve joined sort expressions in the source scope and persist their qualified items. */
+    private fun applySort(
+        fields: ToSort<Context, Any?>,
+        defaultOrdering: SqlOrdering
+    ): JoinedSelectQuery<Source, Selected, Context> {
         fields ?: throw EmptyFieldsException()
         context.withSourceScope {
-            context.receiverPojo.afterSort {
+            context.receiverPojo.afterSort(defaultOrdering) {
                 bindAggregateFilter = context::mergeParameters
                 withQualifiedFieldArgs { fields.invoke(this@afterSort, context.receiverPojo) }
                 context.orderByItems = sortedItems.toList()
@@ -130,6 +155,11 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
         }
         return this
     }
+
+    /** @deprecated Use [sortedBy] to name the operation as a Kotlin query transform. */
+    @Deprecated("Use sortedBy", ReplaceWith("sortedBy(fields)"))
+    fun orderBy(fields: ToSort<Context, Any?>): JoinedSelectQuery<Source, Selected, Context> =
+        sortedBy(fields)
 
     fun groupBy(fields: ToSelect<Source, Any?>): JoinedSelectQuery<Source, Selected, Context> {
         fields ?: throw EmptyFieldsException()
@@ -272,7 +302,7 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
             context.fieldsMap() + plan.parameterFields
         )
         val resultFieldsByLabel = if (context.selectAll) {
-            context.allFields.associateBy { it.name }
+            context.defaultSelectFields.associateBy { it.name }
         } else {
             context.selectedFieldsByOutputName
         }
@@ -311,12 +341,12 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
         build(wrapper).toList(wrapper, selectedType) as List<Selected>
 
     fun toMap(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?> {
-        limit(1)
+        take(1)
         return build(wrapper).toMap(wrapper)
     }
 
     fun toMapOrNull(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?>? {
-        limit(1)
+        take(1)
         return build(wrapper).toMapOrNull(wrapper)
     }
 

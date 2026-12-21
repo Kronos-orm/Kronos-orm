@@ -16,13 +16,6 @@
 
 package com.kotlinorm.compiler.utils
 
-import org.jetbrains.kotlin.ir.declarations.IrClass
-import org.jetbrains.kotlin.ir.expressions.IrCall
-import org.jetbrains.kotlin.ir.expressions.IrConst
-import org.jetbrains.kotlin.ir.expressions.IrExpression
-import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
-import org.jetbrains.kotlin.ir.types.classFqName
-import org.jetbrains.kotlin.ir.util.kotlinFqName
 import org.jetbrains.kotlin.name.FqName
 
 internal enum class KotlinSqlFunctionReceiverKind {
@@ -97,44 +90,3 @@ internal val KotlinSqlFunctionRules = listOf(
     KotlinSqlFunctionRule(FqName("kotlin.text.take"), "left", StringFqName, valueParameterCount = 1),
     KotlinSqlFunctionRule(FqName("kotlin.text.takeLast"), "right", StringFqName, valueParameterCount = 1)
 )
-
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-internal fun IrCall.kotlinSqlFunctionRuleOrNull(): KotlinSqlFunctionRule? {
-    val function = symbol.owner
-    return KotlinSqlFunctionRules.firstOrNull {
-        val callableFqName = if (it.propertyGetter) {
-            function.correspondingPropertySymbol?.owner?.let { property ->
-                (property.parent as? IrClass)?.kotlinFqName?.child(property.name)
-            }
-        } else {
-            function.kotlinFqName
-        }
-        val receiverType = when (it.receiverKind) {
-            KotlinSqlFunctionReceiverKind.Extension -> function.parameters.extensionReceiver?.type
-            KotlinSqlFunctionReceiverKind.Dispatch -> function.parameters.dispatchReceiver?.type
-        }
-        callableFqName == it.callableFqName &&
-            receiverType?.classFqName == it.receiverFqName &&
-            function.parameters.valueParameters.size == it.valueParameterCount &&
-            (!it.requiresFalseTrailingArgument || getValueArgumentSafe(it.sqlValueArgumentCount).isOmittedOrFalse())
-    }
-}
-
-internal fun IrCall.kotlinSqlFunctionReceiverArgument(rule: KotlinSqlFunctionRule): IrExpression? =
-    when (rule.receiverKind) {
-        KotlinSqlFunctionReceiverKind.Extension -> extensionReceiverArgument
-        KotlinSqlFunctionReceiverKind.Dispatch -> dispatchReceiverArgument
-    }
-
-private fun IrExpression?.isOmittedOrFalse(): Boolean =
-    this == null || (this is IrConst && value == false)
-
-/**
- * Identifies the condition DSL's explicit runtime-value escape hatch by its resolved owner.
- */
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-internal fun IrCall.isKronosConditionValueAccess(): Boolean {
-    val property = symbol.owner.correspondingPropertySymbol?.owner ?: return false
-    val owner = property.parent as? IrClass ?: return false
-    return property.name.asString() == "value" && owner.kotlinFqName == KTableForConditionFqName
-}

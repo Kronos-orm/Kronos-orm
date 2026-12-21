@@ -75,7 +75,7 @@ class CreateTableAsSelectSqlTest : MysqlTestBase() {
                             SubqueryOrder()
                                 .select { order -> order.status }
                                 .where { order -> order.status == 38 }
-                                .limit(1)
+                                .take(1)
                                 .alias("latestStatus")
                         ]
                     }

@@ -47,7 +47,20 @@ data class ColumnUser(
     var matrixData: List<List<String>>? = null,
 ) : KPojo
 
+data class RelationTarget(val value: String? = null) : KPojo
+
+typealias RelationTargets = List<RelationTarget>
+
+data class RelationOwner(
+    val direct: RelationTarget? = null,
+    val children: RelationTargets = emptyList(),
+    val nestedChildren: List<List<RelationTarget>> = emptyList(),
+    val keyedChildren: Map<String, RelationTarget> = emptyMap(),
+) : KPojo
+
+/** A relation is one entity or one supported container level, matching Core cascade loading. */
 fun box(): String {
+    val relationFields = RelationOwner().__columns.associate { it.name to it.isColumn }
     val columns = ColumnUser().__columns
     fun column(name: String) = columns.singleOrNull { it.name == name }
         ?: error("missing column $name")
@@ -69,6 +82,10 @@ fun box(): String {
     val matrixDataInnerArgumentClassifier = matrixDataInnerArgument?.classifier as? KClass<*>
 
     return when {
+        relationFields["direct"] != false -> "Fail: direct KPojo property must be a relation"
+        relationFields["children"] != false -> "Fail: aliased List<KPojo> property must be a relation"
+        relationFields["nestedChildren"] != true -> "Fail: nested collection is outside Core cascade support"
+        relationFields["keyedChildren"] != true -> "Fail: Map<KPojo> is not a Core cascade container"
         id.primaryKey != PrimaryKeyType.IDENTITY -> "Fail: id primary key was ${id.primaryKey}"
         name.columnName != "user_name" -> "Fail: name columnName was ${name.columnName}"
         name.nullable -> "Fail: name should be non-nullable"

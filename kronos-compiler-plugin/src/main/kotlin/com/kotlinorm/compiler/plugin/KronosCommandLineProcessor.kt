@@ -80,6 +80,11 @@ class KronosCommandLineProcessor : CommandLineProcessor {
         )
     )
 
+    /**
+     * Record a compiler option in the corresponding provider configuration key. Validate option-
+     * specific values at the boundary so FIR and IR consumers receive a consistent provider
+     * configuration.
+     */
     override fun processOption(
         option: AbstractCliOption,
         value: String,

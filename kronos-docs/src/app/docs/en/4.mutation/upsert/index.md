@@ -284,7 +284,7 @@ Order(id = 1, status = 0)
       it.status = (Order()
           .map { order -> order.status }
           .where { order -> order.userId == 44 }
-          .limit(1) as Int?)
+          .take(1) as Int?)
   }
   .onConflict()
   .execute()
@@ -365,7 +365,7 @@ User(id = 1, name = "seed")
       "name" to Order()
           .map { it.status }
           .where { it.status == 15 }
-          .limit(1)
+          .take(1)
   )
   .onConflict()
   .execute()

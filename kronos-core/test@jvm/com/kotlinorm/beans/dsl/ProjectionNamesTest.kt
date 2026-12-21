@@ -16,6 +16,7 @@
 
 package com.kotlinorm.beans.dsl
 
+import com.kotlinorm.orm.select.ScalarSubqueryTerminal
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlSelectItem
@@ -133,7 +134,7 @@ class ProjectionNamesTest {
         val scalarItem = SqlSelectItem.Expr(expression, alias = "id")
         val resolved = listOf(
             KTableForSelect.ProjectionItem.FieldItem(Field(columnName = "id", name = "id")),
-            KTableForSelect.ProjectionItem.ScalarSubqueryValue(query, "id", scalarItem),
+            KTableForSelect.ProjectionItem.ScalarSubqueryValue(query, "id", scalarItem, ScalarSubqueryTerminal.NONE),
         ).withUniqueOutputNames()
 
         val scalar = resolved[1] as KTableForSelect.ProjectionItem.ScalarSubqueryValue
@@ -153,6 +154,7 @@ class ProjectionNamesTest {
         val scalar = KTableForSelect.ProjectionItem.ScalarSubqueryValue(
             query = query,
             alias = "latestId",
+            terminal = ScalarSubqueryTerminal.NONE,
             item = SqlSelectItem.Expr(expression, alias = "legacyLatestId", metadata = metadata)
         )
 

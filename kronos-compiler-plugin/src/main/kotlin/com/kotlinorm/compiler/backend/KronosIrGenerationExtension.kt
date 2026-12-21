@@ -16,12 +16,12 @@
 
 package com.kotlinorm.compiler.backend
 
-import com.kotlinorm.compiler.core.ErrorReporter
+import com.kotlinorm.compiler.backend.generators.GeneratedProviderRoots
+import com.kotlinorm.compiler.backend.generators.GeneratedTypeProviderGenerator
+import com.kotlinorm.compiler.backend.generators.NativeGeneratedTypeMetadataEntryGenerator
+import com.kotlinorm.compiler.backend.transformers.KronosModuleTransformer
 import com.kotlinorm.compiler.backend.transformers.KronosProjectionIrTransformer
-import com.kotlinorm.compiler.backend.transformers.KronosParserTransformer
-import com.kotlinorm.compiler.backend.transformers.GeneratedTypeProviderGenerator
-import com.kotlinorm.compiler.backend.transformers.GeneratedProviderRoots
-import com.kotlinorm.compiler.backend.transformers.NativeGeneratedTypeMetadataEntryGenerator
+import com.kotlinorm.compiler.core.ErrorReporter
 import com.kotlinorm.compiler.plugin.GeneratedTypeProviderMode
 import com.kotlinorm.compiler.utils.KPojoClassId
 import com.kotlinorm.compiler.utils.KTableForConditionClassId
@@ -45,6 +45,12 @@ internal class KronosIrGenerationExtension(
     private val generatedTypeProvider: GeneratedTypeProviderMode
 ) : IrGenerationExtension {
 
+    /**
+     * Run backend work once the Kronos runtime symbols are available. Materialize entities and
+     * projections before collecting providers, because generated projections can contribute their own
+     * factory and type metadata. JVM providers use the configured output identity; Native fills the
+     * target's existing registration entry.
+     */
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
         println("[Kronos] Kronos compiler plugin K2 initialized")
 
@@ -54,55 +60,46 @@ internal class KronosIrGenerationExtension(
         // consumer runtime still resolves this symbol and follows the normal path.
         if (!pluginContext.hasKronosRuntime()) return
 
-        val provider = when (generatedTypeProvider) {
-            is GeneratedTypeProviderMode.Enabled -> generatedTypeProvider
-            is GeneratedTypeProviderMode.Native -> null
-            GeneratedTypeProviderMode.Disabled -> null
-            GeneratedTypeProviderMode.Missing -> error(
-                "Missing compiler option 'generated-provider-id'. " +
-                    "JVM and Android compilations must configure a generated type provider."
-            )
+        if (generatedTypeProvider == GeneratedTypeProviderMode.Missing) {
+            error("Missing compiler option 'generated-provider-id'. " +
+                "JVM and Android compilations must configure a generated type provider.")
         }
-        val errorReporter = ErrorReporter(configuration)
 
-        // Apply transformations
-        val transformer = KronosParserTransformer(pluginContext, configuration)
-        moduleFragment.transform(transformer, null)
-        val projectionTransformer = KronosProjectionIrTransformer(
-            pluginContext,
-            errorReporter,
-            (generatedTypeProvider as? GeneratedTypeProviderMode.Native)
-                ?.entryFqName?.asString()?.substringAfterLast('.')?.plus("ProjectionMetadataAnchor")
+        // Entity storage and projection classes are required even in provider-free compilations.
+        val roots = prepareDeclarations(moduleFragment, pluginContext)
+        val reporter = ErrorReporter(configuration)
+        when (val provider = generatedTypeProvider) {
+            is GeneratedTypeProviderMode.Enabled -> GeneratedTypeProviderGenerator.generate(
+                pluginContext, moduleFragment, roots, provider.configuration, provider.useSourceFragments, reporter
+            )
+            is GeneratedTypeProviderMode.Native -> NativeGeneratedTypeMetadataEntryGenerator.generate(
+                pluginContext, moduleFragment, provider.entryFqName, provider.id,
+                provider.dependencyEntries, roots, reporter
+            )
+            GeneratedTypeProviderMode.Disabled, GeneratedTypeProviderMode.Missing -> Unit
+        }
+    }
+
+    /**
+     * Materialize projection classes after ordinary source classes. Until this point a query
+     * may refer to a lazy FIR symbol. Only its final IR class can own a construction factory.
+     * Keep query type ownership attached to the source that called the terminal.
+     */
+    private fun prepareDeclarations(module: IrModuleFragment, context: IrPluginContext): GeneratedProviderRoots {
+        val entities = KronosModuleTransformer(context)
+        module.transform(entities, null)
+
+        // Native stores projections in the file that owns the generated target anchor.
+        val native = generatedTypeProvider as? GeneratedTypeProviderMode.Native
+        val anchor = native?.entryFqName?.shortName()?.asString()?.plus("ProjectionMetadataAnchor")
+        val projections = KronosProjectionIrTransformer(context, anchor)
+        module.transform(projections, null)
+        return GeneratedProviderRoots(
+            entities.kPojoClasses + projections.projectionClasses,
+            entities.enumClasses,
+            entities.queryTypes,
+            entities.queryTypesByFile,
         )
-        moduleFragment.transform(projectionTransformer, null)
-        provider?.let {
-            GeneratedTypeProviderGenerator.generate(
-                pluginContext,
-                moduleFragment,
-                GeneratedProviderRoots(
-                    transformer.kPojoClasses + projectionTransformer.projectionClasses,
-                    transformer.enumClasses,
-                    transformer.directQueryTaskTypeRoots
-                ),
-                it.configuration,
-                it.useSourceFragments,
-                transformer.directQueryTaskTypeRootsByFile,
-                errorReporter
-            )
-        }
-        if (generatedTypeProvider is GeneratedTypeProviderMode.Native) {
-            NativeGeneratedTypeMetadataEntryGenerator.generate(
-                pluginContext = pluginContext,
-                moduleFragment = moduleFragment,
-                entryFqName = generatedTypeProvider.entryFqName,
-                providerId = generatedTypeProvider.id,
-                dependencyEntries = generatedTypeProvider.dependencyEntries,
-                kPojoClasses = transformer.kPojoClasses + projectionTransformer.projectionClasses,
-                enumClasses = transformer.enumClasses,
-                directQueryTaskTypeRoots = transformer.directQueryTaskTypeRoots,
-                errorReporter = errorReporter
-            )
-        }
     }
 }
 

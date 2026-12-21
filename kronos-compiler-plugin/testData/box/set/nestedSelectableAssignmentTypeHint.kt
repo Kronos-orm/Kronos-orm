@@ -64,7 +64,7 @@ fun box(): String {
     val query = NestedSelectableHintOrder()
         .select { it.status }
         .where { it.status == 7 }
-        .limit(1)
+        .take(1)
 
     val result = user.collectSet {
         run {

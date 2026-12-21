@@ -26,28 +26,28 @@ private const val SDK_CONNECT_TIMEOUT_MILLIS = 30_000
 private const val SDK_READ_TIMEOUT_MILLIS = 300_000
 private const val CHECKSUM_BUFFER_BYTES = 65_536
 
-/** Official v2.4.21 release asset digests: https://api.github.com/repos/JetBrains/kotlin/releases/tags/v2.4.21. */
-private val compilerChecksums = mapOf("2.4.21" to mapOf(
-    "x86_64" to "741799f163ad240f7fe54fae5334490c5a8a8fca9b9e9d39495db497b4f1763c",
-    "aarch64" to "bf4edb526d91e17d0862102f69250525d788e79011f86c2c64362749adf260ae"
-))
+/** The verified macOS ARM64 distribution for the compiler used by this branch. */
+private const val NATIVE_COMPILER_VERSION = "2.5.0"
+private const val NATIVE_COMPILER_CHECKSUM = "70c5e9fd067b3f687ab9f176842b353972cbd675945cf2ed4a1f298c21112d19"
 
-/** Keeps the fallback SDK under the compilation's declared output, without depending on private Toolchain cache paths. */
+/**
+ * Provision the exact SDK for watchos_x64 in the declared task output.
+ * Validate the host and requested version before using the cache so a stale compiler
+ * cannot silently change the ABI of the KLIB published by this task.
+ */
 internal fun provisionKotlinNativeCompiler(directory: Path, version: String): Path {
+    require(version == NATIVE_COMPILER_VERSION) { "Expected Kotlin/Native $NATIVE_COMPILER_VERSION, got $version" }
     require(System.getProperty("os.name").startsWith("Mac")) { "watchos_x64 requires a macOS build host" }
-    val architecture = when (System.getProperty("os.arch")) {
-        "x86_64", "amd64" -> "x86_64"
-        "aarch64", "arm64" -> "aarch64"
-        else -> error("Unsupported macOS compiler host architecture: ${System.getProperty("os.arch")}")
-    }
-    val checksum = requireNotNull(compilerChecksums[version]) { "Add verified official SDK digests for Kotlin $version" }.getValue(architecture)
+    val host = System.getProperty("os.arch")
+    require(host == "aarch64" || host == "arm64") { "No official Kotlin/Native $version distribution for macOS $host" }
+    // Only reuse an unpacked SDK whose marker matches the verified archive.
     val compiler = directory.resolve("bin/konanc")
     val marker = directory.resolve(".kronos-distribution-sha256").toFile()
-    if (Files.isRegularFile(compiler) && marker.isFile && marker.readText().trim() == checksum) return compiler
+    if (Files.isRegularFile(compiler) && marker.isFile && marker.readText().trim() == NATIVE_COMPILER_CHECKSUM) return compiler
     Files.createDirectories(directory.parent)
-    val name = "kotlin-native-prebuilt-$version-macos-$architecture.tar.gz"
+    val name = "kotlin-native-prebuilt-macos-aarch64-$version.tar.gz"
     val archive = directory.parent.resolve(name)
-    if (!Files.isRegularFile(archive) || archiveChecksum(archive) != checksum) {
+    if (!Files.isRegularFile(archive) || archiveChecksum(archive) != NATIVE_COMPILER_CHECKSUM) {
         val download = archive.resolveSibling("$name.part")
         Files.deleteIfExists(download)
         val connection = URI("https://github.com/JetBrains/kotlin/releases/download/v$version/$name").toURL().openConnection()
@@ -56,7 +56,7 @@ internal fun provisionKotlinNativeCompiler(directory: Path, version: String): Pa
         connection.setRequestProperty("User-Agent", "Kronos-Kotlin-Toolchain")
         try {
             connection.getInputStream().use { input -> Files.newOutputStream(download).use { output -> input.copyTo(output) } }
-            check(archiveChecksum(download) == checksum) { "Kotlin/Native $version SDK checksum mismatch" }
+            check(archiveChecksum(download) == NATIVE_COMPILER_CHECKSUM) { "Kotlin/Native $version SDK checksum mismatch" }
             Files.move(download, archive, StandardCopyOption.REPLACE_EXISTING)
         } finally {
             Files.deleteIfExists(download)
@@ -66,7 +66,7 @@ internal fun provisionKotlinNativeCompiler(directory: Path, version: String): Pa
     check(ProcessBuilder("tar", "-xzf", archive.toString(), "--strip-components", "1", "-C", directory.toString())
         .inheritIO().start().waitFor() == 0) { "Cannot unpack Kotlin/Native $version SDK" }
     check(Files.isRegularFile(compiler)) { "Kotlin/Native distribution does not contain bin/konanc" }
-    marker.writeText("$checksum\n")
+    marker.writeText("$NATIVE_COMPILER_CHECKSUM\n")
     return compiler
 }
 

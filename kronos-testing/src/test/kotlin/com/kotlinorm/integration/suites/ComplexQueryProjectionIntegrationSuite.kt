@@ -1,5 +1,6 @@
 package com.kotlinorm.integration.suites
 
+import com.kotlinorm.Kronos
 import com.kotlinorm.integration.fixtures.COMPLEX_CANCELLED_STATUS
 import com.kotlinorm.integration.fixtures.COMPLEX_OPEN_STATUS
 import com.kotlinorm.integration.fixtures.COMPLEX_PAID_STATUS
@@ -13,12 +14,17 @@ import com.kotlinorm.integration.fixtures.OuterPayment
 import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
+import com.kotlinorm.interfaces.KAtomicQueryTask
+import com.kotlinorm.interfaces.KronosRow
+import com.kotlinorm.interfaces.KronosRowFirstResult
+import com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper
 import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.join.join
 import com.kotlinorm.orm.pagination.Cursor
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.find
 import com.kotlinorm.orm.select.map
 import kotlin.reflect.typeOf
 import kotlin.test.Test
@@ -28,6 +34,66 @@ abstract class ComplexQueryProjectionIntegrationSuite(
     environment: IntegrationDatabaseEnvironment,
     profile: IntegrationScenarioProfile,
 ) : IntegrationSuiteSupport(environment, profile) {
+    /**
+     * Customers 1 and 2 have multiple invoices. Customer 4 has no open invoice and the extra
+     * customer has none at all. Both missing cases must preserve the customer.
+     */
+    @Test
+    fun scalarFirstOrNullAndFindKeepOuterRowsAndReturnNullableValues() {
+        recreateComplexTables()
+
+        // Distinguish an empty source from a nonempty source with no matching status.
+        ComplexCustomer(id = 99, name = "No invoices").insert().execute()
+        val original = Kronos.dataSource
+        val counter = ScalarQueryCounter(wrapper as KronosRowMappingDataSourceWrapper)
+        // An eager inner terminal uses the default wrapper, so install the counter before construction.
+        Kronos.dataSource = { counter }
+        try {
+            verifyScalarTerminals(counter)
+        } finally {
+            Kronos.dataSource = original
+        }
+    }
+
+    /**
+     * Both scalar expressions share the same outer SELECT. Count JDBC calls before and
+     * after each terminal independently, including the live KronosRow mapper overloads.
+     * Read the full lists first because first() can narrow a query to a single row.
+     */
+    private fun verifyScalarTerminals(counter: ScalarQueryCounter) {
+        val query = ComplexCustomer().filter { it.id in listOf(1, 2, 4, 99) }.map { customer ->
+            [
+                customer.id,
+                ComplexInvoice()
+                    .filter { it.customerId == customer.id }
+                    .map { it.note }
+                    .sortedByDescending { it.id }
+                    .firstOrNull() to "latestNote",
+                ComplexInvoice()
+                    .filter { it.customerId == customer.id }
+                    .map { it.status }
+                    .find { it.status == COMPLEX_OPEN_STATUS } to "openStatus",
+            ]
+        }.sortedBy { it.id }
+        assertEquals(0, counter.reads, "Building a projection must not execute either subquery")
+
+        val rows = counter.once { query.toList() }
+        assertEquals(listOf(1, 2, 4, 99), rows.map { it.id })
+        val notes = listOf("upsell", "followup", "manual", null)
+        assertEquals(notes, rows.map { it.latestNote })
+        assertEquals(listOf(COMPLEX_OPEN_STATUS, COMPLEX_OPEN_STATUS, null, null), rows.map { it.openStatus })
+
+        // Distinguish nullable scalar values from an absent outer row on the mapper path.
+        val mapped = counter.once { query.toList { row: KronosRow -> row.get<String?>("latestNote") } }
+        assertEquals(notes, mapped)
+        assertEquals("upsell", counter.once { query.first().latestNote })
+        assertEquals(COMPLEX_OPEN_STATUS, counter.once { query.firstOrNull()?.openStatus })
+        assertEquals("upsell", counter.once { query.first { row: KronosRow -> row.get<String?>("latestNote") } })
+        assertEquals(COMPLEX_OPEN_STATUS, counter.once {
+            query.firstOrNull { row: KronosRow -> row.get<Int?>("openStatus") }
+        })
+    }
+
     @Test
     fun leftJoinExtendsNonNullColumnsBeforeWhereAndCase() {
         requireDatabaseAvailable()
@@ -61,6 +127,11 @@ abstract class ComplexQueryProjectionIntegrationSuite(
         assertEquals(listOf(1, 0), rows.map { it.sameValue })
     }
 
+    /**
+     * Compare the full Kotlin truth table against stored SQL values, including both
+     * one-sided nulls. Reuse the same rows for filtering, projection and mutation so
+     * interpreting UNKNOWN as false in any one of those paths is observable.
+     */
     @Test
     fun nullableEqualityMatchesKotlinInPredicatesAndCaseBranches() {
         requireDatabaseAvailable()
@@ -74,14 +145,52 @@ abstract class ComplexQueryProjectionIntegrationSuite(
         pairs.forEachIndexed { index, (a, b) ->
             ComplexCustomer(id = index + 1, age = a, score = b).insert().execute()
         }
-        val equal = ComplexCustomer().filter { it.age == it.score }.map { it.id }.orderBy { it.id.asc() }.toList<Int>()
-        val different = ComplexCustomer().filter { it.age != it.score }.map { it.id }.orderBy { it.id.asc() }.toList<Int>()
-        val branches = ComplexCustomer().map {
-            [it.id, (if (it.age == it.score) 1 else 0).alias("sameValue")]
-        }.orderBy { it.id.asc() }.toList()
+
+        // Compare column predicates before changing any values.
+        val equal = ComplexCustomer().filter { it.age == it.score }.map { it.id }.sortedBy { it.id }.toList<Int>()
+        val different = ComplexCustomer().filter { it.age != it.score }.map { it.id }.sortedBy { it.id }.toList<Int>()
         assertEquals(listOf(1, 4), equal)
         assertEquals(listOf(2, 3, 5), different)
-        assertEquals(listOf(1, 0, 0, 1, 0), branches.map { it.sameValue })
+        checkNullableParameters(null, listOf(1, 2), listOf(3, 4, 5))
+        checkNullableParameters(1, listOf(3, 4, 5), listOf(1, 2))
+        checkNullableProjections(pairs)
+        checkNullableAssignments()
+    }
+
+    /** A captured null is a filter value, while a bound non-null value must also match null rows on !=. */
+    private fun checkNullableParameters(value: Int?, equal: List<Int>, different: List<Int>) {
+        val same = ComplexCustomer().filter { it.age == value }.map { it.id }.sortedBy { it.id }.toList<Int>()
+        val other = ComplexCustomer().filter { it.age != value }.map { it.id }.sortedBy { it.id }.toList<Int>()
+        assertEquals(equal, same)
+        assertEquals(different, other)
+    }
+
+    /**
+     * Read both direct Boolean aliases and an explicit numeric CASE. The result mapper
+     * must decode flags returned as numbers on drivers without scalar SQL Booleans.
+     */
+    private fun checkNullableProjections(pairs: List<Pair<Int?, Int?>>) {
+        val rows = ComplexCustomer().map {
+            [
+                it.id,
+                (it.age == it.score).alias("equalValues"),
+                (it.age != it.score).alias("differentValues"),
+                (if (it.age == it.score) 1 else 0).alias("sameValue"),
+            ]
+        }.sortedBy { it.id }.toList()
+        // Derive expectations from the Kotlin operands rather than a second SQL comparison.
+        assertEquals(pairs.map { (a, b) -> a == b }, rows.map { it.equalValues })
+        assertEquals(pairs.map { (a, b) -> a != b }, rows.map { it.differentValues })
+        assertEquals(listOf(1, 0, 0, 1, 0), rows.map { it.sameValue })
+    }
+
+    /** A conditional assignment must evaluate the two database columns separately for every row. */
+    private fun checkNullableAssignments() {
+        ComplexCustomer().filter { it.id in listOf(1, 2, 3, 4, 5) }.update {
+            it.archived = if (it.age != it.score) 1 else 0
+        }.execute()
+        val flags = ComplexCustomer().map { it.archived }.sortedBy { it.id }.toList<Int>()
+        assertEquals(listOf(0, 1, 1, 0, 1), flags)
     }
 
     @Test
@@ -212,7 +321,7 @@ abstract class ComplexQueryProjectionIntegrationSuite(
         val rows = ComplexCustomer()
             .select { it.id }
             .orderBy { it.id.asc() }
-            .limit(0)
+            .take(0)
             .toList<Int>()
 
         assertEquals(emptyList(), rows)
@@ -317,7 +426,7 @@ abstract class ComplexQueryProjectionIntegrationSuite(
                     ComplexInvoice()
                         .select { invoice -> invoice.amount }
                         .where { invoice -> invoice.customerId == it.id && invoice.status == COMPLEX_PAID_STATUS }
-                        .limit(1)
+                        .take(1)
                         .alias("lastPaidAmount"),
                 ]
             }
@@ -425,7 +534,7 @@ abstract class ComplexQueryProjectionIntegrationSuite(
                             ComplexInvoice()
                                 .select { paid -> paid.amount }
                                 .where { paid -> paid.customerId == customer.id && paid.status == COMPLEX_PAID_STATUS }
-                                .limit(1)
+                                .take(1)
                                 .alias("paidAmount"),
                             invoice.channel,
                             invoice.status,
@@ -646,5 +755,40 @@ abstract class ComplexQueryProjectionIntegrationSuite(
                 note = "cancelled",
             ),
         ).forEach { it.insert().execute() }
+    }
+}
+
+/** Count real delegate reads for both typed results and live row mappers. */
+private class ScalarQueryCounter(
+    private val delegate: KronosRowMappingDataSourceWrapper,
+) : KronosRowMappingDataSourceWrapper by delegate {
+    var reads = 0
+        private set
+
+    fun <T> once(execute: () -> T): T {
+        val before = reads
+        val result = execute()
+        assertEquals(before + 1, reads, "Each terminal must execute exactly one outer query")
+        return result
+    }
+
+    override fun toList(task: KAtomicQueryTask): List<Any?> {
+        reads++
+        return delegate.toList(task)
+    }
+
+    override fun first(task: KAtomicQueryTask): Any? {
+        reads++
+        return delegate.first(task)
+    }
+
+    override fun <T> toList(task: KAtomicQueryTask, mapper: (KronosRow) -> T): List<T> {
+        reads++
+        return delegate.toList(task, mapper)
+    }
+
+    override fun <T> first(task: KAtomicQueryTask, mapper: (KronosRow) -> T): KronosRowFirstResult<T> {
+        reads++
+        return delegate.first(task, mapper)
     }
 }

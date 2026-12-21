@@ -123,7 +123,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
                 it.id > (SubqueryOrder()
                     .select { order -> order.userId }
                     .where { order -> order.status == 33 }
-                    .limit(1) as Int?)
+                    .take(1) as Int?)
             }
             .build()
 
@@ -143,7 +143,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
                     SubqueryOrder()
                         .select { order -> order.userId }
                         .where { order -> order.status == 6 }
-                        .limit(1)
+                        .take(1)
                         .alias("lastOrderUserId"),
                     it.name
                 ]
@@ -245,7 +245,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
             .select { [it.id, it.status] }
             .distinct()
             .orderBy { it.status.desc() }
-            .limit(2)
+            .take(2)
             .filter { it.status > 1 }
             .build()
 
@@ -292,7 +292,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
         val clause = SubqueryUser().map().orderBy { user ->
             [
                 user.id.asc(),
-                SubqueryOrder().map { order -> order.status }.where { order -> order.userId == 29 }.limit(1).desc(),
+                SubqueryOrder().map { order -> order.status }.where { order -> order.userId == 29 }.take(1).desc(),
                 user.name.desc()
             ]
         }
@@ -312,7 +312,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
                     SubqueryOrder()
                         .select { order -> order.status }
                         .where { order -> order.userId == 29 }
-                        .limit(1),
+                        .take(1),
                     SqlOrdering.Desc
                 )
             }
@@ -397,7 +397,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
                         (user.id > SubqueryOrder()
                             .select { order -> order.userId }
                             .where { order -> order.status == 52 }
-                            .limit(1))
+                            .take(1))
             }
             .build()
 

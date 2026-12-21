@@ -27,6 +27,9 @@ import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
 import kotlin.reflect.KType
 import kotlin.reflect.full.withNullability
 import kotlin.reflect.typeOf
+import com.kotlinorm.syntax.limit.SqlLimit
+import com.kotlinorm.syntax.statement.SqlQuery
+import kotlin.test.assertIs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -35,6 +38,17 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SelectFromBehaviorTest : MysqlTestBase() {
+    /** Rejected counts leave the query unchanged. A later bound cannot reopen an empty window. */
+    @Test
+    fun `join pagination preserves offset and zero across repeated calls`() {
+        val query = joinQuery().skip(2).take(3).skip(4)
+        assertFailsWith<IllegalArgumentException> { query.skip(-1) }
+        assertFailsWith<IllegalArgumentException> { query.take(-1) }
+        assertEquals(SqlLimit.limit(3, 6), assertIs<SqlQuery.Select>(query.toSqlQuery()).limit)
+        query.take(0).take(1)
+        assertEquals(SqlLimit.limit(0, 6), assertIs<SqlQuery.Select>(query.toSqlQuery()).limit)
+    }
+
     @Test
     fun `build retains the recursive query statement and result column types`() {
         val query = TestUser().join(UserRelation()) { user, relation ->
@@ -198,7 +212,7 @@ class SelectFromBehaviorTest : MysqlTestBase() {
     fun `joined query modifiers keep optional paths observable`() {
         val query = joinQuery()
 
-        assertSame(query, query.limit(-1))
+        assertFailsWith<IllegalArgumentException> { query.take(-1) }
         assertSame(query, query.patch("id" to 9).lock(null).cascade(false).where(null))
         assertFailsWith<EmptyFieldsException> { query.orderBy(null) }
         assertFailsWith<EmptyFieldsException> { query.groupBy(null) }

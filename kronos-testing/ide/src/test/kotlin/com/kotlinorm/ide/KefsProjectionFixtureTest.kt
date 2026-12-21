@@ -154,10 +154,14 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
             it.severity == com.intellij.lang.annotation.HighlightSeverity.ERROR
         }
         assertTrue("Unexpected stock editor errors: ${errors.map { it.description }}", errors.isEmpty())
-        assertTypedProjectionReplacement()
     }
 
-    private fun assertTypedProjectionReplacement() {
+    /**
+     * Exercise Kotlin's actual deprecation intention for both typed select overloads.
+     * The replacement must add the map import and retain explicit types, the database
+     * selector and the supplied KType, even when the result is used immediately.
+     */
+    fun testTypedProjectionReplacement() {
         // Deliberately omit the map import. The IDE must supply it for both overloads.
         val file = myFixture.configureByText("TypedProjectionReplacement.kt", """
             import com.kotlinorm.interfaces.KPojo
@@ -174,7 +178,6 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
             }
         """.trimIndent()) as KtFile
         awaitFir(file)
-        val family = org.jetbrains.kotlin.idea.base.resources.KotlinBundle.message("replace.deprecated.symbol.usage")
         repeat(2) { index ->
             val document = myFixture.editor.document
             val start = document.text.indexOf(".select<SourceRow")
@@ -182,12 +185,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
             myFixture.editor.caretModel.moveToOffset(start + 3)
             val errors = editorErrors()
             assertTrue("Invalid typed projection before replacement $index: $errors\n${document.text}", errors.isEmpty())
-            val actions = myFixture.availableIntentions
-            val fix = actions.singleOrNull { it.familyName == family && it.text.contains("map") }
-                ?: error("Expected one Kotlin replacement at $start, got ${actions.map { it.text }}")
-            myFixture.launchAction(fix)
-            com.intellij.psi.PsiDocumentManager.getInstance(project).commitDocument(document)
-            awaitFir(file)
+            applyKotlinReplacement(file, "map")
             val updated = document.text.filterNot { it.isWhitespace() }
             assertEquals("Lost explicit projection types: $updated", index + 1,
                 Regex("""[.]map<SourceRow,TargetRow>""").findAll(updated).count())
@@ -200,6 +198,40 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         assertTrue("Named database lost: $text", text.contains("""db("archive")"""))
         val errors = editorErrors()
         assertTrue("Replacement produced invalid Kotlin: $errors\n$text", errors.isEmpty())
+    }
+
+    /** Run the bundled Kotlin intention under the editor's current locale and refresh FIR. */
+    private fun applyKotlinReplacement(file: KtFile, method: String) {
+        val family = org.jetbrains.kotlin.idea.base.resources.KotlinBundle.message("replace.deprecated.symbol.usage")
+        val actions = myFixture.availableIntentions
+        val fix = actions.singleOrNull { it.familyName == family && it.text.contains(method) }
+            ?: error("Expected one Kotlin replacement for $method, got ${actions.map { it.text }}")
+        myFixture.launchAction(fix)
+        com.intellij.psi.PsiDocumentManager.getInstance(project).commitDocument(myFixture.editor.document)
+        awaitFir(file)
+    }
+
+    /**
+     * Test the actual deprecation intention rather than parsing ReplaceWith text.
+     * A mixed ordering must retain both explicit directions and the selected row type.
+     */
+    fun testMixedOrderingReplacement() {
+        val file = sourceFile("OrderingReplacement.kt", """
+            val row = Person().map { [it.id, it.name] }
+                .or<caret>derBy { [it.id.desc(), it.name.asc()] }.first()
+            val key: Int? = row.id
+        """)
+        awaitFir(file)
+        assertTrue("Invalid query before applying the intention", editorErrors().isEmpty())
+        applyKotlinReplacement(file, "sortedBy")
+
+        // The Kotlin formatter may move a trailing lambda into parentheses.
+        val text = myFixture.editor.document.text.filterNot { it.isWhitespace() }
+        assertTrue("Expected ascending default on the query: $text", Regex("""[.]sortedBy[({]""").containsMatchIn(text))
+        assertFalse("The old call remains: $text", ".orderBy" in text)
+        assertTrue("Ordering changed: $text", "[it.id.desc(),it.name.asc()]" in text)
+        val errors = editorErrors()
+        assertTrue("Replacement produced invalid Kotlin: $errors", errors.isEmpty())
     }
 
     fun testFirDiagnosticIsReportedWithoutKronosEditorExtensions() {
@@ -282,7 +314,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
 
     fun testScalarSubqueryAliasTypes() = assertNoEditorErrors("ScalarSubquery.kt", """
         val row = Person().select {
-            [it.id, Company().select { company -> company.id }.limit(1).alias("companyKey")]
+            [it.id, Company().select { company -> company.id }.take(1).alias("companyKey")]
         }.first()
         val key: Int? = row.companyKey
     """)
@@ -314,13 +346,52 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         val name: String? = row.name
     """)
 
+    fun testNestedAggregateHighlightsInnerCall() = assertEditorDiagnostic("NestedAggregate.kt", """
+        Person().map { sum(count()).alias("total") }
+    """, "Aggregate calls cannot be nested", "count()")
+
+    fun testUngroupedColumnWarning() = assertEditorDiagnostic("UngroupedColumn.kt", """
+        Person().map { [it.name, count().alias("n")] }.build()
+    """, "Check GROUP BY", "it.name", com.intellij.lang.annotation.HighlightSeverity.WARNING)
+
+    fun testWindowRequiresOverDiagnostic() = assertEditorDiagnostic("MissingOver.kt", """
+        Person().map { rowNumber().alias("rn") }
+    """, "This window function requires .over", "rowNumber()")
+
+    fun testScalarSubqueryColumnCountDiagnostic() = assertEditorDiagnostic("MultipleScalarColumns.kt", """
+        Person().map { person ->
+            [person.id, Company().map { [it.id, it.name] }
+                .where { it.id == person.companyId }.take(1).alias("company")]
+        }
+    """, "Scalar subquery must select exactly one column", "Company().map")
+
+    fun testScalarFirstDiagnostic() = assertEditorDiagnostic("ScalarFirst.kt", """
+        Person().map { person ->
+            [person.id, Company().map { it.name }
+                .where { it.id == person.companyId }.first() to "companyName"]
+        }
+    """, "Kronos first() cannot guarantee a row", ".first()")
+
+    fun testUnionColumnTypeDiagnostic() = assertEditorDiagnostic("UnionTypes.kt", """
+        val people = Person().map { [it.id, it.name] }
+        com.kotlinorm.orm.union.union(people, Company().map { [it.name, it.id] })
+    """, "UNION columns at the same position have incompatible types", "Company().map")
+
+    fun testNullableScalarResultType() = assertNoEditorErrors("NullableScalar.kt", """
+        val row = Person().map { person ->
+            [person.id, Company().map { it.name }
+                .where { it.id == person.companyId }.firstOrNull() to "companyName"]
+        }.first()
+        val name: String? = row.companyName
+    """)
+
     fun testFunctionProjectionRequiresAliasDiagnostic() = assertEditorDiagnostic("MissingAlias.kt", """
         Person().select { [it.id, length(it.name)] }
     """, "Non-field select item must declare .alias", "length(it.name)")
 
     fun testScalarSubqueryRequiresLimitDiagnostic() = assertEditorDiagnostic("MissingLimit.kt", """
         Person().select { [it.id, Company().select { company -> company.id }.alias("companyKey")] }
-    """, "Scalar subquery must explicitly use limit(1)", "Company().select")
+    """, "Scalar subquery must use take(1) or firstOrNull()", "Company().select")
 
     fun testContextAliasShadowRequiresOptInDiagnostic() = assertEditorDiagnostic("ContextShadow.kt", """
         Person().select { [it.id, length(it.name).alias("name")] }.orderBy { it.name.desc() }
@@ -939,6 +1010,8 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         import com.kotlinorm.orm.join.join
         import com.kotlinorm.functions.bundled.exts.StringFunctions.length
         import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
+        import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
+        import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
         @Table("people") data class Person(
             var id: Int? = null, var name: String? = null, var companyId: Int? = null,
             var age: Long? = null, var createdAt: Long? = null,
@@ -965,20 +1038,33 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         assertTrue("Unselected fields exposed: ${names intersect absent}", (names intersect absent).isEmpty())
     }
 
-    private fun assertEditorDiagnostic(name: String, body: String, message: String, sourceText: String) {
+    /**
+     * Verify both the level and location of one SQL diagnostic in the stock editor.
+     * Unrelated Kotlin warnings are allowed. An unexpected error must fail even if
+     * the intended warning was also rendered at the correct source range.
+     */
+    private fun assertEditorDiagnostic(
+        name: String,
+        body: String,
+        message: String,
+        sourceText: String,
+        severity: com.intellij.lang.annotation.HighlightSeverity = com.intellij.lang.annotation.HighlightSeverity.ERROR
+    ) {
         val file = sourceFile(name, body)
         awaitFir(file)
-        val errors = editorErrors()
-        val expected = errors.filter {
+        val highlights = myFixture.doHighlighting()
+        val errors = highlights.filter { it.severity == com.intellij.lang.annotation.HighlightSeverity.ERROR }
+        val expected = highlights.filter { it.severity == severity }.filter {
             listOfNotNull(it.description, it.toolTip).joinToString(" ").contains(message)
         }
-        assertEquals("Expected one '$message', actual=${errors.map { it.description }}", 1, expected.size)
+        assertEquals("Expected one $severity '$message', actual=${highlights.map { it.description }}", 1, expected.size)
+        // Match the use site inside the query, not a similarly named import or declaration.
         val start = myFixture.editor.document.text.lastIndexOf(sourceText)
         assertTrue("Diagnostic source text missing: $sourceText", start >= 0)
         assertTrue("Diagnostic is not attached to $sourceText: ${expected.single()}",
             expected.single().startOffset < start + sourceText.length && expected.single().endOffset > start)
         assertTrue("Unexpected additional errors: ${errors.filterNot { it in expected }.map { it.description }}",
-            errors.size == expected.size)
+            errors.all { it in expected })
     }
 
     private fun editorErrors() = myFixture.doHighlighting().filter {
@@ -1048,15 +1134,24 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         fail("KEFS did not load Kronos FIR registrar; actual registrars: $names")
     }
 
+    /**
+     * Read the embedded Kotlin version from KEFS itself and compare it to the publication
+     * target. Only the exact IDE coordinate can supply the bytes checked after FIR loads.
+     * The ordinary project import continues to use the original CLI artifact.
+     */
     private fun configureKefs(targetProject: com.intellij.openapi.project.Project) {
         val plugin = requireNotNull(PluginManagerCore.getPlugin(PluginId.getId("com.github.mr3zee.kotlinPlugins")))
         val loader = requireNotNull(plugin.pluginClassLoader)
         fun type(name: String) = loader.loadClass("com.github.mr3zee.kefs.$name")
         val versions = requireNotNull(ApplicationManager.getApplication().getService(type("KotlinVersionService")))
-        val compilerVersion = versions.javaClass.getMethod("getKotlinIdePluginVersion").invoke(versions)
+        val compilerVersion = versions.javaClass.getMethod("getKotlinIdePluginVersion").invoke(versions).toString()
+        val publishedVersion = requireNotNull(System.getProperty("probe.ide.compiler.version"))
+        assertEquals("KEFS lookup differs from the published IDE compiler", publishedVersion, compilerVersion)
         println("KEFS actual IDE Kotlin compiler: $compilerVersion")
+        // Resolve exactly the artifact KEFS will request, including the Kronos version suffix.
+        val coordinate = "$compilerVersion-${requireNotNull(System.getProperty("probe.library.version"))}"
         val expectedJar = File(System.getProperty("probe.repository"),
-            "com/kotlinorm/kronos-compiler-plugin/$compilerVersion-${System.getProperty("probe.library.version")}/kronos-compiler-plugin-$compilerVersion-${System.getProperty("probe.library.version")}.jar")
+            "com/kotlinorm/kronos-compiler-plugin/$coordinate/kronos-compiler-plugin-$coordinate.jar")
         expectedArtifactHash = expectedJar.sha256()
         expectedClassBytes = java.util.zip.ZipFile(expectedJar).use { archive ->
             archive.entries().asSequence().filter {

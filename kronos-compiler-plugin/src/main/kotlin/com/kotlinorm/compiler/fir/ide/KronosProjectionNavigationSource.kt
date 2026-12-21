@@ -44,7 +44,16 @@ internal fun KtPsiSourceElement.generatedNavigationFile(
     return host.file(original, name, text, context, qualifiedName)
 }
 
-internal fun hasProjectionNavigationHost(): Boolean = NavigationHost.instance != null
+/**
+ * Report an IDE navigation host only when the source belongs to a live IDE project.
+ * Compiler test environments can load Kotlin Analysis API classes without installing
+ * the project structure services needed to navigate generated declarations.
+ */
+internal fun hasProjectionNavigationHost(source: org.jetbrains.kotlin.KtSourceElement? = null): Boolean {
+    val psiSource = source as? KtPsiSourceElement ?: return false
+    val navigationHost = NavigationHost.instance ?: return false
+    return navigationHost.canNavigate(psiSource)
+}
 
 private fun createNavigationFile(original: Any, name: String, text: String): KtFile {
     val factory = KtPsiFactory::class.java.methods.single { it.name == "contextual" && it.parameterCount == 1 }
@@ -72,6 +81,25 @@ private class NavigationHost(private val loader: ClassLoader) {
         .getMethod("getApplication").callHost(null)!!
     private val projects = mutableMapOf<Any, ProjectSources>()
 
+    /**
+     * Verify that Kotlin Analysis API can resolve the PSI source to an IDE module.
+     * Merely loading the IDE classes is insufficient because command-line compiler
+     * tests may carry the same classes without a configured IDE project.
+     */
+    fun canNavigate(source: KtPsiSourceElement): Boolean {
+        return try {
+            val psi = KtPsiSourceElement::class.java.getMethod("getPsi").callHost(source) ?: return false
+            val project = psiElement.getMethod("getProject").callHost(psi) ?: return false
+            if (projectType.getMethod("isDisposed").callHost(project) == true) return false
+            // Completion copies resolve through the context module of their dangling file.
+            sourceModule(psi, project)
+            true
+        } catch (failure: Throwable) {
+            if (isControlFlow(failure)) throw failure
+            false
+        }
+    }
+
     fun file(original: Any, name: String, text: String, context: Boolean, qualifiedName: String): KtFile {
         val project = psiElement.getMethod("getProject").callHost(original)!!
         val moduleContext = sourceModule(original, project)
@@ -83,10 +111,16 @@ private class NavigationHost(private val loader: ClassLoader) {
         return state.file(origin, SourceSlot(offset, context), name, text, qualifiedName, original, moduleContext.module, copied)
     }
 
+    /**
+     * Find the physical file that owns generated sources, even when completion or
+     * inspection resolves a copy. Follow IntelliJ originals and Kotlin dangling
+     * contexts until no earlier file is available. Record its stamp for later invalidation.
+     */
     private fun sourceOrigin(original: Any): SourceOrigin {
         var file = psiElement.getMethod("getContainingFile").callHost(original)!!
         val visited = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
         while (visited.add(file)) {
+            // Original-file and analysis-context links can point back to a file already seen.
             val copy = psiFile.getMethod("getOriginalFile").callHost(file)!!
             if (copy !== file && copy !in visited) { file = copy; continue }
             val origin = type("org.jetbrains.kotlin.analysis.api.projectStructure.DanglingFilesKt")
@@ -100,6 +134,7 @@ private class NavigationHost(private val loader: ClassLoader) {
             }
             break
         }
+        // A view provider can supply a stable key even when the PSI has no virtual file.
         val provider = psiFile.getMethod("getViewProvider").callHost(file)!!
         val virtualFile = psiFile.getMethod("getVirtualFile").callHost(file)
             ?: type("com.intellij.psi.FileViewProvider").getMethod("getVirtualFile").callHost(provider)!!
@@ -158,6 +193,12 @@ private class NavigationHost(private val loader: ClassLoader) {
             registerDocumentationLinks()
         }
 
+        /**
+         * Get the declaration PSI for this source position and register it with the
+         * owning analysis module. Physical source generations reuse files until the
+         * declaration text changes. A completion or preview copy belongs to its own
+         * FIR session and only needs to be released when the physical origin changes.
+         */
         fun file(origin: SourceOrigin, slot: SourceSlot, name: String, text: String, qualifiedName: String, original: Any,
                  module: Any, copied: Boolean): KtFile {
             val result: KtFile
@@ -181,6 +222,7 @@ private class NavigationHost(private val loader: ClassLoader) {
                 }
                 val virtualFile = KtFile::class.java.getMethod("getVirtualFile").callHost(result)!!
                 association.callHost(null, virtualFile, module)
+                // Keep a bounded list of recent declarations for documentation links after refresh.
                 documentationSources.remove(qualifiedName)
                 documentationSources[qualifiedName] = NavigationRecipe(name, text)
                 if (documentationSources.size > 64) documentationSources.remove(documentationSources.keys.first())
@@ -198,6 +240,11 @@ private class NavigationHost(private val loader: ClassLoader) {
             return result
         }
 
+        /**
+         * Reuse the IDE navigation file when its generated name and contents still match. If either
+         * changed, clear the previous association before publishing the replacement in the same source
+         * slot.
+         */
         private fun reuseOrCreateFile(
             generation: SourceGeneration,
             slot: SourceSlot,
@@ -223,6 +270,11 @@ private class NavigationHost(private val loader: ClassLoader) {
             })
         }
 
+        /**
+         * Publish pending module changes in the write action queued by [queueUpdate].
+         * Take a snapshot so edits that arrive during notification remain queued.
+         * Unexpected host failures are remembered and surfaced on the next file request.
+         */
         private fun publish() {
             val snapshot = synchronized(this) {
                 if (disposed || projectType.getMethod("isDisposed").callHost(project) == true) {
@@ -232,6 +284,7 @@ private class NavigationHost(private val loader: ClassLoader) {
                 try {
                     if (!registered) register()
                     pruneChangedOrigins()
+                    // Ignore the module notifications we are about to produce ourselves.
                     Publication(revision, pendingModules.keys.toList()).also { publicationModules = it.modules.toSet() }
                 } catch (failure: Throwable) {
                     if (!isControlFlow(failure)) publicationFailure = failure
@@ -246,6 +299,7 @@ private class NavigationHost(private val loader: ClassLoader) {
                     .methods.single { it.name == "publishModuleStateModificationEvent" && it.parameterCount == 2 }
                 snapshot.modules.forEach { update.callHost(null, it, kind) }
                 synchronized(this) {
+                    // A later revision for one of these modules still needs notification.
                     pendingModules.entries.removeIf { it.value <= snapshot.revision }
                 }
             } catch (failure: Throwable) {
@@ -260,6 +314,11 @@ private class NavigationHost(private val loader: ClassLoader) {
             }
         }
 
+        /**
+         * Install a project-scoped extension that adds generated projection files to
+         * Kotlin analysis. The extension reads the current module association and
+         * is automatically removed with this source catalog.
+         */
         private fun register() {
             val refiner = hostProxy(refinerType, "Kronos generated navigation sources") { method, arguments ->
                 when (method) {
@@ -269,6 +328,7 @@ private class NavigationHost(private val loader: ClassLoader) {
                 }
             }
             val companion = refinerType.getField("Companion").get(null)
+            // Content scopes are an IDE host extension point, accessed through its classloader.
             val pointName = companion.javaClass.getMethod("getEP_NAME").callHost(companion)!!
             val point = type("com.intellij.openapi.extensions.ExtensionPointName")
                 .methods.single { it.name == "getPoint" && it.parameterCount == 1 }.callHost(pointName, project)!!
@@ -321,6 +381,11 @@ private class NavigationHost(private val loader: ClassLoader) {
                 .callHost(point, handler, disposable)
         }
 
+        /**
+         * Present the generated declaration and its field types in Quick Documentation.
+         * Reuse the stock target for navigation and presentation. If IntelliJ restores
+         * the target through a pointer, apply the same documentation to the restored target.
+         */
         private fun documentedTarget(delegate: Any, qualifiedName: String, source: String): Any {
             val targetType = type("com.intellij.platform.backend.documentation.DocumentationTarget")
             val pointerType = type("com.intellij.model.Pointer")
@@ -331,6 +396,7 @@ private class NavigationHost(private val loader: ClassLoader) {
                 .filter { it.startsWith("var `") || it.startsWith("val `") }
                 .map { it.removePrefix("var ").removePrefix("val ").replace("`", "") }
                 .joinToString("\n")
+            // Projection aliases come from user input, so escape the declaration before rendering HTML.
             val html = "<div class='definition'><pre>class ${shortName.escapeHtml()}</pre></div>" +
                 "<div class='content'><pre>${fields.escapeHtml()}</pre></div>"
             return hostProxy(targetType, "Kronos projection documentation") { method, _ ->
@@ -353,9 +419,15 @@ private class NavigationHost(private val loader: ClassLoader) {
             }
         }
 
+        /**
+         * Observe project PSI changes so generated declarations are invalidated when
+         * their physical source is edited or removed. Install the listener for the
+         * same lifetime as the project source catalog.
+         */
         private fun registerSourceChanges() {
             val listenerType = type("com.intellij.psi.PsiTreeChangeListener")
             val listener = hostProxy(listenerType, "Kronos navigation source changes") { method, _ ->
+                // The after event makes the new modification stamp visible.
                 if (!method.startsWith("before")) synchronized(this) { pruneChangedOrigins(); queueUpdate() }
                 null
             }
@@ -365,6 +437,11 @@ private class NavigationHost(private val loader: ClassLoader) {
                 .callHost(manager, listener, disposable)
         }
 
+        /**
+         * Drop generated files when external module changes invalidate their analysis
+         * context, even if the source text is unchanged. Ignore our own scope updates.
+         * Once a file is released, drop cached PSI navigation outside the catalog lock.
+         */
         private fun registerModuleChanges() {
             val eventType = type("org.jetbrains.kotlin.analysis.api.platform.modification.KotlinModificationEvent")
             val companion = eventType.getField("Companion").get(null)
@@ -388,6 +465,7 @@ private class NavigationHost(private val loader: ClassLoader) {
                         }
                     } else if (event.javaClass.simpleName in setOf("KotlinGlobalModuleStateModificationEvent",
                             "KotlinGlobalSourceModuleStateModificationEvent")) {
+                        // A global update can change the owner of any generated file.
                         releasedSources = origins.values.any(::hasSources)
                         origins.values.forEach(::releaseGeneration)
                         origins.clear()
@@ -413,6 +491,11 @@ private class NavigationHost(private val loader: ClassLoader) {
                 .callHost(connection, topic, listener)
         }
 
+        /**
+         * Release a generation when its physical PSI disappears or has a new modification
+         * stamp. Queue a new revision for that module so the IDE does not retain targets
+         * pointing at the released synthetic files.
+         */
         private fun pruneChangedOrigins() {
             val iterator = origins.values.iterator()
             while (iterator.hasNext()) {
@@ -421,6 +504,7 @@ private class NavigationHost(private val loader: ClassLoader) {
                 if (!sourceValid(origin.file) || sourceStamp(origin.file) != origin.stamp) {
                     iterator.remove()
                     releaseGeneration(generation)
+                    // Invalidation can occur while an earlier publication is already in flight.
                     pendingModules[generation.module] = ++revision
                 }
             }
@@ -473,7 +557,16 @@ private class NavigationHost(private val loader: ClassLoader) {
             } catch (_: ClassNotFoundException) {
                 return@lazy null
             }
-            NavigationHost(loader)
+            // The embeddable compiler can expose the Kotlin analysis API without the
+            // IntelliJ PSI runtime. In that host navigation is optional, so do not let
+            // resolving a projection fail while eagerly wiring IDE-only classes.
+            try {
+                NavigationHost(loader)
+            } catch (_: LinkageError) {
+                null
+            } catch (_: ClassNotFoundException) {
+                null
+            }
         }
     }
 }

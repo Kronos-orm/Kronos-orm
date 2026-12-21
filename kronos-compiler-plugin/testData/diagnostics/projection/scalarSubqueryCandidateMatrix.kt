@@ -36,7 +36,7 @@ data class ProjectionCandidateOrder(
 fun invalidScalarSortWithoutLimit() {
     ProjectionCandidateUser()
         .map()
-        .orderBy {
+        .<!DEPRECATION!>orderBy<!> {
             <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>ProjectionCandidateOrder()
                 .map { order -> order.status }
                 .where { order -> order.userId == it.id }<!>
@@ -47,11 +47,11 @@ fun invalidScalarSortWithoutLimit() {
 fun validScalarCandidateFormsWithLimit() {
     ProjectionCandidateUser()
         .map()
-        .orderBy {
+        .<!DEPRECATION!>orderBy<!> {
             ProjectionCandidateOrder()
                 .map { order -> order.status }
                 .where { order -> order.userId == it.id }
-                .limit(1)
+                .take(1)
                 .asc()
         }
 }

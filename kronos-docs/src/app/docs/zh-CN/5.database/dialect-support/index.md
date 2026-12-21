@@ -87,7 +87,7 @@ FROM "USER"
 ```kotlin group="Pagination" name="kotlin" icon="kotlin"
 val page = User()
     .map { [it.id, it.name] }
-    .orderBy { it.id.asc() }
+    .sortedBy { it.id.asc() }
     .page(2, 20)
     .withTotal()
     .toList()

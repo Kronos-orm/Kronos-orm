@@ -44,7 +44,7 @@ object MssqlStatements : DatabaseStatements() {
     override fun databaseName(wrapper: KronosDataSourceWrapper): String =
         wrapper.url.substringAfter("//").substringBefore(";")
 
-    private fun table(tableName: String) = SqlIdentifier.of("dbo", tableName)
+    override fun table(tableName: String) = SqlIdentifier.of("dbo", tableName)
 
     override fun lastInsertIdFallback(insert: SqlDmlStatement.Insert, generatedKey: Field): SqlQuery =
         SqlQuery.Select(
@@ -245,7 +245,11 @@ object MssqlStatements : DatabaseStatements() {
         return result
     }
 
-    private fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
+    /**
+     * Use the SQL Server storage type also used for schema comparison and creation.
+     * Bounded strings above the engine limit need MAX, with different limits for Unicode.
+     */
+    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
         KColumnType.BIT -> "BIT"
         KColumnType.TINYINT -> "TINYINT"
         KColumnType.SMALLINT -> "SMALLINT"
@@ -265,6 +269,7 @@ object MssqlStatements : DatabaseStatements() {
             else -> "NUMERIC(18,0)"
         }
         KColumnType.CHAR -> "CHAR(${length.takeIf { it > 0 } ?: 255})"
+        // NVARCHAR stores UTF-16 code units, so its bounded length limit is half that of VARCHAR.
         KColumnType.VARCHAR -> "VARCHAR(${if (length <= 0) 255 else if (length > 8000) "MAX" else length})"
         KColumnType.NCHAR -> "NVARCHAR(${length.takeIf { it > 0 } ?: 255})"
         KColumnType.NVARCHAR -> "NVARCHAR(${if (length <= 0) 255 else if (length > 4000) "MAX" else length})"

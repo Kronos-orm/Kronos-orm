@@ -16,8 +16,10 @@
 
 package com.kotlinorm.compiler.fir
 
+import com.kotlinorm.compiler.fir.projection.KronosProjectionDiagnosticMessages
 import kotlin.test.Test
 import kotlin.test.assertNotNull
+
 
 class KronosProjectionDiagnosticsTest {
     @Test

@@ -512,7 +512,7 @@ abstract class DslEdgeCaseIntegrationSuite(
                 .where { it.status == 2 },
         )
             .orderBy("id" to SqlOrdering.Desc)
-            .limit(2)
+            .take(2)
             .toList<IntegrationDslEdgeProjection>()
 
         assertEquals(listOf(3, 2), rows.map { it.id })

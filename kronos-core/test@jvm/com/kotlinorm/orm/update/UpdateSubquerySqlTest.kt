@@ -117,7 +117,7 @@ class UpdateSubquerySqlTest : MysqlTestBase() {
                 it.status > SubqueryOrder()
                     .select { order -> order.status }
                     .where { order -> order.userId == 25 }
-                    .limit(1)
+                    .take(1)
             }
             .build()
 
@@ -192,7 +192,7 @@ class UpdateSubquerySqlTest : MysqlTestBase() {
                 "name" to SubqueryOrder()
                     .select { it.status }
                     .where { it.status == 14 }
-                    .limit(1)
+                    .take(1)
             )
             .where { it.id == 1 }
             .build()
@@ -214,7 +214,7 @@ class UpdateSubquerySqlTest : MysqlTestBase() {
                     SubqueryOrder()
                         .select { it.status }
                         .where { it.status == 18 }
-                        .limit(1)
+                        .take(1)
                 )
             }
             .where { it.id == 2 }
@@ -236,7 +236,7 @@ class UpdateSubquerySqlTest : MysqlTestBase() {
                 it.status = (SubqueryOrder()
                     .select { order -> order.status }
                     .where { order -> order.userId == 44 }
-                    .limit(1) as Int?)
+                    .take(1) as Int?)
             }
             .where { it.id == 3 }
             .build()

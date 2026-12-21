@@ -182,7 +182,7 @@ User()
 
 ## 标量子查询报错
 
-标量子查询只能返回一列，并且通常需要显式 `.limit(1)`。作为 select item 时还需要 alias。
+标量子查询只能返回一列，并且通常需要显式 `.take(1)`。作为 select item 时还需要 alias。
 
 ```kotlin
 User()
@@ -193,7 +193,7 @@ User()
                 .select { it.amount }
                 .where { it.userId == u.id }
                 .orderBy { it.createTime.desc() }
-                .limit(1)
+                .take(1)
                 .alias("lastAmount")
         ]
     }
@@ -204,10 +204,10 @@ User()
 ```kotlin
 // 缺少 alias
 User().select { u ->
-    [u.id, Order().select { it.amount }.where { it.userId == u.id }.limit(1)]
+    [u.id, Order().select { it.amount }.where { it.userId == u.id }.take(1)]
 }
 
-// 缺少 limit(1)
+// 缺少 take(1)
 User().select { u ->
     [
         u.id,
@@ -225,7 +225,7 @@ User().select { u ->
         Order()
             .select { [it.amount, it.status] }
             .where { it.userId == u.id }
-            .limit(1)
+            .take(1)
             .alias("lastOrder")
     ]
 }

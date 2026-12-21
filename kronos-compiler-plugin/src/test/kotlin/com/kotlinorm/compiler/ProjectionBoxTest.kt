@@ -148,6 +148,10 @@ class ProjectionBoxTest : AbstractKronosJvmBoxSuite("projection") {
     @Test
     fun scalarSubqueryAliasReceiverTypeVariants() = box("scalarSubqueryAliasReceiverTypeVariants")
 
+    /** Verifies projection firstOrNull and find become nullable scalar subqueries. */
+    @Test
+    fun scalarFirstOrNullAndFind() = box("scalarFirstOrNullAndFind")
+
     /**
      * Verifies function and aggregate aliases are visible on generated Selected and orderBy Context receivers.
      */

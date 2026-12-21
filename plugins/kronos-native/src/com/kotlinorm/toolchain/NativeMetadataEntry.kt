@@ -18,6 +18,11 @@ package com.kotlinorm.toolchain
 
 import java.nio.file.Path
 
+/**
+ * Emit the module's provider skeleton and dependency calls. The compiler supplies
+ * metadata for the local provider. Dependencies must point to other modules and
+ * resolve to valid Kotlin entry names before any source is written.
+ */
 internal fun writeNativeMetadataEntry(
     entryFqName: String,
     providerId: String,
@@ -42,7 +47,14 @@ internal fun writeNativeMetadataEntry(
             .replace("\"", "\\\"").replace("$", "\\$")
         val dependencies = entries.filter { it.providerId != providerId }.map { it.entryFqName } +
             additionalEntries
-        val registrations = dependencies.distinct().joinToString("\n") { "    $it(registry)" }
+        // A manifest with a different provider ID can still refer back to this aggregate.
+        val registrations = dependencies.distinct().joinToString("\n") { entry ->
+            validateEntry(NativeMetadataManifestEntry(providerId, entry))
+            require(entry != fqName && entry != "${fqName}Dependencies") {
+                "Native metadata entry '$fqName' cannot register itself"
+            }
+            "    $entry(registry)"
+        }
         outputDirectory.toFile().deleteRecursively()
         val source = outputDirectory.resolve("${packageName.replace('.', '/')}/$functionName.kt").toFile()
         source.parentFile.mkdirs()

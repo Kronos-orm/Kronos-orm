@@ -121,7 +121,7 @@ fun validScalarAggregateAndLimitedCandidateForms() {
                 ProjectionCheckerPositiveOrder()
                     .map { order -> order.amount }
                     .where { order -> order.userId == it.id }
-                    .limit(1)
+                    .take(1)
                     .alias("lastAmount")
             ]
         }

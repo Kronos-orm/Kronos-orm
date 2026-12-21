@@ -8,7 +8,6 @@
 package com.kotlinorm.functions
 
 import com.kotlinorm.beans.dsl.Field
-import com.kotlinorm.beans.dsl.SourceIdentityScope
 import com.kotlinorm.beans.dsl.KTableForSet
 import com.kotlinorm.beans.dsl.KTableForReference
 import com.kotlinorm.beans.dsl.KTableForInsertSelect
@@ -24,11 +23,12 @@ import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.SqlIdentifier
 
 /** Compiler entry points. The receiver is the actual source model, never its nullable field value. */
-fun compiledColumn(owner: KPojo, name: String): Field {
-    val field = owner.__columns.first { it.name == name }
-    val table = SourceIdentityScope.resolveTableName(owner, field.tableName)
-    return if (table == field.tableName) field else field.copy(tableName = table)
-}
+fun compiledColumn(owner: KPojo, name: String): Field =
+    owner.__columns.first { it.name == name }.forSource(owner)
+
+/** INSERT SELECT resolves generated properties against each source branch by SQL output name. */
+fun compiledInsertOutput(owner: KPojo, name: String): Field =
+    owner.__columns.first { it.name == name }.copy(columnName = name, tableName = "")
 
 fun compiledCurrent(owner: KPojo, name: String): SqlExpr =
     SqlExpr.Column(tableName = owner.__tableName, columnName = compiledColumn(owner, name).columnName)
@@ -36,10 +36,16 @@ fun compiledCurrent(owner: KPojo, name: String): SqlExpr =
 fun compiledIncoming(owner: KPojo, name: String): SqlExpr =
     SqlExpr.ExcludedColumn(SqlIdentifier.of(compiledColumn(owner, name).columnName))
 
+/**
+ * Build a resolved SQL function from compiled operands. Kotlin substring starts at zero
+ * and its optional end index is exclusive. Convert that overload to a one-based SQL start
+ * and a length before rendering the dialect-specific substring call.
+ */
 fun compiledFunction(name: String, vararg values: Any?): KronosFunctionExpr {
     if (name != "kotlin.substringFrom" && name != "kotlin.substringRange") {
         return KronosFunctionExpressions.callArgs(name, values.asList())
     }
+    // Keep the offset arithmetic in SQL so the index can itself be a column or expression.
     val start = KronosFunctionExpressions.callArgs("add", listOf(values[1], 1))
     val length = if (name == "kotlin.substringFrom") {
         KronosFunctionExpressions.callArgs("sub", listOf(Int.MAX_VALUE, start))
@@ -52,6 +58,24 @@ fun compiledFunction(name: String, vararg values: Any?): KronosFunctionExpr {
 fun compiledBinary(kind: String, left: Any?, right: Any?): KronosFunctionExpr =
     KronosFunctionExpressions.conditional(kind, listOf(left, right))
 
+/** A safe call yields null only when its receiver is null. Inside let the receiver is non-null. */
+fun compiledLetComparison(kind: String, receiver: Any, other: Any?): KronosFunctionExpr {
+    if (other != null && other !is Field && other !is KronosFunctionExpr && other !is SqlExpr) {
+        return compiledBinary(kind, receiver, other)
+    }
+    val missing = compiledBinary("EQ", receiver, null)
+    val comparison = if (other == null) kind == "NOT_EQ"
+        else compiledBinary(if (kind == "EQ") "NULL_SAFE_EQ" else "NULL_SAFE_NE", receiver, other)
+    return compiledCase(missing, null, comparison)
+}
+
+fun compiledLetPredicate(scope: KTableForCondition<*>, kind: String, receiver: Any, other: Any?): SqlExpr? {
+    if (other == null || other is Field || other is KronosFunctionExpr || other is SqlExpr) {
+        return compiledLetComparison(kind, receiver, other).expr
+    }
+    return compiledPredicate(scope, kind, receiver, other)
+}
+
 fun compiledCase(test: Any?, result: Any?, fallback: Any?): KronosFunctionExpr {
     val tail = (fallback as? KronosFunctionExpr)?.expr as? SqlExpr.Case
     val head = KronosFunctionExpressions.conditional("CASE", listOf(test, result, fallback))
@@ -60,9 +84,12 @@ fun compiledCase(test: Any?, result: Any?, fallback: Any?): KronosFunctionExpr {
     return head.copy(expr = SqlExpr.Case(listOf(branch) + tail.branches, tail.default))
 }
 
+/** Expand an explicit row projection using that row's source identity. */
 fun compiledAll(scope: KTableForSelect<*>, owner: KPojo): Any? {
-    owner.__columns.filter { it.isColumn }.forEach { field ->
-        if (scope is KTableForSort<*>) scope.addSortField(field) else scope.addField(field)
+    for (field in owner.__columns) {
+        if (!field.isColumn) continue
+        val projected = field.forSource(owner)
+        if (scope is KTableForSort<*>) scope.addSortField(projected) else scope.addField(projected)
     }
     return null
 }
@@ -90,6 +117,11 @@ fun compiledFilterEquality(scope: KTableForCondition<*>, kind: String, lhs: Any?
     return compiledPredicate(scope, operation, lhs, rhs)
 }
 
+/**
+ * Compose logical nodes from already-built SQL predicates. For a leaf, pass either the
+ * field or scalar SQL expression into the condition scope so it can bind the right-hand
+ * value with the same field metadata and parameter naming as an ordinary condition.
+ */
 fun compiledPredicate(scope: KTableForCondition<*>, kind: String, lhs: Any?, rhs: Any?): SqlExpr? {
     return when (kind) {
         "AND" -> scope.andExpr(listOf(lhs as SqlExpr?, rhs as SqlExpr?))
@@ -144,13 +176,29 @@ fun compiledFilter(scope: KTableForCondition<*>, predicate: SqlExpr?): Boolean? 
     return null
 }
 
+/**
+ * Record ascending or descending ordering. When ordering by a complete row, every
+ * mapped column inherits the direction and belongs to that row's query source.
+ */
 fun compiledSort(scope: KTableForSort<*>, value: Any, direction: String): Any? {
-    val order = if (direction == "desc") SqlOrdering.Desc else SqlOrdering.Asc
+    val order = when (direction) {
+        "desc" -> SqlOrdering.Desc
+        "asc" -> SqlOrdering.Asc
+        else -> scope.defaultOrdering
+    }
     when (value) {
-        is KPojo -> value.__columns.filter { it.isColumn }.forEach { scope.addSortField(it to order) }
+        is KPojo -> for (field in value.__columns) {
+            if (field.isColumn) scope.addSortField(field.forSource(value) to order)
+        }
         is String -> scope.addSortExpression(value.toRawSqlExpr(), order)
         else -> scope.addSortField(((value as? KronosFunctionExpr)?.expr ?: value) to order)
     }
+    return null
+}
+
+/** Record exactly one projection row. Kotlin evaluates the vararg expressions in source order. */
+fun compiledInsertRow(scope: KTableForInsertSelect<*>, vararg cells: Any?): Any? {
+    scope.addRow(cells.asList())
     return null
 }
 

@@ -19,6 +19,8 @@ import com.kotlinorm.orm.ddl.queryTableColumns
 import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
+import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.update.update
 import com.kotlinorm.orm.upsert.upsert
@@ -144,6 +146,34 @@ abstract class EdgeCaseIntegrationSuite(
         assertEquals(1, value.id)
         assertEquals(1_000_000_001L, value.longValue)
         assertEquals(7, value.optionalScore)
+    }
+
+    /**
+     * Expand one filtered row into three projected rows with one INSERT statement.
+     * Three branches exercise compound UNION ALL rendering, while the excluded row
+     * makes a missing source filter observable independently of expression binding.
+     */
+    @Test
+    fun insertSelectExpandsEachFilteredSourceRowAgainstRealDatabase() {
+        recreateInsertSelectEdgeTables()
+        EdgeAccount(id = 1, name = "Ada", balance = 10, state = "active").insert().execute()
+        EdgeAccount(id = 9, name = "Skip", balance = 10, state = "active").insert().execute()
+
+        // Arithmetic must run on the actual source column, not the placeholder entity.
+        val result = EdgeAccount().filter { it.id == 1 }.map { [it.id, it.name] }
+            .insertInto<EdgeTupleInsertSelect> {
+                [[it.id, 11, it.name], [it.id + 1, 22, it.name], [it.id + 2, 33, it.name]]
+            }.execute()
+
+        assertEquals(3, result.affectedRows)
+        assertEquals(
+            listOf(
+                EdgeTupleInsertSelect(id = 1, age = 11, name = "Ada"),
+                EdgeTupleInsertSelect(id = 2, age = 22, name = "Ada"),
+                EdgeTupleInsertSelect(id = 3, age = 33, name = "Ada"),
+            ),
+            EdgeTupleInsertSelect().map().sortedBy { it.id }.toList<EdgeTupleInsertSelect>(),
+        )
     }
 
     @Test

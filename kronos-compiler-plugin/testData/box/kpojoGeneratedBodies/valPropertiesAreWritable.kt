@@ -25,7 +25,24 @@ data class ValMappedUser(
     val age: Int? = null,
 ) : KPojo
 
+data class RequiredFields(val id: Int = 0, val title: String = "initial") : KPojo
+
+/**
+ * Exercise primitive unboxing, non-null references and nullable val writes in
+ * the three KPojo entry points. Missing values must preserve the last write.
+ */
 fun box(): String {
+    val required = RequiredFields()
+    required["id"] = 17
+    required["title"] = "changed"
+    if (required.id != 17 || required.title != "changed") return "Fail: direct non-null write"
+
+    // Exercise the raw cast and the codec path independently.
+    required.fromMapData<RequiredFields>(mapOf("id" to 18))
+    if (required.id != 18 || required.title != "changed") return "Fail: non-null raw hydration"
+    required.safeFromMapData<RequiredFields>(mapOf("id" to 19L, "title" to "decoded"))
+    if (required.id != 19 || required.title != "decoded") return "Fail: non-null decoded hydration"
+
     val direct = ValMappedUser()
     direct["id"] = 7
     direct["name"] = "Ada"

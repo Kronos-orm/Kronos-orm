@@ -197,7 +197,7 @@ abstract class MutationDialectCornerCaseIntegrationSuite(
                 "status" to MutationDialectCornerCaseLedger()
                     .select { ledger -> ledger.status }
                     .where { ledger -> ledger.externalCode == "patch-1" }
-                    .limit(1),
+                    .take(1),
                 "score" to 99,
             )
             .onConflict()
@@ -239,7 +239,7 @@ abstract class MutationDialectCornerCaseIntegrationSuite(
                     it.score = (MutationDialectCornerCaseLedger()
                         .select { ledger -> ledger.amount }
                         .where { ledger -> ledger.externalCode == it.externalCode && ledger.status == 1 }
-                        .limit(1) as Int?)
+                        .take(1) as Int?)
                     it.status = 2
                 }
                 .where { account ->

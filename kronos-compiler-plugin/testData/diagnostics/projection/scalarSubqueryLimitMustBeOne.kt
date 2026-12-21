@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-// Verifies scalar subquery limit diagnostics require limit(1), not just any limit call.
+// Verifies scalar subquery bound diagnostics require take(1), not just any query modifier.
 
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.map
 
@@ -40,7 +41,7 @@ fun invalidScalarComparisonWithLimitOtherThanOne() {
             it.status > <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>ProjectionLimitOneOrder()
                 .map { other -> other.status }
                 .where { other -> other.userId == it.id }
-                .limit(2)<!>
+                .take(2)<!>
         }
 }
 
@@ -51,6 +52,15 @@ fun validScalarComparisonWithLimitOne() {
             it.status > ProjectionLimitOneOrder()
                 .map { other -> other.status }
                 .where { other -> other.userId == it.id }
-                .limit(1)
+                .take(1)
         }
+}
+
+// This application extension does not add a SQL limit despite its name and argument.
+private fun <T : KPojo> KSelectable<T>.take(@Suppress("UNUSED_PARAMETER") count: Int) = this
+
+fun userDefinedTakeDoesNotBoundTheQuery(query: KSelectable<ProjectionLimitOneOrder>) {
+    ProjectionLimitOneUser().map().where {
+        it.status > <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>query.take(1)<!>
+    }
 }

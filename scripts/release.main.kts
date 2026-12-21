@@ -204,6 +204,29 @@ fun refreshSnapshotMetadata(repository: Path, version: String) {
     }
 }
 
+/**
+ * KEFS resolves by the embedded IDE compiler version. Validate the actual publication
+ * in addition to the sandbox's locally staged copy so CI catches a missing IDE variant,
+ * a stray CLI-prefixed variant or a rebuild with different bytes.
+ */
+fun verifyEditorPublication(repository: Path, version: String) {
+    val artifact = "kronos-compiler-plugin"
+    val base = repository.resolve("com/kotlinorm/$artifact")
+    val editor = "${editorCompilerVersion()}-$version"
+    // Other releases may coexist in local repositories. Only inspect this release.
+    val variants = Files.list(base).use { paths ->
+        paths.filter { it.fileName.toString().endsWith("-$version") && Files.isDirectory(it) }
+            .map { it.fileName.toString() }.toList()
+    }
+    require(variants == listOf(editor)) { "Expected only the KEFS variant $editor, found $variants" }
+    val pom = xml(base.resolve("$editor/$artifact-$editor.pom")).documentElement
+    require(pom.value("groupId") == "com.kotlinorm" && pom.value("artifactId") == artifact &&
+        pom.value("version") == editor) { "Wrong KEFS POM coordinates for $editor" }
+    require(digest(base.resolve("$editor/$artifact-$editor.jar")) == digest(base.resolve("$version/$artifact-$version.jar"))) {
+        "KEFS artifact $editor does not match CLI artifact $version"
+    }
+}
+
 fun finishStage(repository: Path, version: String) {
     gradleMarker(repository, version)
     script(
@@ -218,12 +241,14 @@ fun finishStage(repository: Path, version: String) {
             versions().getValue("kotlin"),
         ),
     )
+    verifyEditorPublication(repository, version)
     addDocumentation(repository, version)
     refreshSnapshotMetadata(repository, version)
     checksums(repository)
 }
 
 fun verify(repository: Path) {
+    verifyEditorPublication(repository, versions().getValue("version"))
     script(
         repositoryRoot.resolve(".github/scripts/kmp-publication-gate.main.kts").toString(),
         listOf(
@@ -348,6 +373,7 @@ fun readCandidate(repository: Path, group: String? = null, payloadsOnly: Boolean
     require(model["versions"] == jsonMapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(versions())) { "Candidate tool versions differ" }
     require(model["toolchain"].asText() == digest(repositoryRoot.resolve("kotlin"))) { "Candidate Toolchain wrapper mismatch" }
     if (group != null) require(model["group"].asText() == group) { "Wrong candidate group: $group" }
+    if (!payloadsOnly) verifyEditorPublication(repository, versions().getValue("version"))
     val actual = tree(repository).filter { it.isRegularFile() && it.name != "ci-candidate.json" }
         .map { repository.relativize(it).toString().replace('\\', '/') }.toSet()
     require(payloadsOnly || actual == model["files"].fieldNames().asSequence().toSet()) { "Candidate inventory changed" }

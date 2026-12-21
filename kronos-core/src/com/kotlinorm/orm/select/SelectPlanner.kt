@@ -94,7 +94,7 @@ internal class SelectPlanner(
             return listOf(totalCountSelectItem())
         }
         val visibleItems = if (context.selectAll) {
-            context.allColumns.map { it.toPlannerSelectItem() }
+            context.defaultSelectColumns.map { it.toPlannerSelectItem() }
         } else if (context.projectionItems.isNotEmpty()) {
             context.projectionItems.mapNotNull { projection ->
                 when (projection) {
@@ -110,7 +110,7 @@ internal class SelectPlanner(
                             parameterCounter,
                             dataSource,
                             parameterFields
-                        )
+                        ).let(projection.terminal::applyTo)
                         scalarSubqueryItem(query, projection.alias)
                     }
                 }

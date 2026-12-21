@@ -13,7 +13,7 @@ On continuous chains that build or execute a query, the compiler also flags miss
 |---|---|---|
 | Math and strings | `MathFunctions`, `StringFunctions` | `abs(it.score)`, `upper(it.name)` |
 | Aggregates | `PolymerizationFunctions` | `sum(it.amount)`, `count()` |
-| Windows | `WindowFunctions` | `rowNumber().over { orderBy(it.id) }` |
+| Windows | `WindowFunctions` | `rowNumber().over { sortedBy(it.id) }` |
 | PostgreSQL arrays | `PostgresFunctions` | `it.id == any(ids)` |
 
 When both projections are known, the compiler checks column counts and obvious numeric, text and boolean mismatches by position in `union` and `unionAll`. A scalar subquery in a condition should select one column and return at most one row through aggregation or a row limit.
@@ -33,7 +33,7 @@ val rows = User()
         ]
     }
     .where { length(it.name) > 3 && abs(it.score) > 10 }
-    .orderBy { it.nameLength.desc() }
+    .sortedBy { it.nameLength.desc() }
     .toList()
 ```
 
@@ -47,7 +47,7 @@ WHERE LENGTH(`name`) > :nameLength
 ORDER BY `nameLength` DESC
 ```
 
-Function expressions in `map { ... }` should usually use `.alias("name")`. The alias becomes the `toMapList()` map key, the generated projection property name, and a field that same-layer `orderBy` can read. See {{ $.keyword("query/projection", ["Projection"]) }} for result shapes.
+Function expressions in `map { ... }` should usually use `.alias("name")`. The alias becomes the `toMapList()` map key, the generated projection property name, and a field that same-layer `sortedBy` can read. See {{ $.keyword("query/projection", ["Projection"]) }} for result shapes.
 
 ```kotlin group="Function entry 2" name="consume result" icon="kotlin"
 val first = rows.first()
@@ -59,17 +59,19 @@ Function SQL is rendered by the active database dialect. The complete built-in d
 
 ## Function modifiers
 
-In `select`, apply each modifier at most once in the order shown. Put `alias` last. Brackets mark optional calls.
+In `map`, apply each modifier at most once in the order shown. Put `alias` last. Brackets mark optional calls.
 
 | Function | Allowed sequence |
 |---|---|
 | Scalar functions | None |
 | Ordinary aggregates such as `count`, `sum`, `avgDouble`, `min` and `max` | [`filter`] → [`over`] |
-| `groupConcat` | [`orderBy`] → [`filter`] |
+| `groupConcat` | [`sortedBy` / `sortedByDescending`] → [`filter`] |
 | `percentileCont` | `withinGroup` → [`filter`] |
 | `rowNumber` | `over` |
 
-`filter` restricts rows for one aggregate. Aggregate `orderBy` sorts concatenated values. `withinGroup` supplies the percentile sort key. Ordering inside `over` controls the window. The compiler rejects duplicates, reversed order, missing required modifiers and unsupported combinations such as `count().withinGroup(it.id)`.
+Inside aggregates and windows, `sortedBy` defaults to ascending order and `sortedByDescending` to descending order. An explicit `asc()` or `desc()` overrides that default for one field.
+
+`filter` restricts rows for one aggregate. Aggregate `sortedBy` sorts concatenated values. `withinGroup` supplies the percentile sort key. Ordering inside `over` controls the window. The compiler rejects duplicates, reversed order, missing required modifiers and unsupported combinations such as `count().withinGroup(it.id)`.
 
 ```kotlin
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
@@ -77,10 +79,10 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
 
 User().map {
-    count().filter { it.age == 18 }.over { orderBy(it.id) }.alias("runningCount")
+    count().filter { it.age == 18 }.over { sortedBy(it.id) }.alias("runningCount")
 }
 User().map {
-    groupConcat(it.username).orderBy(it.id.desc()).alias("names")
+    groupConcat(it.username).sortedByDescending(it.id).alias("names")
 }
 User().map {
     percentileCont(0.5).withinGroup(it.age).alias("medianAge")
@@ -287,7 +289,7 @@ The captured `name.lowercase()` value is evaluated by Kotlin and bound as a para
 
 ### Native Kotlin String receiver calls
 
-Non-null source `String` fields can also use these Kotlin calls directly in `select` projections, conditions, and `KSelectable.insert` mappings:
+Non-null source `String` fields can also use these Kotlin calls directly in `map` projections, conditions, and `KSelectable.insert` mappings:
 
 | Kotlin call | SQL expression |
 |-------------|----------------|
@@ -320,7 +322,7 @@ See {{ $.keyword("query/conditions", ["Conditions"]) }} for condition matching r
 
 ## Use Window Functions
 
-Kronos currently exposes `rowNumber()` for window queries. Import `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber` before using it and include an `orderBy(...)` clause in `over { ... }`.
+Kronos currently exposes `rowNumber()` for window queries. Import `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber` before using it and include a `sortedBy(...)` or `sortedByDescending(...)` clause in `over { ... }`.
 
 ```kotlin group="Window function 1" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
@@ -334,14 +336,14 @@ val ranked = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    orderBy(it.status.desc())
+                    sortedByDescending(it.status)
                 }
                 .alias("rn")
         ]
     }
 
 val rows = ranked
-    .orderBy { it.rn.asc() }
+    .sortedBy { it.rn.asc() }
     .toList()
 ```
 

@@ -200,10 +200,15 @@ object MysqlStatements : DatabaseStatements() {
         }
     }
 
-    private fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
+    /**
+     * Use MySQL column definitions for both the live schema comparison and ALTER TABLE.
+     * The integer widths and default decimal precision follow the existing CREATE TABLE mapping.
+     */
+    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
         BIT -> "TINYINT(1)"
         TINYINT -> if (length > 0) "TINYINT($length)" else "TINYINT(4)"
         SMALLINT -> if (length > 0) "SMALLINT($length)" else "SMALLINT(6)"
+        // SIGNED is a cast target. A stored field needs its physical integer type.
         INT, SERIAL -> if (length > 0) "INT($length)" else "INT(11)"
         MEDIUMINT -> if (length > 0) "MEDIUMINT($length)" else "MEDIUMINT(9)"
         BIGINT -> if (length > 0) "BIGINT($length)" else "BIGINT(20)"

@@ -16,8 +16,11 @@
 
 package com.kotlinorm.compiler.fir
 
+import com.kotlinorm.compiler.fir.entity.KronosKPojoDiagnosticMessages
+import com.kotlinorm.compiler.fir.entity.KronosKPojoDiagnostics
 import kotlin.test.Test
 import kotlin.test.assertEquals
+
 
 class KronosKPojoDiagnosticsRendererTest {
     @Test

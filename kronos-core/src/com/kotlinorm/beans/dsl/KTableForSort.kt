@@ -27,7 +27,8 @@ import com.kotlinorm.syntax.order.SqlOrdering
  * @param T the type of the table
  */
 class KTableForSort<T : KPojo>(
-    sourceBinding: SourceBinding? = null
+    sourceBinding: SourceBinding? = null,
+    internal val defaultOrdering: SqlOrdering = SqlOrdering.Asc
 ) : KTableForSelect<T>(sourceBinding) {
     val sortedItems = mutableListOf<SortItem>()
 
@@ -46,28 +47,28 @@ class KTableForSort<T : KPojo>(
             }
 
             is String -> {
-                addExpressionSort(field.toRawSqlExpr(), SqlOrdering.Asc)
+                addExpressionSort(field.toRawSqlExpr(), defaultOrdering)
             }
 
             is SqlExpr -> {
-                addExpressionSort(field, SqlOrdering.Asc)
+                addExpressionSort(field, defaultOrdering)
             }
 
             is KSelectable<*> -> {
-                addSelectableSort(field, SqlOrdering.Asc)
+                addSelectableSort(field, defaultOrdering)
             }
 
             else -> {
-                addFieldSort(field as Field, SqlOrdering.Asc)
+                addFieldSort(field as Field, defaultOrdering)
             }
         }
     }
 
-    fun addSortExpression(expression: SqlExpr, ordering: SqlOrdering = SqlOrdering.Asc) {
+    fun addSortExpression(expression: SqlExpr, ordering: SqlOrdering = defaultOrdering) {
         addExpressionSort(expression, ordering)
     }
 
-    fun addSortSubquery(query: KSelectable<*>, ordering: SqlOrdering = SqlOrdering.Asc) {
+    fun addSortSubquery(query: KSelectable<*>, ordering: SqlOrdering = defaultOrdering) {
         addSelectableSort(query, ordering)
     }
 
@@ -94,10 +95,23 @@ class KTableForSort<T : KPojo>(
         fun <T : KPojo> T.afterSort(block: KTableForSort<T>.(T) -> Unit) =
             KTableForSort<T>().block(this)
 
+        /** Build sort items with a default direction while explicit direction pairs override it. */
+        fun <T : KPojo> T.afterSort(
+            defaultOrdering: SqlOrdering,
+            block: KTableForSort<T>.(T) -> Unit
+        ) = KTableForSort<T>(defaultOrdering = defaultOrdering).block(this)
+
         fun <T : KPojo> T.afterSort(
             sourceBinding: SourceBinding?,
             block: KTableForSort<T>.(T) -> Unit
         ) = KTableForSort<T>(sourceBinding).block(this)
+
+        /** Bind sort items to a derived source and choose the direction for bare fields. */
+        fun <T : KPojo> T.afterSort(
+            sourceBinding: SourceBinding?,
+            defaultOrdering: SqlOrdering,
+            block: KTableForSort<T>.(T) -> Unit
+        ) = KTableForSort<T>(sourceBinding, defaultOrdering).block(this)
     }
 
     sealed class SortItem {

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-// Verifies insert-select values treat `limit(1) as T` as a scalar subquery type hint.
+// Verifies insert-select values treat `take(1) as T` as a scalar subquery type hint.
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.PrimaryKey
@@ -74,7 +74,7 @@ fun box(): String {
             (InsertScalarHintLookup()
                 .select { lookup -> lookup.userId }
                 .where { lookup -> lookup.status == 5 }
-                .limit(1) as Int?),
+                .take(1) as Int?),
             it.archivedStatus
         ]
     }

@@ -30,9 +30,13 @@ private const val MAX_JOIN_SOURCE_ARITY = 16
 // Core interfaces
 val KPojoFqName = FqName("com.kotlinorm.interfaces.KPojo")
 val KronosAtomicQueryTaskFqName = FqName("com.kotlinorm.beans.task.KronosAtomicQueryTask")
+val KronosQueryTaskFqName = FqName("com.kotlinorm.beans.task.KronosQueryTask")
+val SqlExecutorFqName = FqName("com.kotlinorm.database.SqlExecutor")
 
 // DSL classes
 val FieldFqName = FqName("com.kotlinorm.beans.dsl.Field")
+val IgnoreRulesCompanionId = ClassId.topLevel(FqName("com.kotlinorm.enums.IgnoreRules"))
+    .createNestedClassId(Name.identifier("Companion"))
 val SourceIdentityScopeFqName = FqName("com.kotlinorm.beans.dsl.SourceIdentityScope")
 val KronosFunctionExprFqName = FqName("com.kotlinorm.beans.dsl.KronosFunctionExpr")
 val KronosFunctionExpressionsFqName = FqName("com.kotlinorm.functions.KronosFunctionExpressions")
@@ -53,7 +57,6 @@ val SqlOrderingFqName = FqName("com.kotlinorm.syntax.order.SqlOrdering")
 
 val PairFqName = FqName("kotlin.Pair")
 val StringFqName = FqName("kotlin.String")
-val DslCollectionFunctionNames = setOf("get", "of", "listOf", "mutableListOf", "setOf", "arrayOf")
 val KronosFunctionAnnotationFqName = FqName("com.kotlinorm.annotations.KronosFunction")
 
 val InsertFunctionNames = setOf(Name.identifier("insert"), Name.identifier("insertInto"))
@@ -67,9 +70,16 @@ val FilteredRowsClassId = ClassId.topLevel(FilteredRowsFqName)
 val ProjectionFunctionNames = setOf(Name.identifier("select"), Name.identifier("map"))
 val SelectAliasFunctionName = "alias"
 val SelectAliasFunctionNameIdentifier = Name.identifier(SelectAliasFunctionName)
-val SelectLimitFunctionName = Name.identifier("limit")
+val SelectTakeFunctionName = Name.identifier("take")
 val SelectGroupByFunctionName = Name.identifier("groupBy")
 val SelectOrderByFunctionName = Name.identifier("orderBy")
+val SelectSortedByFunctionName = Name.identifier("sortedBy")
+val SelectSortedByDescendingFunctionName = Name.identifier("sortedByDescending")
+val SelectSortingFunctionNames = setOf(
+    SelectOrderByFunctionName,
+    SelectSortedByFunctionName,
+    SelectSortedByDescendingFunctionName
+)
 val SelectGeneratedProjectionFunctionName = Name.identifier("selectGeneratedProjection")
 val ProjectionFunctionFqNames = ProjectionFunctionNames.mapTo(mutableSetOf()) { SelectPackageFqName.child(it) }
 val SelectGeneratedProjectionCallableId = CallableId(
@@ -96,63 +106,25 @@ val GeneratedProjectionFieldIdentifierRegex = Regex("[A-Za-z_][A-Za-z0-9_]*")
 val ToListFunctionName = "toList"
 val FirstFunctionName = "first"
 val FirstOrNullFunctionName = "firstOrNull"
+val FindFunctionName = "find"
+val QueryListFunctionName = "queryList"
+val QueryOneFunctionName = "queryOne"
+val QueryOneOrNullFunctionName = "queryOneOrNull"
+val SqlExecutorQueryFunctionNames =
+    setOf(QueryListFunctionName, QueryOneFunctionName, QueryOneOrNullFunctionName)
 val SelectQueryFunctionNames = setOf(ToListFunctionName, FirstFunctionName, FirstOrNullFunctionName)
 val CompareToFunctionName = Name.identifier("compareTo")
 val ContainsFunctionName = Name.identifier("contains")
 val EqualsFunctionName = Name.identifier("equals")
 val SortAscendingFunctionName = Name.identifier("asc")
 val SortDescendingFunctionName = Name.identifier("desc")
-internal enum class SqlModifier(val method: String) {
-    ORDER("orderBy"), WITHIN("withinGroup"), FILTER("filter"), OVER("over");
-
-    companion object {
-        private val names = entries.associateBy { it.method }
-        fun resolve(owner: String?, method: String): SqlModifier? =
-            when (owner) {
-                "com.kotlinorm.beans.dsl.KTableForSelect", "com.kotlinorm.beans.dsl.KTableForSort" -> names[method]
-                else -> null
-            }
-    }
-}
-
-/** Capabilities follow the declared extension receiver, including user-defined functions. */
-internal enum class FunctionKind(
-    scope: String,
-    val allowed: Set<SqlModifier> = emptySet(),
-    val required: SqlModifier? = null
-) {
-    SCALAR("SqlScalarScope"),
-    AGGREGATE("SqlAggregateScope", setOf(SqlModifier.FILTER, SqlModifier.OVER)),
-    ORDERED("SqlOrderedAggregateScope", setOf(SqlModifier.ORDER, SqlModifier.FILTER)),
-    ORDERED_SET("SqlOrderedSetScope", setOf(SqlModifier.WITHIN, SqlModifier.FILTER), SqlModifier.WITHIN),
-    WINDOW("SqlWindowScope", setOf(SqlModifier.OVER), SqlModifier.OVER),
-    OTHER("");
-
-    private val fqName = "com.kotlinorm.functions.$scope"
-
-    companion object {
-        private val byReceiver = entries.associateBy { it.fqName }
-        fun resolve(receiver: String?): FunctionKind = byReceiver[receiver] ?: OTHER
-    }
-}
-
-/** Both FIR and IR read the outside-in chain up to the first non-DSL call. */
-internal class SqlCallChain<C : Any>(call: C, modifier: (C) -> SqlModifier?, receiver: (C) -> C?) {
-    val parts = linkedMapOf<SqlModifier, C>()
-    var duplicate: C? = null
-    val base: C
-    init {
-        var current = call
-        while (true) {
-            val kind = modifier(current) ?: break
-            if (parts.put(kind, current) != null) duplicate = current
-            current = receiver(current) ?: break
-        }
-        base = current
-    }
-}
 val WindowPartitionByFunctionName = "partitionBy"
 val WindowOrderByFunctionName = "orderBy"
+val WindowSortedByFunctionName = "sortedBy"
+val WindowSortedByDescendingFunctionName = "sortedByDescending"
+val WithinGroupFunctionName = "withinGroup"
+val FilterModifierFunctionName = "filter"
+val OverFunctionName = "over"
 val SubqueryQuantifierFunctionNames = setOf(
     Name.identifier("any"),
     Name.identifier("some"),
@@ -178,6 +150,16 @@ val UnsafeProjectionOverrideAnnotationFqName = FqName("com.kotlinorm.annotations
 val KronosCommonStrategyFqName = FqName("com.kotlinorm.beans.config.KronosCommonStrategy")
 val KronosObjectFqName = FqName("com.kotlinorm.Kronos")
 val GeneratedTypeProviderFqName = FqName("com.kotlinorm.utils.GeneratedTypeProvider")
+private val KronosUtilsPackage = FqName("com.kotlinorm.utils")
+internal val GetSafeValueId = CallableId(KronosUtilsPackage, Name.identifier("getSafeValue"))
+/** Entity, destination KType, input map, property key and serialization flag. */
+internal const val GET_SAFE_VALUE_PARAMETER_COUNT = 5
+val InitializeMetadataId = CallableId(KronosUtilsPackage, Name.identifier("initializeKronosMetadata"))
+val GeneratedRegistryClassId = ClassId.topLevel(FqName("com.kotlinorm.utils.GeneratedTypeMetadataRegistry"))
+
+/** The build plugin declares one aggregate next to each Native module entry. */
+internal fun FqName.nativeDependencyAggregate() = FqName(asString() + "Dependencies")
+
 val GeneratedTypeRegistrarFqName = FqName("com.kotlinorm.utils.GeneratedTypeRegistrar")
 val KPojoFactoryFqName = FqName("com.kotlinorm.utils.KPojoFactory")
 val EnumFactoryFqName = FqName("com.kotlinorm.utils.EnumFactory")
@@ -247,6 +229,7 @@ val StringClassId = ClassId.topLevel(StringFqName)
 
 // Enums
 val KColumnTypeClassId = ClassId.topLevel(KColumnTypeFqName)
+val PrimaryKeyTypeClassId = ClassId.topLevel(FqName("com.kotlinorm.enums.PrimaryKeyType"))
 
 // Annotation class ids
 val CascadeAnnotationClassId = ClassId.topLevel(CascadeAnnotationFqName)
@@ -266,6 +249,10 @@ val JoinedSelectQueryClassId = ClassId.topLevel(JoinedSelectQueryFqName)
 val UnionClauseClassId = ClassId.topLevel(UnionClauseFqName)
 val OffsetPageQueryClassId = ClassId.topLevel(OffsetPageQueryFqName)
 val CursorPageQueryClassId = ClassId.topLevel(CursorPageQueryFqName)
+val SelectableQueryClassIds = setOf(
+    KSelectableClassId, SelectClauseClassId, JoinedSelectQueryClassId, UnionClauseClassId,
+    OffsetPageQueryClassId, CursorPageQueryClassId, FilteredRowsClassId
+)
 
 fun ClassId.isJoinSourceClassId(): Boolean {
     if (packageFqName != JoinPackageFqName) return false

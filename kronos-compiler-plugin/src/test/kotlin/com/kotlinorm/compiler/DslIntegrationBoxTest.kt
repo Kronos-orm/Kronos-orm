@@ -174,6 +174,12 @@ class DslIntegrationBoxTest : AbstractKronosJvmBoxSuite("dslIntegration") {
     fun scopeValuesAcrossDsl() = box("scopeValuesAcrossDsl")
 
     @Test
+    fun callbackControlFlow() = box("callbackControlFlow")
+
+    @Test
+    fun callbackAliases() = box("callbackAliases")
+
+    @Test
     fun scopeSelectorDelegation() = box("scopeSelectorDelegation")
 
     @Test

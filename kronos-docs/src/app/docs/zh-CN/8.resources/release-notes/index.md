@@ -7,11 +7,16 @@
 
 ## 📝 更新日志
 
-### 未发布
+### 0.5.0（开发中）
 
+- 查询分页用 `skip(m).take(n)` 替换 `limit(n, m)`，用 `take(n)` 替换 `limit(n)`。
+- 将项目升级到 Kotlin `2.5.0` 和 Kronos `0.5.0`。
+- 在投影中，`firstOrNull()` 会前移为可空标量子查询，外层结果函数仍负责执行查询。
+- `find { ... }` 在投影外返回首个匹配行，在投影中作为可空标量子查询。使用 `take` 和 `skip` 组合行数限制与偏移。
+- 标量投影中的 `first()` 会在编译期报错，因为 SQL 无法保证一定存在匹配行。
+- `orderBy` 已弃用，IDE 可通过 `ReplaceWith` 替换为 `sortedBy`。查询、窗口和聚合中可用 `sortedByDescending` 指定默认降序，单个字段的 `asc()` 或 `desc()` 优先。
 - `select` 已弃用，IDE 可通过 `ReplaceWith` 替换为 `map`。在实体上用 `filter` 指定查询、更新或删除的条件。
 - **不兼容变更** 将 `dataSource.table` 改为 `dataSource.schema`，导入 `com.kotlinorm.orm.ddl.schema`。
-
 - 新增聚合过滤、聚合排序和有序集函数，与窗口函数共用编译期组合检查。
 - **不兼容变更** 移除 SQL 函数的 `f.` 入口。保留内置函数的导入，将 `f.sum(it.amount)` 改为 `sum(it.amount)`。自定义函数请把 `FunctionHandler` 接收者改为 `SqlScalarScope`（标量）、`SqlAggregateScope`（聚合）或 `SqlWindowScope`（窗口），并重新编译。
 - 新增 `count()` 统计全部行。编译器会检查同层聚合嵌套、窗口函数使用位置和可推断的联合查询投影。
@@ -397,6 +402,7 @@ dependencies {
 
 | Kronos 版本 | 支持的 Kotlin 版本 | 说明 |
 |-------------|--------------------|------|
+| `0.5.0` | `2.5.0` | FIR 查询 DSL（开发中） |
 | `0.4.0` | `2.4.21` | Kotlin Multiplatform：JVM、Android/JVM 和 Kotlin/Native |
 | `0.3.1` | `2.4.0+` | H2 和达梦方言、JDBC 连接与行映射，以及 Kotlin `String` 和跨方言 SQL 函数 |
 | `0.3.0` | `2.4.0+` | 支持 Android/JVM SQLite，见 [Android SQLite 指南](https://kotlinorm.com/#/documentation/zh-CN/database/android-sqlite) |

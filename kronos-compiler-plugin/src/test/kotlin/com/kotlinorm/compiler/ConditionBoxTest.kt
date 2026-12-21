@@ -96,6 +96,18 @@ class ConditionBoxTest : AbstractKronosJvmBoxSuite("condition") {
     @Test
     fun whenConditionBranches() = box("whenConditionBranches")
 
+    @Test
+    fun whenSubjectEvaluatedOnce() = box("whenSubjectEvaluatedOnce")
+
+    @Test
+    fun guardedWhenPredicate() = box("guardedWhenPredicate")
+
+    @Test
+    fun iterableElementGetter() = box("iterableElementGetter")
+
+    @Test
+    fun nestedNullableRelation() = box("nestedNullableRelation")
+
     /**
      * Verifies parameterized string match helpers and negation matrix.
      */
@@ -263,6 +275,9 @@ class ConditionBoxTest : AbstractKronosJvmBoxSuite("condition") {
      */
     @Test
     fun filterConditionBoundaryMatrix() = box("filterConditionBoundaryMatrix")
+
+    @Test
+    fun filterNegationGates() = box("filterNegationGates")
 
     /**
      * Verifies properties captured from ordinary Kotlin objects remain runtime values.

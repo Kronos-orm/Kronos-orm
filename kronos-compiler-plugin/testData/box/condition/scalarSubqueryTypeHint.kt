@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-// Verifies `limit(1) as T` remains a scalar subquery type hint in syntax condition lowering.
+// Verifies `take(1) as T` remains a scalar subquery type hint in syntax condition lowering.
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
@@ -53,7 +53,7 @@ fun box(): String {
         it.status > (ScalarHintOrder()
             .select { other -> other.status }
             .where { other -> other.userId == 1 }
-            .limit(1) as Int?)
+            .take(1) as Int?)
     } as? SqlExpr.Binary
     val column = condition?.left as? SqlExpr.Column
     val scalar = condition?.right as? SqlExpr.Subquery

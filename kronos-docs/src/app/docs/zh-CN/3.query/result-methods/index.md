@@ -3,7 +3,7 @@
 
 ## 查询结果方法
 
-`select` 和 `join` 查询使用同一组终端方法。根据需要接收的结果形态选择方法。
+`map` 和 `join` 查询使用同一组终端方法。根据需要接收的结果形态选择方法。
 
 投影字段和 alias 见 {{ $.keyword("query/projection", ["投影"]) }}。命名分页结果见 {{ $.keyword("query/sorting-pagination-aggregation", ["排序、分页与聚合"]) }}。
 
@@ -213,7 +213,7 @@ val missing: UserRow? = query.firstOrNull<UserRow> { row ->
 
 ## 在 join 后使用结果方法
 
-Join 查询使用和 `select` 相同的结果方法。
+Join 查询使用和 `map` 相同的结果方法。
 
 ```kotlin group="Join result" name="kotlin" icon="kotlin"
 val rows: List<UserOrderRow> = User().join(Order()) { user, order ->
@@ -255,7 +255,7 @@ val total = typedPage.total
 ```kotlin group="Cursor query" name="kotlin" icon="kotlin"
 val cursorPage: CursorResult<User> = User()
     .map()
-    .orderBy { it.id.asc() }
+    .sortedBy { it.id.asc() }
     .cursor(pageSize = 20)
     .toList()
 ```
@@ -274,3 +274,14 @@ val users: List<User> = User()
 ```
 
 Wrapper 配置见 {{ $.keyword("database/datasource-wrapper", ["Kronos Data Source Wrapper"]) }}。
+
+## 查找首个匹配行
+
+`take(n)` 和 `skip(n)` 只构造查询。`find { ... }` 在查询末尾按投影字段过滤并执行，返回首行或 `null`。在 `map` 里给单列查询的 `firstOrNull()` 或 `find { ... }` 加上别名，外层查询执行时才读取该值。
+
+导入 `com.kotlinorm.orm.select.find`。在下面的查询中，`find` 的参数只能访问投影中的 `id` 和 `name`。
+
+```kotlin
+val user = User().map { [it.id, it.name] }.find { it.id == 42 }
+val name = user?.name
+```

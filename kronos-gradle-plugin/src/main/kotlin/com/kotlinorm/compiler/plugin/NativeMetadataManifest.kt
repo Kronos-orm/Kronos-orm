@@ -78,7 +78,7 @@ internal fun readNativeMetadataManifests(files: Set<File>): List<NativeMetadataM
     }
 }
 
-private fun validateEntry(entry: NativeMetadataManifestEntry) {
+internal fun validateEntry(entry: NativeMetadataManifestEntry) {
     require(entry.providerId.isNotBlank() && entry.providerId.none { it == '\t' || it == '\n' || it == '\r' }) {
         "Invalid Kronos Native metadata provider id"
     }

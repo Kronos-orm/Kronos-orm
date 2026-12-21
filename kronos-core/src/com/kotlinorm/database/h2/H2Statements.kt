@@ -247,10 +247,15 @@ object H2Statements : DatabaseStatements() {
         "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "REAL", "DOUBLE PRECISION", "FLOAT", "DECIMAL", "NUMERIC"
     )
 
-    private fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
+    /**
+     * Use the same H2 storage type when creating, widening and comparing columns.
+     * Keep identity generation separate because it belongs to the key declaration.
+     */
+    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
         BIT -> "BOOLEAN"
         TINYINT -> "TINYINT"
         SMALLINT -> "SMALLINT"
+        // SERIAL maps to the base type here. h2ColumnDefinition adds the identity clause.
         INT, MEDIUMINT, SERIAL, YEAR -> "INTEGER"
         BIGINT -> "BIGINT"
         REAL -> "REAL"

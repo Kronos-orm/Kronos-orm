@@ -167,6 +167,11 @@ class UpdateClause<T : KPojo>(
         return this
     }
 
+    /**
+     * Capture the supplied predicate before adding it to this update. Check the new capture
+     * independently from any earlier by or where clause so a missing predicate cannot hide
+     * behind fields that were already bound. A compiled condition may explicitly yield no SQL.
+     */
     fun where(updateCondition: ToFilter<T, Boolean?>? = null): UpdateClause<T> {
         if (updateCondition == null) return this
         context.pojo.afterFilter(context.sourceBinding) filter@ { filterTable ->
@@ -174,11 +179,12 @@ class UpdateClause<T : KPojo>(
                 this@filter.sourceValues = sourceValues.toMutableMap()
                 this@filter.operationType = operationType
                 updateCondition(filterTable)
-                    this@filter.sqlExpr?.let { expr ->
-                        context.andWhere(expr)
-                        this@filter.parameterValues.forEach { (name, value) ->
-                            bind(name, value, this@filter.parameterFields[name], ParameterSource.Condition)
-                        }
+                this@filter.requireMutationCondition()
+                this@filter.sqlExpr?.let { expr ->
+                    context.andWhere(expr)
+                    this@filter.parameterValues.forEach { (name, value) ->
+                        bind(name, value, this@filter.parameterFields[name], ParameterSource.Condition)
+                    }
                 }
             }
         }

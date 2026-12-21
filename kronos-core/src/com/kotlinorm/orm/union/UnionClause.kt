@@ -33,6 +33,8 @@ import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.sql.SqlQueryPlan
 import com.kotlinorm.orm.sql.materializeSqlQuery
+import com.kotlinorm.orm.select.skipping
+import com.kotlinorm.orm.select.taking
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.order.SqlOrdering
@@ -62,7 +64,8 @@ class UnionClause<Selected : KPojo> internal constructor(
         return this
     }
 
-    fun orderBy(vararg items: Pair<String, SqlOrdering>): UnionClause<Selected> {
+    /** Apply ordering to the union's output columns. */
+    fun sortedBy(vararg items: Pair<String, SqlOrdering>): UnionClause<Selected> {
         orderByItems = items.map { (columnName, ordering) ->
             SqlOrderingItem(
                 expr = SqlExpr.Column(columnName = columnName),
@@ -72,14 +75,34 @@ class UnionClause<Selected : KPojo> internal constructor(
         return this
     }
 
-    fun limit(limit: Int, offset: Int? = null): UnionClause<Selected> {
-        limitClause = if (limit >= 0) SqlLimit.limit(limit, offset) else null
+    /** Sort each named union output column in descending order. */
+    fun sortedByDescending(vararg columns: String): UnionClause<Selected> {
+        orderByItems = columns.map { columnName ->
+            SqlOrderingItem(SqlExpr.Column(columnName = columnName), SqlOrdering.Desc)
+        }
+        return this
+    }
+
+    /** @deprecated Use [sortedBy] to name the operation as a Kotlin query transform. */
+    @Deprecated("Use sortedBy", ReplaceWith("sortedBy(*items)"))
+    fun orderBy(vararg items: Pair<String, SqlOrdering>): UnionClause<Selected> =
+        sortedBy(*items)
+
+    /** Keep an earlier, tighter bound, including zero, when fetching a first result. */
+    fun take(count: Int): UnionClause<Selected> {
+        limitClause = limitClause.taking(count)
+        return this
+    }
+
+    /** Set the SQL offset independently so either order of skip and take keeps both clauses. */
+    fun skip(count: Int): UnionClause<Selected> {
+        limitClause = limitClause.skipping(count)
         return this
     }
 
     @PublishedApi
     internal override fun prepareFirstResult() {
-        limit(1)
+        take(1)
     }
 
     fun toMapList(wrapper: KronosDataSourceWrapper? = null): List<Map<String, Any?>> {
@@ -87,12 +110,12 @@ class UnionClause<Selected : KPojo> internal constructor(
     }
 
     fun toMap(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?> {
-        limit(1)
+        take(1)
         return build(wrapper).toMap(wrapper)
     }
 
     fun toMapOrNull(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?>? {
-        limit(1)
+        take(1)
         return build(wrapper).toMapOrNull(wrapper)
     }
 
@@ -134,7 +157,7 @@ class UnionClause<Selected : KPojo> internal constructor(
         if (dataSource === NoneDataSourceWrapper) return
         if (dataSource.dbType == DBType.Mssql && limitClause != null && orderByItems.isEmpty()) {
             throw InvalidDataAccessApiUsageException(
-                "SQL Server union limit() requires orderBy() because OFFSET/FETCH cannot be rendered without ORDER BY."
+                "SQL Server union take() requires orderBy() because OFFSET/FETCH cannot be rendered without ORDER BY."
             )
         }
     }

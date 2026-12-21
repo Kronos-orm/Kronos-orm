@@ -7,15 +7,16 @@ Kronos keeps ordering, paging, grouping, aggregate functions, and aggregate filt
 
 Projection aliases and generated result shapes are covered in {{ $.keyword("query/projection", ["Projection"]) }}. Function details are covered in {{ $.keyword("query/functions", ["Functions"]) }}.
 
-## Sort with {{ $.title("orderBy") }}
+## Sort with {{ $.title("sortedBy") }}
 
-Use `orderBy { ... }` with `asc()` or `desc()`. Multiple sort items are written with `[]`.
+Use `sortedBy { ... }` with `asc()` or `desc()`. Multiple sort items are written with `[]`.
+Use `sortedByDescending { ... }` when bare fields should default to descending order. Explicit `asc()` and `desc()` directions still take precedence for individual items.
 
 ```kotlin group="Sort 1" name="kotlin" icon="kotlin"
 val users = User()
     .map { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
-    .orderBy { [it.age.desc(), it.name.asc()] }
+    .sortedBy { [it.age.desc(), it.name.asc()] }
     .toList()
 ```
 
@@ -31,18 +32,18 @@ When no direction helper is used, the field sorts ascending.
 ```kotlin group="Sort 2" name="default asc" icon="kotlin"
 User()
     .map()
-    .orderBy { it.id }
+    .sortedBy { it.id }
     .toList()
 ```
 
 ## Sort by selected aliases
 
-`orderBy { ... }` can read the current query context, including selected aliases.
+`sortedBy { ... }` can read the current query context, including selected aliases.
 
 ```kotlin group="Alias sort" name="kotlin" icon="kotlin"
 val rows = User()
     .map { [it.id, length(it.name).alias("nameLength")] }
-    .orderBy { it.nameLength.desc() }
+    .sortedBy { it.nameLength.desc() }
     .toList()
 ```
 
@@ -67,12 +68,12 @@ val rows = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    orderBy(it.status.desc())
+                    sortedBy(it.status.desc())
                 }
                 .alias("rn")
         ]
     }
-    .orderBy { it.rn.asc() }
+    .sortedBy { it.rn.asc() }
     .toList()
 ```
 
@@ -88,13 +89,13 @@ Filtering a window alias uses `filter` and a derived query; see {{ $.keyword("qu
 
 ## Limit rows
 
-Use `limit(count)` when only the first rows are needed.
+Use `take(count)` when only the first rows are needed. Use `skip(count)` to move past rows while keeping the query composable.
 
 ```kotlin group="Limit" name="kotlin" icon="kotlin"
 val users = User()
     .map()
-    .orderBy { it.id.asc() }
-    .limit(10)
+    .sortedBy { it.id.asc() }
+    .take(10)
     .toList()
 ```
 
@@ -115,7 +116,7 @@ Use `page(pageIndex, pageSize)` for an offset page. Page indexes start at `1`. T
 val query = User()
     .map()
     .where { it.age >= 18 }
-    .orderBy { it.id.asc() }
+    .sortedBy { it.id.asc() }
 
 val rows: List<User> = query
     .page(pageIndex = 2, pageSize = 20)
@@ -171,7 +172,7 @@ Use `cursor(pageSize, after)` for cursor pagination. Pass the returned `nextCurs
 val query = User()
     .map { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
-    .orderBy { it.id.asc() }
+    .sortedBy { it.id.asc() }
 
 val firstPage: CursorResult<User> = query
     .cursor(pageSize = 20)
@@ -244,7 +245,7 @@ val rows = User()
     }
     .groupBy { it.gender }
     .having { count(1) > 5 && avg(it.score) > 50 }
-    .orderBy { it.scoreAvg.desc() }
+    .sortedBy { it.scoreAvg.desc() }
     .toList()
 ```
 
@@ -312,7 +313,7 @@ User()
 
 ## Use the same APIs after joins
 
-After JOIN `select`, use the same `orderBy`, `page`, `withTotal`, `groupBy`, and `having` APIs.
+After JOIN `map`, use the same `sortedBy`, `page`, `withTotal`, `groupBy`, and `having` APIs.
 
 ```kotlin group="Join aggregate" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
@@ -325,7 +326,7 @@ val rows = User().join(Order()) { user, order ->
         }
         .groupBy { user.id }
         .having { count(order.id) > 0 }
-        .orderBy { it.userId.asc() }
+        .sortedBy { it.userId.asc() }
 }.page(1, 20).withTotal().toMapList().records
 ```
 
@@ -340,3 +341,7 @@ HAVING COUNT(`order`.`id`) > :countMin
 ORDER BY `user`.`id` ASC
 LIMIT 20 OFFSET 0
 ```
+
+## Skip rows and take a range
+
+Use `User().map().sortedBy { it.id.asc() }.skip(20).take(10).toList()` to read rows 21 through 30 in ID order. Both counts must be nonnegative. `take(0)` returns no rows.

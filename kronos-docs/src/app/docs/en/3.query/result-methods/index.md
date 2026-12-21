@@ -3,7 +3,7 @@
 
 ## Query result methods
 
-`select` and `join` queries use the same terminal methods. Choose the method by the result shape you want to receive.
+`map` and `join` queries use the same terminal methods. Choose the method by the result shape you want to receive.
 
 Projection fields and aliases are covered in {{ $.keyword("query/projection", ["Projection"]) }}. Named pagination results are covered in {{ $.keyword("query/sorting-pagination-aggregation", ["Sorting, Pagination, and Aggregation"]) }}.
 
@@ -213,7 +213,7 @@ val missing: UserRow? = query.firstOrNull<UserRow> { row ->
 
 ## Use result methods after joins
 
-Join queries use the same result methods as `select`.
+Join queries use the same result methods as `map`.
 
 ```kotlin group="Join result" name="kotlin" icon="kotlin"
 val rows: List<UserOrderRow> = User().join(Order()) { user, order ->
@@ -255,7 +255,7 @@ Cursor execution returns `CursorResult<T>` with `hasNext`, `nextCursor`, and `re
 ```kotlin group="Cursor query" name="kotlin" icon="kotlin"
 val cursorPage: CursorResult<User> = User()
     .map()
-    .orderBy { it.id.asc() }
+    .sortedBy { it.id.asc() }
     .cursor(pageSize = 20)
     .toList()
 ```
@@ -274,3 +274,14 @@ val users: List<User> = User()
 ```
 
 Wrapper configuration is covered in {{ $.keyword("database/datasource-wrapper", ["Kronos Data Source Wrapper"]) }}.
+
+## Find the first matching row
+
+`take(n)` and `skip(n)` build the query. A terminal `find { ... }` filters selected rows and returns the first match or `null`. Inside `map`, alias a single-column `firstOrNull()` or `find { ... }` to read the scalar when the outer query executes.
+
+Import `com.kotlinorm.orm.select.find`. The predicate below can read only the projected fields `id` and `name`.
+
+```kotlin
+val user = User().map { [it.id, it.name] }.find { it.id == 42 }
+val name = user?.name
+```

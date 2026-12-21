@@ -19,7 +19,7 @@
 
 Kronos 是基于编译器插件的 Kotlin ORM 框架。零反射、强类型、多数据库支持，支持在 JVM、Android/JVM 和 Kotlin/Native 应用间共享模型与查询。
 
-[![Kotlin](https://img.shields.io/badge/kotlin-2.4.21-%237f52ff.svg?logo=kotlin)](http://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/kotlin-2.5.0-%237f52ff.svg?logo=kotlin)](http://kotlinlang.org)
 [![Awesome Kotlin Badge](https://kotlin.link/awesome-kotlin.svg)](https://github.com/Heapy/awesome-kotlin)
 [![License](https://img.shields.io/:license-apache_2.0-green.svg)](https://www.apache.org/licenses/LICENSE-2.0.html)
 
@@ -57,7 +57,7 @@ Kronos 是基于编译器插件的 Kotlin ORM 框架。零反射、强类型、�
 - **框架与平台接入** — Spring Boot、Ktor、Vert.x、Solon、Android/JVM SQLite，以及 Apple、Linux 和 Windows 的 Native SQLite。
 - **协程友好** — 从底层为结构化并发设计。
 - **编译期映射** — KPojo 与 Map 互转，近乎零开销。
-- **编译期类型投影** — `select`、`join`、`union` 都会暴露生成结果类型，字段和 alias 由 Kotlin 在编译期检查。
+- **编译期类型投影** — `map`、`join`、`union` 都会暴露生成结果类型，字段和 alias 由 Kotlin 在编译期检查。
 - **可组合查询** — 投影类型可以贯穿派生子查询、标量与谓词子查询、INSERT SELECT、CTAS 和 Union 查询层。
 
 ## 贡献者指引
@@ -95,7 +95,7 @@ dataSource.schema.createTable<User>()
 
 val id = User(username = "test", age = 18).insert().withId().execute().lastInsertId
 
-val listOfUser = User().map().where { it.age == 18 }.toList()
+val listOfUser = User().filter { it.age == 18 }.toList()
 
 User(id = id, age = 19).update().by { it.id }.execute()
 
@@ -116,12 +116,12 @@ val rankedOrders = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    orderBy(it.createTime.desc())
+                    sortedByDescending(it.createTime)
                 }
                 .alias("rn")
         ]
     }
-// 投影类型：{ id: Int?, userId: Int?, amount: BigDecimal?, rn: Long? }
+// 投影类型：{ id: Int?, userId: Int?, amount: BigDecimal?, rn: Int? }
 
 val latestOrders = rankedOrders
     .map { [it.id, it.userId, it.amount] }
@@ -162,9 +162,9 @@ val users = union(currentUsers, archivedUsers)
 | 依赖 | 版本 |
 |------|------|
 | JDK | 8+ |
-| Kotlin | 2.4.21+ |
+| Kotlin | 2.5.0+ |
 | Kotlin Toolchain | 0.13.0 |
-| Gradle | Kotlin 2.4.21 支持的版本 |
+| Gradle | Kotlin 2.5.0 支持的版本 |
 | Maven | 3.9+ |
 
 在 IntelliJ IDEA 中安装由 [Mr3zee](https://github.com/Mr3zee) 开发的 [Kotlin External FIR Support（KEFS）](https://plugins.jetbrains.com/plugin/26480-kotlin-external-fir-support)，并配置 Kronos 编译器插件组。完整步骤见 [编辑器支持](https://kotlinorm.com/#/documentation/zh-CN/resources/kefs)。
@@ -175,7 +175,7 @@ val users = union(currentUsers, archivedUsers)
 
 ## 安装
 
-以下安装配置使用稳定版 `0.4.0`。运行本分支的 `filter`、`map` 和 `schema` 示例时，请使用同一提交构建的 `0.4.1-SNAPSHOT` 插件和运行库。
+以下安装配置使用开发中的 `0.5.0`。运行本分支的 `filter`、`map` 和 `schema` 示例时，请使用同一提交构建的 `0.5.0` 插件和运行库。
 
 <details>
 <summary><b>Kotlin Toolchain</b></summary>
@@ -184,19 +184,19 @@ val users = union(currentUsers, archivedUsers)
 product: jvm/app
 
 dependencies:
-  - com.kotlinorm:kronos-core:0.4.0
-  - com.kotlinorm:kronos-jdbc-wrapper:0.4.0
+  - com.kotlinorm:kronos-core:0.5.0
+  - com.kotlinorm:kronos-jdbc-wrapper:0.5.0
 
 settings:
   kotlin:
-    version: 2.4.21
+    version: 2.5.0
     compileIncrementally: false
     freeCompilerArgs:
       - -Xcollection-literals
       - -Xcontext-sensitive-resolution
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:0.4.0
+        dependency: com.kotlinorm:kronos-compiler-plugin:0.5.0
         options:
           generated-provider-id: com.example:app:main
           generated-provider-fq-name: com.kotlinorm.generated.factory.AppGeneratedTypeProvider
@@ -217,8 +217,8 @@ com.kotlinorm.generated.factory.AppGeneratedTypeProvider
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.21"
-    id("com.kotlinorm.kronos-gradle-plugin") version "0.4.0"
+    kotlin("jvm") version "2.5.0"
+    id("com.kotlinorm.kronos-gradle-plugin") version "0.5.0"
 }
 
 kotlin {
@@ -228,8 +228,8 @@ kotlin {
 }
 
 dependencies {
-    implementation("com.kotlinorm:kronos-core:0.4.0")
-    implementation("com.kotlinorm:kronos-jdbc-wrapper:0.4.0")
+    implementation("com.kotlinorm:kronos-core:0.5.0")
+    implementation("com.kotlinorm:kronos-jdbc-wrapper:0.5.0")
     implementation("com.mysql:mysql-connector-j:<latest-stable>")
 }
 ```
@@ -241,8 +241,8 @@ dependencies {
 
 ```groovy
 plugins {
-    id 'org.jetbrains.kotlin.jvm' version '2.4.21'
-    id 'com.kotlinorm.kronos-gradle-plugin' version '0.4.0'
+    id 'org.jetbrains.kotlin.jvm' version '2.5.0'
+    id 'com.kotlinorm.kronos-gradle-plugin' version '0.5.0'
 }
 
 kotlin {
@@ -252,8 +252,8 @@ kotlin {
 }
 
 dependencies {
-    implementation 'com.kotlinorm:kronos-core:0.4.0'
-    implementation 'com.kotlinorm:kronos-jdbc-wrapper:0.4.0'
+    implementation 'com.kotlinorm:kronos-core:0.5.0'
+    implementation 'com.kotlinorm:kronos-jdbc-wrapper:0.5.0'
     implementation 'com.mysql:mysql-connector-j:<latest-stable>'
 }
 ```
@@ -269,12 +269,12 @@ dependencies {
         <dependency>
             <groupId>com.kotlinorm</groupId>
             <artifactId>kronos-core</artifactId>
-            <version>0.4.0</version>
+            <version>0.5.0</version>
         </dependency>
         <dependency>
             <groupId>com.kotlinorm</groupId>
             <artifactId>kronos-jdbc-wrapper</artifactId>
-            <version>0.4.0</version>
+            <version>0.5.0</version>
         </dependency>
         <dependency>
             <groupId>com.mysql</groupId>
@@ -288,7 +288,7 @@ dependencies {
             <plugin>
                 <groupId>org.jetbrains.kotlin</groupId>
                 <artifactId>kotlin-maven-plugin</artifactId>
-                <version>2.4.21</version>
+                <version>2.5.0</version>
                 <extensions>true</extensions>
                 <configuration>
                     <args>
@@ -303,7 +303,7 @@ dependencies {
                     <dependency>
                         <groupId>com.kotlinorm</groupId>
                         <artifactId>kronos-maven-plugin</artifactId>
-                        <version>0.4.0</version>
+                        <version>0.5.0</version>
                     </dependency>
                 </dependencies>
             </plugin>
@@ -439,7 +439,7 @@ val users = User()
     .where { it.id < 10 && it.age >= 18 }
     .distinct()
     .groupBy { it.id }
-    .orderBy { it.username.desc() }
+    .sortedBy { it.username.desc() }
     .toList()
 // 结果：List<{ id: Long?, username: String? }>
 

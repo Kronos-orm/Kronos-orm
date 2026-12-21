@@ -19,9 +19,9 @@ Android 应用按 {{ $.keyword("database/android-sqlite", ["Android SQLite"]) }}
 
 ## 配置 Kotlin Toolchain
 
-使用 Kotlin Toolchain `0.13.0` 和 Kotlin `2.4.21`。[下载完整多模块示例](/assets/downloads/kotlin-toolchain.zip)，解压后保留 wrapper、共享配置和准备脚本。示例由共享模型库 `models`、JVM 应用 `jvm-app` 和 macOS 应用 `native-app` 组成。
+使用 Kotlin Toolchain `0.13.0` 和 Kotlin `2.5.0`。[下载完整多模块示例](/assets/downloads/kotlin-toolchain.zip)，解压后保留 wrapper、共享配置和准备脚本。示例由共享模型库 `models`、JVM 应用 `jvm-app` 和 macOS 应用 `native-app` 组成。
 
-示例使用开发版 `{{ $.kronosSnapshotVersion() }}` 的 `map` 投影。先在同一版本的 Kronos 源码根目录执行以下命令，向本机 Maven 仓库发布插件、语法库和运行库，再进入解压后的示例目录。
+示例使用 Kronos  `{{ $.kronosVersion() }}` 的 `map` 投影。先在同一版本的 Kronos 源码根目录执行以下命令，向本机 Maven 仓库发布插件、语法库和运行库，再进入解压后的示例目录。
 
 ```shell
 ./kotlin publish mavenLocal -m kronos-compiler-plugin
@@ -61,9 +61,9 @@ repositories:
 
 settings:
   kotlin:
-    version: 2.4.21
-    languageVersion: 2.4
-    apiVersion: 2.4
+    version: 2.5.0
+    languageVersion: 2.5
+    apiVersion: 2.5
     compileIncrementally: false
     freeCompilerArgs:
       - -Xcollection-literals
@@ -85,13 +85,13 @@ apply:
   - //common.module-template.yaml
 
 dependencies:
-  - com.kotlinorm:kronos-core:{{ $.kronosSnapshotVersion() }}: exported
+  - com.kotlinorm:kronos-core:{{ $.kronosVersion() }}: exported
 
 settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosSnapshotVersion() }}
+        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}
         options:
           module-coordinate: example:models
           jvm-source-set-prefix: 'jvm'
@@ -112,7 +112,7 @@ settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosSnapshotVersion() }}
+        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}
         options:
           module-coordinate: example:jvm-app
           jvm-source-set-prefix: ''
@@ -135,7 +135,7 @@ settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosSnapshotVersion() }}
+        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}
         options:
           module-coordinate: example:native-app
           jvm-source-set-prefix: ''
@@ -162,12 +162,12 @@ Toolchain 的共享源码放在 `src/`，平台源码使用 `src@jvm/`、`src@na
 
 ## 配置 Gradle
 
-使用 Kotlin `2.4.21`。通过版本目录统一管理 Kronos 库和 Gradle 插件的版本。
+使用 Kotlin `2.5.0`。通过版本目录统一管理 Kronos 库和 Gradle 插件的版本。
 
 ```toml name="gradle/libs.versions.toml" icon="code"
 [versions]
-kotlin = "2.4.21"
-kronos = "{{ $.kronosSnapshotVersion() }}"
+kotlin = "2.5.0"
+kronos = "{{ $.kronosVersion() }}"
 
 [libraries]
 kronos-core = { module = "com.kotlinorm:kronos-core", version.ref = "kronos" }
@@ -177,7 +177,7 @@ kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref 
 kronos = { id = "com.kotlinorm.kronos-gradle-plugin", version.ref = "kronos" }
 ```
 
-在依赖仓库中配置 `mavenCentral()`，在插件仓库中配置 `gradlePluginPortal()`，再按应用需要选择目标平台。 开发版还需将同一提交的 Gradle 插件发布到本机，并在插件和依赖仓库中优先配置 `mavenLocal()`。
+在依赖仓库中配置 `mavenCentral()`，在插件仓库中配置 `gradlePluginPortal()`，再按应用需要选择目标平台。从源码构建时，还需将同一提交的 Gradle 插件发布到本机，并在插件和依赖仓库中优先配置 `mavenLocal()`。
 
 ```kotlin name="shared/build.gradle.kts" icon="gradlekts"
 plugins {

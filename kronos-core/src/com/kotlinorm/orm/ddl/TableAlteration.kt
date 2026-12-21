@@ -17,10 +17,13 @@
 package com.kotlinorm.orm.ddl
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.database.SqlManager.statementsOf
+import com.kotlinorm.database.toColumnDefinition
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.PrimaryKeyType
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.statement.SqlDdlStatement
 import kotlin.reflect.KProperty1
 
@@ -31,27 +34,37 @@ class TableAlteration<T : KPojo> @PublishedApi internal constructor(
     private val columns: List<Field>,
     private val primaryKey: Field?
 ) {
+    private val dialect = statementsOf(owner.dataSource.dbType)
+    private val tableName = dialect.table(table)
     private val changes = linkedMapOf<String, SqlDdlStatement.AlterTable>()
 
     fun addColumn(property: KProperty1<T, *>) = change(property) { field ->
-        owner.buildAddColumnStatement(table, with(owner) { field.toSqlColumnDefinition() })
+        SqlDdlStatement.AlterTable.AddColumn(tableName, field.toColumnDefinition(dialect::getColumnType))
     }
 
     fun modifyColumn(property: KProperty1<T, *>) {
         require(owner.dataSource.dbType != DBType.SQLite) { "SQLite cannot modify a column in place" }
         change(property) { field ->
-            owner.buildModifyColumnStatement(table, with(owner) { field.toSqlColumnDefinition() })
+            // SQL Server stores defaults as separate constraints. ALTER COLUMN retains them.
+            val column = if (owner.dataSource.dbType == DBType.Mssql) field.copy(defaultValue = null) else field
+            SqlDdlStatement.AlterTable.ModifyColumn(tableName, column.toColumnDefinition(dialect::getColumnType))
         }
     }
 
     fun dropColumn(property: KProperty1<T, *>) = change(property) { field ->
-        owner.buildDropColumnStatement(table, field.columnName)
+        SqlDdlStatement.AlterTable.DropColumn(tableName, SqlIdentifier.of(field.columnName))
     }
 
+    /**
+     * Resolve a Kotlin property to one mapped column before adding the statement to the plan.
+     * Match the key by both property and SQL name because the runtime strategy can override
+     * the key annotation. Reject duplicate changes before any DDL reaches the database.
+     */
     private fun change(property: KProperty1<T, *>, statement: (Field) -> SqlDdlStatement.AlterTable) {
         val field = requireNotNull(columns.singleOrNull { it.isColumn && it.name == property.name }) {
             "No unique mapped column for $table.${property.name}"
         }
+        // The property and the physical name can differ after applying the naming strategy.
         require(
             field.primaryKey == PrimaryKeyType.NOT && field.name != primaryKey?.name &&
                 !field.columnName.equals(primaryKey?.columnName, ignoreCase = true)

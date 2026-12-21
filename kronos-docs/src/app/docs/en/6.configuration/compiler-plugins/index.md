@@ -3,13 +3,13 @@
 
 ## Set the Kotlin project baseline
 
-Kronos compile-time support is loaded by the Kotlin build. The JVM runtime requires JDK 8+. Build with Kotlin Toolchain 0.13.0 (Kotlin 2.4.21), Maven 3.9+, or a Gradle version supported by Kotlin 2.4.21.
+Kronos compile-time support is loaded by the Kotlin build. The JVM runtime requires JDK 8+. Build with Kotlin Toolchain 0.13.0 (Kotlin 2.5.0), Maven 3.9+, or a Gradle version supported by Kotlin 2.5.0.
 
 ```kotlin group="Baseline 1" name="gradle(kts)" icon="gradlekts"
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
 }
 
 kotlin {
@@ -21,7 +21,7 @@ kotlin {
 
 ```xml group="Baseline 1" name="maven" icon="maven"
 <properties>
-    <kotlin.version>2.4.21</kotlin.version>
+    <kotlin.version>2.5.0</kotlin.version>
     <maven.compiler.release>8</maven.compiler.release>
 </properties>
 ```
@@ -66,7 +66,7 @@ Add the Kronos Gradle plugin and `kronos-core` to a JVM Kotlin project. The Grad
 
 ```kotlin group="Gradle 1" name="build.gradle.kts" icon="gradlekts"
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     id("com.kotlinorm.kronos-gradle-plugin") version "{{ $.kronosVersion() }}"
 }
 
@@ -100,7 +100,7 @@ In Maven, add `kronos-core` as an application dependency and register `kronos-ma
 ```xml group="Maven 1" name="pom.xml" icon="maven"
 <project>
     <properties>
-        <kotlin.version>2.4.21</kotlin.version>
+        <kotlin.version>2.5.0</kotlin.version>
         <kronos.version>{{ $.kronosVersion() }}</kronos.version>
     </properties>
 
@@ -221,7 +221,7 @@ tb_user
 
 ## Check the DSL SQL output
 
-Use a small `select` query to confirm that Kotlin property access and condition expressions are converted into Kronos SQL.
+Use a small `map` query to confirm that Kotlin property access and condition expressions are converted into Kronos SQL.
 
 ```kotlin group="DSL Check 1" name="kotlin" icon="kotlin"
 import com.kotlinorm.orm.select.map
@@ -328,7 +328,7 @@ Use the diagnostic code to find the DSL shape that needs to change.
 | `KRONOS_SELECT_ITEM_REQUIRES_ALIAS` | Function, aggregate, scalar subquery, window function, or raw SQL in `map { ... }` | Add `.alias("resultName")` |
 | `KRONOS_DUPLICATE_PROJECTION_FIELD` | Two selected items produce the same result property | Remove one field or give one item a different alias |
 | `OPT_IN_USAGE_ERROR` | A selected alias replaces a still-present source field with the same logical name | Rename the alias, remove the source field first, or explicitly acknowledge it with `@OptIn(UnsafeProjectionOverride::class)` |
-| `KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT` | A scalar subquery can return more than one row | Add `.limit(1)` before using it as a value |
+| `KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT` | A scalar subquery can return more than one row | Add `.take(1)` before using it as a value |
 | `KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN` | A scalar subquery selects multiple fields | Select one field or split the expression |
 | `KRONOS_PREDICATE_SUBQUERY_COLUMN_COUNT_MISMATCH` | `field in query`, `ANY`, `SOME`, `ALL`, or row-value `IN` has mismatched arity | Make the left expression and right query return the same column count |
 | `KRONOS_ROW_VALUE_TUPLE_REQUIRES_MULTIPLE_FIELDS` | A single-field tuple such as `[it.id] in query` was used | Write `it.id in query` |

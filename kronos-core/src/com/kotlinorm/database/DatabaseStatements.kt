@@ -9,9 +9,11 @@ package com.kotlinorm.database
 
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableIndex
+import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.ddl.TableColumnDiff
 import com.kotlinorm.orm.ddl.TableIndexDiff
+import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.statement.SqlDmlStatement
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlStatement
@@ -39,6 +41,12 @@ abstract class DatabaseStatements {
     internal open val supportsColumnReordering: Boolean = false
     internal open val defaultIndexType: String = "NORMAL"
     internal open val defaultIndexMethod: String = ""
+
+    /** Use the same schema and casing for explicit alterations as for CREATE TABLE. */
+    internal open fun table(tableName: String): SqlIdentifier = SqlIdentifier.of(tableName)
+
+    /** A physical column type can differ from a CAST target, e.g. BIGINT and SIGNED in MySQL. */
+    internal abstract fun getColumnType(type: KColumnType, length: Int, scale: Int): String
 
     internal open fun canonicalColumnName(name: String): String = name
 

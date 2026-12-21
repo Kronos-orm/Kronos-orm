@@ -1,7 +1,9 @@
 package com.kotlinorm.orm.ddl
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.annotations.ColumnType
 import com.kotlinorm.annotations.Ignore
+import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableIndex
 import com.kotlinorm.beans.subquery.SubqueryOrderArchive
@@ -788,6 +790,34 @@ class TableOperationUtilTest {
             ),
             wrapper.actions.map { it.toActionMetadataShape() }
         )
+    }
+
+    @Table("ledger")
+    data class Ledger(@ColumnType(KColumnType.BIGINT) var amount: Long? = null) : KPojo
+
+    /**
+     * The typed plan must use physical column types and the schema used by CREATE TABLE.
+     * In particular MySQL's SIGNED cast and Oracle's INT cast are not BIGINT definitions.
+     */
+    @Test
+    fun explicitAddUsesEachDatabasesPhysicalColumnType() {
+        val expected = mapOf(
+            DBType.Mysql to "ALTER TABLE `ledger` ADD COLUMN `amount` BIGINT(20)",
+            DBType.Postgres to """ALTER TABLE "public"."ledger" ADD COLUMN "amount" BIGINT""",
+            DBType.Mssql to "ALTER TABLE [dbo].[ledger] ADD [amount] BIGINT",
+            DBType.Oracle to """ALTER TABLE "LEDGER" ADD "AMOUNT" NUMBER(19)""",
+            DBType.DM8 to """ALTER TABLE "LEDGER" ADD "AMOUNT" NUMBER(19)""",
+            DBType.H2 to """ALTER TABLE "ledger" ADD COLUMN "amount" BIGINT""",
+            DBType.SQLite to """ALTER TABLE "ledger" ADD COLUMN "amount" INTEGER""",
+        )
+        // A preview needs only the source mapping, even for schema-qualified dialects.
+        for ((db, sql) in expected) {
+            val wrapper = RecordingWrapper(db)
+            val plan = wrapper.schema.alterTable(Ledger()) { addColumn(Ledger::amount) }
+            assertEquals(sql, plan.toSql().single(), db.name)
+            assertEquals(0, wrapper.queries.size)
+            assertEquals(0, wrapper.actions.size)
+        }
     }
 
     @Test

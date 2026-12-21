@@ -85,7 +85,7 @@ fun findValidRefs(
         val targetType = col.elementKType ?: col.kType ?: return@mapNotNull null
         if (col.isColumn || (allowed != null && col.name !in allowed && !allowAll)) return@mapNotNull null
         //如果是Select并且该列有Ignore[cascadeSelect] ，且没有明确指定允许当前列，直接返回空
-        if (col.ignore?.contains(CASCADE_SELECT) == true && allowAll && operationType == KOperationType.SELECT) {
+        if (CASCADE_SELECT in col.ignoreRules && allowAll && operationType == KOperationType.SELECT) {
             return@mapNotNull []
         }
 

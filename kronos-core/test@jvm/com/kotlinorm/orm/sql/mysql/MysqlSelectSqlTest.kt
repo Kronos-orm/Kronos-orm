@@ -100,7 +100,7 @@ class MysqlSelectSqlTest : MysqlTestBase() {
 
     @Test
     fun testLimit() {
-        val (sql, paramMap) = user.select().limit(10).build()
+        val (sql, paramMap) = user.select().take(10).build()
 
         assertEquals(emptyMap(), paramMap)
         assertEquals(

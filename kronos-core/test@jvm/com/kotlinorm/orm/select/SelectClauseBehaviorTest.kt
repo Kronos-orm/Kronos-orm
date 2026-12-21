@@ -19,6 +19,9 @@
 package com.kotlinorm.orm.select
 
 import com.kotlinorm.beans.dsl.KSelectable
+import com.kotlinorm.annotations.Ignore
+import com.kotlinorm.enums.IgnoreAction
+import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.testfixtures.entities.UserRelation
 import com.kotlinorm.testfixtures.entities.TestUser
 import com.kotlinorm.testfixtures.cascade.onetoone.Car
@@ -47,12 +50,34 @@ import kotlin.test.assertNotEquals
 class SelectClauseBehaviorTest : MysqlTestBase() {
 
     @Test
+    fun `select ignore remains a column but is omitted only from the default projection`() {
+        val user = SelectExcludedFieldUser()
+        val field = user.__columns.single { it.name == "internalNote" }
+        assertEquals(true, field.isColumn)
+
+        val defaultProjection = (user.select().toSqlQuery() as SqlQuery.Select).projectionOutputNames()
+        assertEquals(listOf("id", "name"), defaultProjection)
+
+        val explicitProjection = (user.select { it.internalNote }.toSqlQuery() as SqlQuery.Select).projectionOutputNames()
+        assertEquals(listOf("internalNote"), explicitProjection)
+    }
+
+    @Test
     fun `build carries select syntax query statement`() {
         val clause = TestUser().select().where { it.id == 1 }
 
         val task = clause.build()
 
         assertEquals(clause.toSqlQuery(), task.atomicTask.statement)
+    }
+
+    @Test
+    fun `skip accumulates offsets beyond the Int range without changing the query result bound`() {
+        val query = TestUser().select().take(7).skip(Int.MAX_VALUE).skip(Int.MAX_VALUE)
+        val limit = query.context.limit!!
+
+        assertEquals("4294967294", (limit.offset as SqlExpr.NumberLiteral).number)
+        assertEquals("7", (requireNotNull(limit.fetch).limit as SqlExpr.NumberLiteral).number)
     }
 
     @Test
@@ -247,11 +272,12 @@ class SelectClauseBehaviorTest : MysqlTestBase() {
     }
 
     @Test
-    fun `limit ignores non positive values and records positive fetch`() {
-        val clause = TestUser().select().limit(0).limit(-1)
-
-        assertEquals(null, clause.context.limit)
-        assertEquals(SqlLimit.limit(3), clause.limit(3).context.limit)
+    fun `take and skip validate counts and preserve an empty window`() {
+        val clause = TestUser().select().skip(5).take(3)
+        kotlin.test.assertFailsWith<IllegalArgumentException> { clause.take(-1) }
+        kotlin.test.assertFailsWith<IllegalArgumentException> { clause.skip(-1) }
+        assertEquals(SqlLimit.limit(3, 5), clause.context.limit)
+        assertEquals(SqlLimit.limit(0, 5), clause.take(0).take(1).context.limit)
     }
 
     @Test
@@ -390,6 +416,13 @@ class SelectClauseBehaviorTest : MysqlTestBase() {
         )
     }
 }
+
+data class SelectExcludedFieldUser(
+    val id: Int? = null,
+    @Ignore([IgnoreAction.SELECT])
+    val internalNote: String? = null,
+    val name: String? = null,
+) : KPojo
 
 private fun SqlQuery.Select.projectionOutputNames(): List<String> =
     select.mapNotNull { item ->

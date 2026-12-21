@@ -5,7 +5,7 @@
 
 ### 关闭级联查询
 
-Kronos默认开启级联查询功能，需要在`select`函数中显式关闭：
+Kronos默认开启级联查询功能，需要在`map`函数中显式关闭：
 
 ```kotlin
 KPojo.map().cascade(enabled = false).toList()

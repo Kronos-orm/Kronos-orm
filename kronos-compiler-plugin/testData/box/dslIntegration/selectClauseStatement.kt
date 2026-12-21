@@ -50,7 +50,7 @@ fun box(): String {
         .groupBy { [it.id, it.name] }
         .orderBy { [it.name.desc(), it.id] }
         .distinct()
-        .limit(5)
+        .take(5)
         .toSqlQuery() as SqlQuery.Select
 
     val inner = ((statement.from.singleOrNull() as? SqlTable.Subquery)?.query as? SqlQuery.Select) ?: statement

@@ -41,7 +41,7 @@ fun invalidScalarProjection() {
                 <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>ProjectionDiagOrder()
                     .map { order -> order.amount }
                     .where { order -> order.userId == it.id }
-                    .limit(1)<!>
+                    .take(1)<!>
             ]
         }
 }

@@ -61,13 +61,13 @@ fun box(): String {
     val joinedPage = joined.page(pageIndex = 2, pageSize = 3)
     val unioned = union(projected, projected)
     val unionDerived = unioned.select { [it.userId, it.nameLength] }
-    val unionPage = unioned.limit(limit = 3, offset = 3)
+    val unionPage = unioned.skip(3).take(3)
     val withScalar = ProjectionLayerMatrixUser().select {
         [
             it.id,
             ProjectionLayerMatrixOrder()
                 .select { order -> order.amount }
-                .limit(1)
+                .take(1)
                 .alias("latestAmount")
         ]
     }

@@ -12,6 +12,8 @@ import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.KTableForSort
 import com.kotlinorm.beans.dsl.withUniqueOutputNames
 import com.kotlinorm.enums.KOperationType
+import com.kotlinorm.enums.IgnoreAction
+import com.kotlinorm.cache.kPojoDefaultSelectColumnsCache
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.pagination.CursorSpec
 import com.kotlinorm.orm.sql.renameNamedParameters
@@ -22,12 +24,14 @@ import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.statement.SqlLock
 import com.kotlinorm.syntax.statement.SqlSelectItem
+import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
 import com.kotlinorm.syntax.table.SqlJoinType
 import com.kotlinorm.utils.KPojoRuntimeMetadata
 import com.kotlinorm.utils.KTypeKey
 import com.kotlinorm.utils.LinkedHashSet
 import com.kotlinorm.utils.createKPojo
+import com.kotlinorm.utils.resolveInstanceMetadata
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import com.kotlinorm.utils.toLinkedSet
 import com.kotlinorm.utils.IdentityHashMap
@@ -42,7 +46,10 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
     val root: Source = state.root
     private val rootMetadata = root.resolveRuntimeMetadata()
     private val metadataBySource = IdentityHashMap<KPojo, KPojoRuntimeMetadata>().apply {
-        state.sources.forEach { source -> put(source, source.resolveRuntimeMetadata()) }
+        state.sources.forEach { source ->
+            // The JOIN already owns each secondary row, including models with required constructors.
+            put(source, if (source === root) rootMetadata else source.resolveInstanceMetadata())
+        }
     }
     private val derivedAliases = IdentityHashMap<KPojo, String>().apply {
         state.leaves.filter { it.query != null }.forEachIndexed { index, leaf ->
@@ -64,6 +71,12 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         metadataBySource.getValue(source).kType to source
     }
     val allFields: List<Field> = rootMetadata.allColumns
+    /** Columns selected implicitly, after applying operation-specific exclusions. */
+    val defaultSelectFields: List<Field> = if (rootMetadata.dynamic) {
+        allFields.filterNot { IgnoreAction.SELECT in it.ignoreRules }
+    } else {
+        kPojoDefaultSelectColumnsCache[rootMetadata.kType]!!
+    }
     val allSourceFields: List<Field> = state.sources.flatMap { source ->
         metadataBySource.getValue(source).allFields
     }
@@ -111,6 +124,14 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
     fun metadataFor(source: KPojo): KPojoRuntimeMetadata = metadataBySource.getValue(source)
 
     fun derivedAliasFor(source: KPojo): String? = derivedAliases[source]
+
+    /** Map a physical column only after its owner has been resolved to a derived source. */
+    fun derivedOutputName(alias: String, columnName: String): String {
+        val source = state.sources.firstOrNull { derivedAliases[it] == alias } ?: return columnName
+        val fields = metadataFor(source).allColumns
+        if (fields.any { it.name == columnName }) return columnName
+        return fields.firstOrNull { it.columnName == columnName }?.name?.ifBlank { columnName } ?: columnName
+    }
 
     fun derivedAliasForUnqualifiedColumn(columnName: String): String? =
         state.sources.singleOrNull { source ->
@@ -399,14 +420,14 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
     }
 
     private fun isCursorFieldVisible(field: Field): Boolean =
-        selectAll || selectedFieldsByOutputName.values.any { selected ->
+        (selectAll && field in defaultSelectFields) || selectedFieldsByOutputName.values.any { selected ->
             selected.resolvedCursorKey() == field.resolvedCursorKey()
         }
 
     fun cursorKey(field: Field): String = field.resolvedCursorKey()
 
     private fun projectionOutputNames(): Set<String> {
-        if (selectAll) return allFields.mapTo(linkedSetOf()) { it.name.ifBlank { it.columnName } }
+        if (selectAll) return defaultSelectFields.mapTo(linkedSetOf()) { it.name.ifBlank { it.columnName } }
         return projectionItems.mapNotNullTo(linkedSetOf()) { item ->
             when (item) {
                 is KTableForSelect.ProjectionItem.FieldItem ->

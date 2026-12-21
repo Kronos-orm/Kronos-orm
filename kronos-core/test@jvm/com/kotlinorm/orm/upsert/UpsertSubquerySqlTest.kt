@@ -35,7 +35,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 "name" to SubqueryOrder()
                     .select { it.status }
                     .where { it.status == 15 }
-                    .limit(1)
+                    .take(1)
             )
             .onConflict()
             .build()
@@ -55,7 +55,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 "status" to SubqueryOrder()
                     .select { it.status }
                     .where { it.status == 21 }
-                    .limit(1)
+                    .take(1)
             )
             .onConflict()
             .build()
@@ -75,7 +75,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 "name" to SubqueryOrder()
                     .select { it.status }
                     .where { it.status == 22 }
-                    .limit(1)
+                    .take(1)
             )
             .onConflict()
             .build(SamplePostgresJdbcWrapper())
@@ -95,7 +95,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 "name" to SubqueryOrder()
                     .select { it.status }
                     .where { it.status == 23 }
-                    .limit(1)
+                    .take(1)
             )
             .onConflict()
             .build(SampleSqliteJdbcWrapper)
@@ -117,7 +117,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                     SubqueryOrder()
                         .select { it.status }
                         .where { it.status == 19 }
-                        .limit(1)
+                        .take(1)
                 )
             }
             .onConflict()
@@ -139,7 +139,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 it.name = (SubqueryOrder()
                     .select { order -> order.status }
                     .where { order -> order.status == 21 }
-                    .limit(1) as String?)
+                    .take(1) as String?)
             }
             .onConflict()
             .build()
@@ -160,7 +160,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 it.name = (SubqueryOrder()
                     .select { order -> order.status }
                     .where { order -> order.status == 24 }
-                    .limit(1) as String?)
+                    .take(1) as String?)
             }
             .onConflict()
             .build(SamplePostgresJdbcWrapper())
@@ -181,7 +181,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 it.name = (SubqueryOrder()
                     .select { order -> order.status }
                     .where { order -> order.status == 25 }
-                    .limit(1) as String?)
+                    .take(1) as String?)
             }
             .onConflict()
             .build(SampleSqliteJdbcWrapper)

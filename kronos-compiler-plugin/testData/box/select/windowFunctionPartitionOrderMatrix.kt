@@ -20,8 +20,12 @@ import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.functions.bundled.exts.MathFunctions.abs
+import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.statement.SqlSelectItem
@@ -53,11 +57,36 @@ fun box(): String {
         tableNamingStrategy = lineHumpNamingStrategy
     }
 
+    var effects = 0
+    val combined = WindowMatrixOrder().collectWindowMatrixItems { row ->
+        count().filter {
+            row.userId == row.id
+            effects++
+            row.amount != row.createdAt
+        }.over { sortedBy(row.id) }.alias("combined")
+    }.single() as SqlSelectItem.Expr
+    val aggregate = (combined.expr as SqlExpr.Window).expr as SqlExpr.Function
+    check(effects == 1)
+    check((aggregate.filter as SqlExpr.Binary).operator == SqlBinaryOperator.And)
+
+    val aggregates = WindowMatrixOrder().collectWindowMatrixItems {
+        [
+            count().filter { it.userId == it.id }.over { sortedBy(it.id.desc()) }.alias("matched"),
+            groupConcat(it.userId).sortedBy(it.amount.desc(), it.id).alias("users"),
+            percentileCont(0.5).withinGroup(it.amount.asc()).alias("median")
+        ]
+    }.map { (it as SqlSelectItem.Expr).expr }
+    val filtered = aggregates[0] as SqlExpr.Window
+    check((filtered.expr as SqlExpr.Function).filter != null)
+    check(filtered.window.orderBy.single().ordering == SqlOrdering.Desc)
+    check((aggregates[1] as SqlExpr.Function).orderBy.map { it.ordering } == listOf(SqlOrdering.Desc, SqlOrdering.Asc))
+    check(((aggregates[2] as SqlExpr.Function).withinGroup.single().expr as SqlExpr.Column).columnName == "amount")
+
     val item = WindowMatrixOrder().collectWindowMatrixItems {
         rowNumber()
             .over {
                 partitionBy(it.userId, abs(it.amount))
-                orderBy(it.createdAt.asc(), it.id)
+                sortedBy(it.createdAt.asc(), it.id)
             }
             .alias("rn")
     }.singleOrNull() as? SqlSelectItem.Expr ?: return "Fail: window item was not Expr"

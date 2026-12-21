@@ -49,7 +49,7 @@ class ProjectionDiagnosticsTest : AbstractKronosJvmDiagnosticsSuite("projection"
     fun scalarSubqueryRequiresAlias() = diagnostics("scalarSubqueryRequiresAlias")
 
     /**
-     * Verifies scalar subqueries used as values must declare limit(1).
+     * Verifies scalar subqueries used as values must declare take(1).
      */
     @Test
     fun scalarSubqueryRequiresLimit() = diagnostics("scalarSubqueryRequiresLimit")
@@ -59,6 +59,10 @@ class ProjectionDiagnosticsTest : AbstractKronosJvmDiagnosticsSuite("projection"
      */
     @Test
     fun scalarSubqueryRequiresSingleColumn() = diagnostics("scalarSubqueryRequiresSingleColumn")
+
+    /** Verifies first() is rejected in a nullable scalar projection. */
+    @Test
+    fun scalarFirstMustUseNullableResult() = diagnostics("scalarFirstMustUseNullableResult")
 
     /**
      * Verifies predicate subqueries match field and tuple arity.
@@ -139,7 +143,7 @@ class ProjectionDiagnosticsTest : AbstractKronosJvmDiagnosticsSuite("projection"
     fun scalarSubqueryCandidateMatrix() = diagnostics("scalarSubqueryCandidateMatrix")
 
     /**
-     * Verifies scalar subquery limit diagnostics require limit(1), not just any limit call.
+     * Verifies scalar subquery bound diagnostics require take(1), not an unrelated bound.
      */
     @Test
     fun scalarSubqueryLimitMustBeOne() = diagnostics("scalarSubqueryLimitMustBeOne")

@@ -19,9 +19,9 @@ Building Apple targets requires macOS and Xcode 16 or newer. Check the selected 
 
 ## Configure Kotlin Toolchain
 
-Use Kotlin Toolchain `0.13.0` with Kotlin `2.4.21`. [Download the complete multi-module example](/assets/downloads/kotlin-toolchain.zip) and keep its wrapper, shared configuration and preparation script. It contains the shared `models` library, a `jvm-app` application and a macOS `native-app` application.
+Use Kotlin Toolchain `0.13.0` with Kotlin `2.5.0`. [Download the complete multi-module example](/assets/downloads/kotlin-toolchain.zip) and keep its wrapper, shared configuration and preparation script. It contains the shared `models` library, a `jvm-app` application and a macOS `native-app` application.
 
-The example uses `map` projections from the development version `{{ $.kronosSnapshotVersion() }}`. From the matching Kronos checkout, publish the plugin, syntax library and runtime to your local Maven repository before entering the extracted example directory.
+The example uses `map` projections from Kronos `{{ $.kronosVersion() }}`. From the matching Kronos checkout, publish the plugin, syntax library and runtime to your local Maven repository before entering the extracted example directory.
 
 ```shell
 ./kotlin publish mavenLocal -m kronos-compiler-plugin
@@ -61,9 +61,9 @@ repositories:
 
 settings:
   kotlin:
-    version: 2.4.21
-    languageVersion: 2.4
-    apiVersion: 2.4
+    version: 2.5.0
+    languageVersion: 2.5
+    apiVersion: 2.5
     compileIncrementally: false
     freeCompilerArgs:
       - -Xcollection-literals
@@ -85,13 +85,13 @@ apply:
   - //common.module-template.yaml
 
 dependencies:
-  - com.kotlinorm:kronos-core:{{ $.kronosSnapshotVersion() }}: exported
+  - com.kotlinorm:kronos-core:{{ $.kronosVersion() }}: exported
 
 settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosSnapshotVersion() }}
+        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}
         options:
           module-coordinate: example:models
           jvm-source-set-prefix: 'jvm'
@@ -112,7 +112,7 @@ settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosSnapshotVersion() }}
+        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}
         options:
           module-coordinate: example:jvm-app
           jvm-source-set-prefix: ''
@@ -135,7 +135,7 @@ settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosSnapshotVersion() }}
+        dependency: com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}
         options:
           module-coordinate: example:native-app
           jvm-source-set-prefix: ''
@@ -162,12 +162,12 @@ Toolchain uses `src/` for shared sources and directories such as `src@jvm/` and 
 
 ## Configure Gradle
 
-Use Kotlin `2.4.21`. Keep Kronos dependencies and its Gradle plugin on the same version through the version catalog.
+Use Kotlin `2.5.0`. Keep Kronos dependencies and its Gradle plugin on the same version through the version catalog.
 
 ```toml name="gradle/libs.versions.toml" icon="code"
 [versions]
-kotlin = "2.4.21"
-kronos = "{{ $.kronosSnapshotVersion() }}"
+kotlin = "2.5.0"
+kronos = "{{ $.kronosVersion() }}"
 
 [libraries]
 kronos-core = { module = "com.kotlinorm:kronos-core", version.ref = "kronos" }
@@ -177,7 +177,7 @@ kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref 
 kronos = { id = "com.kotlinorm.kronos-gradle-plugin", version.ref = "kronos" }
 ```
 
-Configure `mavenCentral()` for dependencies and `gradlePluginPortal()` for plugins, then select the targets your application uses. For the development build, publish the Gradle plugin from the same revision locally and put `mavenLocal()` first in both plugin and dependency repositories.
+Configure `mavenCentral()` for dependencies and `gradlePluginPortal()` for plugins, then select the targets your application uses. When building from source, publish the Gradle plugin from the same revision locally and put `mavenLocal()` first in both plugin and dependency repositories.
 
 ```kotlin name="shared/build.gradle.kts" icon="gradlekts"
 plugins {

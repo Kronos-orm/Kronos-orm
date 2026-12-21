@@ -19,7 +19,7 @@ A modern ORM framework designed for Kotlin.
 
 Kronos is a compiler-plugin-powered ORM framework for Kotlin. Zero reflection, strong typing, multi-database support. Share models and queries across JVM, Android/JVM and Kotlin/Native applications.
 
-[![Kotlin](https://img.shields.io/badge/kotlin-2.4.21-%237f52ff.svg?logo=kotlin)](http://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/kotlin-2.5.0-%237f52ff.svg?logo=kotlin)](http://kotlinlang.org)
 [![Awesome Kotlin Badge](https://kotlin.link/awesome-kotlin.svg)](https://github.com/Heapy/awesome-kotlin)
 [![License](https://img.shields.io/:license-apache_2.0-green.svg)](https://www.apache.org/licenses/LICENSE-2.0.html)
 
@@ -56,7 +56,7 @@ Kronos is a compiler-plugin-powered ORM framework for Kotlin. Zero reflection, s
 - **Kotlin Multiplatform** — Share models and ORM operations in `commonMain`; see the [KMP guide](https://kotlinorm.com/#/documentation/en/getting-started/kmp).
 - **Coroutine-friendly** — Designed for structured concurrency from the ground up.
 - **Compile-time mappers** — KPojo to/from Map conversion with near-zero overhead.
-- **Compile-time typed projections** — `select`, `join`, and `union` expose generated result types whose fields and aliases are checked by Kotlin.
+- **Compile-time typed projections** — `map`, `join`, and `union` expose generated result types whose fields and aliases are checked by Kotlin.
 - **Composable queries** — Projection types flow through derived subqueries, scalar and predicate subqueries, INSERT SELECT, CTAS, and Union query layers.
 
 ## For Contributors
@@ -94,7 +94,7 @@ dataSource.schema.createTable<User>()
 
 val id = User(username = "test", age = 18).insert().withId().execute().lastInsertId
 
-val listOfUser = User().map().where { it.age == 18 }.toList()
+val listOfUser = User().filter { it.age == 18 }.toList()
 
 User(id = id, age = 19).update().by { it.id }.execute()
 
@@ -115,12 +115,12 @@ val rankedOrders = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    orderBy(it.createTime.desc())
+                    sortedByDescending(it.createTime)
                 }
                 .alias("rn")
         ]
     }
-// projection: { id: Int?, userId: Int?, amount: BigDecimal?, rn: Long? }
+// projection: { id: Int?, userId: Int?, amount: BigDecimal?, rn: Int? }
 
 val latestOrders = rankedOrders
     .map { [it.id, it.userId, it.amount] }
@@ -161,9 +161,9 @@ val users = union(currentUsers, archivedUsers)
 | Dependency | Version |
 |------------|---------|
 | JDK | 8+ |
-| Kotlin | 2.4.21+ |
+| Kotlin | 2.5.0+ |
 | Kotlin Toolchain | 0.13.0 |
-| Gradle | A version supported by Kotlin 2.4.21 |
+| Gradle | A version supported by Kotlin 2.5.0 |
 | Maven | 3.9+ |
 
 For IntelliJ IDEA, install [Kotlin External FIR Support (KEFS)](https://plugins.jetbrains.com/plugin/26480-kotlin-external-fir-support) by [Mr3zee](https://github.com/Mr3zee) and configure the Kronos compiler bundle. See [IDE support](https://kotlinorm.com/#/documentation/en/resources/kefs) for setup.
@@ -174,7 +174,7 @@ For IntelliJ IDEA, install [Kotlin External FIR Support (KEFS)](https://plugins.
 
 ## Installation
 
-The installation snippets below target stable `0.4.0`. To run the `filter`, `map` and `schema` examples on this branch, use the `0.4.1-SNAPSHOT` plugins and runtime built from the same revision.
+The installation snippets below target `0.5.0` (in development). To run the `filter`, `map` and `schema` examples on this branch, use the `0.5.0` plugins and runtime built from the same revision.
 
 <details>
 <summary><b>Kotlin Toolchain</b></summary>
@@ -183,19 +183,19 @@ The installation snippets below target stable `0.4.0`. To run the `filter`, `map
 product: jvm/app
 
 dependencies:
-  - com.kotlinorm:kronos-core:0.4.0
-  - com.kotlinorm:kronos-jdbc-wrapper:0.4.0
+  - com.kotlinorm:kronos-core:0.5.0
+  - com.kotlinorm:kronos-jdbc-wrapper:0.5.0
 
 settings:
   kotlin:
-    version: 2.4.21
+    version: 2.5.0
     compileIncrementally: false
     freeCompilerArgs:
       - -Xcollection-literals
       - -Xcontext-sensitive-resolution
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:0.4.0
+        dependency: com.kotlinorm:kronos-compiler-plugin:0.5.0
         options:
           generated-provider-id: com.example:app:main
           generated-provider-fq-name: com.kotlinorm.generated.factory.AppGeneratedTypeProvider
@@ -216,8 +216,8 @@ Place Kotlin sources in `src/` and run `./kotlin run`. [Installation](https://ko
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.21"
-    id("com.kotlinorm.kronos-gradle-plugin") version "0.4.0"
+    kotlin("jvm") version "2.5.0"
+    id("com.kotlinorm.kronos-gradle-plugin") version "0.5.0"
 }
 
 kotlin {
@@ -227,8 +227,8 @@ kotlin {
 }
 
 dependencies {
-    implementation("com.kotlinorm:kronos-core:0.4.0")
-    implementation("com.kotlinorm:kronos-jdbc-wrapper:0.4.0")
+    implementation("com.kotlinorm:kronos-core:0.5.0")
+    implementation("com.kotlinorm:kronos-jdbc-wrapper:0.5.0")
     implementation("com.mysql:mysql-connector-j:<latest-stable>")
 }
 ```
@@ -240,8 +240,8 @@ dependencies {
 
 ```groovy
 plugins {
-    id 'org.jetbrains.kotlin.jvm' version '2.4.21'
-    id 'com.kotlinorm.kronos-gradle-plugin' version '0.4.0'
+    id 'org.jetbrains.kotlin.jvm' version '2.5.0'
+    id 'com.kotlinorm.kronos-gradle-plugin' version '0.5.0'
 }
 
 kotlin {
@@ -251,8 +251,8 @@ kotlin {
 }
 
 dependencies {
-    implementation 'com.kotlinorm:kronos-core:0.4.0'
-    implementation 'com.kotlinorm:kronos-jdbc-wrapper:0.4.0'
+    implementation 'com.kotlinorm:kronos-core:0.5.0'
+    implementation 'com.kotlinorm:kronos-jdbc-wrapper:0.5.0'
     implementation 'com.mysql:mysql-connector-j:<latest-stable>'
 }
 ```
@@ -268,12 +268,12 @@ dependencies {
         <dependency>
             <groupId>com.kotlinorm</groupId>
             <artifactId>kronos-core</artifactId>
-            <version>0.4.0</version>
+            <version>0.5.0</version>
         </dependency>
         <dependency>
             <groupId>com.kotlinorm</groupId>
             <artifactId>kronos-jdbc-wrapper</artifactId>
-            <version>0.4.0</version>
+            <version>0.5.0</version>
         </dependency>
         <dependency>
             <groupId>com.mysql</groupId>
@@ -287,7 +287,7 @@ dependencies {
             <plugin>
                 <groupId>org.jetbrains.kotlin</groupId>
                 <artifactId>kotlin-maven-plugin</artifactId>
-                <version>2.4.21</version>
+                <version>2.5.0</version>
                 <extensions>true</extensions>
                 <configuration>
                     <args>
@@ -302,7 +302,7 @@ dependencies {
                     <dependency>
                         <groupId>com.kotlinorm</groupId>
                         <artifactId>kronos-maven-plugin</artifactId>
-                        <version>0.4.0</version>
+                        <version>0.5.0</version>
                     </dependency>
                 </dependencies>
             </plugin>
@@ -459,7 +459,7 @@ val users = User()
     .where { it.id < 10 && it.age >= 18 }
     .distinct()
     .groupBy { it.id }
-    .orderBy { it.username.desc() }
+    .sortedBy { it.username.desc() }
     .toList()
 // result: List<{ id: Long?, username: String? }>
 

@@ -7,11 +7,16 @@
 
 ## Update Logs
 
-### Unreleased
+### 0.5.0 (in development)
 
+- Replace `limit(n, m)` with `skip(m).take(n)` and `limit(n)` with `take(n)` in queries.
+- Upgrade the project to Kotlin `2.5.0` and Kronos `0.5.0`.
+- In a projection, `firstOrNull()` is lowered to a nullable scalar subquery while outer result methods execute the query.
+- `find { ... }` returns the first matching row outside a projection and becomes a nullable scalar subquery inside a projection. Use `take` and `skip` to compose row limits and offsets.
+- `first()` in a scalar projection is rejected at compile time because SQL cannot guarantee a matching row.
+- `orderBy` is deprecated. The IDE offers `sortedBy` through `ReplaceWith`. Use `sortedByDescending` for descending order in queries, windows and aggregates. An explicit `asc()` or `desc()` on a field takes precedence.
 - `select` is deprecated. The IDE can replace it with `map` using `ReplaceWith`. Use `filter` on an entity to scope reads, updates and deletes.
 - **Breaking change** Replace `dataSource.table` with `dataSource.schema` and import `com.kotlinorm.orm.ddl.schema`.
-
 - Aggregate filters, input ordering, ordered sets and window functions share compile-time modifier checks.
 - **Breaking change** SQL functions no longer use the `f.` receiver. Keep the built-in imports and change `f.sum(it.amount)` to `sum(it.amount)`. Replace the `FunctionHandler` receiver on custom extensions with `SqlScalarScope`, `SqlAggregateScope` or `SqlWindowScope` according to the function kind, then recompile.
 - Use `count()` to count all rows. Compiler checks cover nested aggregates at the same query level, window placement and statically known union projections.
@@ -399,6 +404,7 @@ dependencies {
 
 | Kronos version | Supported Kotlin version | Notes |
 |----------------|--------------------------|-------|
+| `0.5.0` | `2.5.0` | FIR query DSL (in development) |
 | `0.4.0` | `2.4.21` | Kotlin Multiplatform: JVM, Android/JVM and Kotlin/Native |
 | `0.3.1` | `2.4.0+` | H2 and DM8 dialects, JDBC connection and row mapping, and Kotlin `String` / cross-dialect SQL functions |
 | `0.3.0` | `2.4.0+` | Android/JVM SQLite support; see the [Android SQLite guide](https://kotlinorm.com/#/documentation/en/database/android-sqlite) |

@@ -1,0 +1,174 @@
+/**
+ * Copyright 2022-2026 kronos-orm
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.kotlinorm.compiler.fir.transformers
+
+import com.kotlinorm.compiler.fir.dsl.qualifiedColumn
+import com.kotlinorm.compiler.fir.resolvers.FirReadOperandResolver
+import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
+import com.kotlinorm.compiler.fir.utils.callable
+import com.kotlinorm.compiler.fir.utils.stringLiteralValue
+import com.kotlinorm.compiler.fir.utils.withoutCasts
+import com.kotlinorm.compiler.utils.CompiledHelper
+import com.kotlinorm.compiler.utils.KTableForReferenceClassId
+import com.kotlinorm.compiler.utils.KTableForSelectClassId
+import com.kotlinorm.compiler.utils.KTableForSortClassId
+import org.jetbrains.kotlin.fir.declarations.FirValueParameter
+import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
+import org.jetbrains.kotlin.fir.expressions.FirExpression
+import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
+import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+import org.jetbrains.kotlin.name.ClassId
+
+/**
+ * Records read items in the order declared by the callback.
+ *
+ * ```kotlin
+ * User().map { [it.id, it.username.alias("name")] }
+ * ```
+ *
+ * This records the id column first, then the username column with the output name
+ * "name". The transformer also handles ordering and cascade references, using
+ * [FirReadOperandResolver] to interpret common syntax.
+ */
+internal class FirSelectionTransformer(
+    private val scalar: FirScalarExpressionResolver,
+    private val scope: () -> FirExpression,
+    private val row: FirValueParameter?
+) {
+    private val calls get() = scalar.calls
+    private val operands = FirReadOperandResolver(scalar, row)
+
+    /**
+     * Resolve the callback scope once and build recorder calls in selector order.
+     * If any item is unsupported, the caller receives no calls and the original
+     * callback keeps its complete field list and evaluation order.
+     */
+    fun collect(type: ClassId, expr: FirExpression): List<FirFunctionCall>? {
+        val collectItem: (FirExpression) -> FirFunctionCall? = when (type) {
+            KTableForReferenceClassId -> ::reference
+            KTableForSelectClassId -> ::projection
+            KTableForSortClassId -> ::ordering
+            else -> return null
+        }
+        return operands.items(expr).map { collectItem(it) ?: return null }
+    }
+
+    /** Collect one cascade property. A foreign unbound reference keeps its model's metadata. */
+    private fun reference(value: FirExpression): FirFunctionCall? {
+        val ref = value as? FirCallableReferenceAccess ?: return null
+        val property = ref.callable() as? FirPropertySymbol ?: return null
+        val owner = operands.referenceOwner(ref, property)
+        if (owner != null) {
+            return calls.emit(ref, CompiledHelper.REFERENCE, scope(), owner, calls.text(property.name.asString()))
+        }
+        if (ref.explicitReceiver !is FirResolvedQualifier) return null
+        val field = calls.qualifiedColumn(ref, property, scalar.rows) ?: return null
+        return calls.emit(ref, CompiledHelper.COLLECT_REFERENCE, scope(), field)
+    }
+
+    /**
+     * Handle row expansion and scalar subqueries before plain scalar projections.
+     * The output label comes from a literal alias or pair. A source-row subtraction
+     * expands the remaining fields and enters the exclusion path as one unit.
+     */
+    private fun projection(value: FirExpression): FirFunctionCall? {
+        val aliasCall = operands.alias(value)
+        val alias = if (aliasCall == null) "" else {
+            aliasCall.argumentList.arguments.singleOrNull()?.stringLiteralValue() ?: return null
+        }
+        val operand = aliasCall?.let(operands::operand) ?: value
+        if (operands.isWholeSource(operand)) {
+            return calls.emit(value, CompiledHelper.ALL, scope(), operand)
+        }
+        val exclusion = operands.columnExclusion(operand)
+        if (exclusion != null) {
+            // Excluding columns produces several output items, so it cannot have one alias.
+            return if (aliasCall == null) expandExclusion(exclusion) else null
+        }
+        val firstOrNullQuery = operands.firstOrNullQuery(operand)
+        val findQuery = operands.findQuery(operand)
+        if (findQuery != null) {
+            return calls.emit(
+                value,
+                CompiledHelper.FIND_SUBQUERY,
+                scope(),
+                findQuery.first,
+                findQuery.second,
+                calls.text(alias)
+            )
+        }
+        val query = firstOrNullQuery ?: if (aliasCall != null) operands.query(operand) else null
+        if (query != null) {
+            val helper = if (firstOrNullQuery != null) {
+                CompiledHelper.FIRST_OR_NULL_SUBQUERY
+            } else {
+                CompiledHelper.SUBQUERY
+            }
+            return calls.emit(value, helper, scope(), query, calls.text(alias))
+        }
+        val expression = operand.withoutCasts()
+        val item = operands.scalarItem(expression)
+        if (item != null) return calls.emit(value, CompiledHelper.PROJECT, scope(), item, calls.text(alias))
+
+        // An aliased Kotlin scalar becomes a literal, separate from the DSL's raw SQL strings.
+        if (aliasCall == null) return null
+        val captured = operands.capturedProjectionValue(expression) ?: return null
+        return calls.emit(value, CompiledHelper.PROJECT_VALUE, scope(), captured, calls.text(alias))
+    }
+
+    /**
+     * Walk a chained exclusion such as row - row.id - [row.name, row.age].
+     * Record names independently of how each property is referenced, then resolve
+     * the original row once and expand it in metadata order at runtime.
+     */
+    private fun expandExclusion(first: FirFunctionCall): FirFunctionCall? {
+        var minus = first
+        val excluded = linkedSetOf<String>()
+        var owner: FirExpression
+        while (true) {
+            // Read the outer subtraction first. The set deduplicates repeated exclusions.
+            val argument = minus.argumentList.arguments.singleOrNull() ?: return null
+            for (item in operands.items(argument)) {
+                val property = when (item) {
+                    is FirCallableReferenceAccess -> item.callable()
+                    is FirPropertyAccessExpression -> item.callable()
+                    else -> null
+                } as? FirPropertySymbol ?: return null
+                excluded += property.name.asString()
+            }
+            owner = operands.operand(minus) ?: return null
+            minus = operands.columnExclusion(owner) ?: break
+        }
+        // Only a callback source can expand into the query's selected columns.
+        if (!operands.isRow(owner)) return null
+        val names = calls.varargs(CompiledHelper.EXCEPT, excluded.map(calls::text)) ?: return null
+        return calls.emit(first, CompiledHelper.EXCEPT, scope(), owner, names)
+    }
+
+    /** Record whole rows, scalar subqueries and column expressions through the same sort helper. */
+    private fun ordering(value: FirExpression): FirFunctionCall? {
+        val direction = operands.sortDirection(value)
+        val operand = (direction?.let(operands::operand) ?: value).withoutCasts()
+        val item = if (operands.isRow(operand)) operand else operands.query(operand) ?: operands.scalarItem(operand)
+        if (item == null) return null
+        // A stored selector can be reused by both directions. Let its active scope decide the default.
+        val operator = direction?.callable()?.name?.asString().orEmpty()
+        return calls.emit(value, CompiledHelper.SORT, scope(), item, calls.text(operator))
+    }
+}

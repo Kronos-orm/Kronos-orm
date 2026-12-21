@@ -124,7 +124,7 @@ WHERE `id` = :id
 
 ### Set a value from a scalar subquery
 
-Use a scalar subquery in `set` when the new value should come from another query. The subquery selects one column and uses `limit(1)`.
+Use a scalar subquery in `set` when the new value should come from another query. The subquery selects one column and uses `take(1)`.
 
 ```kotlin group="Scalar assignment" name="kotlin" icon="kotlin"
 Order()
@@ -133,7 +133,7 @@ Order()
         it.status = (Order()
             .map { order -> order.status }
             .where { order -> order.userId == 44 }
-            .limit(1) as Int?)
+            .take(1) as Int?)
     }
     .where { it.id == 3 }
     .execute()

@@ -34,15 +34,38 @@ class KTableForWindow<T : KPojo>(
         partitionByItems += fields.mapNotNull { it.toWindowExpr() }
     }
 
-    fun orderBy(vararg fields: Any?) {
+    /**
+     * Add expressions to the window's `ORDER BY` clause.
+     *
+     * Accepts fields, SQL expressions, function expressions, or raw SQL strings. A
+     * `Pair` supplies an explicit [SqlOrdering]; a bare value defaults to ascending
+     * order. Expressions are bound through [sourceBinding] when this window belongs
+     * to a derived or joined source, so projected fields refer to the correct columns.
+     * Values that cannot be converted to a SQL expression are ignored, matching the
+     * existing window DSL behavior.
+     *
+     * This ordering applies to rows within the window and is stored separately from
+     * the query's top-level ordering.
+     */
+    fun sortedBy(vararg fields: Any?) = appendOrdering(fields, SqlOrdering.Asc)
+
+    /** Order window rows descending by default while explicit pairs keep their own direction. */
+    fun sortedByDescending(vararg fields: Any?) = appendOrdering(fields, SqlOrdering.Desc)
+
+    /** Bind each item once, preserving the direction chosen by an explicit asc() or desc(). */
+    private fun appendOrdering(fields: Array<out Any?>, default: SqlOrdering) {
         orderByItems += fields.mapNotNull { item ->
-            val (value, ordering) = when (item) {
-                is Pair<*, *> -> item.first to (item.second as? SqlOrdering ?: SqlOrdering.Asc)
-                else -> item to SqlOrdering.Asc
+            val (value, direction) = when (item) {
+                is Pair<*, *> -> item.first to (item.second as? SqlOrdering ?: default)
+                else -> item to default
             }
-            value.toWindowExpr()?.let { SqlOrderingItem(it, ordering) }
+            value.toWindowExpr()?.let { SqlOrderingItem(it, direction) }
         }
     }
+
+    /** @deprecated Use [sortedBy] inside `over { ... }`. */
+    @Deprecated("Use sortedBy", ReplaceWith("sortedBy(*fields)"))
+    fun orderBy(vararg fields: Any?) = sortedBy(*fields)
 
     @Suppress("UNUSED")
     fun Any?.asc(): Pair<Any?, SqlOrdering> = this to SqlOrdering.Asc

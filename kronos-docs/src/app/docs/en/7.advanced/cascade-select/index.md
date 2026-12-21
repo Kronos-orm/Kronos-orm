@@ -5,7 +5,7 @@
 
 ### Disable cascading queries
 
-Kronos enables the cascading query function by default and needs to be explicitly disabled in the `select` function:
+Kronos enables the cascading query function by default and needs to be explicitly disabled in the `map` function:
 
 ```kotlin
 KPojo.map().cascade(enabled = false).toList()

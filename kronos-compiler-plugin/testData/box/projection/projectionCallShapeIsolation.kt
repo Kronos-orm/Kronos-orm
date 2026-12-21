@@ -29,7 +29,7 @@ private class LookalikeQuery {
 
     fun contains(value: Int): Boolean = value == 1
 
-    fun limit(value: Int): LookalikeQuery = this
+    fun take(value: Int): LookalikeQuery = this
 
     fun insert(vararg values: Int): Int = values.size
 }
@@ -43,7 +43,7 @@ fun box(): String {
     val firstOrNull = lookalike.firstOrNull()
     val contains = lookalike.contains(1)
     val inserted = lookalike.insert(1, 2)
-    lookalike.limit(1).firstOrNull()
+    lookalike.take(1).firstOrNull()
 
     return if (
         lambdaResult == 2 &&

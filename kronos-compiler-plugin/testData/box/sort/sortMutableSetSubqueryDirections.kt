@@ -72,12 +72,12 @@ fun box(): String {
             SortMatrixOrder()
                 .select { order -> order.amount }
                 .where { order -> order.userId == 7 }
-                .limit(1)
+                .take(1)
                 .asc(),
             SortMatrixOrder()
                 .select { order -> order.amount }
                 .where { order -> order.userId == 8 }
-                .limit(1)
+                .take(1)
                 .desc()
         )
     }

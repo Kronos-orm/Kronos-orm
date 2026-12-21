@@ -1,5 +1,6 @@
 package com.kotlinorm.beans.dsl
 
+import com.kotlinorm.orm.select.ScalarSubqueryTerminal
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.task.KronosQueryTask
 import com.kotlinorm.interfaces.KPojo
@@ -102,7 +103,7 @@ class KTableForSelectSortBehaviorTest {
                 KTableForSelect.ProjectionItem.FieldItem(field, fieldExpr),
                 KTableForSelect.ProjectionItem.SelectItemValue(table.selectItems[0]),
                 KTableForSelect.ProjectionItem.SelectItemValue(table.selectItems[1]),
-                KTableForSelect.ProjectionItem.ScalarSubqueryValue(selectable, "orderCount", table.selectItems[2])
+                KTableForSelect.ProjectionItem.ScalarSubqueryValue(selectable, "orderCount", table.selectItems[2], ScalarSubqueryTerminal.NONE)
             ),
             table.projectionItems
         )

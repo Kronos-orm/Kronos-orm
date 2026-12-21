@@ -23,21 +23,29 @@ import kotlin.test.assertFailsWith
 
 class NativeBuildCatalogTest {
     @Test
+    fun rejectOtherCompilerVersionsBeforeInspectingTheHostOrCache() {
+        val failure = assertFailsWith<IllegalArgumentException> {
+            provisionKotlinNativeCompiler(java.nio.file.Paths.get("unused-sdk"), "2.4.21")
+        }
+        assertEquals("Expected Kotlin/Native 2.5.0, got 2.4.21", failure.message)
+    }
+
+    @Test
     fun nativeDependenciesUseRootCatalogVersionsAndRejectUnknownAliases() {
         val file = Files.createTempFile("native-catalog", ".toml")
         try {
             file.toFile().writeText("""
                 [versions]
-                kotlin = "2.4.21"
+                kotlin = "2.5.0"
                 datetime = "0.8.0"
                 [libraries]
                 ktx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
-                kronos-compiler-plugin = { module = "com.kotlinorm:kronos-compiler-plugin", version = "0.4.0-SNAPSHOT" }
+                kronos-compiler-plugin = { module = "com.kotlinorm:kronos-compiler-plugin", version = "0.5.0" }
             """.trimIndent())
             val catalog = NativeBuildCatalog(file)
-            assertEquals("2.4.21", catalog.kotlinVersion)
+            assertEquals("2.5.0", catalog.kotlinVersion)
             assertEquals("org.jetbrains.kotlinx:kotlinx-datetime:0.8.0", catalog.library("ktx-datetime").notation)
-            assertEquals("com/kotlinorm/kronos-compiler-plugin/0.4.0-SNAPSHOT/kronos-compiler-plugin-0.4.0-SNAPSHOT",
+            assertEquals("com/kotlinorm/kronos-compiler-plugin/0.5.0/kronos-compiler-plugin-0.5.0",
                 catalog.library("kronos-compiler-plugin").path)
             assertFailsWith<IllegalArgumentException> { catalog.library("missing") }
         } finally { Files.deleteIfExists(file) }

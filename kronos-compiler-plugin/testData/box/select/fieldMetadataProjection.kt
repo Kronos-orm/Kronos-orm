@@ -150,8 +150,10 @@ fun box(): String {
         expectMetadata(createdAt?.dateFormat == "yyyy-MM-dd") { "createdAt dateFormat was ${createdAt?.dateFormat}" },
         expectMetadata(createdAt?.defaultValue == "CURRENT_DATE") { "createdAt default was ${createdAt?.defaultValue}" },
         expectMetadata(payload?.serializable == true) { "payload serializable was ${payload?.serializable}" },
-        expectMetadata(transientValue?.ignore?.toSet() == setOf(IgnoreAction.SELECT, IgnoreAction.CASCADE_SELECT)) {
-            "transient ignore was ${transientValue?.ignore?.toList()}"
+        expectMetadata(transientValue != null && transientValue.isColumn && transientValue.ignoreRules.let {
+            IgnoreAction.SELECT in it && IgnoreAction.CASCADE_SELECT in it && IgnoreAction.TO_MAP !in it
+        }) {
+            "unexpected transientValue column or ignore rules"
         },
         expectMetadata(child?.cascade?.properties?.contentEquals(arrayOf("id")) == true) {
             "child cascade properties were ${child?.cascade?.properties?.toList()}"

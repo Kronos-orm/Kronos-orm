@@ -1,0 +1,150 @@
+/**
+ * Copyright 2022-2026 kronos-orm
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.kotlinorm.compiler.fir.entity
+
+import com.kotlinorm.compiler.fir.utils.canOwnEntityMembers
+import com.kotlinorm.compiler.fir.utils.isKPojoClass
+import com.kotlinorm.compiler.utils.KPojoClassId
+import com.kotlinorm.compiler.utils.KPojoMembers
+import com.kotlinorm.compiler.utils.entityMetadataNames
+import org.jetbrains.kotlin.GeneratedDeclarationKey
+import org.jetbrains.kotlin.descriptors.Modality
+import org.jetbrains.kotlin.fir.FirSession
+import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
+import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
+import org.jetbrains.kotlin.fir.declarations.FirProperty
+import org.jetbrains.kotlin.fir.extensions.FirDeclarationGenerationExtension
+import org.jetbrains.kotlin.fir.extensions.MemberGenerationContext
+import org.jetbrains.kotlin.fir.plugin.createMemberFunction
+import org.jetbrains.kotlin.fir.plugin.createMemberProperty
+import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
+import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+import org.jetbrains.kotlin.fir.types.ConeErrorType
+import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+import org.jetbrains.kotlin.fir.types.constructClassLikeType
+import org.jetbrains.kotlin.fir.types.constructType
+import org.jetbrains.kotlin.name.CallableId
+import org.jetbrains.kotlin.name.Name
+
+
+internal object KronosEntityKey : GeneratedDeclarationKey()
+
+/**
+ * Expose generated KPojo members to Kotlin resolution and to the IDE.
+ * Declare signatures without inspecting property initializers. For example,
+ * resolving User()["id"] must not request the inferred type of User.id while
+ * Kotlin is still constructing the member scope. EntityImplementationGenerator
+ * supplies executable members after the compiler resolves the class.
+ */
+@OptIn(SymbolInternals::class, DirectDeclarationsAccess::class)
+class KronosEntityDeclarationGenerationExtension(session: FirSession) : FirDeclarationGenerationExtension(session) {
+    private val contract get() =
+        (session.symbolProvider.getClassLikeSymbolByClassId(KPojoClassId) as? FirRegularClassSymbol)?.fir
+
+    /**
+     * Advertise generated members for a source entity before Kotlin looks up their signatures.
+     * A user implementation of the contract takes precedence. An unrelated override
+     * such as get(Int) must leave get(String) available for generation.
+     */
+    override fun getCallableNamesForClass(classSymbol: FirClassSymbol<*>, context: MemberGenerationContext): Set<Name> {
+        val owner = (classSymbol as? FirRegularClassSymbol)?.fir ?: return emptySet()
+        if (!owner.canOwnEntityMembers() || !owner.isKPojoClass(session)) return emptySet()
+        // Inspect only source declarations. Querying the generated scope here would re-enter this extension.
+        val names = (KPojoMembers.methods + entityMetadataNames).toMutableSet()
+        for (member in owner.declarations) when (member) {
+            is FirNamedFunction -> if (member.overridesEntityMethod()) names.remove(member.name)
+            is FirProperty -> if (member.receiverParameter == null && member.name in entityMetadataNames) {
+                names.remove(member.name)
+            }
+            else -> Unit
+        }
+        return names
+    }
+
+    /**
+     * Inspect source signatures without asking the owner scope for its overrides.
+     * Kotlin may request names before every type resolves. Only reject a match
+     * when the arity, receiver or a resolved parameter proves it is an overload.
+     */
+    private fun FirNamedFunction.overridesEntityMethod(): Boolean {
+        if (!status.isOverride || receiverParameter != null) return false
+        val expected = KPojoMembers.parameterClassIds[name] ?: return false
+        if (valueParameters.size != expected.size) return false
+        // Expand aliases so an explicit get(Key) with typealias Key = String wins.
+        return valueParameters.indices.all { index ->
+            val ref = valueParameters[index].returnTypeRef as? FirResolvedTypeRef ?: return@all true
+            val type = ref.coneType.fullyExpandedType(session)
+            type is ConeErrorType || (type as? ConeClassLikeType)?.lookupTag?.classId == expected[index]
+        }
+    }
+
+    /**
+     * Recreate the corresponding KPojo function in the requested entity's scope.
+     * Operators retain the contract's operator flag. The generic map readers need a
+     * type parameter owned by the generated method so their return types bind correctly.
+     */
+    override fun generateFunctions(callableId: CallableId, context: MemberGenerationContext?): List<FirNamedFunctionSymbol> {
+        val owner = context?.owner ?: return emptyList()
+        val name = callableId.callableName
+        if (name !in KPojoMembers.methods) return emptyList()
+        val method = contract?.declarations?.filterIsInstance<FirNamedFunction>()?.singleOrNull { it.name == name }
+            ?: return emptyList()
+        // Map readers return the new override's type parameter. Reusing the contract symbol would
+        // leave a reference to a type parameter owned by a different declaration.
+        val function = createMemberFunction(owner, KronosEntityKey, name, returnTypeProvider = { parameters ->
+            parameters.singleOrNull()?.symbol?.constructType(emptyArray(), false) ?: method.symbol.resolvedReturnType
+        }) {
+            modality = Modality.OPEN
+            status {
+                isOverride = true
+                isOperator = method.status.isOperator
+            }
+            for (parameter in method.typeParameters) {
+                typeParameter(parameter.name) {
+                    bound(KPojoClassId.constructClassLikeType(emptyArray(), false))
+                }
+            }
+            for (parameter in method.valueParameters) valueParameter(parameter.name, parameter.symbol.resolvedReturnType)
+        }
+        return listOf(function.symbol)
+    }
+
+    /**
+     * Publish a mutable metadata property with the same type as the KPojo contract.
+     * Concrete storage allows the entity's runtime configuration to replace the default.
+     */
+    override fun generateProperties(callableId: CallableId, context: MemberGenerationContext?): List<FirPropertySymbol> {
+        val owner = context?.owner ?: return emptyList()
+        val name = callableId.callableName
+        if (name !in entityMetadataNames) return emptyList()
+        val property = contract?.declarations?.filterIsInstance<FirProperty>()?.singleOrNull { it.name == name }
+            ?: return emptyList()
+        val generated = createMemberProperty(
+            owner, KronosEntityKey, name, property.symbol.resolvedReturnType, isVal = false, hasBackingField = true
+        ) {
+            modality = Modality.OPEN
+            status { isOverride = true }
+        }
+        return listOf(generated.symbol)
+    }
+}

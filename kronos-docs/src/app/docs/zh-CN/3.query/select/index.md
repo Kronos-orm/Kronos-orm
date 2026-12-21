@@ -1,7 +1,7 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
-## {{ $.title("select") }}查询记录
+## {{ $.title("map") }}查询记录
 
 在Kronos中，我们可以使用`KPojo.map()`方法用于查询数据库中的记录。
 
@@ -36,9 +36,9 @@ SELECT "id", "name", "age"
 FROM "user"
 ```
 
-## {{ $.title("select") }}指定查询字段
+## {{ $.title("map") }}指定查询字段
 
-`select`方法用于指定查询字段，此时Kronos会根据`select`方法设置的字段生成查询字段语句。
+使用 `map` 指定查询字段。Kronos 根据选中的字段生成 SQL 的 `SELECT` 列表。
 
 Kronos支持直接传入字符串作为查询字段。
 
@@ -143,7 +143,7 @@ val users = User()
             Order()
                 .map { order -> order.status }
                 .where { order -> order.userId == user.id }
-                .limit(1)
+                .take(1)
                 .alias("lastOrderStatus")
         ]
     }
@@ -538,19 +538,19 @@ FROM "user"
 WHERE id = :id
 ```
 
-## {{ $.title("orderBy") }}设置排序条件
+## {{ $.title("sortedBy") }}设置排序条件
 
-`orderBy`方法用于设置排序条件，此时Kronos会根据`orderBy`方法设置的字段生成排序条件语句。
+`sortedBy`方法用于设置排序条件，此时Kronos会根据`sortedBy`方法设置的字段生成排序条件语句。
 
-排序、`limit`、`page`、`withTotal`、`groupBy`、`having` 和聚合的集中说明见 {{ $.keyword("query/sorting-pagination-aggregation", ["排序、分页与聚合"]) }}。
+排序、`skip`、`take`、`page`、`withTotal`、`groupBy`、`having` 和聚合的集中说明见 {{ $.keyword("query/sorting-pagination-aggregation", ["排序、分页与聚合"]) }}。
 
 使用`asc`方法设置升序排序，使用`desc`方法设置降序排序。
 
-当不设置排序方法时，默认为升序排序，如：`orderBy { it.id }`等同于`orderBy { it.id.asc() }`
+当不设置排序方法时，默认为升序排序，如：`sortedBy { it.id }`等同于`sortedBy { it.id.asc() }`
 
 ```kotlin group="Case 5" name="kotlin" icon="kotlin" {1-3}
 val listOfUser: List<User> = User().map()
-    .orderBy { [it.id.desc(), it.name.asc()] }
+    .sortedBy { [it.id.desc(), it.name.asc()] }
     .toList()
 ```
 
@@ -589,7 +589,7 @@ selected alias 和标量子查询也可以作为排序项。
 ```kotlin group="Case 5-1" name="kotlin" icon="kotlin"
 val rows = User()
     .map { [it.id, length(it.name).alias("nameLength")] }
-    .orderBy { it.nameLength.desc() }
+    .sortedBy { it.nameLength.desc() }
     .toList()
 ```
 
@@ -651,13 +651,13 @@ GROUP BY "age"
 HAVING "age" > :age
 ```
 
-## {{ $.title("limit") }}设置查询记录数
+## {{ $.title("take") }}设置查询记录数
 
-`limit`方法用于设置查询记录数，此时Kronos会根据`limit`方法设置的记录数生成查询条件语句。
+使用 `take(n)` 最多返回 n 条记录。要先跳过 m 条记录，先指定稳定的排序，再调用 `skip(m).take(n)`。
 
 ```kotlin group="Case 7" name="kotlin" icon="kotlin" {1-3}
 val listOfUser: List<User> = User().map()
-    .limit(10)
+    .take(10)
     .toList()
 ```
 
@@ -827,7 +827,7 @@ val listOfUser: List<User> = User()
     .map { [it.id, it.username] }
     .toList()
 
-// 或者db方法可以直接在select后面调用
+// 也可以在 map 后直接调用 db
 // val listOfUser: List<User> = User()
 //            .map { [it.id, it.username] }
 //            .db("user_database")
@@ -861,7 +861,7 @@ FROM [user_database].[user]
 
 ## 结果方法
 
-在 select 查询链末尾使用结果方法决定返回形态。
+在查询链末尾使用结果方法决定返回形态。
 
 ```kotlin group="Result methods" name="kotlin" icon="kotlin"
 val users: List<User> = User()

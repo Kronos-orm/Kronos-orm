@@ -26,9 +26,8 @@ import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrar
 
 /**
- * Compiler plugin registrar for the Kronos compiler plugin
- *
- * Registers the IR generation extension with the Kotlin compiler
+ * Configure both compiler phases from the same provider mode. Only Native
+ * compilations have a generated initialization entry to resolve in FIR.
  */
 @OptIn(ExperimentalCompilerApi::class)
 class KronosCompilerPluginRegistrar : CompilerPluginRegistrar() {
@@ -38,12 +37,14 @@ class KronosCompilerPluginRegistrar : CompilerPluginRegistrar() {
     override val supportsK2: Boolean = true
 
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
-        FirExtensionRegistrar.registerExtension(KronosFirExtensionRegistrar())
+        val provider = configuration.generatedTypeProviderMode()
+        val nativeEntry = (provider as? GeneratedTypeProviderMode.Native)?.entryFqName
+        FirExtensionRegistrar.registerExtension(KronosFirExtensionRegistrar(nativeEntry))
 
         IrGenerationExtension.registerExtension(
             KronosIrGenerationExtension(
                 configuration,
-                configuration.generatedTypeProviderMode()
+                provider
             )
         )
     }

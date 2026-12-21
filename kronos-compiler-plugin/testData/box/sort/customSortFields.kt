@@ -38,6 +38,13 @@ fun box(): String {
     val normal = user.collectSort { [it.id.asc(), it.name.desc()] }
     val single = user.collectSort { it.name.asc() }
 
+    val nested = user.collectSort { row ->
+        listOf<Any?>(arrayOf(row.name.desc()), listOf(row.id))
+    }
+    if (nested != listOf(user.column("name") to SqlOrdering.Desc, user.column("id") to SqlOrdering.Asc)) {
+        return "Fail: nested sort was $nested"
+    }
+
     return when {
         normal != listOf(user.column("id") to SqlOrdering.Asc, user.column("name") to SqlOrdering.Desc) -> "Fail: normal sort was $normal"
         single != listOf(user.column("name") to SqlOrdering.Asc) -> "Fail: single sort was $single"

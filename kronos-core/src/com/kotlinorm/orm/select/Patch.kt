@@ -42,6 +42,18 @@ inline fun <reified T : KPojo> T.map(noinline fields: ToSelect<T, Any?> = null):
     return selectWithType(typeOf<T>(), typeOf<T?>(), fields)
 }
 
+/** Limit a generic selectable while retaining it as a composable SQL query. */
+inline fun <reified S : KPojo> KSelectable<S>.take(count: Int): SelectClause<S, S, S> {
+    require(count >= 0) { "take count must be non-negative" }
+    return map().take(count)
+}
+
+/** Skip rows in a generic selectable while retaining the query for later composition. */
+inline fun <reified S : KPojo> KSelectable<S>.skip(count: Int): SelectClause<S, S, S> {
+    require(count >= 0) { "skip count must be non-negative" }
+    return map().skip(count)
+}
+
 @Deprecated("Use map for projection", ReplaceWith("map(fields)", "com.kotlinorm.orm.select.map"))
 inline fun <reified T : KPojo> T.select(noinline fields: ToSelect<T, Any?> = null): SelectClause<T, T, T> =
     map(fields)
@@ -63,6 +75,14 @@ inline fun <reified S : KPojo> KSelectable<S>.map(
         sourceAlias = DerivedQueryAlias
     )
 }
+
+/**
+ * Executes this query with [predicate] and returns the first matching row, or `null`.
+ * In a FIR projection the compiler can preserve the query boundary as a scalar subquery.
+ */
+inline fun <reified S : KPojo> KSelectable<S>.find(
+    noinline predicate: ToFilter<S, Boolean?>
+): S? = filter(predicate).firstOrNull()
 
 @Deprecated("Use map for projection", ReplaceWith("map(fields)", "com.kotlinorm.orm.select.map"))
 inline fun <reified S : KPojo> KSelectable<S>.select(

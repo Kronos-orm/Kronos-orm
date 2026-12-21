@@ -44,6 +44,11 @@ fun alignNative(workspace: Path, version: String, kotlin: String) {
 
 fun alignAndroid(workspace: Path, version: String, kotlin: String) {
     val example = workspace.resolve("kronos-example-android")
+    // Kotlin 2.5 requires Gradle 8.14 or newer. Preserve the distribution mirror.
+    val wrapper = example.resolve("gradle/wrapper/gradle-wrapper.properties")
+    if ("gradle-8.13-bin.zip" in wrapper.readText()) {
+        replaceOne(wrapper, """gradle-8\.13-bin\.zip""", "gradle-8.14.3-bin.zip")
+    }
     val build = example.resolve("build.gradle.kts")
     alignPlugin(build, "org.jetbrains.kotlin.android", kotlin)
     alignPlugin(build, "com.kotlinorm.kronos-gradle-plugin", version)
@@ -52,22 +57,41 @@ fun alignAndroid(workspace: Path, version: String, kotlin: String) {
     }
 }
 
+/** Align every Kotlin plugin in a JVM build, including Vert.x serialization. */
+fun alignKotlinPlugin(build: Path, plugin: String, version: String) = replaceOne(
+    build, """kotlin\s*\("${Regex.escape(plugin)}"\) version "[^"]+"""",
+    "kotlin(\"$plugin\") version \"$version\""
+)
+
+/**
+ * Match both the producer and the consuming compiler. Ktor reads a second version
+ * from gradle.properties, Spring uses a catalog plus project properties, and both
+ * Maven projects derive compiler and library dependencies from their POM properties.
+ */
 fun alignJvm(workspace: Path, version: String, kotlin: String) {
     for (name in listOf("ktor", "vertx")) {
-        val build = workspace.resolve("kronos-example-$name/build.gradle.kts")
+        val project = workspace.resolve("kronos-example-$name")
+        val build = project.resolve("build.gradle.kts")
+        alignKotlinPlugin(build, "jvm", kotlin)
+        if (name == "vertx") alignKotlinPlugin(build, "plugin.serialization", kotlin)
+        else replaceOne(project.resolve("gradle.properties"), "^kotlin_version=.*$", "kotlin_version=$kotlin")
         alignPlugin(build, "com.kotlinorm.kronos-gradle-plugin", version)
         for (artifact in listOf("kronos-core", "kronos-jdbc-wrapper")) alignDependency(build, artifact, version)
     }
+
+    // Keep plugin aliases and independent version properties in sync.
     val spring = workspace.resolve("kronos-example-spring-boot")
-    replaceOne(spring.resolve("gradle-project/libs.versions.toml"), "kronos = \"[^\"]+\"", "kronos = \"$version\"")
-    for (key in listOf("version", "kronosVersion")) {
-        replaceOne(spring.resolve("gradle-project/gradle.properties"), "^$key=.*$", "$key=$version")
+    val gradle = spring.resolve("gradle-project")
+    for ((key, value) in mapOf("kotlin" to kotlin, "kronos" to version)) {
+        replaceOne(gradle.resolve("libs.versions.toml"), "^$key = \"[^\"]+\"", "$key = \"$value\"")
+    }
+    for ((key, value) in mapOf("version" to version, "kronosVersion" to version, "kotlinVersion" to kotlin)) {
+        replaceOne(gradle.resolve("gradle.properties"), "^$key=.*$", "$key=$value")
     }
     for (pom in listOf(spring.resolve("maven-project/pom.xml"), workspace.resolve("kronos-example-solon/pom.xml"))) {
         replaceOne(pom, "<kronos.version>[^<]+</kronos.version>", "<kronos.version>$version</kronos.version>")
+        replaceOne(pom, "<kotlin.version>[^<]+</kotlin.version>", "<kotlin.version>$kotlin</kotlin.version>")
     }
-    replaceOne(workspace.resolve("kronos-example-solon/pom.xml"),
-        "<kotlin.version>[^<]+</kotlin.version>", "<kotlin.version>$kotlin</kotlin.version>")
 }
 
 cli {

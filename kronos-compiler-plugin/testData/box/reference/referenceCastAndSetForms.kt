@@ -68,6 +68,13 @@ fun box(): String {
         ]
     }
 
+    val nested = user.collectReferenceItems { row ->
+        listOf<Any?>(arrayOf(row::status), listOf(ReferenceCastUser::name as KProperty1<ReferenceCastUser, String?>))
+    }
+    if (nested != listOf(user.column("status"), user.column("name"))) {
+        return "Fail: nested references were ${nested.map { it.name }}"
+    }
+
     val failures = listOfNotNull(
         expectReference(setItems == listOf(user.column("id"), user.column("name"))) {
             "set references were ${setItems.map { it.name }}"

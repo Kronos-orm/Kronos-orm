@@ -10,7 +10,7 @@ settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:0.4.1-SNAPSHOT
+        dependency: com.kotlinorm:kronos-compiler-plugin:0.5.0
         options:
           module-coordinate: example:jvm-app
           jvm-source-set-prefix: ''

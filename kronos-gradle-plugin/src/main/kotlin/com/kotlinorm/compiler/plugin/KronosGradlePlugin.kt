@@ -21,6 +21,8 @@ import org.gradle.api.attributes.Usage
 import org.gradle.api.tasks.bundling.Jar
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.gradle.api.Project
+import org.gradle.api.artifacts.Configuration
+import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.SetProperty
 import org.gradle.api.provider.Provider
@@ -58,6 +60,11 @@ class KronosGradlePlugin : KotlinCompilerPluginSupportPlugin {
         configureGeneratedTypeProviderService(target)
     }
 
+    /**
+     * Supply each compilation with its own provider identity. Native targets compile a
+     * local dependency function, while common metadata keeps the shared entry and JVM
+     * compilations publish their providers through ServiceLoader.
+     */
     @OptIn(ExperimentalKotlinGradlePluginApi::class)
     override fun applyToCompilation(kotlinCompilation: KotlinCompilation<*>): Provider<List<SubpluginOption>> {
         val target = kotlinCompilation.target.project
@@ -70,36 +77,13 @@ class KronosGradlePlugin : KotlinCompilerPluginSupportPlugin {
             }
             val dependencies = target.nativeCompilationMetadataDependencies(kotlinCompilation)
             val identity = target.gradleGeneratedTypeProviderIdentityFor(owner)
-            val entriesLocation = target.layout.buildDirectory.file(
-                "generated/kronos/nativeOptions/${kotlinCompilation.target.name}/${kotlinCompilation.name}/dependency-entries.txt")
-            val entriesTask = target.tasks.register(
-                "generateKronos${kotlinCompilation.target.name.replaceFirstChar(Char::uppercaseChar)}" +
-                    "${kotlinCompilation.name.replaceFirstChar(Char::uppercaseChar)}NativeMetadataOptions",
-                GenerateKronosNativeMetadataOptions::class.java
-            ) { task ->
-                task.providerId.set(identity.map { it.id })
-                // Keep resolution and producer-task provenance inside Gradle's file collection model.
-                task.dependencyMetadata.from(dependencies.incoming.artifactView { }.files)
-                task.additionalEntries.set(target.provider {
-                    kotlinCompilation.allAssociatedCompilations.map { associated ->
-                        val scope = nativeMetadataOwnerSourceSetName(associated.name, associated.defaultSourceSet.name)
-                        gradleGeneratedTypeProviderIdentity(target.moduleCoordinate(scope)).nativeEntryFqName + "Dependencies"
-                    }.distinct().sorted()
-                })
-                task.outputFile.set(entriesLocation)
-            }
-            val entriesFile = entriesTask.flatMap { it.outputFile }
-            kotlinCompilation.compileTaskProvider.configure { task ->
-                task.inputs.file(entriesFile).withPropertyName("kronosNativeMetadataDependencyEntries")
-                    .withPathSensitivity(org.gradle.api.tasks.PathSensitivity.NONE)
-            }
-            // A producer-backed mapped provider cannot be queried before execution, even for
-            // a path. KGP receives the independent location; task inputs retain the producer edge.
-            return nativeMetadataEntriesFileOption(entriesLocation).map { fileOption ->
-                // KGP may query options while realizing its compile task. Reading an output
-                // location is safe here; only the generator task reads dependency artifacts.
-                identity.get().nativeCompilerOptions.map { (key, value) -> SubpluginOption(key, value) } +
-                    fileOption
+            val registration = target.registerNativeTargetRegistration(kotlinCompilation, owner, identity, dependencies)
+            // Only the leaf compilation can see every target-specific entry. Use the task
+            // provider as a source root so KGP retains the dependency without resolving it.
+            kotlinCompilation.defaultSourceSet.kotlin.srcDir(registration)
+            return identity.map { provider ->
+                provider.nativeCompilerOptions.map { (key, value) -> SubpluginOption(key, value) } +
+                    SubpluginOption(NATIVE_PROVIDER_DEPENDENCY_ENTRIES_OPTION_NAME, provider.targetRegistrationFqName)
             }
         }
 
@@ -178,6 +162,10 @@ class KronosGradlePlugin : KotlinCompilerPluginSupportPlugin {
         }
     }
 
+    /**
+     * Produce the common entries shared by all Native targets. The test entry invokes
+     * main, so it consumes main's call list to remove dependencies already covered there.
+     */
     private fun Project.configureNativeMetadataSources(kotlin: KotlinMultiplatformExtension) {
         val main = kotlin.sourceSets.findByName("commonMain") ?: return
         val mainIdentity = gradleGeneratedTypeProviderIdentityFor(main.name)
@@ -190,6 +178,8 @@ class KronosGradlePlugin : KotlinCompilerPluginSupportPlugin {
             val testTask = registerGeneratedNativeMetadataEntry(test.name, gradleGeneratedTypeProviderIdentityFor(test.name))
             testTask.configure {
                 it.dependencyMetadata.from(nativeMetadataDependencies(test.name, listOf(main, test)))
+                // Share the actual producer output without resolving configurations here.
+                it.inheritedRegistrations.from(mainTask.flatMap { task -> task.outputDirectory.file(COMMON_REGISTRATIONS) })
                 it.additionalEntries.set(mainIdentity.map { identity -> listOf(identity.nativeEntryFqName + "Dependencies") })
             }
             test.kotlin.srcDir(testTask)
@@ -209,6 +199,41 @@ class KronosGradlePlugin : KotlinCompilerPluginSupportPlugin {
             it.attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, "kotlin-metadata"))
             it.attributes.attribute(KotlinPlatformType.attribute, KotlinPlatformType.common)
         }
+
+    /**
+     * Connect a target source producer to its common registration output. Neither the
+     * dependency artifacts nor the generated files are read during KGP configuration.
+     * A custom compilation has its own source entry instead of commonMain/commonTest.
+     */
+    @OptIn(ExperimentalKotlinGradlePluginApi::class)
+    private fun Project.registerNativeTargetRegistration(
+        compilation: KotlinCompilation<*>,
+        owner: String,
+        identity: Provider<GradleGeneratedTypeProviderIdentity>,
+        dependencies: Configuration,
+    ): TaskProvider<GenerateKronosNativeTargetRegistration> {
+        val common = tasks.named(nativeEntryTaskName(owner), GenerateKronosNativeMetadataEntry::class.java)
+        val targetName = compilation.target.name
+        val compilationName = compilation.name
+        return tasks.register(
+            "generateKronos${targetName.replaceFirstChar(Char::uppercaseChar)}" +
+                "${compilationName.replaceFirstChar(Char::uppercaseChar)}NativeTargetRegistration",
+            GenerateKronosNativeTargetRegistration::class.java
+        ) { task ->
+            task.providerId.set(identity.map { it.id })
+            task.functionFqName.set(identity.map { it.targetRegistrationFqName })
+            task.commonRegistrations.set(common.flatMap { it.outputDirectory.file(COMMON_REGISTRATIONS) })
+            task.dependencyMetadata.from(dependencies.incoming.artifactView { }.files)
+            // Associations can change after a target has been declared.
+            task.additionalEntries.set(provider {
+                compilation.allAssociatedCompilations.map { associated ->
+                    val scope = nativeMetadataOwnerSourceSetName(associated.name, associated.defaultSourceSet.name)
+                    gradleGeneratedTypeProviderIdentity(moduleCoordinate(scope)).nativeEntryFqName + "Dependencies"
+                }.distinct().sorted()
+            })
+            task.outputDirectory.set(layout.buildDirectory.dir("generated/kronos/nativeTargets/$targetName/$compilationName"))
+        }
+    }
 
     /** Resolve every participating source set, including platform-only and associated-main dependencies. */
     @OptIn(ExperimentalKotlinGradlePluginApi::class)
@@ -326,11 +351,14 @@ class KronosGradlePlugin : KotlinCompilerPluginSupportPlugin {
     private fun Project.gradleGeneratedTypeProviderIdentityFor(compilationName: String) =
         provider { gradleGeneratedTypeProviderIdentity(moduleCoordinate(compilationName)) }
 
+    private fun nativeEntryTaskName(sourceSet: String) =
+        "generateKronos${sourceSet.replaceFirstChar(Char::uppercaseChar)}NativeMetadataEntry"
+
     private fun Project.registerGeneratedNativeMetadataEntry(
         sourceSet: String,
         identity: Provider<GradleGeneratedTypeProviderIdentity>
     ) = tasks.register(
-        "generateKronos${sourceSet.replaceFirstChar(Char::uppercaseChar)}NativeMetadataEntry",
+        nativeEntryTaskName(sourceSet),
         GenerateKronosNativeMetadataEntry::class.java
     ) { task ->
         task.entryFqName.set(identity.map { it.nativeEntryFqName })

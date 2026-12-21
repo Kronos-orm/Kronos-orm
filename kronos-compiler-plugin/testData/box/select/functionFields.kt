@@ -30,6 +30,14 @@ fun box(): String {
         tableNamingStrategy = lineHumpNamingStrategy
     }
 
+    var calls = 0
+    fun increment(): Int = ++calls
+    val calculated = FunctionSelectUser().collectSelectItems {
+        add(it.age, increment()).alias("adjusted")
+    }.single() as SqlSelectItem.Expr
+    check(calls == 1)
+    check((calculated.expr as SqlExpr.Binary).left is SqlExpr.Column)
+
     val items = FunctionSelectUser().collectSelectItems { [count(it.id).alias("cnt"), sum(it.age).alias("sumAge")] }
     val count = items.getOrNull(0) as? SqlSelectItem.Expr
     val sum = items.getOrNull(1) as? SqlSelectItem.Expr

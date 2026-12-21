@@ -22,7 +22,7 @@ LEFT JOIN `order` ON `user`.`id` = `order`.`user_id`
 WHERE `user`.`enabled` = :enabled
 ```
 
-source 参数只在外层 lambda 中声明一次，关系和查询子句直接捕获这些参数。`leftJoin`、`map`、`where` 和 `orderBy` 不需要重复声明参数。
+source 参数只在外层 lambda 中声明一次，关系和查询子句直接捕获这些参数。`leftJoin`、`map`、`where` 和 `sortedBy` 不需要重复声明参数。
 
 上例假设 `User.id` 非空。在这条查询中，即使 `Order.status` 声明为 `String`，没有订单的启用用户也会返回一行，投影中的 `status` 类型为 `String?`。`leftJoin` 让右侧字段可空，`rightJoin` 让此前的左侧字段可空，`fullJoin` 让两侧字段都可空。
 
@@ -53,7 +53,7 @@ val combinations = User().join(Region()) { user, region ->
 
 ## 选择、过滤、分组和排序
 
-`map` 是原始 JOIN source 与查询之间的类型边界。调用 `map` 后，可以继续使用普通查询的 `where`、`by`、`groupBy`、`having`、`orderBy`、`distinct`、`limit`、`lock`、`patch` 和结果方法。
+`map` 是原始 JOIN source 与查询之间的类型边界。调用 `map` 后，可以继续使用普通查询的 `where`、`by`、`groupBy`、`having`、`sortedBy`、`distinct`、`skip`、`take`、`lock`、`patch` 和结果方法。
 
 ```kotlin group="Join query clauses" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
@@ -67,11 +67,11 @@ val rows = User().join(Order()) { user, order ->
         .where { user.enabled == true }
         .groupBy { user.id }
         .having { count(order.id) > 0 }
-        .orderBy { it.orderCount.desc() }
+        .sortedBy { it.orderCount.desc() }
 }.toList()
 ```
 
-`where`、`groupBy` 和 `having` 读取 joined Source 字段。`orderBy` 读取投影后的上下文，因此可以访问 `orderCount` 这类选中 alias。
+`where`、`groupBy` 和 `having` 读取 joined Source 字段。`sortedBy` 读取投影后的上下文，因此可以访问 `orderCount` 这类选中 alias。
 
 ## 连接选中查询或分页 source
 
@@ -91,7 +91,7 @@ val rows = User().join(paidOrders) { user, order ->
 ```kotlin group="Derived join source" name="finite page source" icon="kotlin"
 val recentOrders = Order()
     .map { [it.id, it.userId, it.createdAt] }
-    .orderBy { it.createdAt.desc() }
+    .sortedBy { it.createdAt.desc() }
     .page(pageIndex = 1, pageSize = 100)
 
 val rows = User().join(recentOrders) { user, order ->
@@ -184,7 +184,7 @@ val companyId = rows.first().id_1
 val query = User().join(Order()) { user, order ->
     innerJoin { user.id == order.userId }
         .map { [user.id, order.status] }
-        .orderBy { it.id.asc() }
+        .sortedBy { it.id.asc() }
 }
 
 val records = query.page(pageIndex = 1, pageSize = 20).toList()

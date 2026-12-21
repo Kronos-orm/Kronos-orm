@@ -68,11 +68,11 @@ fun box(): String {
         expectFilterCondition(negatedRoot?.operator == SqlBinaryOperator.And) {
             "negated OR root was ${negatedRoot?.operator}"
         },
-        expectFilterCondition(negatedLeft?.operator == SqlBinaryOperator.NotEqual) {
+        expectFilterCondition(negatedLeft?.operator == SqlBinaryOperator.IsDistinctFrom()) {
             "negated OR left was ${negatedLeft?.operator}"
         },
         expectFilterCondition(negatedLeft.column("uid")) { "negated OR left was $negatedLeft" },
-        expectFilterCondition(negatedRight?.operator == SqlBinaryOperator.NotEqual) {
+        expectFilterCondition(negatedRight?.operator == SqlBinaryOperator.IsDistinctFrom()) {
             "negated OR right was ${negatedRight?.operator}"
         },
         expectFilterCondition(negatedRight.column("displayName")) { "negated OR right was $negatedRight" },

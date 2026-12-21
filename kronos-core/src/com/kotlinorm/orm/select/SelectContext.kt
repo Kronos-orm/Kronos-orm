@@ -15,6 +15,9 @@ import com.kotlinorm.beans.dsl.SourceIdentityScope
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.withUniqueOutputNames
 import com.kotlinorm.enums.KOperationType
+import com.kotlinorm.enums.IgnoreAction
+import com.kotlinorm.cache.kPojoDefaultSelectColumnsCache
+import com.kotlinorm.cache.kPojoDefaultSelectFieldsCache
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.pagination.CursorSpec
 import com.kotlinorm.orm.sql.renameNamedParameters
@@ -45,6 +48,17 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     val tableName = metadata.tableName
     val allFields = metadata.allFields
     val allColumns = metadata.allColumns
+    /** Preserve real columns while honoring SELECT exclusions only in the implicit projection. */
+    val defaultSelectFields = if (metadata.dynamic) {
+        allFields.filterNot { IgnoreAction.SELECT in it.ignoreRules }
+    } else {
+        kPojoDefaultSelectFieldsCache[kType]!!
+    }
+    val defaultSelectColumns = if (metadata.dynamic) {
+        defaultSelectFields.filter(Field::isColumn)
+    } else {
+        kPojoDefaultSelectColumnsCache[kType]!!
+    }
     val fieldMap = metadata.fieldMap
     val primaryKey = metadata.primaryKey
     private val tableIndexes = metadata.tableIndexes
@@ -388,7 +402,10 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         allColumns.firstOrNull { field -> sourceColumnName(field) == outputName }
 
     private fun outputLabelForStableField(field: Field): String? {
-        if (selectAll) return field.name.ifBlank { field.columnName }
+        if (selectAll) {
+            return field.takeIf { candidate -> defaultSelectColumns.any { it.cursorColumnKey() == candidate.cursorColumnKey() } }
+                ?.let { it.name.ifBlank { it.columnName } }
+        }
         return selectedFieldsByOutputName.entries.firstOrNull { (_, selected) ->
             selected.cursorColumnKey() == field.cursorColumnKey()
         }?.key
@@ -398,7 +415,8 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         firstOrNull { it.name == name || it.columnName == name }
 
     private fun isCursorFieldReadableFromRows(field: Field): Boolean =
-        selectAll || selectedFieldsByOutputName.values.any { selected ->
+        (selectAll && defaultSelectColumns.any { it.cursorColumnKey() == field.cursorColumnKey() }) ||
+            selectedFieldsByOutputName.values.any { selected ->
             selected.cursorColumnKey() == field.cursorColumnKey()
         }
 
@@ -413,7 +431,7 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     }
 
     private fun projectionOutputNames(): Set<String> {
-        if (selectAll) return allColumns.mapTo(linkedSetOf()) { it.name.ifBlank { it.columnName } }
+        if (selectAll) return defaultSelectColumns.mapTo(linkedSetOf()) { it.name.ifBlank { it.columnName } }
         return projectionItems.mapNotNullTo(linkedSetOf()) { item ->
             when (item) {
                 is KTableForSelect.ProjectionItem.FieldItem ->

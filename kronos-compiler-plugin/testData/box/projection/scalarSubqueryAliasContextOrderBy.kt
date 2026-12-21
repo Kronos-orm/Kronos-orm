@@ -53,7 +53,7 @@ fun box(): String {
                 it.id,
                 ProjectionScalarAliasOrder()
                     .select { order -> order.amount }
-                    .limit(1)
+                    .take(1)
                     .alias("lastAmount")
             ]
         }

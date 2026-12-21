@@ -116,7 +116,7 @@ class CoreOrmDialectSqlTest {
             val task = DialectUser(id = 1, username = "neo")
                 .select { [it.id, it.username] }
                 .where { it.id == 1 && it.username == "neo" }
-                .limit(10)
+                .take(10)
                 .build(dialect.wrapper)
                 .atomicTask
 
@@ -188,7 +188,7 @@ class CoreOrmDialectSqlTest {
         coreSqlDialects.forEach { dialect ->
             val task = DialectUser()
                 .select { it.id }
-                .limit(0)
+                .take(0)
                 .build(dialect.wrapper)
                 .atomicTask
 
@@ -615,7 +615,7 @@ class CoreOrmDialectSqlTest {
                 .join(UserRelation()) { user, relation ->
                     leftJoin { user.id == relation.id2 }
                         .select { user.id }
-                        .limit(0)
+                        .take(0)
                 }
                 .build(dialect.wrapper)
                 .atomicTask
@@ -657,7 +657,7 @@ class CoreOrmDialectSqlTest {
                 DialectUser().select { it.id }.where { it.id == 2 }
             )
                 .orderBy("id" to SqlOrdering.Asc)
-                .limit(5, 2)
+                .skip(2).take(5)
                 .build(dialect.wrapper)
                 .atomicTask
 
@@ -674,7 +674,7 @@ class CoreOrmDialectSqlTest {
             DialectUser().select { it.id }.where { it.id == 2 }
         )
             .orderBy("id" to SqlOrdering.Asc)
-            .limit(0)
+            .take(0)
             .build(CapturingDialectWrapper(DBType.Mssql))
             .atomicTask
 
@@ -697,7 +697,7 @@ class CoreOrmDialectSqlTest {
                 DialectUser().select { it.id },
                 DialectUser().select { it.id }
             )
-                .limit(0)
+                .take(0)
                 .build(CapturingDialectWrapper(DBType.Mssql))
         }
     }

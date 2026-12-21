@@ -76,7 +76,7 @@ internal fun KPojo.resolveRuntimeMetadata(): KPojoRuntimeMetadata {
     val resolvedType = __kType
     val tableName = __tableName
     if (KTypeKey.from(resolvedType, ignoreTopLevelNullability = true) == KTypeKey.from(typeOf<KPojo>())) {
-        return dynamicRuntimeMetadata(resolvedType, tableName)
+        return resolveInstanceMetadata()
     }
     return KPojoRuntimeMetadata(
         kType = resolvedType,
@@ -157,14 +157,19 @@ internal fun buildRuntimeFieldMap(fields: Iterable<Field>): Map<String, Field> =
             .map { it to field }
     }.toMap()
 
-private fun KPojo.dynamicRuntimeMetadata(type: KType, tableName: String): KPojoRuntimeMetadata {
+/**
+ * Resolve metadata from a live row. A joined source already supplies an instance, so its
+ * fields and strategy configuration need no additional factory-created object.
+ */
+internal fun KPojo.resolveInstanceMetadata(): KPojoRuntimeMetadata {
+    val tableName = __tableName
     val allFields = runtimeColumns()
         .map { it.bindDynamicTableName(tableName) }
         .toLinkedSet()
     val allColumns = allFields.filter { it.isColumn }
     val fieldMap = buildRuntimeFieldMap(allFields)
     return KPojoRuntimeMetadata(
-        kType = type,
+        kType = __kType,
         tableName = tableName,
         allFields = allFields,
         allColumns = allColumns,

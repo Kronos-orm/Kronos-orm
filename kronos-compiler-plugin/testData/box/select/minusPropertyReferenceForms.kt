@@ -57,6 +57,16 @@ fun box(): String {
         it - listOf(MinusPropertyReferenceUser::password, MinusPropertyReferenceUser::token)
     }
 
+    val combined = source.collectMinusReferenceSelect { row ->
+        listOf<Any?>(
+            row - row.password - listOf(MinusPropertyReferenceUser::token, row::name),
+            arrayOf(row::token, MinusPropertyReferenceUser::name)
+        )
+    }
+    if (combined.map { it.name } != listOf("id", "token", "name")) {
+        return "Fail: combined fields were ${combined.map { it.name }}"
+    }
+
     val failures = listOfNotNull(
         expectMinusReference(single.map { it.name } == listOf("id", "name", "token")) {
             "single fields were ${single.map { it.name }}"

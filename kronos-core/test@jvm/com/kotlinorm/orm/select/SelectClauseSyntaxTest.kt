@@ -34,6 +34,7 @@ import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
 import com.kotlinorm.syntax.table.SqlTable
 import com.kotlinorm.testutils.MysqlTestBase
 import com.kotlinorm.types.ToFilter
+import com.kotlinorm.types.ToSort
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -253,10 +254,10 @@ class SelectClauseSyntaxTest : MysqlTestBase() {
     }
 
     @Test
-    fun testToSqlQueryWithOrderBy() {
+    fun testToSqlQueryWithSortedBy() {
         val statement = TestUser()
             .select()
-            .orderBy { [it.id.desc(), it.username.asc()] }
+            .sortedBy { [it.id.desc(), it.username.asc()] }
             .toSqlQuery() as SqlQuery.Select
 
         assertEquals(2, statement.orderBy.size)
@@ -264,9 +265,20 @@ class SelectClauseSyntaxTest : MysqlTestBase() {
         assertEquals(SqlOrdering.Asc, statement.orderBy[1].ordering)
     }
 
+    /** Reusing one callback must preserve explicit directions and re-evaluate the bare column. */
+    @Test
+    fun storedSortUsesTheCallingClauseDirection() {
+        val fields: ToSort<TestUser, Any?> = { [it.id, it.username.asc()] }
+        val ascending = TestUser().select().sortedBy(fields).toSqlQuery() as SqlQuery.Select
+        val descending = TestUser().select().sortedByDescending(fields).toSqlQuery() as SqlQuery.Select
+
+        assertEquals(listOf(SqlOrdering.Asc, SqlOrdering.Asc), ascending.orderBy.map { it.ordering })
+        assertEquals(listOf(SqlOrdering.Desc, SqlOrdering.Asc), descending.orderBy.map { it.ordering })
+    }
+
     @Test
     fun testToSqlQueryWithLimit() {
-        val statement = TestUser().select().limit(10).toSqlQuery() as SqlQuery.Select
+        val statement = TestUser().select().take(10).toSqlQuery() as SqlQuery.Select
 
         assertNotNull(statement.limit)
         assertEquals(10, statement.limit!!.fetch!!.limit.numberLiteral())

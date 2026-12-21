@@ -124,7 +124,7 @@ WHERE `id` = :id
 
 ### 使用标量子查询赋值
 
-当更新值来自另一条查询时，可以在`set`中使用标量子查询。子查询选择一列，并使用`limit(1)`限定单值。
+当更新值来自另一条查询时，可以在`set`中使用标量子查询。子查询选择一列，并使用`take(1)`限定单值。
 
 ```kotlin group="Scalar assignment" name="kotlin" icon="kotlin"
 Order()
@@ -133,7 +133,7 @@ Order()
         it.status = (Order()
             .map { order -> order.status }
             .where { order -> order.userId == 44 }
-            .limit(1) as Int?)
+            .take(1) as Int?)
     }
     .where { it.id == 3 }
     .execute()

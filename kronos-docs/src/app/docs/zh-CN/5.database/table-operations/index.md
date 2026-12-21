@@ -174,7 +174,7 @@ val (ctasSql, ctasParams) = task
     WHERE `order`.`status` = :status
     ```
 
-CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主键等 KPojo schema 元数据时，先使用普通 `createTable(Target())` 建表，再使用 `KSelectable.insert<Target>()` 写入数据。
+CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主键等 KPojo schema 元数据时，先使用普通 `createTable(Target())` 建表，再使用 `KSelectable.insertInto<Target>()` 写入数据。
 
 {{ $.hr() }}
 

@@ -26,6 +26,8 @@ import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
+import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.utils.Extensions.mapperTo
 import kotlin.reflect.KClass
@@ -76,7 +78,12 @@ fun box(): String {
     val fieldNames = row?.__columns.orEmpty().map { it.name }.toSet()
     val mappedType = wrapper.mappedTypes.singleOrNull()
 
+    // Identical result/context classes must still dispatch to distinct receiver overloads.
+    val filtered = source.filter { it.id == 7 }.map { [it.id, it.name.alias("xx")] }.toList(wrapper)
     val failures = listOfNotNull(
+        expect(filtered.singleOrNull()?.xx == "Ada" && wrapper.mappedTypes.lastOrNull() == mappedType) {
+            "filtered projection mapped as ${wrapper.mappedTypes.lastOrNull()}"
+        },
         expect(rows.size == 1) { "row count was ${rows.size}" },
         expect(row?.id == 7) { "generated projection id was ${row?.id}" },
         expect(row?.xx == "Ada") { "generated projection alias xx was ${row?.xx}" },

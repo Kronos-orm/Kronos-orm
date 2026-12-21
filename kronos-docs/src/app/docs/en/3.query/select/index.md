@@ -1,7 +1,7 @@
 {% import "../../../macros/macros-en.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
-## {{ $.title("select") }}Select records
+## {{ $.title("map") }}Select records
 
 In Kronos, we can use `KPojo.map()` method to query database records.
 
@@ -36,9 +36,9 @@ SELECT "id", "name", "age"
 FROM "user"
 ```
 
-## {{ $.title("select") }}Specify query fields
+## {{ $.title("map") }}Specify query fields
 
-The `select` method is used to specify the query fields. At this time, Kronos will generate query field statements according to the fields set by the `select` method.
+Use `map` to choose the fields in the SQL `SELECT` list.
 
 It's supported to use `String` as a custom query field.
 
@@ -143,7 +143,7 @@ val users = User()
             Order()
                 .map { order -> order.status }
                 .where { order -> order.userId == user.id }
-                .limit(1)
+                .take(1)
                 .alias("lastOrderStatus")
         ]
     }
@@ -538,19 +538,19 @@ FROM "user"
 WHERE id = :id
 ```
 
-## {{ $.title("orderBy") }}Set sorting conditions
+## {{ $.title("sortedBy") }}Set sorting conditions
 
-The `orderBy` method is used to set the sort condition, at which point Kronos generates a sort condition statement based on the fields set by the `orderBy` method.
+The `sortedBy` method is used to set the sort condition, at which point Kronos generates a sort condition statement based on the fields set by the `sortedBy` method.
 
-For the focused guide to sorting, `limit`, `page`, `withTotal`, `groupBy`, `having`, and aggregates, see {{ $.keyword("query/sorting-pagination-aggregation", ["Sorting, Pagination, and Aggregation"]) }}.
+For the focused guide to sorting, `skip`, `take`, `page`, `withTotal`, `groupBy`, `having`, and aggregates, see {{ $.keyword("query/sorting-pagination-aggregation", ["Sorting, Pagination, and Aggregation"]) }}.
 
 Use the `asc` method to set ascending sorting and the `desc` method to set descending sorting.
 
-When no sort method is set, the default is ascending, e.g. `orderBy { it.id }` is equivalent to `orderBy { it.id.asc() }`.
+When no sort method is set, the default is ascending, e.g. `sortedBy { it.id }` is equivalent to `sortedBy { it.id.asc() }`.
 
 ```kotlin group="Case 5" name="kotlin" icon="kotlin" {1-3}
 val listOfUser: List<User> = User().map()
-    .orderBy { [it.id.desc(), it.name.asc()] }
+    .sortedBy { [it.id.desc(), it.name.asc()] }
     .toList()
 ```
 
@@ -589,7 +589,7 @@ Selected aliases and scalar subqueries can also be used as sort items.
 ```kotlin group="Case 5-1" name="kotlin" icon="kotlin"
 val rows = User()
     .map { [it.id, length(it.name).alias("nameLength")] }
-    .orderBy { it.nameLength.desc() }
+    .sortedBy { it.nameLength.desc() }
     .toList()
 ```
 
@@ -651,13 +651,13 @@ GROUP BY "age"
 HAVING "age" > :age
 ```
 
-## {{ $.title("limit") }}Specify the maximum number of records to query
+## {{ $.title("take") }}Specify the maximum number of records to query
 
-The `limit` method is used to set the maximum number of records to query, at which point Kronos generates a limit condition statement based on the number set by the `limit` method.
+Use `take(n)` to return at most n rows. To skip the first m rows, specify a stable sort order and call `skip(m).take(n)`.
 
 ```kotlin group="Case 7" name="kotlin" icon="kotlin" {1-3}
 val listOfUser: List<User> = User().map()
-    .limit(10)
+    .take(10)
     .toList()
 ```
 
@@ -827,7 +827,7 @@ val listOfUser: List<User> = User()
     .map { [it.id, it.username] }
     .toList()
 
-// Or the db method can be called directly after the select
+// Or the db method can be called directly after map
 // val listOfUser: List<User> = User()
 //            .map { [it.id, it.username] }
 //            .db("user_database")

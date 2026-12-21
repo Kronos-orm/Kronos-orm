@@ -46,13 +46,13 @@ kotlinc -script prepare.main.kts
 
 ## 用版本目录配置依赖
 
-下面使用 Gradle KMP 项目演示接入。Kotlin 版本为 `2.4.21`，Kronos 插件和运行时保持同一版本，并统一放进 `gradle/libs.versions.toml`。
+下面使用 Gradle KMP 项目演示接入。Kotlin 版本为 `2.5.0`，Kronos 插件和运行时保持同一版本，并统一放进 `gradle/libs.versions.toml`。
 
 这里使用开发版。请在插件和依赖仓库中配置 `mavenLocal()`，并先发布同一提交的 Gradle 插件、编译器插件和运行库到本机。
 
 ```toml
 [versions]
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 kronos = "0.4.1-SNAPSHOT"
 
 [libraries]

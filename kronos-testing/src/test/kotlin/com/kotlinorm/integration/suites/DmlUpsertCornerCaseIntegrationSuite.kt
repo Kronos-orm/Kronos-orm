@@ -162,7 +162,7 @@ abstract class DmlUpsertCornerCaseIntegrationSuite(
                 "status" to DmlCornerLedger()
                     .select { ledger -> ledger.score }
                     .where { ledger -> ledger.accountId == 1 && ledger.code == "bonus" }
-                    .limit(1),
+                    .take(1),
             )
             .onConflict()
             .execute()

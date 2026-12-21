@@ -64,7 +64,7 @@ fun box(): String {
             it.id,
             (ScalarSelectHintOrder()
                 .select { order -> order.amount }
-                .limit(1) as Int?).alias("lastAmount"),
+                .take(1) as Int?).alias("lastAmount"),
             it.name
         ]
     }

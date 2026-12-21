@@ -19,10 +19,14 @@ import com.kotlinorm.syntax.statement.SqlDdlStatement
 import com.kotlinorm.syntax.statement.SqlPrimaryKeyMode
 import com.kotlinorm.syntax.token.SqlUnsafeToken
 
+/** Use the same dialect-specific physical type for DDL and typed INSERT projections. */
+internal fun Field.physicalSqlType(columnType: (KColumnType, Int, Int) -> String): SqlType =
+    SqlType.UnsafeCustom(listOf(SqlUnsafeToken.Text(columnType(type, length, scale))))
+
 internal fun Field.toColumnDefinition(columnType: (KColumnType, Int, Int) -> String): SqlColumnDefinition =
     SqlColumnDefinition(
         name = SqlIdentifier.of(columnName),
-        type = SqlType.UnsafeCustom(listOf(SqlUnsafeToken.Text(columnType(type, length, scale)))),
+        type = physicalSqlType(columnType),
         nullable = nullable,
         primaryKey = when (primaryKey) {
             PrimaryKeyType.NOT -> SqlPrimaryKeyMode.NotPrimary

@@ -39,6 +39,10 @@ fun CollectionFactoryFieldUser.collectFactoryFields(block: ToSelect<CollectionFa
     return result
 }
 
+/**
+ * Check collection argument order across Kotlin factories. Nested factories also
+ * need to preserve the position of fields mixed with other collections.
+ */
 fun box(): String {
     with(Kronos) {
         fieldNamingStrategy = lineHumpNamingStrategy
@@ -49,11 +53,13 @@ fun box(): String {
     val listFields = user.collectFactoryFields { listOf<Any?>(it.id, it.name) }
     val setFields = user.collectFactoryFields { setOf<Any?>(it.age, it.name) }
     val arrayFields = user.collectFactoryFields { arrayOf<Any?>(it.name, it.id) }
+    val nestedFields = user.collectFactoryFields { listOf(it.age, arrayOf(it.id, listOf(it.name))) }
 
     return when {
         listFields.map { it.name } != listOf("id", "name") -> "Fail: list fields were ${listFields.map { it.name }}"
         setFields.map { it.name } != listOf("age", "name") -> "Fail: set fields were ${setFields.map { it.name }}"
         arrayFields.map { it.name } != listOf("name", "id") -> "Fail: array fields were ${arrayFields.map { it.name }}"
+        nestedFields.map { it.name } != listOf("age", "id", "name") -> "Fail: nested fields were ${nestedFields.map { it.name }}"
         else -> "OK"
     }
 }

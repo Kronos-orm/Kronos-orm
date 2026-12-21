@@ -127,7 +127,7 @@ object StandardIntegrationScenarioProfile : BaseIntegrationScenarioProfile() {
             .select()
             .where { it.status == status }
             .orderBy { it.score.desc() }
-            .limit(limit)
+            .take(limit)
             .toList<IntegrationUser>()
             .map { it.toRecord() }
 
@@ -144,7 +144,7 @@ object StandardIntegrationScenarioProfile : BaseIntegrationScenarioProfile() {
                 it.score > IntegrationUser()
                     .select { user -> user.score }
                     .where { user -> user.id == id }
-                    .limit(1)
+                    .take(1)
             }
             .orderBy { it.id.asc() }
             .toList<IntegrationUser>()
@@ -200,7 +200,7 @@ object StandardIntegrationScenarioProfile : BaseIntegrationScenarioProfile() {
                 it.score = (IntegrationOrder()
                     .select { order -> order.amount }
                     .where { order -> order.userId == it.id && order.status == PAID_STATUS }
-                    .limit(1) as Int?)
+                    .take(1) as Int?)
             }
             .where {
                 exists(

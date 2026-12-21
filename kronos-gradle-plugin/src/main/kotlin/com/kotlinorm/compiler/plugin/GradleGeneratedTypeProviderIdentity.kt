@@ -25,7 +25,6 @@ internal const val SKIP_GENERATED_PROVIDER_OPTION_NAME = "skip-generated-provide
 internal const val NATIVE_PROVIDER_ENTRY_FQ_NAME_OPTION_NAME = "native-provider-entry-fq-name"
 internal const val NATIVE_PROVIDER_ID_OPTION_NAME = "native-provider-id"
 internal const val NATIVE_PROVIDER_DEPENDENCY_ENTRIES_OPTION_NAME = "native-provider-dependency-entries"
-internal const val NATIVE_PROVIDER_DEPENDENCY_ENTRIES_FILE_OPTION_NAME = "native-provider-dependency-entries-file"
 private const val HASH_BYTE_MASK = 0xff
 private const val HEX_RADIX = 16
 private const val GENERATED_PROVIDER_HASH_LENGTH = 16
@@ -57,6 +56,9 @@ internal data class GradleGeneratedTypeProviderIdentity(
 
     val nativeEntryFqName: String
         get() = "com.kotlinorm.generated.native.KronosGeneratedTypeMetadata_$hash"
+
+    val targetRegistrationFqName: String
+        get() = nativeEntryFqName + "TargetDependencies"
 
     val nativeCompilerOptions: Map<String, String>
         get() = linkedMapOf(

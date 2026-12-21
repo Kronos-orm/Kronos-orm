@@ -57,7 +57,7 @@ fun box(): String {
         (SortSubqueryHintOrder()
             .select { order -> order.status }
             .where { order -> order.userId == 1 }
-            .limit(1) as Int?).desc()
+            .take(1) as Int?).desc()
     }
 
     val item = items.singleOrNull() as? KTableForSort.SortItem.SelectableItem

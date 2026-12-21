@@ -7,15 +7,16 @@ Kronos 在查询构建器上提供排序、分页、分组、聚合函数和聚�
 
 投影 alias 和生成结果形态见 {{ $.keyword("query/projection", ["投影"]) }}。函数细节见 {{ $.keyword("query/functions", ["内置函数"]) }}。
 
-## 使用 {{ $.title("orderBy") }} 排序
+## 使用 {{ $.title("sortedBy") }} 排序
 
-使用 `orderBy { ... }` 配合 `asc()` 或 `desc()` 排序。多个排序项使用 `[]`。
+使用 `sortedBy { ... }` 配合 `asc()` 或 `desc()` 排序。多个排序项使用 `[]`。
+裸字段需要默认降序时使用 `sortedByDescending { ... }`。每个排序项显式指定的 `asc()` 或 `desc()` 仍优先。
 
 ```kotlin group="Sort 1" name="kotlin" icon="kotlin"
 val users = User()
     .map { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
-    .orderBy { [it.age.desc(), it.name.asc()] }
+    .sortedBy { [it.age.desc(), it.name.asc()] }
     .toList()
 ```
 
@@ -31,18 +32,18 @@ ORDER BY `age` DESC, `name` ASC
 ```kotlin group="Sort 2" name="default asc" icon="kotlin"
 User()
     .map()
-    .orderBy { it.id }
+    .sortedBy { it.id }
     .toList()
 ```
 
 ## 按选中 alias 排序
 
-`orderBy { ... }` 可以读取当前查询 context，包括已经选中的 alias。
+`sortedBy { ... }` 可以读取当前查询 context，包括已经选中的 alias。
 
 ```kotlin group="Alias sort" name="kotlin" icon="kotlin"
 val rows = User()
     .map { [it.id, length(it.name).alias("nameLength")] }
-    .orderBy { it.nameLength.desc() }
+    .sortedBy { it.nameLength.desc() }
     .toList()
 ```
 
@@ -67,12 +68,12 @@ val rows = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    orderBy(it.status.desc())
+                    sortedBy(it.status.desc())
                 }
                 .alias("rn")
         ]
     }
-    .orderBy { it.rn.asc() }
+    .sortedBy { it.rn.asc() }
     .toList()
 ```
 
@@ -88,13 +89,13 @@ ORDER BY `rn` ASC
 
 ## 限制返回行数
 
-只需要前几行时，使用 `limit(count)`。
+只需要前几行时，使用 `take(count)`。使用 `skip(count)` 跳过前面的行，查询仍可继续组合。
 
 ```kotlin group="Limit" name="kotlin" icon="kotlin"
 val users = User()
     .map()
-    .orderBy { it.id.asc() }
-    .limit(10)
+    .sortedBy { it.id.asc() }
+    .take(10)
     .toList()
 ```
 
@@ -115,7 +116,7 @@ LIMIT 10
 val query = User()
     .map()
     .where { it.age >= 18 }
-    .orderBy { it.id.asc() }
+    .sortedBy { it.id.asc() }
 
 val rows: List<User> = query
     .page(pageIndex = 2, pageSize = 20)
@@ -171,7 +172,7 @@ val outerRows = finiteSource
 val query = User()
     .map { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
-    .orderBy { it.id.asc() }
+    .sortedBy { it.id.asc() }
 
 val firstPage: CursorResult<User> = query
     .cursor(pageSize = 20)
@@ -244,7 +245,7 @@ val rows = User()
     }
     .groupBy { it.gender }
     .having { count(1) > 5 && avg(it.score) > 50 }
-    .orderBy { it.scoreAvg.desc() }
+    .sortedBy { it.scoreAvg.desc() }
     .toList()
 ```
 
@@ -312,7 +313,7 @@ User()
 
 ## 在 join 后使用相同 API
 
-JOIN 调用 `select` 后，可以使用同样的 `orderBy`、`page`、`withTotal`、`groupBy` 和 `having` API。
+JOIN 调用 `map` 后，可以使用同样的 `sortedBy`、`page`、`withTotal`、`groupBy` 和 `having` API。
 
 ```kotlin group="Join aggregate" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
@@ -325,7 +326,7 @@ val rows = User().join(Order()) { user, order ->
         }
         .groupBy { user.id }
         .having { count(order.id) > 0 }
-        .orderBy { it.userId.asc() }
+        .sortedBy { it.userId.asc() }
 }.page(1, 20).withTotal().toMapList().records
 ```
 
@@ -340,3 +341,7 @@ HAVING COUNT(`order`.`id`) > :countMin
 ORDER BY `user`.`id` ASC
 LIMIT 20 OFFSET 0
 ```
+
+## 跳过记录并限制返回行数
+
+用 `User().map().sortedBy { it.id.asc() }.skip(20).take(10).toList()` 按编号读取第 21 到 30 行。两个参数都必须非负。`take(0)` 返回空结果。

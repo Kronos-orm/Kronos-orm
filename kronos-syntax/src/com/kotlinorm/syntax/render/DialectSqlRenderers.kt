@@ -23,6 +23,7 @@ import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.order.SqlNullsOrdering
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.order.SqlOrderingItem
+import com.kotlinorm.syntax.quantifier.SqlQuantifier
 import com.kotlinorm.syntax.statement.SqlAssignmentTarget
 import com.kotlinorm.syntax.statement.SqlDdlStatement
 import com.kotlinorm.syntax.statement.SqlDmlStatement
@@ -32,6 +33,7 @@ import com.kotlinorm.syntax.statement.SqlColumnDefinition
 import com.kotlinorm.syntax.statement.SqlPrimaryKeyMode
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlServerExtendedPropertyOperation
+import com.kotlinorm.syntax.statement.SqlSetOperator
 import com.kotlinorm.syntax.statement.SqlUpsertAction
 import com.kotlinorm.syntax.table.SqlTableAlias
 import com.kotlinorm.syntax.token.SqlUnsafeToken
@@ -412,8 +414,22 @@ open class PostgresqlSqlRenderer : StandardSqlRenderer(SqlDialect.PostgreSql) {
 }
 
 open class SqliteSqlRenderer : StandardSqlRenderer(SqlDialect.SQLite) {
+    /**
+     * SQLite rejects a parenthesized left compound query in a three-row INSERT SELECT.
+     * Flatten a left-associated UNION ALL only when the inner rows have no local
+     * ordering, pagination or lock that would need an independent query scope.
+     */
     override fun renderSetQuery(query: SqlQuery.Set): String = buildString {
-        append(renderSqliteSetOperand(query.left))
+        val left = query.left
+        // SQLite already evaluates compound operators from left to right.
+        if (left is SqlQuery.Set && left.operator == query.operator &&
+            left.operator == SqlSetOperator.Union(SqlQuantifier.All) &&
+            left.orderBy.isEmpty() && left.limit == null && left.lock == null
+        ) {
+            append(renderSetQuery(left))
+        } else {
+            append(renderSqliteSetOperand(left))
+        }
         append(" ${renderSetOperator(query.operator)} ")
         append(renderSqliteSetOperand(query.right))
         if (query.orderBy.isNotEmpty()) {
@@ -590,6 +606,14 @@ open class SqliteSqlRenderer : StandardSqlRenderer(SqlDialect.SQLite) {
     }
 }
 
+/**
+ * Oracle-compatible databases and SQL Server cannot select a predicate directly.
+ * IS NULL and null-safe equality never produce UNKNOWN, so their numeric CASE needs
+ * no null arm. Leave ordinary comparisons alone to preserve three-valued logic.
+ */
+private fun SqlExpr.isNullComparison(): Boolean = this is SqlExpr.Binary &&
+    (operator is SqlBinaryOperator.IsDistinctFrom || (operator is SqlBinaryOperator.Is && right == SqlExpr.NullLiteral))
+
 open class OracleSqlRenderer : StandardSqlRenderer(SqlDialect.Oracle) {
     override fun quoteIdent(identifier: String): String =
         super.quoteIdent(identifier.uppercase())
@@ -688,8 +712,11 @@ open class OracleSqlRenderer : StandardSqlRenderer(SqlDialect.Oracle) {
     override fun requiresComparisonOperandParens(expr: SqlExpr): Boolean =
         !(expr is SqlExpr.Binary && expr.operator === SqlBinaryOperator.Mod) && super.requiresComparisonOperandParens(expr)
 
-    override fun renderSelectItemExpr(expr: SqlExpr): String =
-        if (expr is SqlExpr.Binary && expr.operator === SqlBinaryOperator.Mod) renderExpr(expr) else super.renderSelectItemExpr(expr)
+    override fun renderSelectItemExpr(expr: SqlExpr): String = when {
+        expr.isNullComparison() -> "CASE WHEN ${renderPredicate(expr)} THEN 1 ELSE 0 END"
+        expr is SqlExpr.Binary && expr.operator === SqlBinaryOperator.Mod -> renderExpr(expr)
+        else -> super.renderSelectItemExpr(expr)
+    }
 
     override fun renderFunction(expr: SqlExpr.Function): String = when (expr.builtinFunction) {
         SqlBuiltinFunction.Binary -> unsupportedBuiltinFunction(SqlBuiltinFunction.Binary)
@@ -826,6 +853,10 @@ open class OracleSqlRenderer : StandardSqlRenderer(SqlDialect.Oracle) {
 }
 
 open class SqlServerSqlRenderer : StandardSqlRenderer(SqlDialect.SqlServer) {
+    override fun renderSelectItemExpr(expr: SqlExpr): String =
+        if (expr.isNullComparison()) "CASE WHEN ${renderPredicate(expr)} THEN 1 ELSE 0 END"
+        else super.renderSelectItemExpr(expr)
+
     override fun renderSelect(query: SqlQuery.Select): String {
         val limit = query.limit
         val fetch = limit?.fetch

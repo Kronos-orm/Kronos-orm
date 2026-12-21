@@ -35,7 +35,7 @@ val rows = Order()
         [
             it.id,
             rowNumber()
-                .over { orderBy(it.id.asc()) }
+                .over { sortedBy(it.id.asc()) }
                 .alias("rn")
         ]
     }
@@ -216,6 +216,17 @@ WHERE `user`.`id` = :id
 
 逻辑删除字段、级联属性、忽略字段和非数据库列由各自策略处理，空 `where()` 的 query-by-example 条件只读取可查询数据库列。
 
+## 安全调用中的相等比较
+
+```kotlin
+val value = "ada@example.org"
+val users = User().filter { row -> row.email?.let { it == value } }.map { it.id }
+```
+
+当 `value` 是非空字符串时，`email?.let { it == value }` 可以直接生成 SQL 的 `email = ?`。如果邮箱为空，安全调用的结果是 `null`，筛选时该行不会通过。
+
+当 `value` 也为 `null` 时，空邮箱仍返回 `null`，有邮箱的行返回 `false`。换成 `!=` 时，有邮箱的行返回 `true`。这与直接写 `email == value` 不同，后者在两者都为空时返回 `true`。
+
 ## 比较字段值
 
 使用 Kotlin 比较操作符写相等和大小范围条件。
@@ -364,7 +375,7 @@ val users = User()
 
 空集合，或每个子条件都没有值的集合，对 `any`、`all` 和 `none` 都会生成 `FALSE` 条件。
 
-加上 `!` 后仍保留 `FALSE` 条件，因此 `select`、`update` 和 `delete` 都会保留这个谓词。
+加上 `!` 后仍保留 `FALSE` 条件，因此 `map`、`update` 和 `delete` 都会保留这个谓词。
 
 ## 匹配范围
 
@@ -736,7 +747,9 @@ val users = User()
     .toList()
 ```
 
-`takeIf`/`takeUnless` 的 Boolean 参数以及 `if`/`when` 的条件都是普通 Kotlin 控制流。
+`takeIf` 和 `takeUnless` 的布尔参数由 Kotlin 求值。`if` 或 `when` 的判断只依赖捕获值时，由 Kotlin 选择分支；判断读取查询列时，Kronos 会生成 SQL `CASE` 表达式。
+
+更新或删除时，传给 `where` 的回调如果没有记录 SQL 谓词，操作会报错。显式返回 `null`，或用受支持的门控语法关闭条件时，仍按配置的无值策略处理。
 
 普通 Kotlin 对象的属性在 SQL 比较中按运行时值处理，因此 `it.id == filter.id` 直接使用即可；这包括普通 class、data class、object、companion 或 `@JvmStatic` 属性以及顶层属性。当前 source 字段也直接参与条件表达式。
 
@@ -765,7 +778,7 @@ HAVING COUNT(1) > :countMin
 
 ## 在 {{ $.title("on") }} 中使用条件
 
-`leftJoin`、`rightJoin`、`innerJoin` 和 `fullJoin` 使用同一套条件 DSL 生成关联条件。`crossJoin()` 不接收条件。
+`leftJoin`、`rightJoin`、`innerJoin` 和 `fullJoin` 使用同一套条件 DSL 生成关联条件。`crossJoin()` 不接收条件。`ON` 中的等值比较遵循 SQL 语义，两列均为 `NULL` 时也不会匹配。
 
 ```kotlin group="On" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->

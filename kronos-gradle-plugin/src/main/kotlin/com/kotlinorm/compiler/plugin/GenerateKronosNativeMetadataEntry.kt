@@ -48,11 +48,21 @@ abstract class GenerateKronosNativeMetadataEntry : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val dependencyMetadata: ConfigurableFileCollection
 
+    /** Entries reached through the main aggregate when generating commonTest. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val inheritedRegistrations: ConfigurableFileCollection
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
     init { additionalEntries.convention(emptyList()) }
 
+    /**
+     * Emit the local provider and aggregate after validating every generated call.
+     * Record both direct and inherited dependencies so a later target task cannot
+     * reintroduce a registration already reached through commonMain.
+     */
     @TaskAction
     fun generate() {
         val fqName = entryFqName.get()
@@ -72,7 +82,16 @@ abstract class GenerateKronosNativeMetadataEntry : DefaultTask() {
             .replace("\"", "\\\"").replace("$", "\\$")
         val dependencies = entries.filter { it.providerId != providerId.get() }.map { it.entryFqName } +
             additionalEntries.getOrElse(emptyList())
-        val registrations = dependencies.distinct().joinToString("\n") { "    $it(registry)" }
+        val inherited = inheritedRegistrations.files.flatMap { it.readLines(Charsets.UTF_8) }.toSet()
+        // An associated main entry supplies the inherited calls. Keep only test-specific calls here.
+        val direct = dependencies.distinct().filterNot { it in inherited }
+        val registrations = direct.joinToString("\n") { entry ->
+            validateEntry(NativeMetadataManifestEntry(providerId.get(), entry))
+            require(entry != fqName && entry != "${fqName}Dependencies") {
+                "Native metadata entry '$fqName' cannot register itself"
+            }
+            "    $entry(registry)"
+        }
         outputDirectory.get().asFile.deleteRecursively()
         val source = outputDirectory.file("${packageName.replace('.', '/')}/$functionName.kt").get().asFile
         source.parentFile.mkdirs()
@@ -112,6 +131,11 @@ abstract class GenerateKronosNativeMetadataEntry : DefaultTask() {
             }
             """.trimIndent().replace("@@DEPENDENCIES@@", registrations) + "\n"
         )
+        // Target tasks subtract the complete set reached by this aggregate.
+        // Keep the list in this task's output so Gradle tracks changes across project boundaries.
+        outputDirectory.file(COMMON_REGISTRATIONS).get().asFile.writeText(
+            (inherited + direct).sorted().joinToString("\n"), Charsets.UTF_8
+        )
         writeProjectionMetadataAnchor(functionName)
     }
 
@@ -131,3 +155,5 @@ abstract class GenerateKronosNativeMetadataEntry : DefaultTask() {
 }
 
 private val Identifier = Regex("[A-Za-z_][A-Za-z0-9_]*")
+
+internal const val COMMON_REGISTRATIONS = "common-registrations.txt"

@@ -118,7 +118,7 @@ class RuntimeTableNamePropagationTest : MysqlTestBase() {
             .where { it.id == 2 }
 
         val task = OffsetPageQuery(
-            union(first, second).limit(limit = 10, offset = 10),
+            union(first, second).skip(10).take(10),
             pageIndex = 2,
             pageSize = 10
         )

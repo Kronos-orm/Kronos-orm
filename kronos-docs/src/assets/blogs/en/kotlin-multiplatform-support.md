@@ -46,13 +46,13 @@ The example also exports an inferred projection from the shared library and cons
 
 ## Configure dependencies in a version catalog
 
-This example uses a Gradle KMP project with Kotlin `2.4.21`. Keep the Kronos plugin and runtime on the same version in `gradle/libs.versions.toml`.
+This example uses a Gradle KMP project with Kotlin `2.5.0`. Keep the Kronos plugin and runtime on the same version in `gradle/libs.versions.toml`.
 
 This example uses a development build. Add `mavenLocal()` to plugin and dependency repositories and publish the Gradle plugin, compiler plugin and runtime from the same revision locally first.
 
 ```toml
 [versions]
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 kronos = "0.4.1-SNAPSHOT"
 
 [libraries]

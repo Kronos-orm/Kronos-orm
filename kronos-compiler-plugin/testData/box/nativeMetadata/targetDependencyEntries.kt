@@ -43,14 +43,18 @@ fun installNativeMetadata(registry: GeneratedTypeMetadataRegistry) {
 fun installCommonDependency(registry: GeneratedTypeMetadataRegistry) { calls += "common;" }
 fun installTargetDependency(registry: GeneratedTypeMetadataRegistry) { calls += "target;" }
 
+// A same-name call in the aggregate must not hide the target's actual registry entry.
+fun installTargetDependency(label: String) { calls += "$label;" }
+
 fun installNativeMetadataDependencies(registry: GeneratedTypeMetadataRegistry = generatedTypeMetadataRegistry) {
+    installTargetDependency("label")
     installCommonDependency(registry)
     installNativeMetadata(registry)
 }
 
 fun box(): String {
     initializeKronosMetadata()
-    if (calls != "target;common;") return "Fail: dependency calls were $calls"
+    if (calls != "target;label;common;") return "Fail: dependency calls were $calls"
     val instance = Kronos.createKPojo(typeOf<TargetDependencyPojo>()) as TargetDependencyPojo
     if (instance.id != 0) return "Fail: application factory returned $instance"
     return "OK"

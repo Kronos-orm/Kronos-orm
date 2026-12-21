@@ -46,7 +46,7 @@ object PostgresqlStatements : DatabaseStatements() {
     override fun databaseName(wrapper: KronosDataSourceWrapper): String =
         wrapper.url.substringBefore("?").substringAfterLast("/")
 
-    private fun table(tableName: String) = SqlIdentifier.of("public", tableName)
+    override fun table(tableName: String) = SqlIdentifier.of("public", tableName)
 
     override fun lastInsertIdFallback(insert: SqlDmlStatement.Insert, generatedKey: Field): SqlQuery =
         SqlQuery.Select(
@@ -207,7 +207,11 @@ object PostgresqlStatements : DatabaseStatements() {
     private fun normalizeDefaultValue(defaultValue: String?): String? =
         defaultValue?.replace(Regex("""::[\w\s]+"""), "")
 
-    private fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
+    /**
+     * Preserve PostgreSQL storage types across creation, comparison and explicit alterations.
+     * Lengthless strings and strings above the VARCHAR limit use TEXT.
+     */
+    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
         BIT -> "BOOLEAN"
         TINYINT, SMALLINT -> "SMALLINT"
         INT, MEDIUMINT -> "INTEGER"
@@ -228,6 +232,7 @@ object PostgresqlStatements : DatabaseStatements() {
             else -> "NUMERIC"
         }
         CHAR, NCHAR -> "CHAR(${length.takeIf { it > 0 } ?: 255})"
+        // A length-constrained VARCHAR cannot exceed the PostgreSQL type modifier limit.
         VARCHAR, NVARCHAR -> if (length > 0 && length <= 10485760) "VARCHAR($length)" else "TEXT"
         TEXT, CLOB, MEDIUMTEXT, LONGTEXT -> "TEXT"
         BINARY, VARBINARY, LONGVARBINARY, BLOB, MEDIUMBLOB, LONGBLOB -> "BYTEA"

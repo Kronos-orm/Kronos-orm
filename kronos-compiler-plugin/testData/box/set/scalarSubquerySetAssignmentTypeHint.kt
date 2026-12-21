@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-// Verifies set assignment values treat `limit(1) as T` as a scalar subquery type hint.
+// Verifies set assignment values treat `take(1) as T` as a scalar subquery type hint.
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
@@ -64,7 +64,7 @@ fun box(): String {
     val query = SetScalarHintOrder()
         .select { it.status }
         .where { it.status == 7 }
-        .limit(1)
+        .take(1)
 
     val result = user.collectSet {
         it.status = (query as Int?)

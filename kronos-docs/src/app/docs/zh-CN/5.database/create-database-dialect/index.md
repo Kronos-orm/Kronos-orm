@@ -305,7 +305,7 @@ check(sql == """SELECT "id", "name" FROM "user"""")
 ```kotlin group="Verify Pagination" name="kotlin" icon="kotlin"
 val (_, pageTask) = User()
     .map()
-    .orderBy { it.id.asc() }
+    .sortedBy { it.id.asc() }
     .page(2, 20)
     .withTotal()
     .build(wrapper)

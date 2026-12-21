@@ -68,7 +68,7 @@ User()
     .toList()
 ```
 
-Scalar subqueries used as values need one selected field and `limit(1)`.
+Scalar subqueries used as values need one selected field and `take(1)`.
 
 ```kotlin group="Projection 2" name="scalar" icon="kotlin"
 User()
@@ -78,7 +78,7 @@ User()
             Order()
                 .map { it.amount }
                 .where { it.userId == user.id }
-                .limit(1)
+                .take(1)
                 .alias("lastAmount")
         ]
     }

@@ -70,7 +70,7 @@ class InsertClause<T : KPojo>(val pojo: T) {
     private var identityGeneratedKeyField: Field? = null
     private var sourceQuery: KSelectable<*>? = null
     private var sourceUnion: UnionClause<*>? = null
-    private var sourceValueProvider: ((List<Field>) -> List<Any?>)? = null
+    private var sourceValueProvider: ((List<Field>) -> List<List<Any?>>)? = null
 
     /**
      * cascadeAllowed
@@ -179,6 +179,11 @@ class InsertClause<T : KPojo>(val pojo: T) {
         return toSqlInsertStatement(toInsertFields)
     }
 
+    /**
+     * Materialize the query once and preserve source parameters before binding the mapping.
+     * One projection replaces the existing selection. Multiple projections retain the complete
+     * original query as their source, including any grouping, ordering and pagination.
+     */
     private fun buildSourceInsertStatement(
         dataSource: KronosDataSourceWrapper,
         toInsertFields: List<Field>,
@@ -192,23 +197,26 @@ class InsertClause<T : KPojo>(val pojo: T) {
             dataSource,
             parameterFields
         )
-        val sourceProjection = sourceValueProvider?.invoke(toInsertFields)
-            ?.also { provided ->
-                require(provided.size == toInsertFields.size) {
-                    "Insert-select value count (${provided.size}) must match target insertable field count (${toInsertFields.size})."
+        // Validate every row before allocating any mapping parameters. Identity and
+        // default policies make the final target width a runtime property.
+        val rows = sourceValueProvider?.invoke(toInsertFields)
+        val finalSource = if (rows == null) {
+            source.also { it.validateInsertSelectArity(toInsertFields.size) }
+        } else {
+            rows.forEach { row ->
+                require(row.isNotEmpty() && row.size == toInsertFields.size) {
+                    "Insert-select value count (${row.size}) must match target insertable field count (${toInsertFields.size})."
                 }
             }
-            ?.mapIndexed { index, value ->
-                value.toInsertSelectSqlExpr(
-                    toInsertFields[index],
-                    parameterValues,
-                    parameterFields,
-                    dataSource
-                )
+            // A single shared map allocates collision-free bind names in row-major order.
+            val projections = rows.map { row ->
+                row.mapIndexed { index, value ->
+                    value.toInsertSelectSqlExpr(toInsertFields[index], parameterValues, parameterFields, dataSource)
+                }
             }
-        val finalSource = sourceProjection
-            ?.let { source.rewriteProjection(it) }
-            ?: source.also { it.validateInsertSelectArity(toInsertFields.size) }
+            if (projections.size == 1) source.rewriteProjection(projections.single())
+            else source.expandInsertRows(projections, toInsertFields, dataSource.dbType)
+        }
         return SqlDmlStatement.Insert(
             table = SqlTable.Ident(tableName),
             columns = toInsertFields.map { SqlIdentifier.of(it.columnName) },
@@ -250,7 +258,7 @@ class InsertClause<T : KPojo>(val pojo: T) {
     ): InsertClause<T> {
         sourceQuery = null
         sourceUnion = query
-        sourceValueProvider = values
+        sourceValueProvider = values?.let { project -> { fields -> listOf(project(fields)) } }
         cascadeEnabled = false
         return this
     }

@@ -73,4 +73,19 @@ class SetBoxTest : AbstractKronosJvmBoxSuite("set") {
      */
     @Test
     fun selectableSetAssignmentTypeHintVariants() = box("selectableSetAssignmentTypeHintVariants")
+
+    @Test
+    fun singleEvaluationWithIncrements() = box("singleEvaluationWithIncrements")
+
+    @Test
+    fun insertSourceValues() = box("insertSourceValues")
+
+    @Test
+    fun nestedMutationControlFlow() = box("nestedMutationControlFlow")
+
+    @Test
+    fun insertQualifiedColumns() = box("insertQualifiedColumns")
+
+    @Test
+    fun scopedMutationAliases() = box("scopedMutationAliases")
 }

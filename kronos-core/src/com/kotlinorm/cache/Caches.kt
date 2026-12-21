@@ -21,6 +21,7 @@ import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.parser.ParsedSql
 import com.kotlinorm.enums.PrimaryKeyType
+import com.kotlinorm.enums.IgnoreAction
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.utils.LinkedHashSet
 import com.kotlinorm.utils.LRUCache
@@ -54,6 +55,16 @@ val kPojoAllFieldsCache = kPojoMetadataCache<LinkedHashSet<Field>> { type ->
 
 val kPojoAllColumnsCache = kPojoMetadataCache<List<Field>> { type ->
     kPojoInstanceCache[type]!!.runtimeColumns().filter { it.isColumn }
+}
+
+/** Keep the fields eligible for implicit selection, including relations used by cascade loading. */
+val kPojoDefaultSelectFieldsCache = kPojoMetadataCache<List<Field>> { type ->
+    kPojoAllFieldsCache[type]!!.filterNot { IgnoreAction.SELECT in it.ignoreRules }
+}
+
+/** Cache the SQL portion of the implicit projection separately from cascade fields. */
+internal val kPojoDefaultSelectColumnsCache = kPojoMetadataCache<List<Field>> { type ->
+    kPojoDefaultSelectFieldsCache[type]!!.filter(Field::isColumn)
 }
 
 val kPojoFieldMapCache = kPojoMetadataCache<Map<String, Field>> { type ->

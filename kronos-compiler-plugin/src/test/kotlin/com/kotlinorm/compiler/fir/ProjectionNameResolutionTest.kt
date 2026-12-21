@@ -16,12 +16,16 @@
 
 package com.kotlinorm.compiler.fir
 
-import org.jetbrains.kotlin.fir.types.impl.ConeClassLikeTypeImpl
+import com.kotlinorm.compiler.fir.projection.KronosProjectionField
+import com.kotlinorm.compiler.fir.projection.withUniqueProjectionNames
+import org.jetbrains.kotlin.fir.types.ConeClassLikeTypeImpl
+import org.jetbrains.kotlin.fir.types.ConeTypeProjection
 import org.jetbrains.kotlin.fir.types.toLookupTag
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.name.StandardClassIds
 import kotlin.test.Test
 import kotlin.test.assertEquals
+
 
 class ProjectionNameResolutionTest {
     @Test
@@ -42,7 +46,7 @@ class ProjectionNameResolutionTest {
     private fun field(name: String): KronosProjectionField = KronosProjectionField(
         name = Name.identifier(name),
         requestedName = Name.identifier(name),
-        type = ConeClassLikeTypeImpl(StandardClassIds.Int.toLookupTag(), emptyArray(), false),
+        type = ConeClassLikeTypeImpl(StandardClassIds.Int.toLookupTag(), ConeTypeProjection.EMPTY_ARRAY, false),
         source = null,
         signature = "property:$name",
     )

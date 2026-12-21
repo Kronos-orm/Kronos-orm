@@ -16,6 +16,10 @@
 
 package com.kotlinorm.orm.insert
 
+import com.kotlinorm.annotations.PrimaryKey
+import com.kotlinorm.beans.dsl.KTableForInsertSelect
+import com.kotlinorm.functions.compiledInsertRow
+import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.join.join
 import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
@@ -27,10 +31,69 @@ import com.kotlinorm.beans.subquery.SubqueryStrategyArchive
 import com.kotlinorm.beans.subquery.SubqueryUser
 import com.kotlinorm.orm.union.union
 import com.kotlinorm.testutils.MysqlTestBase
+import com.kotlinorm.types.ToInsertSelect
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+internal data class InsertIdArchive(@PrimaryKey var id: Int? = null) : KPojo
 
 class InsertSelectSqlTest : MysqlTestBase() {
+    @Test
+    fun `one column rows preserve source paging and arithmetic`() {
+        val (sql, _) = SubqueryOrder().map().sortedBy { it.id }.take(2)
+            .insertInto<InsertIdArchive> { [[it.id], [it.id + 1]] }
+            .build()
+        val branches = sql.split(" UNION ALL ")
+        assertEquals(2, branches.size)
+        assertTrue(branches.all { "ORDER BY" in it && "LIMIT" in it })
+        assertTrue("`kronos_insert_source`.`id` +" in branches.last())
+    }
+
+    /**
+     * A filtered source reserves :status before the mapping is expanded.
+     * Each branch keeps that same source binding and allocates independent target
+     * parameters in row order, even when two cells have the same target name.
+     */
+    @Test
+    fun `insert rows preserve source parameters and allocate target bindings in order`() {
+        val (sql, params) = SubqueryOrder().map().where { it.status == 36 }
+            .insertInto<SubqueryOrderArchive> { [[it.id, 41, 42], [it.id, 43, 44]] }
+            .build()
+
+        // Both branches read the filtered source, never the unfiltered base table.
+        val branches = sql.split(" UNION ALL ")
+        assertEquals(2, branches.size)
+        assertTrue(branches.all { "WHERE `tb_subquery_order`.`status` = :status" in it })
+        assertTrue(":userId, :status@1" in branches.first())
+        assertTrue(":userId@1, :status@2" in branches.last())
+        assertEquals(
+            mapOf("status" to 36, "userId" to 41, "status@1" to 42, "userId@1" to 43, "status@2" to 44),
+            params
+        )
+    }
+
+    @Test
+    fun `insert rows must match the target after insert policies are applied`() {
+        // The target is unknown where this reusable callback is defined.
+        val rows: ToInsertSelect<SubqueryOrder, Any?> = { [[it.id], [it.id + 1]] }
+        assertFailsWith<IllegalArgumentException> {
+            SubqueryOrder().map()
+                .insertInto<SubqueryOrderArchive>(rows)
+                .build()
+        }
+    }
+
+    @Test
+    fun `runtime callbacks reject empty ragged and mixed insert rows`() {
+        val scope = KTableForInsertSelect<SubqueryOrder>()
+        assertFailsWith<IllegalArgumentException> { compiledInsertRow(scope) }
+        compiledInsertRow(scope, 1)
+        assertFailsWith<IllegalArgumentException> { compiledInsertRow(scope, 2, 3) }
+        assertFailsWith<IllegalArgumentException> { scope.addValue(4) }
+    }
+
     @Test
     fun `insertInto keeps source filter and explicit value bindings`() {
         val (sql, params) = SubqueryOrder()
@@ -294,7 +357,7 @@ class InsertSelectSqlTest : MysqlTestBase() {
                     SubqueryOrder()
                         .select { it.status }
                         .where { it.userId == 38 }
-                        .limit(1)
+                        .take(1)
                 ]
             }
             .build()
@@ -324,7 +387,7 @@ class InsertSelectSqlTest : MysqlTestBase() {
                     SubqueryOrder()
                         .select { it.status }
                         .where { it.status == 38 }
-                        .limit(1)
+                        .take(1)
                 ]
             }
             .build()

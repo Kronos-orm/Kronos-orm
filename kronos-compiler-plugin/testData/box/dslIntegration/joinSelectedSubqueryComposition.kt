@@ -100,7 +100,7 @@ fun box(): String {
     val scalarClause = JoinSubqueryUser().select {
         [
             it.id,
-            joinedUserIds().limit(1).alias("joinedUserId"),
+            joinedUserIds().take(1).alias("joinedUserId"),
         ]
     }
     val scalarRow = scalarClause.first(wrapper)

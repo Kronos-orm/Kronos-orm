@@ -58,7 +58,7 @@ fun box(): String {
                 it.id,
                 FilterAliasOrder()
                     .select { order -> order.amount }
-                    .limit(1)
+                    .take(1)
                     .alias("latestAmount")
             ]
         }

@@ -3,18 +3,18 @@ export const TOOLCHAIN_INSTALL_CODE = [
     'product: jvm/app',
     '',
     'dependencies:',
-    '  - com.kotlinorm:kronos-core:0.4.0',
+    '  - com.kotlinorm:kronos-core:0.5.0',
     '',
     'settings:',
     '  kotlin:',
-    '    version: 2.4.21',
+    '    version: 2.5.0',
     '    compileIncrementally: false',
     '    freeCompilerArgs:',
     '      - -Xcollection-literals',
     '      - -Xcontext-sensitive-resolution',
     '    compilerPlugins:',
     '      - id: kronos-compiler-plugin',
-    '        dependency: com.kotlinorm:kronos-compiler-plugin:0.4.0',
+    '        dependency: com.kotlinorm:kronos-compiler-plugin:0.5.0',
     '        options:',
     '          generated-provider-id: com.example:app:main',
     '          generated-provider-fq-name: com.kotlinorm.generated.factory.AppGeneratedTypeProvider'
@@ -22,8 +22,8 @@ export const TOOLCHAIN_INSTALL_CODE = [
 
 export const GRADLE_INSTALL_CODE = [
     'plugins {',
-    '    kotlin("jvm") version "2.4.21"',
-    '    id("com.kotlinorm.kronos-gradle-plugin") version "0.4.0"',
+    '    kotlin("jvm") version "2.5.0"',
+    '    id("com.kotlinorm.kronos-gradle-plugin") version "0.5.0"',
     '}',
     '',
     'kotlin {',
@@ -33,14 +33,14 @@ export const GRADLE_INSTALL_CODE = [
     '}',
     '',
     'dependencies {',
-    '    implementation("com.kotlinorm:kronos-core:0.4.0")',
+    '    implementation("com.kotlinorm:kronos-core:0.5.0")',
     '}'
 ];
 
 export const GRADLE_GROOVY_INSTALL_CODE = [
     'plugins {',
-    "    id 'org.jetbrains.kotlin.jvm' version '2.4.21'",
-    "    id 'com.kotlinorm.kronos-gradle-plugin' version '0.4.0'",
+    "    id 'org.jetbrains.kotlin.jvm' version '2.5.0'",
+    "    id 'com.kotlinorm.kronos-gradle-plugin' version '0.5.0'",
     '}',
     '',
     'kotlin {',
@@ -50,7 +50,7 @@ export const GRADLE_GROOVY_INSTALL_CODE = [
     '}',
     '',
     'dependencies {',
-    "    implementation 'com.kotlinorm:kronos-core:0.4.0'",
+    "    implementation 'com.kotlinorm:kronos-core:0.5.0'",
     '}'
 ];
 
@@ -59,8 +59,8 @@ export const GRADLE_GROOVY_INSTALL_CODE = [
 export const MAVEN_INSTALL_CODE = [
     '<project>',
     '    <properties>',
-    '        <kotlin.version>2.4.21</kotlin.version>',
-    '        <kronos.version>0.4.0</kronos.version>',
+    '        <kotlin.version>2.5.0</kotlin.version>',
+    '        <kronos.version>0.5.0</kronos.version>',
     '    </properties>',
     '',
     '    <dependencies>',

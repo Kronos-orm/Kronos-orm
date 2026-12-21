@@ -28,6 +28,7 @@ dependencies:
   - $libs.ktx.datetime
 
 test-dependencies@jvm:
+  - $libs.kotlin.stdlib
   - $libs.gson
   - $libs.mockk
   - $libs.ktx.serialization.core

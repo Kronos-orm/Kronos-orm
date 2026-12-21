@@ -53,7 +53,7 @@ fun box(): String {
         it.status > ScalarCmpOrder()
             .select { order -> order.status }
             .where { order -> order.userId == 1 }
-            .limit(1)
+            .take(1)
     } as? SqlExpr.Binary
     val column = condition?.left as? SqlExpr.Column
     val scalar = condition?.right as? SqlExpr.Subquery

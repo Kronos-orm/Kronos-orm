@@ -89,7 +89,7 @@ fun box(): String {
         .select {
             ProjectionScalarVariantOrder()
                 .select { order -> order.amount }
-                .limit(1)
+                .take(1)
                 .alias("lastAmount")
         }
     val collection = ProjectionScalarVariantUser()
@@ -98,7 +98,7 @@ fun box(): String {
                 it.id,
                 ProjectionScalarVariantOrder()
                     .select { order -> order.amount }
-                    .limit(1)
+                    .take(1)
                     .alias("latestAmount")
             ]
         }
@@ -108,7 +108,7 @@ fun box(): String {
                 it.id,
                 ProjectionScalarVariantOrder()
                     .select { order -> order.amount }
-                    .limit(1)
+                    .take(1)
                     .alias("listAmount")
             )
         }

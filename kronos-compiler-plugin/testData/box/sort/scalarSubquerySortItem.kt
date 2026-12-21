@@ -54,7 +54,7 @@ private fun directSubqueryOrder() {
     val query = SortSubqueryUser().map().orderBy { user ->
         [
             user.id,
-            SortSubqueryOrder().map { order -> order.status }.where { order -> order.userId == 1 }.limit(1).desc(),
+            SortSubqueryOrder().map { order -> order.status }.where { order -> order.userId == 1 }.take(1).desc(),
             user.name.asc()
         ]
     }.toSqlQuery() as SqlQuery.Select
@@ -102,7 +102,7 @@ fun box(): String {
         SortSubqueryOrder()
             .select { order -> order.status }
             .where { order -> order.userId == 1 }
-            .limit(1)
+            .take(1)
             .desc()
     }
 

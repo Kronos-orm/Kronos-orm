@@ -44,6 +44,8 @@ import com.kotlinorm.orm.pagination.checkedCursorFetchSize
 import com.kotlinorm.orm.pagination.checkedPageOffset
 import com.kotlinorm.orm.sql.SqlQueryPlan
 import com.kotlinorm.syntax.limit.SqlLimit
+import com.kotlinorm.syntax.order.SqlOrdering
+import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlLock
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.types.ToFilter
@@ -121,17 +123,24 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         context.outputStableKeyCandidates()
 
     fun single(): SelectClause<Source, Selected, Context> {
-        context.limit = SqlLimit.limit(1)
+        take(1)
         return this
     }
 
     @PublishedApi
     internal override fun prepareFirstResult() {
-        limit(1)
+        take(1)
     }
 
-    fun limit(capacity: Int): SelectClause<Source, Selected, Context> {
-        context.limit = if (capacity >= 0) SqlLimit.limit(capacity, context.limit?.offset?.numberLiteralInt()) else null
+    /** Keep an earlier, tighter bound, including zero, when fetching a first result. */
+    fun take(count: Int): SelectClause<Source, Selected, Context> {
+        context.limit = context.limit.taking(count)
+        return this
+    }
+
+    /** Set the SQL offset independently so either order of skip and take keeps both clauses. */
+    fun skip(count: Int): SelectClause<Source, Selected, Context> {
+        context.limit = context.limit.skipping(count)
         return this
     }
 
@@ -142,10 +151,29 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         return this
     }
 
-    fun orderBy(someFields: ToSort<Context, Any?>): SelectClause<Source, Selected, Context> {
+    /** Apply ordering using the current query context, including selected aliases. */
+    fun sortedBy(someFields: ToSort<Context, Any?>): SelectClause<Source, Selected, Context> {
+        return applySort(someFields, SqlOrdering.Asc)
+    }
+
+    /** Sort bare fields descending while honoring explicit asc()/desc() directions. */
+    fun sortedByDescending(someFields: ToSort<Context, Any?>): SelectClause<Source, Selected, Context> {
+        return applySort(someFields, SqlOrdering.Desc)
+    }
+
+    /**
+     * Resolve one sort callback under the query source scope, preserving field, expression,
+     * and selectable items in declaration order. Bare items receive [defaultOrdering], while
+     * explicit asc() and desc() pairs keep their own direction. Bind source columns and
+     * expressions through the current aliases before storing them in the query context.
+     */
+    private fun applySort(
+        someFields: ToSort<Context, Any?>,
+        defaultOrdering: SqlOrdering
+    ): SelectClause<Source, Selected, Context> {
         someFields ?: throw EmptyFieldsException()
         context.withSourceScope {
-            context.receiverPojo.afterSort(context.sourceBinding) {
+            context.receiverPojo.afterSort(context.sourceBinding, defaultOrdering) {
                 bindAggregateFilter = context::mergeParameters
                 someFields(it)
                 context.orderByItems = if (sortedItems.isNotEmpty()) {
@@ -170,6 +198,11 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         }
         return this
     }
+
+    /** @deprecated Use [sortedBy] to name the operation as a Kotlin query transform. */
+    @Deprecated("Use sortedBy", ReplaceWith("sortedBy(someFields)"))
+    fun orderBy(someFields: ToSort<Context, Any?>): SelectClause<Source, Selected, Context> =
+        sortedBy(someFields)
 
     fun groupBy(someFields: ToSelect<Source, Any?>): SelectClause<Source, Selected, Context> {
         someFields ?: throw EmptyFieldsException()
@@ -342,12 +375,12 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
             context.fieldMap + plan.parameterFields
         )
         val finalSelectFields = if (context.selectAll) {
-            (context.allFields + context.cascadeFields).toLinkedSet()
+            (context.defaultSelectFields + context.cascadeFields).toLinkedSet()
         } else {
             (context.selectedFields + context.cascadeFields).toLinkedSet()
         }
         val resultFieldsByLabel = if (context.selectAll) {
-            context.allColumns.associateBy { it.name }
+            context.defaultSelectColumns.associateBy { it.name }
         } else {
             context.selectedFieldsByOutputName
         }
@@ -390,12 +423,12 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
     }
 
     fun toMap(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?> {
-        limit(1)
+        take(1)
         return build(wrapper).toMap(wrapper)
     }
 
     fun toMapOrNull(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?>? {
-        limit(1)
+        take(1)
         return build(wrapper).toMapOrNull(wrapper)
     }
 

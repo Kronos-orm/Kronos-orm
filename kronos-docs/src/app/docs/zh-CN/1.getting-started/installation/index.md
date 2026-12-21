@@ -9,7 +9,7 @@
 
 添加 `kronos-core` 作为 ORM 运行时，并启用 Kronos 编译插件来获得编译期 DSL 支持。
 
-以下安装配置使用稳定版 `{{ $.kronosVersion() }}`。运行本分支的 `filter`、`map` 和 `schema` 示例时，请使用同一提交构建的 `{{ $.kronosSnapshotVersion() }}` 插件和运行库。
+运行 `filter`、`map` 和 `schema` 示例时，插件和运行库均使用 Kronos `{{ $.kronosVersion() }}`。
 
 ## Kotlin Toolchain
 
@@ -23,7 +23,7 @@ dependencies:
 
 settings:
   kotlin:
-    version: 2.4.21
+    version: 2.5.0
     compileIncrementally: false
     freeCompilerArgs:
       - -Xcollection-literals
@@ -54,7 +54,7 @@ com.kotlinorm.generated.factory.AppGeneratedTypeProvider
 
 ```kotlin group="Gradle" name="build.gradle.kts" icon="gradlekts"
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     id("com.kotlinorm.kronos-gradle-plugin") version "{{ $.kronosVersion() }}"
 }
 
@@ -71,7 +71,7 @@ dependencies {
 
 ```groovy group="Gradle" name="build.gradle" icon="gradle"
 plugins {
-    id 'org.jetbrains.kotlin.jvm' version '2.4.21'
+    id 'org.jetbrains.kotlin.jvm' version '2.5.0'
     id 'com.kotlinorm.kronos-gradle-plugin' version '{{ $.kronosVersion() }}'
 }
 
@@ -91,7 +91,7 @@ dependencies {
 ```xml group="Maven" name="pom.xml" icon="maven"
 <project>
     <properties>
-        <kotlin.version>2.4.21</kotlin.version>
+        <kotlin.version>2.5.0</kotlin.version>
         <kronos.version>{{ $.kronosVersion() }}</kronos.version>
     </properties>
 
@@ -181,10 +181,10 @@ dependencies {
 ## 最小环境
 
 - JDK 8 或更高版本。
-- Kotlin 2.4.21 或更高版本。
-- Kotlin Toolchain 0.13.0、Maven 3.9+，或 Kotlin 2.4.21 支持的 Gradle 版本。
+- Kotlin 2.5.0 或更高版本。
+- Kotlin Toolchain 0.13.0、Maven 3.9+，或 Kotlin 2.5.0 支持的 Gradle 版本。
 
 > **Warning**
-> 请确保 IDE 使用的 Kotlin 插件支持 Kotlin 2.4.21 或更高版本。
+> 请确保 IDE 使用的 Kotlin 插件支持 Kotlin 2.5.0 或更高版本。
 
 下一步按 {{ $.keyword("getting-started/first-query", ["第一次查询"]) }} 完成最小模型、建表、插入和查询流程。

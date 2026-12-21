@@ -40,13 +40,13 @@ Use {{ $.keyword("mutation/batch-operations", ["Batch Operations"]) }} when the 
 
 ## INSERT SELECT
 
-Use `KSelectable<Selected>.insert<Target>()` to insert rows from a query. Without explicit values, Kronos inserts the source select list into the target insertable fields.
+Use `KSelectable<Selected>.insertInto<Target>()` to insert rows from a query. Without explicit values, Kronos inserts the source select list into the target insertable fields.
 
 ```kotlin group="INSERT SELECT default 1" name="kotlin" icon="kotlin"
 Order()
     .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .execute()
 ```
 
@@ -63,7 +63,7 @@ WHERE `order`.`status` = :status
 val result = Order()
     .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .execute()
 
 val insertedRows = result.affectedRows
@@ -74,7 +74,7 @@ The source select list must match the target insertable field count when no expl
 ```kotlin group="INSERT SELECT default 3" name="column count" icon="kotlin"
 Order()
     .map { it.id }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .build()
 ```
 
@@ -88,14 +88,14 @@ Use explicit values when inserted values come from source expressions or scalar 
 Order()
     .map { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive> {
+    .insertInto<OrderArchive> {
         [
             it.id,
             it.userId + 1,
             Order()
                 .map { order -> order.status }
                 .where { order -> order.userId == 38 }
-                .limit(1)
+                .take(1)
         ]
     }
     .execute()
@@ -124,7 +124,7 @@ val paidOrders = Order()
     .where { it.userId == 42 }
 
 paidOrders
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .execute()
 ```
 
@@ -145,7 +145,7 @@ When the target KPojo uses an identity primary key, Kronos excludes that field f
 Order()
     .map { [it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderIdentityArchive>()
+    .insertInto<OrderIdentityArchive>()
     .execute()
 ```
 
@@ -174,16 +174,20 @@ val user: User = User(
 user.insert().execute(customWrapper)
 ```
 
-## Insert from a query
+## Insert multiple rows per source row
 
-The projected columns must match the insertable columns of UserArchive in order and type.
+Each inner list supplies values in target column order. The archive has an identity primary key, so it accepts just the user ID and status. Each matching order produces two rows, one with its original status and one with status 2.
 
 ```kotlin
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
-
-User().filter { it.id == 7 }
-    .map { [it.id, it.name] }
-    .insertInto<UserArchive>()
+Order().filter { it.status == 1 }
+    .map { [it.userId, it.status] }
+    .insertInto<OrderIdentityArchive> {
+        [
+            [it.userId, it.status],
+            [it.userId, 2]
+        ]
+    }
     .execute()
 ```
+
+Rows must be nonempty and match the target column count. Mixing individual values with rows or adding another level of nesting is invalid. Kronos preserves duplicates with `UNION ALL` in a single `INSERT SELECT` statement.

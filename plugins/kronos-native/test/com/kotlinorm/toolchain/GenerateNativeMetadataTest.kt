@@ -48,6 +48,36 @@ class GenerateNativeMetadataTest {
         } finally { directory.toFile().deleteRecursively() }
     }
 
+    /**
+     * The same manifest feeds both source sets. Test initialization must reach that
+     * dependency once through main, including when the input repeats the manifest.
+     */
+    @Test
+    fun nativeTestsUseTheMainAggregateForSharedDependencies() {
+        val root = Files.createTempDirectory("kronos-test-graph")
+        try {
+            val dependency = root.resolve("dependency")
+            dependency.resolve(NATIVE_METADATA_MANIFEST_PATH).toFile().apply {
+                parentFile.mkdirs()
+                writeText("dep\tfixture.registerDependencies\n")
+            }
+            generateNativeMetadata("kronos-core", "com.kotlinorm", true, "jvm", listOf(dependency, dependency),
+                root.resolve("main"), root.resolve("test"), root.resolve("resources"),
+                root.resolve("jvm-main"), root.resolve("jvm-test"))
+
+            // Resolve the same source names as the generator without relying on a fixed hash.
+            val main = nativeProviderIdentity("com.kotlinorm", "kronos-core", "commonMain").entryFqName
+            val test = nativeProviderIdentity("com.kotlinorm", "kronos-core", "commonTest").entryFqName
+            fun calls(sourceSet: String, name: String) =
+                root.resolve(sourceSet).resolve(name.replace('.', '/') + ".kt").toFile().readLines()
+                    .map(String::trim).filter { it.endsWith("(registry)") }
+            assertEquals(listOf("fixture.registerDependencies(registry)", "${main.substringAfterLast('.')}(registry)"),
+                calls("main", main))
+            assertEquals(listOf("${main}Dependencies(registry)", "${test.substringAfterLast('.')}(registry)"),
+                calls("test", test))
+        } finally { root.toFile().deleteRecursively() }
+    }
+
     @Test
     fun jvmOnlyModulesUseMainAndTestSourceSetNames() {
         val directory = Files.createTempDirectory("kronos-toolchain-jvm-metadata")

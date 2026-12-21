@@ -127,14 +127,14 @@ Prefer explicit aliases such as `userId` and `orderId` when the values have diff
 
 ### Replace or shadow a source name
 
-A selected alias may reuse a source field name without opt-in if no same-layer Context clause reads that name. `where`, `groupBy`, and `having` still use source fields. `orderBy` uses the post-select Context, so reading a shadowed name there requires opt-in and resolves to the selected value and its Kotlin type.
+A selected alias may reuse a source field name without opt-in if no same-layer Context clause reads that name. `where`, `groupBy`, and `having` still use source fields. `sortedBy` uses the post-select Context, so reading a shadowed name there requires opt-in and resolves to the selected value and its Kotlin type.
 
 ```kotlin group="Context shadow" name="opt-in" icon="kotlin"
 @OptIn(UnsafeProjectionOverride::class)
 val ordered = User()
     .map { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }       // Source.name
-    .orderBy { it.name.desc() }      // selected Int? name
+    .sortedBy { it.name.desc() }      // selected Int? name
 ```
 
 Remove the source field before restoring the same name when replacement is the intended shape; this form does not require opt-in.
@@ -142,7 +142,7 @@ Remove the source field before restoring the same name when replacement is the i
 ```kotlin group="Context shadow" name="source minus" icon="kotlin"
 val replaced = User()
     .map { [it - it.name, length(it.name).alias("name")] }
-    .orderBy { it.name.desc() }
+    .sortedBy { it.name.desc() }
 ```
 
 ## Use raw SQL select items
@@ -302,7 +302,7 @@ Join syntax and join filtering are covered in {{ $.keyword("query/join", ["Join"
 
 ## Project scalar subqueries
 
-A scalar subquery can be part of the select list when it returns one column. Use `limit(1)` and give the subquery an alias.
+A scalar subquery can be part of the select list when it returns one column. Use `take(1)` and give the subquery an alias.
 
 ```kotlin group="Scalar projection" name="kotlin" icon="kotlin"
 val rows = User()
@@ -313,8 +313,8 @@ val rows = User()
             Order()
                 .map { order -> order.status }
                 .where { order -> order.userId == user.id }
-                .orderBy { order -> order.id.desc() }
-                .limit(1)
+                .sortedBy { order -> order.id.desc() }
+                .take(1)
                 .alias("lastOrderStatus")
         ]
     }
@@ -375,3 +375,7 @@ When both columns are null, `==` returns `true` and `!=` returns `false`. When e
 ```kotlin
 val rows = User().map { (it.email == it.backupEmail).alias("sameEmail") }.toList()
 ```
+
+## Nullable scalar projections
+
+Use `User().map { it.name }.firstOrNull() to "username"` for a single-column subquery. Even when `name` is required, `username` is nullable because the query can return no rows. Selecting multiple columns or using `first()` here is a compile-time error.

@@ -16,120 +16,64 @@
 
 package com.kotlinorm.compiler.backend.transformers
 
-import com.kotlinorm.compiler.core.ErrorReporter
-import com.kotlinorm.compiler.core.isTypeOrSubtypeOf
-import com.kotlinorm.compiler.core.joinSourceClassSymbol
-import com.kotlinorm.compiler.core.kPojoClassSymbol
-import com.kotlinorm.compiler.core.kSelectableClassSymbol
-import com.kotlinorm.compiler.fir.KronosProjectionField
-import com.kotlinorm.compiler.fir.KronosProjectionGeneratedDeclarationKey
-import com.kotlinorm.compiler.fir.KronosProjectionModel
-import com.kotlinorm.compiler.fir.KronosProjectionRegistry
+import com.kotlinorm.compiler.backend.generators.ProjectionClassGenerator
+import com.kotlinorm.compiler.backend.generators.ProjectionOutputFiles
+import com.kotlinorm.compiler.fir.projection.KronosProjectionGeneratedMembers
+import com.kotlinorm.compiler.fir.projection.KronosProjectionRegistry
 import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
-import com.kotlinorm.compiler.utils.JoinSelectGeneratedProjectionCallableId
-import com.kotlinorm.compiler.utils.JoinSourceFqName
-import com.kotlinorm.compiler.utils.KSelectableFqName
-import com.kotlinorm.compiler.utils.KPojoTableCommentPropertyName
-import com.kotlinorm.compiler.utils.KPojoTableNamePropertyName
-import com.kotlinorm.compiler.utils.ProjectionFunctionFqNames
-import com.kotlinorm.compiler.utils.ProjectionFunctionNames
-import com.kotlinorm.compiler.utils.FilteredRowsFqName
-import com.kotlinorm.compiler.utils.SelectGeneratedProjectionCallableId
-import com.kotlinorm.compiler.utils.SerializeAnnotationClassId
+import com.kotlinorm.compiler.fir.projection.ProjectionSymbols
+import com.kotlinorm.compiler.utils.SelectGeneratedProjectionFunctionName
 import org.jetbrains.kotlin.backend.common.IrElementTransformerVoidWithContext
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
-import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
-import org.jetbrains.kotlin.descriptors.ClassKind
-import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
-import org.jetbrains.kotlin.descriptors.Modality
-import org.jetbrains.kotlin.descriptors.impl.MutablePackageFragmentDescriptor
-import org.jetbrains.kotlin.ir.UNDEFINED_OFFSET
-import org.jetbrains.kotlin.ir.builders.declarations.addBackingField
-import org.jetbrains.kotlin.ir.builders.declarations.addConstructor
-import org.jetbrains.kotlin.ir.builders.declarations.addDefaultGetter
-import org.jetbrains.kotlin.ir.builders.declarations.addDefaultSetter
-import org.jetbrains.kotlin.ir.builders.declarations.addProperty
-import org.jetbrains.kotlin.ir.builders.declarations.buildClass
-import org.jetbrains.kotlin.ir.builders.irAnnotation
-import org.jetbrains.kotlin.ir.builders.irBlockBody
-import org.jetbrains.kotlin.ir.builders.irCall
-import org.jetbrains.kotlin.ir.builders.irDelegatingConstructorCall
-import org.jetbrains.kotlin.ir.builders.irExprBody
-import org.jetbrains.kotlin.ir.builders.irString
+import org.jetbrains.kotlin.fir.backend.FirMetadataSource
 import org.jetbrains.kotlin.ir.declarations.IrClass
-import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
-import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
-import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
-import org.jetbrains.kotlin.ir.expressions.impl.IrInstanceInitializerCallImpl
-import org.jetbrains.kotlin.ir.types.classFqName
-import org.jetbrains.kotlin.ir.types.IrSimpleType
-import org.jetbrains.kotlin.ir.types.IrType
-import org.jetbrains.kotlin.ir.types.IrTypeProjection
+import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.classOrNull
-import org.jetbrains.kotlin.ir.types.createType
 import org.jetbrains.kotlin.ir.types.defaultType
 import org.jetbrains.kotlin.ir.types.typeWith
-import org.jetbrains.kotlin.ir.types.IrTypeSystemContextImpl
-import org.jetbrains.kotlin.ir.types.impl.makeTypeProjection
-import org.jetbrains.kotlin.ir.util.addFakeOverrides
-import org.jetbrains.kotlin.ir.util.constructors
-import org.jetbrains.kotlin.ir.util.createThisReceiverParameter
-import org.jetbrains.kotlin.ir.declarations.moduleDescriptor
 import org.jetbrains.kotlin.ir.util.kotlinFqName
 import org.jetbrains.kotlin.ir.util.properties
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.ClassIdBasedLocality
 import org.jetbrains.kotlin.name.FqName
-import org.jetbrains.kotlin.name.Name
-import org.jetbrains.kotlin.ir.declarations.impl.IrFileImpl
-import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
-import org.jetbrains.kotlin.fir.types.ConeClassLikeType
-import org.jetbrains.kotlin.fir.backend.FirMetadataSource
-import org.jetbrains.kotlin.fir.builder.buildPackageDirective
-import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
-import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
-import org.jetbrains.kotlin.fir.declarations.builder.buildFile
-import org.jetbrains.kotlin.fir.types.ConeKotlinType
-import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
-import org.jetbrains.kotlin.fir.types.ConeStarProjection
-import org.jetbrains.kotlin.fir.types.ProjectionKind
-import org.jetbrains.kotlin.ir.types.impl.IrStarProjectionImpl
-import org.jetbrains.kotlin.types.Variance
 
 /**
- * Materializes FIR-declared select projection classes as concrete backend IR classes.
+ * Input: a refined select call or a getter referring to a lazy FIR projection.
+ * Output: the same call linked to the emitted class, with matching getter and type arguments.
+ *
+ * A projection id becomes known during body resolution, potentially after Kotlin has cached
+ * the top-level class ids. Its fixed FIR symbol can therefore reach FIR2IR as a lazy class.
+ * In Kotlin 2.5.0 AbstractFir2IrLazyFunction always returns a null body and rejects a non-null
+ * replacement. Emit concrete storage/accessors and link the resolved calls to those symbols.
  */
 class KronosProjectionIrTransformer(
     private val pluginContext: IrPluginContext,
-    private val errorReporter: ErrorReporter,
-    private val nativeProjectionAnchorName: String? = null
+    nativeProjectionAnchorName: String? = null
 ) : IrElementTransformerVoidWithContext() {
     private val materializedProjectionClasses = linkedMapOf<FqName, IrClass>()
-    private val projectionMetadataClasses = linkedMapOf<FqName, IrClass>()
+    private val localTables = mutableMapOf<ClassId, IrClass>()
     val projectionClasses: Collection<IrClass>
         get() = materializedProjectionClasses.values
 
-    private var moduleFragment: IrModuleFragment? = null
-    /**
-     * Projection classes are emitted into synthetic files, but each synthetic file retains the
-     * entry of the source file that owns its select call. Generated provider fragments use that
-     * entry to preserve unchanged registrations during incremental compilation.
-     */
-    private val projectionFilesBySourceEntry = linkedMapOf<String, IrFile>()
+    private val files = ProjectionOutputFiles(nativeProjectionAnchorName)
     private var currentSourceFile: IrFile? = null
 
     override fun visitModuleFragment(declaration: IrModuleFragment): IrModuleFragment {
-        moduleFragment = declaration
+        files.attach(declaration)
         return super.visitModuleFragment(declaration)
     }
 
+    /**
+     * Track the current compilation session while resolving references to lazy classes.
+     * The query's own FIR symbol determines emission ownership, independent of traversal order.
+     */
     override fun visitFileNew(declaration: IrFile): IrFile {
         val previousSourceFile = currentSourceFile
-        if (!declaration.isGeneratedProjectionFile()) {
+        if (declaration.packageFqName != GeneratedProjectionPackageFqName) {
             currentSourceFile = declaration
         }
         return try {
@@ -140,346 +84,119 @@ class KronosProjectionIrTransformer(
     }
 
     /**
-     * Rewrites bare select calls after their FIR-refined return type exposes a generated projection class.
+     * Links projection calls and property accesses to their emitted classes.
      */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     override fun visitCall(expression: IrCall): IrExpression {
         val call = super.visitCall(expression) as IrCall
-        return buildGeneratedSelectCall(call)
+        return bindProjectionTypes(call)
             ?: redirectProjectionAccessorCall(call)
             ?: call
     }
 
     /**
-     * Redirects property reads from FIR-lazy projection getters to the materialized backend class.
+     * Bind reads and writes to the physical accessor matching the original FIR property.
+     * A setter can have several assignment origins, so identify it by its symbol. External
+     * projections already have physical accessors and no local model to materialize.
      */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun redirectProjectionAccessorCall(call: IrCall): IrCall? {
-        if (call.origin != IrStatementOrigin.GET_PROPERTY) return null
+        val property = call.symbol.owner.correspondingPropertySymbol?.owner ?: return null
         val lazyProjectionClass = call.symbol.owner.parent as? IrClass ?: return null
         if (!lazyProjectionClass.isGeneratedProjectionClass()) return null
-        val materializedProjectionClass = materializedProjectionClasses[lazyProjectionClass.kotlinFqName]
-            ?: materializeProjectionForAccessor(lazyProjectionClass)
-            ?: return null
-        val propertyName = call.symbol.owner.correspondingPropertySymbol?.owner?.name ?: return null
-        val materializedGetter = materializedProjectionClass.properties
-            .firstOrNull { it.name == propertyName }
-            ?.getter
-            ?: return null
-
-        call.symbol = materializedGetter.symbol
-        call.type = materializedGetter.returnType
+        val materializedProjectionClass = materializeGeneratedProjectionClass(lazyProjectionClass) ?: return null
+        val emitted = materializedProjectionClass.properties.firstOrNull { it.name == property.name } ?: return null
+        // Never replace a setter's Unit result with the projected value type.
+        val accessor = when (call.symbol) {
+            property.getter?.symbol -> emitted.getter
+            property.setter?.symbol -> emitted.setter
+            else -> null
+        } ?: return null
+        call.symbol = accessor.symbol
+        call.type = accessor.returnType
         call.superQualifierSymbol = null
         return call
     }
 
     /**
-     * Materializes a projection before its originating select call is visited.
-     *
-     * Generated Selected values can cross function boundaries, so a caller's property read may
-     * be traversed before the helper that contains the select call. Leaving the FIR-lazy getter in
-     * that call path exposes a fake override without an overridden declaration to JVM lowering.
+     * Preserve the selected helper and its source argument. Both generated class symbols must
+     * be available before changing the call so that inline reification and the result type
+     * see the same pair of classes, even when the first access was in a different file.
      */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun materializeProjectionForAccessor(generatedClass: IrClass): IrClass? {
-        val model = KronosProjectionRegistry.findAny(ClassId.topLevel(generatedClass.kotlinFqName)) ?: return null
-        val sourceType = model.sourceType.toIrTypeOrNull() ?: return null
-        return materializeGeneratedProjectionClass(generatedClass, sourceType)
-    }
-
-    /** Rewrites bare select calls to the generated projection helper with materialized type arguments. */
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun buildGeneratedSelectCall(call: IrCall): IrCall? {
+    private fun bindProjectionTypes(call: IrCall): IrCall? {
         val function = call.symbol.owner
-        val receiverType = call.arguments.getOrNull(0)?.type
-        val isJoinSelect = function.name in ProjectionFunctionNames && receiverType?.isJoinSourceReceiver() == true
-        if (function.kotlinFqName !in ProjectionFunctionFqNames && !isJoinSelect) return null
+        if (function.name != SelectGeneratedProjectionFunctionName ||
+            function.kotlinFqName !in ProjectionSymbols.generatedHelperNames
+        ) return null
 
-        val selectType = call.type as? IrSimpleType ?: return null
-        val selectClass = selectType.classOrNull ?: return null
-        val sourceType = (selectType.arguments.getOrNull(0) as? IrTypeProjection)?.type ?: return null
-        val projectionType = (selectType.arguments.getOrNull(1) as? IrTypeProjection)?.type ?: return null
-        val contextType = (selectType.arguments.getOrNull(2) as? IrTypeProjection)?.type ?: return null
-        val projectionClass = projectionType.classOrNull?.owner ?: return null
-        val contextClass = contextType.classOrNull?.owner ?: return null
-        if (!projectionClass.isGeneratedProjectionClass()) return null
-        if (!contextClass.isGeneratedProjectionClass()) return null
-        val sourceFile = currentSourceFile
-        val materializedProjectionClass = materializeGeneratedProjectionClass(projectionClass, sourceType, sourceFile)
-        val materializedContextClass = materializeGeneratedProjectionClass(contextClass, sourceType, sourceFile)
-        val materializedProjectionType = materializedProjectionClass.symbol.defaultType
-        val materializedContextType = materializedContextClass.symbol.defaultType
-
-        val receiverClassFqName = when {
-            isJoinSelect -> JoinSourceFqName
-            receiverType?.classFqName == FilteredRowsFqName -> FilteredRowsFqName
-            receiverType?.isKSelectableReceiver() == true -> KSelectableFqName
-            else -> null // Generic entity receiver T.
-        }
-        val selectGeneratedCallableId = if (isJoinSelect) {
-            JoinSelectGeneratedProjectionCallableId
-        } else {
-            SelectGeneratedProjectionCallableId
-        }
-        val selectGeneratedSymbol = pluginContext.finderForBuiltins().findFunctions(selectGeneratedCallableId)
-            .firstOrNull { symbol ->
-                symbol.owner.typeParameters.size >= 3 &&
-                    symbol.owner.parameters.size == 2 &&
-                    symbol.owner.parameters[0].type.classFqName == receiverClassFqName
-            }
+        val selectClass = call.type.classOrNull ?: return null
+        val sourceType = call.typeArguments[ProjectionSymbols.sourceIndex] ?: return null
+        val projectionClass = call.typeArguments[ProjectionSymbols.resultIndex]?.classOrNull?.owner ?: return null
+        val contextClass = call.typeArguments[ProjectionSymbols.contextIndex]?.classOrNull?.owner ?: return null
+        if (!projectionClass.isGeneratedProjectionClass() || !contextClass.isGeneratedProjectionClass()) return null
+        val source = sourceType.classOrNull?.owner
+        val materializedProjectionType = materializeGeneratedProjectionClass(projectionClass, source)?.symbol?.defaultType
+            ?: return null
+        val materializedContextType = materializeGeneratedProjectionClass(contextClass, source)?.symbol?.defaultType
             ?: return null
 
-        return DeclarationIrBuilder(pluginContext, currentScope!!.scope.scopeOwnerSymbol).irCall(selectGeneratedSymbol).takeIf {
-            it.typeArguments.size >= 3 && it.arguments.size >= 2
-        }?.apply {
-            type = selectClass.typeWith(sourceType, materializedProjectionType, materializedContextType)
-            typeArguments[0] = sourceType
-            typeArguments[1] = materializedProjectionType
-            typeArguments[2] = materializedContextType
-            arguments[0] = call.arguments.getOrNull(0)
-            arguments[1] = call.arguments.getOrNull(1)
-        }
+        // FIR2IR referenced the lazy symbols. Bind reified arguments to the emitted classes.
+        call.type = selectClass.typeWith(sourceType, materializedProjectionType, materializedContextType)
+        call.typeArguments[ProjectionSymbols.resultIndex] = materializedProjectionType
+        call.typeArguments[ProjectionSymbols.contextIndex] = materializedContextType
+        return call
     }
 
+    /**
+     * Resolve the model for the FIR-generated projection and replace its lazy representation with a
+     * concrete backend class in the owning file. Cache the materialization so different references to
+     * the same projection reuse one declaration.
+     */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun materializeGeneratedProjectionClass(
         generatedClass: IrClass,
-        sourceType: IrType,
-        ownerSourceFile: IrFile? = currentSourceFile
-    ): IrClass {
+        source: IrClass? = null
+    ): IrClass? {
         val fqName = generatedClass.kotlinFqName
-        val sourceFile = ownerSourceFile ?: generatedClass.sourceFileOrNull()
+        materializedProjectionClasses[fqName]?.let { return it }
+        val useSite = currentSourceFile ?: (generatedClass.parent as? IrFile)
+            ?.takeUnless { it.packageFqName == GeneratedProjectionPackageFqName }
             ?: error("Kronos projection materializer could not determine the source file for $fqName")
-        materializedProjectionClasses[fqName]?.let { existing ->
-            existing.moveToProjectionFile(sourceFile)
-            return existing
-        }
         val classId = ClassId.topLevel(fqName)
-        val model = KronosProjectionRegistry.findAny(classId) ?: return generatedClass
-
-        val file = projectionFileFor(sourceFile)
-        val irClass = pluginContext.irFactory.buildClass {
-            origin = IrDeclarationOrigin.DEFINED
-            name = generatedClass.name
-            visibility = DescriptorVisibilities.PUBLIC
-            kind = ClassKind.CLASS
-            modality = Modality.FINAL
-            isData = true
-        }.apply {
-            parent = file
-            superTypes = listOf(with(pluginContext) { kPojoClassSymbol.defaultType })
-            createThisReceiverParameter()
-        }
-
-        file.declarations += irClass
-        materializedProjectionClasses[fqName] = irClass
-
-        val rawSourceClass = sourceType.classOrNull?.owner
-        val sourceClass = rawSourceClass?.materializedSourceClassOrNull() ?: irClass
-        val metadataClass = rawSourceClass?.metadataSourceClassOrNull() ?: sourceClass
-        projectionMetadataClasses[fqName] = metadataClass
-
-        model.storageFields(classId).forEach { field ->
-            // Local classifiers cannot be looked up by ClassId. Reuse their actual declared IR type.
-            val propertyType = field.type.toIrTypeOrNull() ?: run {
-                val source = if (field.isSourceAlias) sourceClass.properties.firstOrNull { it.name == field.sourceName } else null
-                source?.getter?.returnType ?: source?.backingField?.type ?: pluginContext.irBuiltIns.anyNType
-            }
-            irClass.addProjectionProperty(field.name, propertyType, field.serialized)
-        }
-        irClass.addNoArgConstructor()
-        irClass.addFakeOverrides(IrTypeSystemContextImpl(pluginContext.irBuiltIns))
-        irClass.transform(KronosIrClassTransformer(pluginContext, irClass, errorReporter, metadataClass), null)
-        // A compiled library must expose the same result/context shape as source resolution.
-        // The compiler serializes the complete IR shape, including the generated KPojo members.
-        pluginContext.metadataDeclarationRegistrar.registerClassAsMetadataVisible(irClass)
-        return irClass
-    }
-
-    /**
-     * Uses the concrete backend class for generated projection sources.
-     *
-     * A reselect or derived JOIN source can itself be a generated projection. Materialize that
-     * source recursively instead of caching the outer projection with its own incomplete fields.
-     * The outer class is registered before this lookup, so a cyclic source reference terminates
-     * at the already-created class rather than recursing indefinitely.
-     */
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun IrClass.materializedSourceClassOrNull(): IrClass? {
-        if (!isGeneratedProjectionClass()) return this
-        return materializedProjectionClasses[kotlinFqName]
-            ?: materializeProjectionForAccessor(this)
-    }
-
-    /**
-     * Keeps generated projection table metadata tied to the original source class.
-     */
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun IrClass.metadataSourceClassOrNull(): IrClass? {
-        if (!isGeneratedProjectionClass()) return this
-        return projectionMetadataClasses[kotlinFqName]
-    }
-
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun projectionFileFor(sourceFile: IrFile): IrFile {
-        nativeProjectionAnchorName?.let { anchorName ->
-            val module = moduleFragment ?: error("Kronos projection materializer has no module fragment")
-            return module.files.firstOrNull { file ->
-                file.packageFqName == GeneratedProjectionPackageFqName &&
-                    file.declarations.filterIsInstance<IrClass>().any { it.name.asString() == anchorName }
-            } ?: error("Missing source-visible Native projection anchor: $anchorName")
-        }
-        val sourceEntry = sourceFile.fileEntry.name
-        return projectionFilesBySourceEntry.getOrPut(sourceEntry) {
-            val module = moduleFragment ?: error("Kronos projection materializer has no module fragment")
-            module.files.firstOrNull { file ->
-                file.isGeneratedProjectionFile() && file.fileEntry.name == sourceEntry
-            } ?: createProjectionFile(sourceFile)
+        val owner = (generatedClass.metadata as? FirMetadataSource.Class)?.fir?.moduleData
+        val caller = (useSite.metadata as? FirMetadataSource.File)?.fir?.moduleData
+        val members = owner?.let { KronosProjectionRegistry.generatedMembers(it.session, classId) }
+            ?: caller?.let { KronosProjectionRegistry.generatedMembers(it.session, classId) }
+            ?: return null
+        // A cross-file getter must record dependencies against the query, not its consumer.
+        // Some target compilations omit common source files from the physical module.
+        val sourceFile = files.sourceOf(members.queryFile) ?: useSite
+        val generator = ProjectionClassGenerator(pluginContext, sourceFile)
+        val table = resolveTable(members, source, generator) ?: return null
+        val output = files.forSource(sourceFile)
+        return generator.generate(generatedClass, output, members, table) {
+            materializedProjectionClasses[fqName] = it
         }
     }
 
-    /**
-     * An accessor in another source can materialize a generated projection before the source
-     * select call is traversed. The select call later supplies the authoritative owner, so move
-     * the existing class before provider generation observes its source entry.
-     */
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun IrClass.moveToProjectionFile(sourceFile: IrFile) {
-        val targetFile = projectionFileFor(sourceFile)
-        if (parent === targetFile) return
-        (parent as? IrFile)?.declarations?.remove(this)
-        parent = targetFile
-        targetFile.declarations += this
-    }
-
-    private fun IrClass.sourceFileOrNull(): IrFile? =
-        (parent as? IrFile)?.takeUnless { file -> file.isGeneratedProjectionFile() }
-
-    private fun IrFile.isGeneratedProjectionFile(): Boolean =
-        packageFqName == GeneratedProjectionPackageFqName
-
-    private fun createProjectionFile(sourceFile: IrFile): IrFile {
-        val module = moduleFragment ?: error("Kronos projection materializer has no module fragment")
-        val fileEntry = sourceFile.fileEntry
-        val packageFragment = MutablePackageFragmentDescriptor(sourceFile.moduleDescriptor, GeneratedProjectionPackageFqName)
-        return IrFileImpl(
-            fileEntry = fileEntry,
-            packageFragmentDescriptor = packageFragment,
-            module = module
-        ).also { file ->
-            // The metadata registrar needs a FIR container in the generated class's package.
-            // Keep JVM's per-source ownership without borrowing the source package's FIR file.
-            val source = (sourceFile.metadata as FirMetadataSource.File).fir
-            file.metadata = FirMetadataSource.File(buildFile {
-                moduleData = source.moduleData
-                origin = FirDeclarationOrigin.Plugin(KronosProjectionGeneratedDeclarationKey)
-                resolvePhase = FirResolvePhase.BODY_RESOLVE
-                packageDirective = buildPackageDirective { packageFqName = GeneratedProjectionPackageFqName }
-                name = source.name
-                this.sourceFile = source.sourceFile
-                sourceFileLinesMapping = source.sourceFileLinesMapping
-            })
-            module.files += file
+    /** A reselect can reference a local table only by its original IR symbol. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class, ClassIdBasedLocality::class)
+    private fun resolveTable(
+        members: KronosProjectionGeneratedMembers,
+        source: IrClass?,
+        generator: ProjectionClassGenerator
+    ): IrClass? {
+        val tableId = members.tableId ?: return source
+        if (tableId == members.sourceId && source != null) {
+            if (tableId.isLocal) localTables[tableId] = source
+            return source
         }
-    }
-
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun IrClass.addProjectionProperty(
-        name: Name,
-        type: IrType,
-        serialized: Boolean
-    ): IrProperty {
-        return addProperty {
-            origin = IrDeclarationOrigin.DEFINED
-            this.name = name
-            visibility = DescriptorVisibilities.PUBLIC
-            modality = Modality.FINAL
-            isVar = true
-        }.also { property ->
-            if (serialized) {
-                val marker = checkNotNull(referenceProjectionSourceClass(SerializeAnnotationClassId))
-                val builder = DeclarationIrBuilder(pluginContext, property.symbol)
-                property.annotations += builder.irAnnotation(marker.owner.constructors.single().symbol)
-            }
-            val backingField = property.addBackingField {
-                this.type = type
-            }
-            property.addDefaultGetter(this, pluginContext.irBuiltIns)
-            property.addDefaultSetter(this, pluginContext.irBuiltIns)
-        }
-    }
-
-    /**
-     * Converts the FIR-selected type to the backend type used by the materialized property.
-     * This keeps a derived alias authoritative even when its logical name matches a source field.
-     */
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun ConeKotlinType.toIrTypeOrNull(): IrType? {
-        val classType = this as? ConeClassLikeType ?: return null
-        val classSymbol = referenceProjectionSourceClass(classType.lookupTag.classId) ?: return null
-        val arguments = classType.typeArguments.map { projection ->
-            when (projection) {
-                is ConeStarProjection -> IrStarProjectionImpl
-                is ConeKotlinTypeProjection -> {
-                    val type = projection.type.toIrTypeOrNull() ?: return null
-                    val variance = when (projection.kind) {
-                        ProjectionKind.IN -> Variance.IN_VARIANCE
-                        ProjectionKind.OUT -> Variance.OUT_VARIANCE
-                        else -> Variance.INVARIANT
-                    }
-                    makeTypeProjection(type, variance)
-                }
-            }
-        }
-        return classSymbol.createType(classType.isMarkedNullable, arguments)
-    }
-
-    /** Class-ID lookup accepts non-local IDs; record source references for incremental compilation. */
-    @OptIn(ClassIdBasedLocality::class)
-    private fun referenceProjectionSourceClass(classId: ClassId) =
-        if (classId.isLocal) null
-        else pluginContext.finderForSource(checkNotNull(currentSourceFile)).findClass(classId)
-
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun IrClass.addNoArgConstructor() {
-        addConstructor {
-            origin = IrDeclarationOrigin.DEFINED
-            visibility = DescriptorVisibilities.PUBLIC
-            isPrimary = true
-        }.also { constructor ->
-            constructor.body = DeclarationIrBuilder(pluginContext, constructor.symbol).irBlockBody {
-                +irDelegatingConstructorCall(pluginContext.irBuiltIns.anyClass.owner.constructors.single())
-                +IrInstanceInitializerCallImpl(
-                    UNDEFINED_OFFSET,
-                    UNDEFINED_OFFSET,
-                    this@addNoArgConstructor.symbol,
-                    pluginContext.irBuiltIns.unitType
-                )
-            }
-        }
+        return localTables[tableId] ?: generator.referenceProjectionSourceClass(tableId)?.owner
     }
 
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun IrClass.isGeneratedProjectionClass(): Boolean =
         kotlinFqName.parent() == GeneratedProjectionPackageFqName
 
-    /**
-     * Returns whether this receiver reaches KSelectable through its classifier graph.
-     *
-     * @receiver the select call receiver type to inspect
-     * @return true when the receiver is or inherits KSelectable
-     */
-    private fun IrType.isKSelectableReceiver(): Boolean {
-        return with(pluginContext) { isTypeOrSubtypeOf(kSelectableClassSymbol) }
-    }
-
-    /**
-     * Returns whether this receiver reaches JoinSource through its classifier graph.
-     *
-     * @receiver the select call receiver type to inspect
-     * @return true when the receiver is or inherits JoinSource
-     */
-    private fun IrType.isJoinSourceReceiver(): Boolean {
-        return with(pluginContext) { isTypeOrSubtypeOf(joinSourceClassSymbol) }
-    }
 }

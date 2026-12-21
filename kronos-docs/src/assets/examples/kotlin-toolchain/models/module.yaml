@@ -6,13 +6,13 @@ apply:
   - //common.module-template.yaml
 
 dependencies:
-  - com.kotlinorm:kronos-core:0.4.1-SNAPSHOT: exported
+  - com.kotlinorm:kronos-core:0.5.0: exported
 
 settings:
   kotlin:
     compilerPlugins:
       - id: kronos-compiler-plugin
-        dependency: com.kotlinorm:kronos-compiler-plugin:0.4.1-SNAPSHOT
+        dependency: com.kotlinorm:kronos-compiler-plugin:0.5.0
         options:
           module-coordinate: example:models
           jvm-source-set-prefix: 'jvm'

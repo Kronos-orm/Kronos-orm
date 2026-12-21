@@ -182,7 +182,7 @@ User()
 
 ## Scalar subquery diagnostics
 
-A scalar subquery must select exactly one column and usually needs explicit `.limit(1)`. It also needs an alias when used as a select item.
+A scalar subquery must select exactly one column and usually needs explicit `.take(1)`. It also needs an alias when used as a select item.
 
 ```kotlin
 User()
@@ -193,7 +193,7 @@ User()
                 .select { it.amount }
                 .where { it.userId == u.id }
                 .orderBy { it.createTime.desc() }
-                .limit(1)
+                .take(1)
                 .alias("lastAmount")
         ]
     }
@@ -204,10 +204,10 @@ These examples are reported in the editor:
 ```kotlin
 // Missing alias
 User().select { u ->
-    [u.id, Order().select { it.amount }.where { it.userId == u.id }.limit(1)]
+    [u.id, Order().select { it.amount }.where { it.userId == u.id }.take(1)]
 }
 
-// Missing limit(1)
+// Missing take(1)
 User().select { u ->
     [
         u.id,
@@ -225,7 +225,7 @@ User().select { u ->
         Order()
             .select { [it.amount, it.status] }
             .where { it.userId == u.id }
-            .limit(1)
+            .take(1)
             .alias("lastOrder")
     ]
 }

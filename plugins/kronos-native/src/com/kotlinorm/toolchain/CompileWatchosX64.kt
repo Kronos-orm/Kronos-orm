@@ -24,7 +24,7 @@ import org.jetbrains.amper.plugins.Input
 import org.jetbrains.amper.plugins.Output
 import org.jetbrains.amper.plugins.TaskAction
 
-/** Compiles the target present in Kotlin 2.4.21 but absent from the Toolchain 0.13.0 platform enum. */
+/** Compiles watchos_x64, which is absent from the Toolchain 0.13.0 platform enum. */
 @TaskAction
 fun compileWatchosX64(
     moduleName: String,

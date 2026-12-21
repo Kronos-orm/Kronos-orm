@@ -32,6 +32,22 @@ class CompiledSqlTest : MysqlTestBase() {
     private val userId = compiledColumn(row, "userId")
 
     @Test
+    fun safeLetComparisonKeepsNullOnlyForMissingReceiver() {
+        val other = compiledColumn(row, "id")
+        for ((kind, equal) in listOf("EQ" to true, "NOT_EQ" to false)) {
+            val direct = assertIs<SqlExpr.Binary>(compiledLetComparison(kind, userId, 2).expr)
+            assertEquals(if (equal) SqlBinaryOperator.Equal else SqlBinaryOperator.NotEqual, direct.operator)
+            val absent = assertIs<SqlExpr.Case>(compiledLetComparison(kind, userId, null).expr)
+            assertEquals(SqlExpr.NullLiteral, absent.branches.single().then)
+            assertEquals(compiledBinary("EQ", userId, null).expr, absent.branches.single().`when`)
+            assertEquals(SqlExpr.BooleanLiteral(!equal), absent.default)
+            val columns = assertIs<SqlExpr.Case>(compiledLetComparison(kind, userId, other).expr)
+            assertEquals(absent.branches, columns.branches)
+            assertEquals(SqlBinaryOperator.IsDistinctFrom(withNot = equal), assertIs<SqlExpr.Binary>(columns.default).operator)
+        }
+    }
+
+    @Test
     fun substringConvertsZeroBasedIndicesAndExclusiveEnd() {
         val from = SqlExpr.NumberLiteral("2")
         val start = SqlExpr.Binary(from, SqlBinaryOperator.Plus, SqlExpr.NumberLiteral("1"))

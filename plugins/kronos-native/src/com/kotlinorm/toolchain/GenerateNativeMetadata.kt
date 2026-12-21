@@ -21,6 +21,11 @@ import org.jetbrains.amper.plugins.Input
 import org.jetbrains.amper.plugins.Output
 import org.jetbrains.amper.plugins.TaskAction
 
+/**
+ * Generate both source sets from one dependency graph. The test entry reaches the
+ * production graph through the main aggregate, so only main reads the shared manifests.
+ * Clear previous generated resources even when this module turns off metadata.
+ */
 @TaskAction
 fun generateNativeMetadata(
     moduleName: String,
@@ -44,8 +49,8 @@ fun generateNativeMetadata(
     validateEntry(entry)
     validateEntry(NativeMetadataManifestEntry(test.id, test.entryFqName))
     writeNativeMetadataEntry(main.entryFqName, main.id, emptyList(), dependencyMetadata, mainSources)
-    writeNativeMetadataEntry(test.entryFqName, test.id,
-        listOf(main.entryFqName + "Dependencies"), dependencyMetadata, testSources)
+    // Calling dependencies directly as well would run each provider twice in a test.
+    writeNativeMetadataEntry(test.entryFqName, test.id, listOf(entry.entryFqName), emptyList(), testSources)
     resources.resolve(NATIVE_METADATA_MANIFEST_PATH).toFile().apply {
         parentFile.mkdirs()
         writeText("${entry.providerId}\t${entry.entryFqName}\n", Charsets.UTF_8)

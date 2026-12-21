@@ -198,6 +198,10 @@ fun expectNativeStringCaseSubqueryIn(
     }
 }
 
+/**
+ * Compare native Kotlin case calls that operate on SQL columns with calls bound as Kotlin values.
+ * Check SQL function names, pattern escaping, parameter contents and membership on both sides.
+ */
 fun box(): String {
     with(Kronos) {
         fieldNamingStrategy = lineHumpNamingStrategy
@@ -264,6 +268,9 @@ fun box(): String {
     val charLowercase = nativeStringCaseWhere(user) {
         it.userName == it.initial?.lowercase()
     }
+    val charResultLowercase = nativeStringCaseWhere(user) {
+        it.userName == it.requiredInitial.lowercaseChar().toString()
+    }
     val valueBeforeLowercase = nativeStringCaseWhere(user) {
         it.userName == it.userName.value?.lowercase()
     }
@@ -319,6 +326,7 @@ fun box(): String {
         expectNativeStringCaseSubqueryIn("uppercase selectable contains", uppercaseSelectableContains, "UPPER"),
         expectNativeStringCaseRuntimeValue("local lowercase", localLowercase, "ada"),
         expectNativeStringCaseRuntimeValue("char lowercase", charLowercase, "a"),
+        expectNativeStringCaseRuntimeValue("char lowercaseChar", charResultLowercase, "a"),
         expectNativeStringCaseRuntimeValue("value-before lowercase", valueBeforeLowercase, "ada"),
         expectNativeStringCaseRuntimeValue("value-after uppercase", valueAfterUppercase, "ADA"),
         expectNativeStringCaseEquality(

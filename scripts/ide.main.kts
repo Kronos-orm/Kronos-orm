@@ -31,6 +31,11 @@ val ideArtifact = "kronos-compiler-plugin"
 val ideSuite = "com.kotlinorm.ide.KefsProjectionFixtureTest"
 val ideChecksumAlgorithms = listOf("MD5", "SHA-1", "SHA-256", "SHA-512")
 val ideRequiredTests = setOf(
+    "testUnionColumnTypeDiagnostic",
+    "testTypedProjectionReplacement", "testMixedOrderingReplacement",
+    "testNestedAggregateHighlightsInnerCall", "testUngroupedColumnWarning",
+    "testWindowRequiresOverDiagnostic", "testScalarSubqueryColumnCountDiagnostic",
+    "testScalarFirstDiagnostic", "testNullableScalarResultType",
     "testCollectionLiteralsAcrossProjectionGroupingAndSorting", "testProjectionTypesAndBracketSyntaxAreRecognized",
     "testJoinProjectionEmptySelectorCompletion", "testDerivedWindowAliasTypes", "testNullableAndListProjectionTypes",
     "testProjectionAliasCompletionAndCollectionSyntax", "testScalarSubqueryRequiresLimitDiagnostic",
@@ -77,7 +82,16 @@ fun ideSaveJson(path: Path, value: Any) { path.parent.createDirectories(); jsonM
 fun ideChecksums(path: Path) = ideChecksumAlgorithms.forEach {
     path.resolveSibling("${path.fileName}.${it.lowercase().replace("-", "")}").writeText(ideDigest(path, it) + "\n")
 }
+/**
+ * Stage the original CLI JAR under the single editor key selected for this release.
+ * Check that no compiler classes have been bundled, preserve service declarations
+ * and expose only the verified IDE coordinate for this version in Maven metadata.
+ */
 fun ideStage(jar: Path, repository: Path, libraryVersion: String, ideKotlinVersion: String): Map<String, Any> {
+    val expected = editorCompilerVersion()
+    require(ideKotlinVersion == expected) {
+        "KEFS requires IDEA compiler $expected for this release, got $ideKotlinVersion"
+    }
     listOf(libraryVersion, ideKotlinVersion).forEach { require(it.matches(Regex("[A-Za-z0-9_.+-]+"))) { "Invalid Maven version $it" } }
     var classCount = 0
     ZipFile(jar.toFile()).use { archive ->
@@ -114,19 +128,32 @@ fun ideStage(jar: Path, repository: Path, libraryVersion: String, ideKotlinVersi
     val meta = metadata.createElement("metadata"); metadata.appendChild(meta)
     ideElement(metadata, meta, "groupId", ideGroup); ideElement(metadata, meta, "artifactId", ideArtifact)
     val versions = ideElement(metadata, ideElement(metadata, meta, "versioning"), "versions")
-    Files.list(base).use { files -> files.filter { it.isDirectory() }.sorted().forEach { ideElement(metadata, versions, "version", it.fileName.toString()) } }
+    // Do not advertise stale variants for this release from a reused local repository.
+    // Leave prior releases and their published IDE mappings untouched.
+    Files.list(base).use { files ->
+        files.filter { it.isDirectory() && (it.name == version || !it.name.endsWith("-$libraryVersion")) }
+            .sorted().forEach { ideElement(metadata, versions, "version", it.name) }
+    }
     ideSaveXml(metadata, base.resolve("maven-metadata.xml")); listOf(target, pom).forEach(::ideChecksums)
     return linkedMapOf("coordinate" to "$ideGroup:$ideArtifact:$version", "sourceJar" to jar.toAbsolutePath().toString(),
         "sha256" to ideDigest(target), "ideKotlinVersion" to ideKotlinVersion, "libraryVersion" to libraryVersion,
         "classes" to classCount, "byteIdenticalToInput" to true).also { ideSaveJson(repository.resolve("compatibility-candidate.json"), it) }
 }
+/**
+ * Keep the original compiler artifact for project import. Publish identical bytes under
+ * the IDE compiler's exact KEFS key, without changing the Kotlin version used to compile.
+ * Snapshot metadata below belongs only to the ordinary local Maven import.
+ */
 fun ideBootstrap(repository: Path, libraryVersion: String, kotlinVersion: String, importRepository: Path?): List<Map<String, Any>> {
-    require(kotlinVersion == "2.4.21") { "No verified editor compatibility mapping for Kotlin $kotlinVersion" }
+    require(kotlinVersion == "2.5.0" && kotlinVersion == versions().getValue("kotlin")) {
+        "Kronos $libraryVersion requires Kotlin CLI 2.5.0, got $kotlinVersion"
+    }
+    val targetIdeKotlinVersion = editorCompilerVersion()
     val directory = repository.resolve("${ideGroup.replace('.', '/')}/$ideArtifact/$libraryVersion")
     val jar = directory.resolve("$ideArtifact-$libraryVersion.jar")
     val pom = directory.resolve("$ideArtifact-$libraryVersion.pom")
     ideXmlFactory().newDocumentBuilder().parse(pom.toFile())
-    val report = ideStage(jar, repository, libraryVersion, "2.4.20-ij262-52").toMutableMap()
+    val report = ideStage(jar, repository, libraryVersion, targetIdeKotlinVersion).toMutableMap()
     if (importRepository != null) {
         val target = importRepository.resolve("${ideGroup.replace('.', '/')}/$ideArtifact/$libraryVersion").createDirectories()
         listOf(jar, pom).forEach { source ->
@@ -134,6 +161,7 @@ fun ideBootstrap(repository: Path, libraryVersion: String, kotlinVersion: String
             if (source.toAbsolutePath().normalize() != destination.toAbsolutePath().normalize()) Files.copy(source, destination, StandardCopyOption.REPLACE_EXISTING)
             ideChecksums(destination)
         }
+        // IDE import resolves the original plugin through Maven Local, separate from KEFS.
         if (libraryVersion.endsWith("-SNAPSHOT")) {
             val document = ideXmlFactory().newDocumentBuilder().newDocument()
             val root = document.createElement("metadata"); document.appendChild(root)
@@ -175,7 +203,12 @@ fun ideVerify(results: Path, cliJar: Path): Map<String, Any> {
     } }
     require(checked > 0)
     require(suites.any { it.textContent.contains("KEFS loaded byte-identical compiler classes ($checked), artifact SHA-256=$digest") }) { "Editor did not verify current CLI class bytes" }
-    return mapOf("suite" to ideSuite, "tests" to contracts.size, "checkedClasses" to checked, "cliSha256" to digest, "reports" to reports.map { it.toString() })
+    val editorVersion = editorCompilerVersion()
+    require(suites.any { it.textContent.contains("KEFS actual IDE Kotlin compiler: $editorVersion") }) {
+        "Missing KEFS editor execution for $editorVersion"
+    }
+    return mapOf("suite" to ideSuite, "tests" to contracts.size, "checkedClasses" to checked,
+        "cliSha256" to digest, "ideKotlinVersion" to editorVersion, "reports" to reports.map { it.toString() })
 }
 
 fun ideDownload(url: String, target: Path) {
@@ -344,6 +377,7 @@ fun idePrepare(requested: String?, cliJar: Path, coreJar: Path, syntaxJar: Path)
         "idea.home.path" to home.toString(), "idea.config.path" to sandbox.resolve("config").toString(), "idea.system.path" to sandbox.resolve("system").toString(),
         "idea.log.path" to sandbox.resolve("log").toString(), "idea.plugins.path" to plugins.toString(), "plugin.path" to kefsDirectory.toString(),
         "kronos.test.kotlin.home" to requireNotNull(System.getProperty("kotlin.home")) { "The official Kotlin SDK home is missing" },
+        "probe.ide.compiler.version" to editorCompilerVersion(),
         "probe.library.version" to libraryVersion, "probe.settings.output" to ideBuild.resolve("shared-kotlin-plugins.xml").toString(),
         "probe.cli.jar" to original.toString(), "probe.core.jar" to core.toString(), "probe.syntax.jar" to syntax.toString(), "probe.repository" to compat.toString(),
     )
@@ -471,7 +505,12 @@ fun ideMain(arguments: List<String>): Any {
     fun path(key: String) = Path.of(required(key)).toAbsolutePath().normalize()
     return when (command) {
         "stage" -> ideStage(path("--jar"), path("--repository"), required("--library-version"), required("--ide-kotlin-version"))
-        "bootstrap" -> ideBootstrap(path("--repository"), required("--library-version"), required("--kotlin-version"), options.one("--ide-import-repository")?.let { Path.of(it).toAbsolutePath() })
+        "bootstrap" -> ideBootstrap(
+            path("--repository"),
+            required("--library-version"),
+            required("--kotlin-version"),
+            options.one("--ide-import-repository")?.let { Path.of(it).toAbsolutePath() }
+        )
         "verify" -> ideVerify(path("--results"), path("--cli-jar"))
         "prepare", "test" -> {
             val artifacts = listOf("cli" to "compiler-plugin", "core" to "core", "syntax" to "syntax").associate { (name, module) ->

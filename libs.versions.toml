@@ -1,5 +1,5 @@
 [versions]
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 datetime = "0.8.0"
 serialization = "1.11.0"
 dbcp2 = "2.14.0"
@@ -19,6 +19,8 @@ jackson = "2.22.0"
 kover = "0.9.8"
 intellijPlatform = "2.17.0"
 idea = "2026.2.3"
+# KEFS matches IDEA's embedded compiler, independently of the Kotlin CLI above.
+ideaKotlin = "2.4.20-ij262-52"
 kefs = "0.3.12-262"
 gradleApi = "8.11.1"
 kotlinpoet = "2.3.0"
@@ -31,6 +33,7 @@ ide-sdk = { module = "com.kotlinorm.ide:idea-sdk", version.ref = "idea" }
 maven-deploy-plugin = { module = "org.apache.maven.plugins:maven-deploy-plugin", version = "3.1.4" }
 maven-dependency-plugin = { module = "org.apache.maven.plugins:maven-dependency-plugin", version = "3.9.0" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
+kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin" }
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
@@ -43,7 +46,7 @@ kotlin-compiler-internal-test-framework = { module = "org.jetbrains.kotlin:kotli
 kotlin-gradle-plugin-api = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin-api", version.ref = "kotlin" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 gradle-api = { module = "dev.gradleplugins:gradle-api", version.ref = "gradleApi" }
-kronos-compiler-plugin = { module = "com.kotlinorm:kronos-compiler-plugin", version = "0.4.1-SNAPSHOT" }
+kronos-compiler-plugin = { module = "com.kotlinorm:kronos-compiler-plugin", version = "0.5.0" }
 kotlin-maven-plugin = { module = "org.jetbrains.kotlin:kotlin-maven-plugin", version.ref = "kotlin" }
 dokka-cli = { module = "org.jetbrains.dokka:dokka-cli", version.ref = "dokkaVer" }
 dokka-base = { module = "org.jetbrains.dokka:dokka-base", version.ref = "dokkaVer" }

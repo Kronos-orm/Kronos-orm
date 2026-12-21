@@ -45,7 +45,7 @@ object OracleStatements : DatabaseStatements() {
 
     override fun databaseName(wrapper: KronosDataSourceWrapper): String = wrapper.userName.uppercase()
 
-    private fun table(tableName: String) = SqlIdentifier.of(tableName.uppercase())
+    override fun table(tableName: String) = SqlIdentifier.of(tableName.uppercase())
 
     override fun tableExists(): SqlQuery = SqlQuery.Select(
         select = listOf(SqlSelectItem.Expr(SqlExpr.UnsafeRaw("COUNT(*)"))),
@@ -205,7 +205,12 @@ object OracleStatements : DatabaseStatements() {
     private fun Field.oracleColumnDefinition() =
         toColumnDefinition(::getColumnType).copy(name = SqlIdentifier.of(columnName.uppercase()))
 
-    private fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
+    /**
+     * Render the Oracle storage type used by both CREATE TABLE and ALTER TABLE.
+     * The metadata reader distinguishes integer widths by the precision of NUMBER.
+     */
+    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
+        // Keep these precisions aligned with getKColumnType when reading the catalog.
         BIT -> "NUMBER(1)"
         TINYINT -> "NUMBER(3)"
         SMALLINT -> "NUMBER(5)"

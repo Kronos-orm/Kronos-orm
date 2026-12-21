@@ -174,7 +174,7 @@ Create a table from a `KSelectable` or `UnionClause` query by passing the target
     WHERE `order`.`status` = :status
     ```
 
-CTAS uses the query output as the table shape. Use normal `createTable(Target())` and then `KSelectable.insert<Target>()` when the table needs KPojo schema metadata such as indexes, comments, defaults, or primary key definitions.
+CTAS uses the query output as the table shape. Use normal `createTable(Target())` and then `KSelectable.insertInto<Target>()` when the table needs KPojo schema metadata such as indexes, comments, defaults, or primary key definitions.
 
 {{ $.hr() }}
 

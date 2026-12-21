@@ -127,14 +127,14 @@ Kronos 会先保留全部显式请求名，再分配后缀。因此 `id`、`id`�
 
 ### 替换或遮蔽源字段名
 
-投影 alias 可以复用源字段名；如果同层 Context 没有读取该名称，则不需要 opt-in。`where`、`groupBy` 和 `having` 仍读取 Source。`orderBy` 读取 select 后的 Context，因此排序读取被遮蔽名称时需要 opt-in，并解析为选中值及其 Kotlin 类型。
+投影 alias 可以复用源字段名；如果同层 Context 没有读取该名称，则不需要 opt-in。`where`、`groupBy` 和 `having` 仍读取 Source。`sortedBy` 读取 select 后的 Context，因此排序读取被遮蔽名称时需要 opt-in，并解析为选中值及其 Kotlin 类型。
 
 ```kotlin group="Context shadow" name="opt-in" icon="kotlin"
 @OptIn(UnsafeProjectionOverride::class)
 val ordered = User()
     .map { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }       // Source.name
-    .orderBy { it.name.desc() }      // 选中的 Int? name
+    .sortedBy { it.name.desc() }      // 选中的 Int? name
 ```
 
 如果本意就是替换源字段，可以先移除源字段，再用相同 alias 恢复；这种写法不需要 opt-in。
@@ -142,7 +142,7 @@ val ordered = User()
 ```kotlin group="Context shadow" name="source minus" icon="kotlin"
 val replaced = User()
     .map { [it - it.name, length(it.name).alias("name")] }
-    .orderBy { it.name.desc() }
+    .sortedBy { it.name.desc() }
 ```
 
 ## 使用原生 SQL select item
@@ -302,7 +302,7 @@ join 语法和 join 过滤见 {{ $.keyword("query/join", ["连表查询"]) }}。
 
 ## 投影标量子查询
 
-标量子查询返回一列时，可以放进 select 列表。配合 `limit(1)` 使用，并为子查询设置 alias。
+标量子查询返回一列时，可以放进 select 列表。配合 `take(1)` 使用，并为子查询设置 alias。
 
 ```kotlin group="Scalar projection" name="kotlin" icon="kotlin"
 val rows = User()
@@ -313,8 +313,8 @@ val rows = User()
             Order()
                 .map { order -> order.status }
                 .where { order -> order.userId == user.id }
-                .orderBy { order -> order.id.desc() }
-                .limit(1)
+                .sortedBy { order -> order.id.desc() }
+                .take(1)
                 .alias("lastOrderStatus")
         ]
     }
@@ -375,3 +375,7 @@ WHERE `q`.`nameLength` > :nameLengthMin
 ```kotlin
 val rows = User().map { (it.email == it.backupEmail).alias("sameEmail") }.toList()
 ```
+
+## 可空标量投影
+
+单列子查询可以写成 `User().map { it.name }.firstOrNull() to "username"`。即使 `name` 非空，没有匹配行时 `username` 仍为 `null`。多列查询或直接调用 `first()` 会触发编译错误。

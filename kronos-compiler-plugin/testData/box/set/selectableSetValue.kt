@@ -64,7 +64,7 @@ fun box(): String {
     val query = SelectableSetOrder()
         .select { it.status }
         .where { it.status == 1 }
-        .limit(1)
+        .take(1)
     val result = user.collectSet {
         setValue(it.column("name"), query)
     }

@@ -35,7 +35,7 @@ val rows = Order()
         [
             it.id,
             rowNumber()
-                .over { orderBy(it.id.asc()) }
+                .over { sortedBy(it.id.asc()) }
                 .alias("rn")
         ]
     }
@@ -216,6 +216,17 @@ WHERE `user`.`id` = :id
 
 Logic-delete fields, cascade properties, ignored fields, and non-column properties are handled by their own strategies. Empty `where()` reads queryable database columns for query-by-example conditions.
 
+## Equality inside a safe call
+
+```kotlin
+val value = "ada@example.org"
+val users = User().filter { row -> row.email?.let { it == value } }.map { it.id }
+```
+
+For a non-null string `value`, `email?.let { it == value }` translates to `email = ?`. A missing email produces `null`, so the filter excludes that row.
+
+When `value` is null, a missing email still yields `null`, while a present email yields `false` for `==` and `true` for `!=`. In contrast, plain `email == value` yields `true` when both are null.
+
 ## Compare field values
 
 Use Kotlin comparison operators for equality and range comparisons.
@@ -364,7 +375,7 @@ With `!`, `!values.any { p(it) }` combines `NOT p(...)` with `AND`; `!values.all
 
 An empty iterable, or an iterable whose generated child conditions all have no value, produces a `FALSE` condition for `any`, `all`, and `none`.
 
-`!` retains the `FALSE` condition. This keeps the predicate present for `select`, `update`, and `delete` operations.
+`!` retains the `FALSE` condition. This keeps the predicate present for `map`, `update`, and `delete` operations.
 
 ## Match a range
 
@@ -736,7 +747,9 @@ val users = User()
     .toList()
 ```
 
-The Boolean arguments of `takeIf`/`takeUnless` and the conditions of `if`/`when` are ordinary Kotlin control flow.
+The Boolean arguments of `takeIf` and `takeUnless` are evaluated in Kotlin. An `if` or `when` whose test depends only on captured values also chooses its branch in Kotlin. When the test reads a query column, Kronos emits a SQL `CASE` expression.
+
+Update and delete reject a supplied `where` callback if it fails to record a SQL predicate. Explicitly returning `null` or disabling a condition with a supported gate still follows the configured no-value strategy.
 
 Properties of ordinary Kotlin objects are runtime values in SQL comparisons, so `it.id == filter.id` uses the direct form. This includes regular classes, data classes, objects, companion or `@JvmStatic` properties, and top-level properties. Current source fields also participate directly in condition expressions.
 
@@ -765,7 +778,7 @@ HAVING COUNT(1) > :countMin
 
 ## Use conditions in {{ $.title("on") }}
 
-`leftJoin`, `rightJoin`, `innerJoin`, and `fullJoin` use the same condition DSL for join predicates. `crossJoin()` is conditionless.
+`leftJoin`, `rightJoin`, `innerJoin`, and `fullJoin` use the same condition DSL for join predicates. Equality in `ON` uses standard SQL equality, so two null column values do not match. `crossJoin()` is conditionless.
 
 ```kotlin group="On" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->

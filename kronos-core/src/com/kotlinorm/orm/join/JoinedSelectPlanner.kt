@@ -117,7 +117,7 @@ internal class JoinedSelectPlanner(
             return listOf(totalCountSelectItem())
         }
         val visible = if (context.selectAll) {
-            context.allFields.map { field ->
+            context.defaultSelectFields.map { field ->
                 field.toSyntaxSelectItem(exprOverride = field.toSyntaxExpr(context.root))
             }
         } else {
@@ -130,7 +130,7 @@ internal class JoinedSelectPlanner(
                                 projection.outputName,
                                 projection.expr
                                     ?.rewriteRuntimeQualifiers()
-                                    ?.qualifyUnqualifiedDerivedColumns()
+                                    ?.bindDerivedConditionColumns()
                             )
                     is KTableForSelect.ProjectionItem.SelectItemValue ->
                         projection.item.rewriteRuntimeQualifiers()
@@ -140,7 +140,7 @@ internal class JoinedSelectPlanner(
                             parameterCounter,
                             dataSource,
                             parameterFields
-                        )
+                        ).let(projection.terminal::applyTo)
                         val expr = SqlExpr.Subquery(query)
                         SqlSelectItem.Expr(
                             expr = expr,
@@ -289,7 +289,7 @@ internal class JoinedSelectPlanner(
         }
         return context.conditionExpression(snapshot)
             .renameNamedParameters(renames)
-            .qualifyUnqualifiedDerivedColumns()
+            .bindDerivedConditionColumns()
     }
 
     private fun orderItems(
@@ -455,7 +455,7 @@ internal class JoinedSelectPlanner(
                     if (currentMetadata?.scope == SqlSelectItemSourceScope.Selected) {
                         expression
                     } else {
-                        expression.qualifyUnqualifiedDerivedColumns()
+                        expression.bindDerivedConditionColumns()
                     }
                 }
             copy(
@@ -481,18 +481,21 @@ internal class JoinedSelectPlanner(
     private fun SqlExpr.rewriteRuntimeQualifiers(): SqlExpr =
         rewriteJoinQualifiers(context.runtimeQualifierReplacements(), context::qualifierIdentifierFor)
 
-    private fun SqlExpr.qualifyUnqualifiedDerivedColumns(): SqlExpr {
+    /**
+     * Join predicates first capture physical column names and then resolve their aliases.
+     * Bind derived columns to exported names at this level without entering a nested query.
+     */
+    private fun SqlExpr.bindDerivedConditionColumns(): SqlExpr {
         return object : SqlNodeRewriter {
             override fun rewriteExpr(expr: SqlExpr): SqlExpr = when (expr) {
-                is SqlExpr.Column -> if (expr.tableName == null) {
-                    val alias = context.derivedAliasForUnqualifiedColumn(expr.columnName)
-                    if (alias == null) {
-                        expr
-                    } else {
-                        expr.copy(tableName = alias, qualifier = context.qualifierIdentifierFor(alias))
-                    }
-                } else {
-                    expr
+                is SqlExpr.Column -> {
+                    val alias = expr.tableName ?: context.derivedAliasForUnqualifiedColumn(expr.columnName)
+                    if (alias == null) expr else expr.copy(
+                        tableName = alias,
+                        qualifier = expr.qualifier ?: context.qualifierIdentifierFor(alias),
+                        columnName = context.derivedOutputName(alias, expr.columnName),
+                        identifier = com.kotlinorm.syntax.SqlIdentifier.of(context.derivedOutputName(alias, expr.columnName))
+                    )
                 }
                 is SqlExpr.Subquery,
                 is SqlExpr.ExistsPredicate -> expr

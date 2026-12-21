@@ -16,6 +16,7 @@
 
 package com.kotlinorm.beans.dsl
 
+import com.kotlinorm.orm.select.ScalarSubqueryTerminal
 import com.kotlinorm.functions.SqlWindowScope
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -106,12 +107,24 @@ open class KTableForSelect<T : KPojo>(
         return (this.takeUnless { it is String } ?: this.toString().toRawSqlExpr()) to ordering
     }
 
-    /** Keep the result type while FIR validates and IR lowers each modifier. */
-    @Suppress("UNUSED_PARAMETER")
+    /**
+     * Preserve the result type of count().filter { ... }. A nested Invoice().filter { it.id == id }
+     * must resolve to the entity query extension, whose predicate supplies the inner row.
+     */
+    @Suppress("UNUSED_PARAMETER", "INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @kotlin.internal.LowPriorityInOverloadResolution
     fun <R> R.filter(predicate: KTableForCondition<T>.() -> Boolean?): R = this
 
     @Suppress("UNUSED_PARAMETER")
-    fun <R> R.orderBy(first: Any?, vararg rest: Any?): R = this
+    fun <R> R.sortedBy(first: Any?, vararg rest: Any?): R = this
+
+    /** Default aggregate ordering to descending while explicit asc()/desc() items remain authoritative. */
+    @Suppress("UNUSED_PARAMETER")
+    fun <R> R.sortedByDescending(first: Any?, vararg rest: Any?): R = this
+
+    /** @deprecated Use [sortedBy] for aggregate ordering. */
+    @Deprecated("Use sortedBy", ReplaceWith("sortedBy(first, *rest)"))
+    fun <R> R.orderBy(first: Any?, vararg rest: Any?): R = sortedBy(first, *rest)
 
     @Suppress("UNUSED_PARAMETER")
     fun <R> R.withinGroup(first: Any?, vararg rest: Any?): R = this
@@ -182,7 +195,15 @@ open class KTableForSelect<T : KPojo>(
     }
 
     fun addScalarSubquery(query: KSelectable<*>, alias: String) {
-        val expr = SqlExpr.Subquery(query.toSqlQuery())
+        addScalarSubquery(query, alias, ScalarSubqueryTerminal.NONE)
+    }
+
+    /**
+     * Keep the projection snapshot and the parameterized query in sync. Store the
+     * terminal separately so building a projection never limits the caller's query.
+     */
+    internal fun addScalarSubquery(query: KSelectable<*>, alias: String, terminal: ScalarSubqueryTerminal) {
+        val expr = SqlExpr.Subquery(terminal.applyTo(query.toSqlQuery()))
         val item = SqlSelectItem.Expr(
             expr = expr,
             alias = alias,
@@ -193,7 +214,7 @@ open class KTableForSelect<T : KPojo>(
             )
         )
         selectItems += item
-        projectionItems += ProjectionItem.ScalarSubqueryValue(query, alias, item)
+        projectionItems += ProjectionItem.ScalarSubqueryValue(query, alias, item, terminal)
     }
 
     fun Field.setAlias(alias: String): Field {
@@ -227,7 +248,8 @@ open class KTableForSelect<T : KPojo>(
         data class ScalarSubqueryValue(
             val query: KSelectable<*>,
             val alias: String,
-            val item: SqlSelectItem
+            val item: SqlSelectItem,
+            val terminal: ScalarSubqueryTerminal
         ) : ProjectionItem()
     }
 }

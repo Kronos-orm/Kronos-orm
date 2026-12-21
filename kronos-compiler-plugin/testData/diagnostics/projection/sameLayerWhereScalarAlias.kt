@@ -41,7 +41,7 @@ fun invalidSameLayerScalarAliasWhere() {
                 (ScalarAliasOrder()
                     .map { order -> order.amount }
                     .where { order -> order.userId == it.id }
-                    .limit(1)).alias("lastAmount")
+                    .take(1)).alias("lastAmount")
             ]
         }
         .where { it.<!UNRESOLVED_REFERENCE!>lastAmount<!> > 10 }

@@ -37,6 +37,14 @@ class KPojoFieldMetadataBoxTest : AbstractKronosJvmBoxSuite("kpojoFieldMetadata"
     @Test
     fun columnMetadata() = box("columnMetadata")
 
+    /** Request generated members before an inferred field type and a custom getter are resolved. */
+    @Test
+    fun resolvedEntityMembers() = box("resolvedEntityMembers")
+
+    /** Verify substituted parent columns and the strategy bound to the same inherited field. */
+    @Test
+    fun inheritedColumnMetadata() = box("inheritedColumnMetadata")
+
     /**
      * Verifies generated common strategy metadata such as primary key and lifecycle fields.
      */

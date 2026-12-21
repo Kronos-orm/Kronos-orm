@@ -1,4 +1,4 @@
-@file:Import("../../scripts/common.main.kts", "../../scripts/release.main.kts")
+@file:Import("../../scripts/common.main.kts", "../../scripts/release.main.kts", "kmp-publication-gate.main.kts")
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -58,6 +58,27 @@ fun archive(path: Path, signature: String, payload: String = "payload") {
     }
 }
 fun rejects(block: () -> Unit) { check(runCatching(block).isFailure) { "Unsafe publication unexpectedly succeeded" } }
+
+/**
+ * Reproduce the single macOS target emitted by Toolchain 0.13.0. A variant dependency
+ * need not have its own compiled metadata, but every shared fragment and API must remain.
+ */
+fun verifySingleMacTarget() {
+    val shared = listOf("commonMain", "nativeMain", "appleMain", "linuxMain", "iosMain", "tvosMain", "watchosMain")
+    val targets = nativeTargets + "jvm"
+    fun verify(names: List<String>, fragments: List<String>, mac: List<String>) {
+        val variants = names.map { target ->
+            mapOf("name" to "${target}ApiElements", "sourceSet" to if (target == "macosArm64") mac else listOf("commonMain"))
+        }
+        val structure = mapOf("variants" to variants, "sourceSets" to fragments.map { mapOf("name" to it) })
+        verifyProjectStructure(jsonMapper.valueToTree(structure), "kronos-core")
+    }
+    val ancestry = listOf("commonMain", "nativeMain", "appleMain", "macosMain")
+    verify(targets, shared, ancestry)
+    rejects { verify(targets - "iosX64", shared, ancestry) }
+    rejects { verify(targets, shared - "watchosMain", ancestry) }
+    rejects { verify(targets, shared, ancestry - "appleMain") }
+}
 
 /**
  * Stage and replace a provider manifest while retaining both structure JSON and binary metadata.
@@ -123,6 +144,7 @@ fun verifyNativeReceiptTargets() {
     rejects { validateConsumedPayloads(payloads("macosarm64"), "native", "unknown-consumer") }
 }
 try {
+    verifySingleMacTarget()
     verifyCoreMetadataAttachment()
     verifyNativeReceiptTargets()
     val bundle = directory.resolve("bundle.zip")

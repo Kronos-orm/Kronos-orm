@@ -112,8 +112,9 @@ fun verifyComponent(path: Path, artifact: String, version: String) {
 
 /**
  * Compare published API variants with the supported target set independently of the producer.
- * A single macOS target may share appleMain directly. A separate macosMain is valid only
- * when the macOS variant actually references it and it appears in the source-set inventory.
+ * Toolchain records all fragment dependencies on each variant, but only compiled shared
+ * fragments in sourceSets. macosArm64 can reference macosMain without publishing a
+ * separate metadata fragment because there is only one macOS target.
  */
 fun verifyProjectStructure(structure: com.fasterxml.jackson.databind.JsonNode, module: String) {
     // JVM may also publish runtime elements. Count API variants once per target.
@@ -128,7 +129,8 @@ fun verifyProjectStructure(structure: com.fasterxml.jackson.databind.JsonNode, m
     }
     val shared = setOf("commonMain", "nativeMain", "appleMain", "iosMain", "tvosMain", "watchosMain", "linuxMain")
     val sourceSets = structure["sourceSets"].map { it["name"].asText() }.toSet()
-    require(sourceSets == shared + inherited.intersect(setOf("macosMain"))) {
+    // Validate the compiled fragments independently of target-specific dependencies.
+    require(sourceSets == shared) {
         "Unexpected source-set hierarchy for $module: $sourceSets"
     }
 }
@@ -220,7 +222,7 @@ fun verifyRepository(repository: Path, version: String): Map<String, Any> {
 }
 
 cli {
-    if (args.any { it in setOf("--help", "-h") }) {
+    if (args.isEmpty() || args.any { it in setOf("--help", "-h") }) {
         println("Usage: kmp-publication-gate.main.kts verify --repository PATH --version VERSION [--report PATH]")
     } else {
         val options = Options(args)

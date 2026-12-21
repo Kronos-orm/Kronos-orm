@@ -149,6 +149,8 @@ settings:
 
 Install the standard Kotlin SDK and run the preparation script with `kotlinc`. `./kotlin` is the Toolchain wrapper included in the example. The script derives main and test type registrations from each module’s `module-coordinate`. When adding a module, register it in `project.yaml` and update the script’s `modules` list: `jvmScope` selects its JVM source set and `nativeDependencies` lists its Native module dependencies. Run the script again after changing coordinates or dependencies; generated type names do not need to be maintained by hand.
 
+Keep generated Kotlin registration files in the shared `src/` and `test/` directories so the compiler can resolve `initializeKronosMetadata()` in shared code. JVM service files remain in the JVM resource directories.
+
 ```bash name="JVM" icon="terminal"
 kotlinc -script prepare.main.kts
 ./kotlin run -m jvm-app

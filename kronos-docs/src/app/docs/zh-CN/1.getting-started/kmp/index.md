@@ -149,6 +149,8 @@ settings:
 
 安装标准 Kotlin SDK，用 `kotlinc` 执行准备脚本；`./kotlin` 则是示例自带的 Toolchain wrapper。脚本从每个模块的 `module-coordinate` 自动生成主源码和测试源码的类型注册文件。新增模块时，在 `project.yaml` 注册模块，并同步准备脚本中的 `modules` 列表：`jvmScope` 指定 JVM source set，`nativeDependencies` 列出 Native 模块依赖。修改模块坐标或依赖后再次运行脚本，不需要手写生成的类型名称。
 
+生成的 Kotlin 注册文件要放在共享的 `src/` 和 `test/` 目录中，编译器才能在解析共享代码时找到 `initializeKronosMetadata()` 对应的入口。JVM 服务文件仍放在 JVM 资源目录中。
+
 ```bash name="JVM" icon="terminal"
 kotlinc -script prepare.main.kts
 ./kotlin run -m jvm-app

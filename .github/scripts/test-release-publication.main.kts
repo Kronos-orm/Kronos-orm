@@ -188,6 +188,21 @@ try {
     // A passing driver-error test must not hide a subsequent failed assertion.
     val excerpt = toolchainFailureExcerpt("java.sql.SQLException: No suitable driver\nPassed driver()\nFailed mapping()\nexpected: 1")
     check(excerpt == "Failed mapping()\nexpected: 1")
+    // A prebuilt candidate skips publication. Its first test must filter the bundled
+    // stdlib immediately, and a warm cache must reuse the existing distribution.
+    val cliJar = directory.resolve("amper-cli-jvm.jar")
+    val resource = "junit-listeners/classpath.txt"
+    val cold = junitListenerResources(directory, cliJar) {
+        ZipOutputStream(Files.newOutputStream(cliJar)).use { zip ->
+            zip.putNextEntry(ZipEntry(resource))
+            zip.write("listener.jar\nkotlin-stdlib-2.4.0.jar\nprotocol.jar".toByteArray())
+            zip.closeEntry()
+        }
+    }
+    val warm = junitListenerResources(directory, cliJar) { error("Unexpected CLI installation") }
+    for (resources in listOf(cold, warm)) {
+        check(checkNotNull(resources).resolve(resource).text() == "listener.jar\nprotocol.jar")
+    }
     // The instrumentation runner consumes a pair of APKs without a Maven repository.
     val android = directory.resolve("android")
     android.resolve("app.apk").write("app")

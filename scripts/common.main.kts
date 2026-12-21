@@ -478,12 +478,13 @@ fun reportToolchainFailure(output: String) {
 /**
  * Locate the wrapper's distribution without changing shared CLI files.
  * Use the same cache override and OS defaults as the Kotlin bootstrap scripts.
- * Missing or differently packaged distributions keep their native behavior.
+ * Return the expected path even before the wrapper has populated a cold cache.
  */
-fun installedToolchainJar(root: Path): Path? {
-    val wrapper = root.resolve("kotlin")
+fun toolchainJarPath(root: Path): Path? {
+    val wrapper = root.resolve(if (windows) "kotlin.bat" else "kotlin")
     if (!wrapper.isRegularFile()) return null
-    val version = wrapper.readLines().firstOrNull { it.startsWith("kotlin_cli_version=") }
+    val prefix = if (windows) "set kotlin_cli_version=" else "kotlin_cli_version="
+    val version = wrapper.readLines().firstOrNull { it.startsWith(prefix) }
         ?.substringAfter('=') ?: return null
     // A custom relative cache location belongs to the wrapper working directory.
     val cache = System.getenv("KOTLIN_CLI_BOOTSTRAP_CACHE_DIR")?.takeIf { it.isNotBlank() }?.let { root.resolve(it) }
@@ -492,7 +493,7 @@ fun installedToolchainJar(root: Path): Path? {
             macos -> Path.of(System.getProperty("user.home"), "Library", "Caches", "JetBrains", "Kotlin", "cli")
             else -> Path.of(System.getProperty("user.home"), ".cache", "JetBrains", "Kotlin", "cli")
         }
-    return cache.resolve("kotlin-cli-$version/lib/amper-cli-jvm.jar").takeIf { it.isRegularFile() }
+    return cache.resolve("kotlin-cli-$version/lib/amper-cli-jvm.jar")
 }
 
 /**
@@ -501,8 +502,11 @@ fun installedToolchainJar(root: Path): Path? {
  * Supply only a resource list to the CLI JVM. The listeners themselves stay in the
  * distribution, and the test JVM resolves Kotlin from its normal module dependencies.
  */
-fun junitListenerResources(root: Path): Path? {
-    val distribution = installedToolchainJar(root) ?: return null
+fun junitListenerResources(root: Path, distribution: Path, install: () -> Unit): Path? {
+    // CI can import a compiler candidate without ever launching the wrapper.
+    // Resolve its listener manifest before that first test, even on a fresh runner.
+    if (!distribution.isRegularFile()) install()
+    if (!distribution.isRegularFile()) return null
     val resource = "junit-listeners/classpath.txt"
     val entries = java.util.zip.ZipFile(distribution.toFile()).use { archive ->
         val entry = archive.getEntry(resource) ?: return null
@@ -536,7 +540,10 @@ fun runToolchain(
     println("Kronos: ${arguments.joinToString(" ")}")
     val environment = toolchainEnvironment(repository).toMutableMap()
     if (arguments.firstOrNull() == "test") {
-        junitListenerResources(root)?.let { directory ->
+        val distribution = toolchainJarPath(root)
+        if (distribution != null) junitListenerResources(root, distribution) {
+            runToolchain(listOf("--version"), root = root, repository = repository)
+        }?.let { directory ->
             val option = quote("-Xbootclasspath/a:" + directory.toString().replace('\\', '/'))
             environment["KOTLIN_CLI_JAVA_OPTIONS"] = environment.getValue("KOTLIN_CLI_JAVA_OPTIONS") + " " + option
         }

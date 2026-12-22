@@ -84,6 +84,7 @@ import org.jetbrains.kotlin.fir.types.constructClassType
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
+import org.jetbrains.kotlin.text
 
 /**
  * Infers the visible result fields and the row available to subsequent clauses.
@@ -156,10 +157,15 @@ internal class ProjectionModelResolver(private val session: FirSession) {
         fields: List<KronosProjectionField>,
         lambda: FirAnonymousFunctionExpression,
     ): CharSequence? {
-        // Batch compilation already resolves these receivers. Preserve its ABI across source edits.
-        if (session.lazyDeclarationResolver === FirDummyCompilerLazyDeclarationResolver) return null
         if (fields.none { it.aliasOccurrence != null && it.type == session.builtinTypes.nullableAnyType.coneType }) return null
-        return (lambda.source ?: lambda.anonymousFunction.source)?.projectionCallbackText()
+        val source = lambda.source ?: lambda.anonymousFunction.source ?: return null
+        // The compiler can expose a light tree without PSI. The IDE's Kotlin version
+        // exposes a different text accessor, so only the compiler uses the direct API.
+        return if (session.lazyDeclarationResolver === FirDummyCompilerLazyDeclarationResolver) {
+            source.text
+        } else {
+            source.projectionCallbackText()
+        }
     }
 
     /**

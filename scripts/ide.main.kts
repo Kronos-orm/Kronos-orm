@@ -37,6 +37,7 @@ val ideRequiredTests = setOf(
     "testWindowRequiresOverDiagnostic", "testScalarSubqueryColumnCountDiagnostic",
     "testScalarFirstDiagnostic", "testNullableScalarResultType",
     "testCollectionLiteralsAcrossProjectionGroupingAndSorting", "testProjectionTypesAndBracketSyntaxAreRecognized",
+    "testWindowThenCountSharingAlias", "testCountThenWindowSharingAlias",
     "testJoinProjectionEmptySelectorCompletion", "testDerivedWindowAliasTypes", "testNullableAndListProjectionTypes",
     "testProjectionAliasCompletionAndCollectionSyntax", "testScalarSubqueryRequiresLimitDiagnostic",
     "testSharedProjectSettingsRoundTrip", "testJoinProjectionTypes", "testFirDiagnosticIsReportedWithoutKronosEditorExtensions",

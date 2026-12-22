@@ -18,6 +18,7 @@
 
 package com.kotlinorm.compiler.fir.resolvers
 
+import com.kotlinorm.compiler.fir.ide.projectionCallbackText
 import com.kotlinorm.compiler.fir.projection.KronosProjectionField
 import com.kotlinorm.compiler.fir.projection.KronosProjectionModel
 import com.kotlinorm.compiler.fir.projection.KronosProjectionRegistry
@@ -66,6 +67,7 @@ import org.jetbrains.kotlin.fir.extensions.FirExtensionApiInternals
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.resolve.calls.candidate.CallInfo
 import org.jetbrains.kotlin.fir.resolve.toClassSymbol
+import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
 import org.jetbrains.kotlin.fir.scopes.impl.declaredMemberScope
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
@@ -73,6 +75,7 @@ import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirVariableSymbol
+import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
@@ -81,7 +84,6 @@ import org.jetbrains.kotlin.fir.types.constructClassType
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
-import org.jetbrains.kotlin.text
 
 /**
  * Infers the visible result fields and the row available to subsequent clauses.
@@ -154,8 +156,10 @@ internal class ProjectionModelResolver(private val session: FirSession) {
         fields: List<KronosProjectionField>,
         lambda: FirAnonymousFunctionExpression,
     ): CharSequence? {
+        // Batch compilation already resolves these receivers. Preserve its ABI across source edits.
+        if (session.lazyDeclarationResolver === FirDummyCompilerLazyDeclarationResolver) return null
         if (fields.none { it.aliasOccurrence != null && it.type == session.builtinTypes.nullableAnyType.coneType }) return null
-        return (lambda.source ?: lambda.anonymousFunction.source)?.text
+        return (lambda.source ?: lambda.anonymousFunction.source)?.projectionCallbackText()
     }
 
     /**

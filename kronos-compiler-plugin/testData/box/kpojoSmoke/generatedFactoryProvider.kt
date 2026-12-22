@@ -36,6 +36,35 @@ data class FactoryProviderRequiredUser(
     var id: Int,
 ) : KPojo
 
+// One more type than a JVM registration batch. Each needs its own actual class symbol.
+class BatchRow01 : KPojo
+class BatchRow02 : KPojo
+class BatchRow03 : KPojo
+class BatchRow04 : KPojo
+class BatchRow05 : KPojo
+class BatchRow06 : KPojo
+class BatchRow07 : KPojo
+class BatchRow08 : KPojo
+class BatchRow09 : KPojo
+class BatchRow10 : KPojo
+class BatchRow11 : KPojo
+class BatchRow12 : KPojo
+class BatchRow13 : KPojo
+class BatchRow14 : KPojo
+class BatchRow15 : KPojo
+class BatchRow16 : KPojo
+class BatchRow17 : KPojo
+
+/** Crossing a helper boundary must preserve factory identity, order and exactly-once delivery. */
+private fun verifyBatchedFactories(contributions: List<KPojoContribution>) {
+    val rows = contributions.filter { it.ownerId.startsWith("BatchRow") }
+    val expected = (1..17).map { "BatchRow" + it.toString().padStart(2, '0') }
+    check(rows.map { it.ownerId } == expected) { rows.map { it.ownerId } }
+    for (row in rows) {
+        check(row.factory.create(row.type)::class.simpleName == row.ownerId)
+    }
+}
+
 class FactoryContainer {
     class SecondaryOnly private constructor(val name: String, val id: Int) : KPojo {
         internal constructor(id: Int = 42) : this("secondary", id)
@@ -107,6 +136,7 @@ fun box(): String {
     check(provider.id == identity.first)
     val contributions = provider.collectFactories()
     check(contributions.none { it.type == typeOf<FactoryProviderRequiredUser>() })
+    verifyBatchedFactories(contributions)
     verifySecondaryFactory(contributions)
     verifyLocalFactories(contributions, seed = 19)
     return verifyPrimaryFactory(contributions)

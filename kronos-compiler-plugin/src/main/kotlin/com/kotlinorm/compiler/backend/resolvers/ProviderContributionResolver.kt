@@ -44,6 +44,20 @@ internal data class ProviderContributions(
 ) {
     fun isEmpty(): Boolean =
         kPojoClasses.isEmpty() && enumClasses.isEmpty() && staticMetadataTypes.isEmpty()
+
+    /**
+     * Keep the registration order of the unpartitioned body. All factories precede
+     * enum readers, which in turn precede type descriptors. Small providers need
+     * no extra methods and keep their original mixed contribution.
+     */
+    fun batches(limit: Int): List<ProviderContributions> {
+        if (kPojoClasses.size + enumClasses.size + staticMetadataTypes.size <= limit) return listOf(this)
+        return buildList {
+            kPojoClasses.chunked(limit).forEach { add(ProviderContributions(it, emptyList(), emptyList())) }
+            enumClasses.chunked(limit).forEach { add(ProviderContributions(emptyList(), it, emptyList())) }
+            staticMetadataTypes.chunked(limit).forEach { add(ProviderContributions(emptyList(), emptyList(), it)) }
+        }
+    }
 }
 
 /**

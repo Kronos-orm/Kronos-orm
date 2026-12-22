@@ -103,6 +103,7 @@ private object ProviderNames {
     val create = Name.identifier("create")
 
     val registrarParameter = Name.identifier("registrar")
+    fun batch(index: Int) = Name.identifier("registerBatch$index")
 }
 
 /**
@@ -150,6 +151,10 @@ internal object GeneratedTypeProviderGenerator {
     private const val KPOJO_SIGNATURE_SLOT = 3
     private const val KPOJO_FACTORY_SLOT = 4
     private const val ENUM_FACTORY_SLOT = 3
+
+    // A single generic type descriptor can emit many constructor and typeOf instructions.
+    // Keep JVM methods well below the 64 KiB code limit for ordinary model graphs.
+    private const val JVM_REGISTRATIONS_PER_METHOD = 16
 
     /**
      * Adds the configured provider class to [moduleFragment].
@@ -310,7 +315,44 @@ internal object GeneratedTypeProviderGenerator {
             overriddenSymbols = listOf(providerContribute.symbol)
         }
 
-        fillContributeBody(pluginContext, contribute, contributions, errorReporter)
+        val batches = contributions.batches(JVM_REGISTRATIONS_PER_METHOD)
+        if (batches.size == 1) {
+            fillContributeBody(pluginContext, contribute, contributions, errorReporter)
+        } else {
+            addRegistrationBatches(pluginContext, contribute, batches, errorReporter)
+        }
+    }
+
+    /**
+     * A large module can exceed the JVM method size limit before any query runs.
+     * Keep one public provider entry point and call private methods in registration order.
+     * Each helper owns its parameters and lambda bodies so backend lowering never captures
+     * the registrar or receiver from a different method.
+     */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun IrClass.addRegistrationBatches(
+        context: IrPluginContext,
+        entry: IrSimpleFunction,
+        batches: List<ProviderContributions>,
+        errorReporter: ErrorReporter
+    ) {
+        entry.body = context.irBuiltIns.createIrBuilder(entry.symbol).irBlockBody {
+            batches.forEachIndexed { index, batch ->
+                val helper = this@addRegistrationBatches.addFunction {
+                    name = ProviderNames.batch(index)
+                    visibility = DescriptorVisibilities.PRIVATE
+                    modality = Modality.FINAL
+                    returnType = entry.returnType
+                    origin = IrDeclarationOrigin.DEFINED
+                }
+                helper.parameters = entry.parameters.map { it.copyTo(helper, kind = it.kind) }
+                fillContributeBody(context, helper, batch, errorReporter)
+                // Forward both the provider instance and the original registrar.
+                +irCall(helper.symbol).apply {
+                    entry.parameters.forEachIndexed { slot, parameter -> arguments[slot] = irGet(parameter) }
+                }
+            }
+        }
     }
 
     /** Fills a source-declared Native provider so KLIB metadata owns its callable symbols. */

@@ -20,12 +20,23 @@ import com.kotlinorm.compiler.utils.GeneratedContextClassPrefix
 import com.kotlinorm.compiler.utils.GeneratedProjectionClassPrefix
 import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
 import org.jetbrains.kotlin.KtPsiSourceElement
+import org.jetbrains.kotlin.KtSourceElement
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtPsiFactory
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.lang.ref.WeakReference
+
+/**
+ * Read the callback from the editor's PSI. The compiler and the bundled editor
+ * expose different KtSourceElement text accessors, but both expose the PSI bridge.
+ */
+internal fun KtSourceElement.projectionCallbackText(): String? {
+    if (this !is KtPsiSourceElement) return null
+    val element = KtPsiSourceElement::class.java.getMethod("getPsi").callHost(this) ?: return null
+    return element.javaClass.getMethod("getText").callHost(element) as? String
+}
 
 /**
  * Creates readable navigation declarations in either compiler host. CLI compilers only need PSI.

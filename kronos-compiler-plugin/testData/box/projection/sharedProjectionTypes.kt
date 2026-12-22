@@ -44,6 +44,9 @@ class ProjectionInput(
     var hidden: String = ""
 ) : KPojo
 
+/** Resolve the generated result through the public generic signature, like a consumer module. */
+private inline fun <reified R : KPojo> SelectClause<*, R, *>.resultType() = typeOf<R>()
+
 private inline fun <reified C : KPojo> SelectClause<*, *, C>.contextType() = typeOf<C>()
 
 /** Descend through the entire type graph, including every substituted parent. */
@@ -109,7 +112,7 @@ private fun checkFactory(type: KType, context: Boolean) {
 fun box(): String {
     initializeKronosMetadata()
     val query = ProjectionInput().map { [it.id, it.parentId, it.revision, it.payload] }
-    checkFactory(query.selectedType, context = false)
+    checkFactory(query.resultType(), context = false)
     checkFactory(query.contextType(), context = true)
     return "OK"
 }

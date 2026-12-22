@@ -111,13 +111,19 @@ fun box(): String {
         Kronos.tableNamingStrategy = TenantNaming
         Kronos.fieldNamingStrategy = NamingStrategy.LINE_HUMP
         initializeKronosMetadata()
-        check(DynamicRow().__tableName == "tenant_DynamicRow")
-        check(DynamicRow().__columns.single().columnName == "raw_value")
+        val initial = DynamicRow()
+        check(initial.__tableName == "tenant_DynamicRow")
+        check(initial.__columns.single().columnName == "raw_value")
         check(ExactName().__tableName == "ExactName")
         check(ExactName().__columns.single().columnName == "rawValue")
         // Every entity rule below differs from both global defaults.
         Kronos.tableNamingStrategy = NamingStrategy.NONE
         Kronos.fieldNamingStrategy = NamingStrategy.NONE
+        val current = DynamicRow()
+        check(current.__tableName == "DynamicRow")
+        check(current.__columns.single().columnName == "rawValue")
+        check(initial.__tableName == "tenant_DynamicRow")
+        check(initial.__columns.single().columnName == "raw_value")
         checkInheritedFields()
         checkProjectionLabels()
         checkCustomStrategy()

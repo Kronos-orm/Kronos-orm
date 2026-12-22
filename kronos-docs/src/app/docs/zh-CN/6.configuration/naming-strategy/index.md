@@ -53,9 +53,12 @@ data class AuditLog(val eventId: Long? = null) : KPojo
 
 ```kotlin
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.NamingStrategy
 
-Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
-Kronos.fieldNamingStrategy = Kronos.noneNamingStrategy
+Kronos.tableNamingStrategy = NamingStrategy.LINE_HUMP
+Kronos.fieldNamingStrategy = NamingStrategy.NONE
 ```
 
 `Kronos.lineHumpNamingStrategy` 和 `Kronos.noneNamingStrategy` 分别对应 `NamingStrategy.LINE_HUMP` 和 `NamingStrategy.NONE`。
+
+即使全局配置选择了内置枚举，实体也会在创建时读取当前配置。切换全局策略会影响随后创建的实例。已有实例保留原来的映射。要让编译器直接生成固定名称，请在实体上使用 `@Naming`。

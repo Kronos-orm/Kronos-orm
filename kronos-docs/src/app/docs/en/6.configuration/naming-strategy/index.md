@@ -53,9 +53,12 @@ Both settings default to `NamingStrategy.NONE`. Configure them independently bef
 
 ```kotlin
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.NamingStrategy
 
-Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
-Kronos.fieldNamingStrategy = Kronos.noneNamingStrategy
+Kronos.tableNamingStrategy = NamingStrategy.LINE_HUMP
+Kronos.fieldNamingStrategy = NamingStrategy.NONE
 ```
 
 `Kronos.lineHumpNamingStrategy` and `Kronos.noneNamingStrategy` refer to `NamingStrategy.LINE_HUMP` and `NamingStrategy.NONE` respectively.
+
+Entities read the global settings when you create them, even when you choose a built-in enum value. Changing a setting affects new instances. Existing instances keep their mappings. Use `@Naming` on the entity to have the compiler generate fixed names.

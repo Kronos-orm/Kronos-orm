@@ -67,7 +67,8 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
         context.mergeParameters(expr, mapOf("id@4" to 4), emptyMap())
         context.mergeParameters(expr, mapOf("id" to 1, "other" to 2), emptyMap())
         context.mergeParameters(expr, mapOf("id" to 5, "other" to 3), emptyMap())
-        assertEquals(mapOf("id@4" to 4, "id" to 1, "other" to 2, "id@5" to 5, "other@1" to 3), context.parameterValues)
+        val expected = mapOf<String, Any?>("id@4" to 4, "id" to 1, "other" to 2, "id@5" to 5, "other@1" to 3)
+        assertEquals(expected, context.parameterValues)
     }
 
     private val foreignKey = Field("user_id", "userId", tableName = "orders")

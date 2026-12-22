@@ -18,11 +18,11 @@
 
 package com.kotlinorm.compiler.fir.generators
 
-import com.kotlinorm.compiler.fir.utils.registerGenerator
+import com.kotlinorm.compiler.fir.entity.EntityDescriptorKey
 import com.kotlinorm.compiler.fir.entity.KronosEntityDeclarationGenerationExtension
-import com.kotlinorm.compiler.fir.utils.isConcreteRuntimeType
 import com.kotlinorm.compiler.fir.resolvers.containsLocalEntityClassifier
-import org.jetbrains.kotlin.GeneratedDeclarationKey
+import com.kotlinorm.compiler.fir.utils.isConcreteRuntimeType
+import com.kotlinorm.compiler.fir.utils.registerGenerator
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.descriptors.Visibilities
@@ -38,7 +38,6 @@ import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpressio
 import org.jetbrains.kotlin.fir.extensions.declarationGenerators
 import org.jetbrains.kotlin.fir.extensions.extensionService
 import org.jetbrains.kotlin.fir.extensions.generatedNestedClassifiers
-import org.jetbrains.kotlin.fir.plugin.createDefaultPrivateConstructor
 import org.jetbrains.kotlin.fir.plugin.createMemberProperty
 import org.jetbrains.kotlin.fir.plugin.createNestedClass
 import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
@@ -48,8 +47,6 @@ import org.jetbrains.kotlin.fir.symbols.impl.LookupTagInternals
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.name.ClassIdBasedLocality
 import org.jetbrains.kotlin.name.Name
-
-private object DescriptorKey : GeneratedDeclarationKey()
 
 /**
  * Emit the equivalent of a private nested object with one val per distinct field type.
@@ -95,7 +92,7 @@ internal class EntityTypeDescriptors(private val owner: FirRegularClass, private
             val initializer = build() ?: return null
             // Only the enclosing object is private. Its owner can read the val directly.
             generator.createMemberProperty(
-                holder.symbol, DescriptorKey, Name.identifier("$prefix${slots.size}"),
+                holder.symbol, EntityDescriptorKey, Name.identifier("$prefix${slots.size}"),
                 initializer.coneTypeOrNull ?: return null, isVal = true, hasBackingField = true
             ) {
                 modality = Modality.FINAL
@@ -125,7 +122,7 @@ internal class EntityTypeDescriptors(private val owner: FirRegularClass, private
      */
     @OptIn(LookupTagInternals::class)
     private fun createHolder(): FirRegularClass {
-        val declaration = generator.createNestedClass(owner.symbol, availableName(), DescriptorKey, ClassKind.OBJECT) {
+        val declaration = generator.createNestedClass(owner.symbol, availableName(), EntityDescriptorKey, ClassKind.OBJECT) {
             visibility = Visibilities.Private
             modality = Modality.FINAL
         }
@@ -155,11 +152,14 @@ internal class EntityTypeDescriptors(private val owner: FirRegularClass, private
         return candidate
     }
 
-    /** Attach a complete FIR subtree once. Empty models produce no extra declaration. */
+    /**
+     * Attach just the initialized properties. The registered declaration generator
+     * supplies the private constructor through Kotlin's generated member scope.
+     * Attaching another constructor here would give the two FIR2IR phases different symbols.
+     */
     fun publish() {
         if (descriptors.isEmpty() && runtimeTypes.isEmpty()) return
-        val constructor = generator.createDefaultPrivateConstructor(holder.symbol, DescriptorKey)
-        holder.replaceDeclarations(listOf(constructor) + runtimeTypes.values + descriptors.values)
+        holder.replaceDeclarations(runtimeTypes.values + descriptors.values)
         owner.replaceDeclarations(owner.declarations + holder)
     }
 }

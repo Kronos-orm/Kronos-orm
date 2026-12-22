@@ -29,16 +29,19 @@ import org.jetbrains.kotlin.fir.declarations.FirAnonymousObject
 import org.jetbrains.kotlin.fir.declarations.FirCallableDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirClass
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration
+import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
 import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.extensions.FirDeclarationGenerationExtension
 import org.jetbrains.kotlin.fir.extensions.MemberGenerationContext
+import org.jetbrains.kotlin.fir.plugin.createDefaultPrivateConstructor
 import org.jetbrains.kotlin.fir.plugin.createMemberFunction
 import org.jetbrains.kotlin.fir.plugin.createMemberProperty
 import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
@@ -49,9 +52,11 @@ import org.jetbrains.kotlin.fir.types.constructClassLikeType
 import org.jetbrains.kotlin.fir.types.constructType
 import org.jetbrains.kotlin.name.CallableId
 import org.jetbrains.kotlin.name.Name
+import org.jetbrains.kotlin.name.SpecialNames
 
 
 internal object KronosEntityKey : GeneratedDeclarationKey()
+internal object EntityDescriptorKey : GeneratedDeclarationKey()
 
 /**
  * Expose generated KPojo members to Kotlin resolution and to the IDE.
@@ -72,9 +77,26 @@ class KronosEntityDeclarationGenerationExtension(session: FirSession) : FirDecla
      */
     override fun getCallableNamesForClass(classSymbol: FirClassSymbol<*>, context: MemberGenerationContext): Set<Name> {
         val owner = (classSymbol as? FirRegularClassSymbol)?.fir ?: return emptySet()
+        // A generated object has no source constructor in its declared-member scope.
+        if (owner.isDescriptorHolder()) return setOf(SpecialNames.INIT)
         if (!owner.canOwnEntityMembers(session) || !owner.isKPojoClass(session)) return emptySet()
         return owner.missingMemberNames()
     }
+
+    /**
+     * FIR2IR registers the primary constructor via the generated member scope.
+     * Let that scope own the only constructor symbol, so body generation retrieves
+     * the same symbol that primaryConstructorIfAny registered earlier.
+     */
+    override fun generateConstructors(context: MemberGenerationContext): List<FirConstructorSymbol> {
+        val owner = context.owner as? FirRegularClassSymbol ?: return emptyList()
+        if (!owner.fir.isDescriptorHolder()) return emptyList()
+        return listOf(createDefaultPrivateConstructor(owner, EntityDescriptorKey).symbol)
+    }
+
+    /** The generation key distinguishes the holder from any user class with a similar name. */
+    private fun FirClass.isDescriptorHolder(): Boolean =
+        (origin as? FirDeclarationOrigin.Plugin)?.key === EntityDescriptorKey
 
     /**
      * Anonymous objects have no generatedMembers scope. Build their missing signatures

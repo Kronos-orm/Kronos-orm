@@ -29,6 +29,7 @@ import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueCodecOrigin
 import com.kotlinorm.enums.ValueStorage
+import com.kotlinorm.exceptions.ValueMappingException
 import com.kotlinorm.exceptions.InvalidKPojoFactoryResult
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosRow
@@ -844,6 +845,18 @@ class KronosResultMappingTest {
         assertEquals("id", entries.next().key)
         entries.remove()
         assertEquals(labels.drop(1), map.keys.toList())
+    }
+
+    /** A successful first row must not suppress validation or conversion for subsequent rows. */
+    @Test
+    fun scalarExactMatchDoesNotDetermineLaterRows() {
+        val rows = singleColumnResultSet(listOf<Any?>(1, 2, null), "id")
+        val values = KronosResultMappers.toObjectList(rows, typeOf<Int?>(), genericContext())
+        assertEquals(listOf<Any?>(1, 2, null), values)
+        val nullable = singleColumnResultSet(listOf("first", null), "label")
+        assertFailsWith<ValueMappingException> {
+            KronosResultMappers.toObjectList(nullable, typeOf<String>(), genericContext())
+        }
     }
 
     @Test

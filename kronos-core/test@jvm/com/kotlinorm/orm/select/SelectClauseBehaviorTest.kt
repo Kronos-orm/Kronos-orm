@@ -268,6 +268,25 @@ class SelectClauseBehaviorTest : MysqlTestBase() {
         )
     }
 
+    /**
+     * Pagination copies both patch entries and collision counters. A later binding
+     * on either builder must take the same next suffix without consuming the other's.
+     */
+    @Test
+    fun copiedSelectIsolatesPatchesAndDuplicateParameterCounters() {
+        val original = TestUser().select().where { it.id == 1 }.where { it.id == 2 }.patch("name" to null)
+        val copy = TestUser().select()
+        copy.context.copyStateFrom(original.context)
+        assertEquals(mapOf<String, Any?>("name" to null), copy.context.appliedPatches)
+
+        // Both branches start from id@1 and independently claim id@2.
+        copy.patch("name" to "changed").where { it.id == 3 }
+        original.where { it.id == 4 }
+        assertEquals(mapOf<String, Any?>("name" to null), original.context.appliedPatches)
+        assertEquals(3, copy.context.parameterValues["id@2"])
+        assertEquals(4, original.context.parameterValues["id@2"])
+    }
+
     @Test
     fun `multiple where calls keep parameter values from each condition`() {
         val (_, paramMap) = TestUser()

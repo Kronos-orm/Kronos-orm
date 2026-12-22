@@ -8,6 +8,7 @@
 package com.kotlinorm.orm.select
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.withUniqueOutputNames
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.SourceBinding
 import com.kotlinorm.beans.dsl.SourceIdentityScope
@@ -37,6 +38,37 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ProjectionBindingRegressionTest : MysqlTestBase() {
+    /** A single label is resolved at selection time even if the field and callback list later change. */
+    @Test
+    fun singleFieldKeepsItsResolvedOutputName() {
+        val field = Field("user_id", "userId")
+        val source = mutableListOf(KTableForSelect.ProjectionItem.FieldItem(field))
+        val snapshot = source.withUniqueOutputNames()
+        source.clear()
+        field.name = "renamed"
+        assertEquals("userId", (snapshot.single() as KTableForSelect.ProjectionItem.FieldItem).outputName)
+    }
+
+    /** A failed nested callback must leave neither its sources nor correlated aliases on this thread. */
+    @Test
+    fun nestedFailureReleasesEveryFrame() {
+        val outer = SubqueryUser()
+        val inner = SubqueryUser()
+        assertFailsWith<IllegalStateException> {
+            SourceIdentityScope.withFrame(SourceIdentityScope.frame(outer)) {
+                SourceIdentityScope.withFrame(SourceIdentityScope.frame(inner)) {
+                    // Force alias allocation before unwinding both frames.
+                    SourceIdentityScope.resolveTableName(outer, outer.__tableName)
+                    error("abort")
+                }
+            }
+        }
+        assertEquals("unbound", SourceIdentityScope.resolveTableName(outer, "unbound"))
+        SourceIdentityScope.withFrame(SourceIdentityScope.frame(outer)) {
+            assertEquals(outer.__tableName, SourceIdentityScope.resolveTableName(outer, "unbound"))
+        }
+    }
+
     /**
      * A same-table subquery can assign an alias to its parent after the first
      * column was read. Rebind the earlier expression, then reuse that new binding

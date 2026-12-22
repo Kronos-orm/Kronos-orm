@@ -19,7 +19,7 @@ import com.kotlinorm.utils.IdentityHashMap
  * not call them directly.
  */
 object SourceIdentityScope {
-    private val frames = PlatformThreadLocal { mutableListOf<Frame>() }
+    private val frames = PlatformThreadLocal { ArrayList<Frame>(1) }
 
     /** A plain select captures one table without constructing and mapping an input list. */
     internal fun frame(source: KPojo): Frame =
@@ -28,16 +28,20 @@ object SourceIdentityScope {
     fun frame(sources: List<KPojo>): Frame =
         Frame(sources.mapIndexed { index, source -> Source(source, source.__tableName, index) })
 
+    /**
+     * A query invokes several callbacks on the same thread. Reuse only the empty
+     * stack between them, never a frame, source, or alias. When nested queries
+     * unwind to their root, release the extra capacity before returning control.
+     */
     fun <T> withFrame(frame: Frame, block: () -> T): T {
         val stack = frames.get()
         stack += frame
         return try {
             block()
         } finally {
+            // Also clear the reference on exceptional exits from the callback.
             stack.removeAt(stack.lastIndex)
-            if (stack.isEmpty()) {
-                frames.remove()
-            }
+            if (stack.size == 1) stack.trimToSize()
         }
     }
 

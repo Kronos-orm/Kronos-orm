@@ -16,6 +16,8 @@
 
 package com.kotlinorm.utils
 
+import kotlin.reflect.KClass
+
 class LRUCache<T, R>(
     private val capacity: Int = DEFAULT_LRU_CACHE_CAPACITY,
     private val keySelector: (T) -> Any? = { it },
@@ -37,8 +39,17 @@ class LRUCache<T, R>(
     /**
      * Reuse a key computed once for several caches with the same selector.
      * Keep the original input for loading. The caller must supply exactly keySelector(key).
+     *
+     * Consecutive operations on one entity typically pass the same KClass reference.
+     * Under the lock the final node is already current, including a cached null strategy.
+     * Its key cannot match the null sentinel. Other references and structural keys still
+     * use map equality and normal promotion, even for equivalent class wrappers.
      */
-    internal fun getByCacheKey(key: T, cacheKey: Any?): R? = lock.withLock { lookup(key, cacheKey) }
+    internal fun getByCacheKey(key: T, cacheKey: Any?): R? = lock.withLock {
+        val recent = tail.prev!!
+        if (cacheKey === recent.cacheKey && cacheKey is KClass<*>) recent.value
+        else lookup(key, cacheKey)
+    }
 
     /**
      * Called under the reentrant lock. A node with a null value is still a hit.

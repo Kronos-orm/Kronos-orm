@@ -18,6 +18,7 @@ import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.IgnoreAction
 import com.kotlinorm.cache.kPojoDefaultSelectColumnsCache
 import com.kotlinorm.cache.kPojoDefaultSelectFieldsCache
+import com.kotlinorm.cache.metadataCacheKey
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.pagination.CursorSpec
 import com.kotlinorm.orm.sql.renameNamedParameters
@@ -34,6 +35,7 @@ import com.kotlinorm.syntax.statement.SqlLock
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
 import com.kotlinorm.utils.LinkedHashSet
+import com.kotlinorm.utils.isRuntimeType
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import com.kotlinorm.utils.toLinkedSet
 import kotlin.reflect.KType
@@ -48,17 +50,31 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     val tableName = metadata.tableName
     val allFields = metadata.allFields
     val allColumns = metadata.allColumns
-    /** Preserve real columns while honoring SELECT exclusions only in the implicit projection. */
-    val defaultSelectFields = if (metadata.dynamic) {
-        allFields.filterNot { IgnoreAction.SELECT in it.ignoreRules }
-    } else {
-        kPojoDefaultSelectFieldsCache[kType]!!
+    /** Include relations eligible for cascade loading, but only project physical columns into SQL. */
+    val defaultSelectFields: List<Field>
+    val defaultSelectColumns: List<Field>
+
+    init {
+        when {
+            metadata.dynamic -> {
+                // A dynamic row owns its fields, even when another row shares its table name.
+                defaultSelectFields = allFields.filterNot { IgnoreAction.SELECT in it.ignoreRules }
+                defaultSelectColumns = defaultSelectFields.filter(Field::isColumn)
+            }
+            kType.isRuntimeType() -> {
+                // Both caches use the same selector. Resolve the stable type only once.
+                val key = kType.metadataCacheKey()
+                defaultSelectFields = kPojoDefaultSelectFieldsCache.getByCacheKey(kType, key)!!
+                defaultSelectColumns = kPojoDefaultSelectColumnsCache.getByCacheKey(kType, key)!!
+            }
+            else -> {
+                // A forwarding KType may change its classifier or projections between reads.
+                defaultSelectFields = kPojoDefaultSelectFieldsCache[kType]!!
+                defaultSelectColumns = kPojoDefaultSelectColumnsCache[kType]!!
+            }
+        }
     }
-    val defaultSelectColumns = if (metadata.dynamic) {
-        defaultSelectFields.filter(Field::isColumn)
-    } else {
-        kPojoDefaultSelectColumnsCache[kType]!!
-    }
+
     val fieldMap = metadata.fieldMap
     val primaryKey = metadata.primaryKey
     private val tableIndexes = metadata.tableIndexes
@@ -114,11 +130,20 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         }
     }
 
+    // Capture getters now. Conditions must still see the original values after callers mutate the entity.
     val sourceValues: MutableMap<String, Any?> = pojo.toDataMap()
-    val patchValues: MutableMap<String, Any?> = linkedMapOf()
+    private var patches: MutableMap<String, Any?>? = null
+
+    /** The planner can inspect an unpatched query without creating a mutable map. */
+    val appliedPatches: Map<String, Any?> get() = patches.orEmpty()
+
+    /** Only a builder mutation asks for writable patches, which belong to this context alone. */
+    val patchValues: MutableMap<String, Any?>
+        get() = patches ?: linkedMapOf<String, Any?>().also { patches = it }
+
     val parameterValues: MutableMap<String, Any?> = linkedMapOf()
     val parameterFields: MutableMap<String, Field> = linkedMapOf()
-    private val parameterNameCounter: MutableMap<String, Int> = mutableMapOf()
+    private var parameterNameCounter: MutableMap<String, Int>? = null
 
     var databaseName: String? = null
     var sourceQuery: KSelectable<*>? = null
@@ -155,17 +180,22 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     var cursorOnlySelectFields: List<Pair<Field, String>> = emptyList()
         private set
 
+    /**
+     * Isolate the pagination builder from its source while preserving the original
+     * property snapshot, explicit overrides and the next free parameter suffix.
+     * Copy optional maps only if populated so an unpatched query stays allocation-free there.
+     */
     fun copyStateFrom(source: SelectContext<Source, Selected, Context>) {
         sourceValues.clear()
         sourceValues.putAll(source.sourceValues)
-        patchValues.clear()
-        patchValues.putAll(source.patchValues)
+        // Preserve any existing mutable view on the destination without sharing the source map.
+        patches?.clear()
+        if (source.appliedPatches.isNotEmpty()) patchValues.putAll(source.appliedPatches)
         parameterValues.clear()
         parameterValues.putAll(source.parameterValues)
         parameterFields.clear()
         parameterFields.putAll(source.parameterFields)
-        parameterNameCounter.clear()
-        parameterNameCounter.putAll(source.parameterNameCounter)
+        parameterNameCounter = source.parameterNameCounter?.toMutableMap()
         databaseName = source.databaseName
         sourceQuery = source.sourceQuery
         sourceTableAlias = source.sourceTableAlias
@@ -409,19 +439,21 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
      */
     private fun uniqueParameterName(name: String): String {
         if ('@' !in name && name !in parameterValues) return name
+        // A collision or an explicit suffix is the first point at which history matters.
+        val counters = parameterNameCounter ?: mutableMapOf<String, Int>().also { parameterNameCounter = it }
         val (baseName, existingSuffix) = splitParameterSuffix(name)
         if (name !in parameterValues) {
-            parameterNameCounter[baseName] = maxOf((parameterNameCounter[baseName] ?: 0), existingSuffix ?: 0)
+            counters[baseName] = maxOf((counters[baseName] ?: 0), existingSuffix ?: 0)
             return name
         }
 
-        var count = maxOf((parameterNameCounter[baseName] ?: 0), existingSuffix ?: 0)
+        var count = maxOf((counters[baseName] ?: 0), existingSuffix ?: 0)
         var candidate: String
         do {
             count++
             candidate = "$baseName@$count"
         } while (candidate in parameterValues)
-        parameterNameCounter[baseName] = count
+        counters[baseName] = count
         return candidate
     }
 

@@ -46,6 +46,33 @@ class SqlNodeConstructionTest {
         assertEquals("db.ledger", identifier.canonical)
     }
 
+    /** Single labels and qualified paths can have the same display text but different quoting. */
+    @Test
+    fun aSingleLabelDoesNotSplitAtDots() {
+        rejects("blank") { SqlIdentifier.of("  ") }
+        val label = SqlIdentifier.of("db.ledger")
+        assertEquals(listOf("db.ledger"), label.parts)
+        assertEquals("db.ledger", label.last)
+        assertEquals(SqlIdentifier.of("db", "ledger").canonical, label.canonical)
+        assertEquals(label, SqlIdentifier.of(*arrayOf("db.ledger")))
+        assertEquals(listOf(label), listOf("db.ledger").map(SqlIdentifier::of))
+    }
+
+    /** Construction retains a live list, while the iterable factory takes a snapshot. */
+    @Test
+    fun canonicalNameTracksTheCurrentNumberOfParts() {
+        val source = mutableListOf("ledger")
+        val live = SqlIdentifier(source)
+        val snapshot = SqlIdentifier.of(source)
+        source.add(0, "db")
+        assertEquals("db.ledger", live.canonical)
+        assertEquals("ledger", snapshot.canonical)
+        source.removeAt(1)
+        assertEquals("db", live.canonical)
+        source.clear()
+        assertEquals("", live.canonical)
+    }
+
     @Test
     fun aDefaultCannotReplaceACaseBranch() {
         rejects("WHEN") { SqlExpr.Case(emptyList(), num("0")) }

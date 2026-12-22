@@ -22,11 +22,26 @@ import com.kotlinorm.utils.codec.PreparedValueKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.reflect.typeOf
 
 class KTableForConditionBehaviorTest {
     private val id = Field("id", "id", tableName = "tb_user")
     private val username = Field("user_name", "username", tableName = "u")
+
+    /** Each scope owns its default and accepts a live caller map without copying or clearing it. */
+    @Test
+    fun sourceSnapshotsPreserveOwnershipAndReplacement() {
+        val scope = KTableForCondition<KPojo>()
+        val original = scope.sourceValues
+        original["id"] = 1
+        assertSame(original, scope.sourceValues)
+        assertNull(KTableForCondition<KPojo>().sourceValues["id"])
+        val replacement = mutableMapOf<String, Any?>("id" to null)
+        scope.sourceValues = replacement
+        assertSame(replacement, scope.sourceValues)
+        assertEquals(1, original["id"])
+    }
 
     @Test
     fun `comparison expressions bind unique named parameters`() {

@@ -39,10 +39,10 @@ import java.sql.Clob
 import java.sql.ResultSet
 import java.sql.SQLXML
 import java.sql.Types
-import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
+import kotlin.reflect.typeOf
 
 /**
  * Result of a physical JDBC reader. [Handled] may intentionally carry `null`;
@@ -401,9 +401,17 @@ internal object KronosResultMappers {
         maxRows: Int = Int.MAX_VALUE
     ): List<Any?> {
         var first: JdbcReadColumn? = null
+        var exactClass: Class<*>? = null
         return mapRows(resultSet, context, maxRows) { row, _ ->
-            val column = first ?: resultSet.scalarColumn(targetType, resultColumns).also { first = it }
-            requireResultValueType(row.readColumn(resultSet, column, context), targetType, column.label)
+            val column = first ?: resultSet.scalarColumn(targetType, resultColumns).also {
+                first = it
+                exactClass = targetType.exactResultClass()
+            }
+            // Always decode first. An exact non-generic match proves assignability, while
+            // nulls, subtypes, generic bounds and dynamic declarations use full validation.
+            val decoded = row.readColumn(resultSet, column, context)
+            if (decoded != null && decoded.javaClass === exactClass) decoded
+            else requireResultValueType(decoded, targetType, column.label)
         }
     }
 
@@ -426,18 +434,25 @@ internal object KronosResultMappers {
     ): List<KPojo> {
         val columns = fieldsMapCache[targetType]
             ?: throw UnsupportedTypeException("Cannot find fields in $targetType")
-        val mappedInstances = Collections.newSetFromMap(IdentityHashMap<KPojo, Boolean>())
+        var firstEntity: KPojo? = null
+        var identities: IdentityHashMap<KPojo, Boolean>? = null
         var construction: KPojoConstructionPlan? = null
         var layout: Array<JdbcEntityColumn>? = null
         return mapRows(resultSet, context, maxRows) { row, _ ->
             // Factories are dynamic. Reuse type resolution, but validate each returned identity.
             val plan = construction ?: KPojoConstructionPlan(targetType).also { construction = it }
             val entity = plan.create()
-            if (!mappedInstances.add(entity)) {
-                throw InvalidKPojoFactoryResult(
-                    targetType, entity.__kType,
-                    "factory reused the same instance within one JDBC result mapping operation"
-                )
+            // Empty and single-row results need no identity table. Seed it with the
+            // first instance before checking row two, before any assignment takes place.
+            val first = firstEntity
+            if (first == null) {
+                firstEntity = entity
+            } else {
+                val seen = identities ?: IdentityHashMap<KPojo, Boolean>().also {
+                    it[first] = true
+                    identities = it
+                }
+                if (seen.put(entity, true) != null) reusedEntity(targetType, entity)
             }
             val fields = layout ?: resultSet.entityColumns(columns, resultColumns).also { layout = it }
             for (field in fields) {
@@ -594,6 +609,19 @@ internal object KronosResultMappers {
     }
 }
 
+/** Report a reused factory result before another row can overwrite its properties. */
+private fun reusedEntity(target: KType, entity: KPojo): Nothing =
+    throw InvalidKPojoFactoryResult(
+        target, entity.__kType,
+        "factory reused the same instance within one JDBC result mapping operation"
+    )
+
+private val stableTypeClass = typeOf<Any>().javaClass
+
+/** Only the runtime implementation has fixed arguments. Never cache a forwarding KType's classifier. */
+private fun KType.exactResultClass(): Class<*>? =
+    if (javaClass === stableTypeClass && arguments.isEmpty()) classifierClass()?.javaObjectType else null
+
 private fun KType.classifierClass(): KClass<*>? = classifier as? KClass<*>
 
 /**
@@ -645,6 +673,12 @@ private fun KType.isAnyType(): Boolean = classifierClass() == Any::class && argu
  * @return Map, KPojo, or scalar mapping strategy
  */
 private fun KType.mapping(): ResultMapping {
+    // Direct maps and their subtypes must still validate the complete key and value declaration.
+    val type = exactResultClass()
+    if (type != null && !Map::class.java.isAssignableFrom(type)) {
+        return if (KPojo::class.java.isAssignableFrom(type)) ResultMapping.KPojoResult(this)
+        else ResultMapping.Scalar(this)
+    }
     directMapMappingOrNull()?.let { return it }
     classifierClass() ?: error("Unsupported query result type: $this")
     if (isKPojoType()) {

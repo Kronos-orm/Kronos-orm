@@ -47,28 +47,55 @@ internal class SelectPlanner(
     fun planTotalCount(dataSource: KronosDataSourceWrapper): SqlQueryPlan =
         plan(dataSource, totalCount = true)
 
-    private fun plan(dataSource: KronosDataSourceWrapper, totalCount: Boolean): SqlQueryPlan {
-        val parameters = linkedMapOf<String, Any?>()
-        parameters.putAll(context.parameterValues)
-        parameters.putAll(context.patchValues)
-        val parameterFields = linkedMapOf<String, Field>()
-        parameterFields.putAll(context.parameterFields)
+    /**
+     * Take a shallow snapshot before any subquery or dialect callbacks. Keep references to
+     * the bound values, but isolate patch overrides and generated cursor parameters from
+     * later plans on the same clause. Only nested queries need a shared rename counter.
+     */
+    private class Bindings(context: SelectContext<*, *, *>) {
+        val values = context.parameterValues.snapshot(context.appliedPatches.size)
+        val fields = context.parameterFields.snapshot()
+        private var counter: MutableMap<String, Int>? = null
 
-        val parameterCounter = mutableMapOf<String, Int>()
-        val selectItems = selectItems(dataSource, parameters, parameterCounter, parameterFields, totalCount)
-        val fromTable = table(dataSource, parameters, parameterCounter, parameterFields)
+        init {
+            if (context.appliedPatches.isNotEmpty()) values.putAll(context.appliedPatches)
+        }
+
+        /** Avoid a default 16-slot table for the common one- or two-parameter filter. */
+        private fun <T> Map<String, T>.snapshot(extra: Int = 0): MutableMap<String, T> {
+            val count = size + extra
+            val result = LinkedHashMap<String, T>(count + (count + 2) / 3)
+            if (isNotEmpty()) result.putAll(this)
+            return result
+        }
+
+        /** Projection, source and ordering subqueries all write to the same namespace. */
+        fun materialize(query: KSelectable<*>, dataSource: KronosDataSourceWrapper): SqlQuery {
+            val names = counter ?: mutableMapOf<String, Int>().also { counter = it }
+            return query.materializeSqlQuery(values, names, dataSource, fields)
+        }
+    }
+
+    /**
+     * Resolve projection aliases before ordering and preserve binding order across clauses.
+     * The count plan shares the same filtering rules, but omits pagination, locks and ordering.
+     */
+    private fun plan(dataSource: KronosDataSourceWrapper, totalCount: Boolean): SqlQueryPlan {
+        val bindings = Bindings(context)
+        val selectItems = selectItems(dataSource, bindings, totalCount)
+        val fromTable = table(dataSource, bindings)
         val orderByItems = if (totalCount) {
             emptyList()
         } else {
             sqlServerPageOrderItems(dataSource) ?: context.orderByItems.map {
-                it.toOrderingItem(selectItems, dataSource, parameters, parameterCounter, parameterFields)
+                it.toOrderingItem(selectItems, dataSource, bindings)
             }
         }
         val query = SqlQuery.Select(
             quantifier = if (context.distinct) SqlQuantifier.Distinct else null,
             select = selectItems,
             from = listOf(fromTable),
-            where = where(dataSource, parameters, parameterFields),
+            where = where(dataSource, bindings.values, bindings.fields),
             groupBy = context.groupByItems.takeIf { it.isNotEmpty() }?.let {
                 SqlGroup(items = it.map { expr -> SqlGroupingItem.Expr(context.bindExpr(expr)) })
             },
@@ -78,7 +105,7 @@ internal class SelectPlanner(
             lock = context.lock.takeUnless { totalCount }
         )
 
-        return SqlQueryPlan(query, parameters, parameterFields)
+        return SqlQueryPlan(query, bindings.values, bindings.fields)
     }
 
     /**
@@ -89,9 +116,7 @@ internal class SelectPlanner(
      */
     private fun selectItems(
         dataSource: KronosDataSourceWrapper,
-        parameters: MutableMap<String, Any?>,
-        parameterCounter: MutableMap<String, Int>,
-        parameterFields: MutableMap<String, Field>,
+        bindings: Bindings,
         totalCount: Boolean
     ): List<SqlSelectItem> {
         if (
@@ -107,7 +132,7 @@ internal class SelectPlanner(
                 columns.selectItems(::physicalColumn)
             } else columns.map { it.toPlannerSelectItem() }
         } else if (context.projectionItems.isNotEmpty()) {
-            context.projectionItems.mapNotNull { projection ->
+            context.projectionItems.mapNotNullTo(ArrayList<SqlSelectItem>(context.projectionItems.size)) { projection ->
                 when (projection) {
                     is KTableForSelect.ProjectionItem.FieldItem ->
                         projection.field.takeIf { it in context.selectedFields }?.toPlannerSelectItem(
@@ -116,12 +141,7 @@ internal class SelectPlanner(
                         )
                     is KTableForSelect.ProjectionItem.SelectItemValue -> context.bindSelectItem(projection.item)
                     is KTableForSelect.ProjectionItem.ScalarSubqueryValue -> {
-                        val query = projection.query.materializeSqlQuery(
-                            parameters,
-                            parameterCounter,
-                            dataSource,
-                            parameterFields
-                        ).let(projection.terminal::applyTo)
+                        val query = bindings.materialize(projection.query, dataSource).let(projection.terminal::applyTo)
                         scalarSubqueryItem(query, projection.alias)
                     }
                 }
@@ -198,6 +218,7 @@ internal class SelectPlanner(
         )
     )
 
+    /** Cursor-only columns carry source metadata but must not become user-visible order aliases. */
     private fun Field.toCursorOnlySelectItem(alias: String): SqlSelectItem.Expr {
         val expr = toPlannerExpr()
         return SqlSelectItem.Expr(
@@ -222,26 +243,29 @@ internal class SelectPlanner(
             columnName = context.sourceColumnName(this)
         )
 
+    /**
+     * Preserve structured names even when the table or database contains a literal dot.
+     * For an unqualified source the physical name is already canonical, so no intermediate
+     * parts array, join buffer or second copy of the identifier is necessary.
+     */
     private fun table(
         dataSource: KronosDataSourceWrapper,
-        parameters: MutableMap<String, Any?>,
-        parameterCounter: MutableMap<String, Int>,
-        parameterFields: MutableMap<String, Field>
+        bindings: Bindings
     ): SqlTable {
         context.sourceQuery?.let { query ->
             return SqlTable.Subquery(
-                query = query.materializeSqlQuery(parameters, parameterCounter, dataSource, parameterFields),
+                query = bindings.materialize(query, dataSource),
                 alias = SqlTableAlias(context.sourceTableAlias ?: "q")
             )
         }
-        val parts = listOfNotNull(context.databaseName, context.tableName)
-        return SqlTable.Ident(
-            name = parts.joinToString("."),
-            alias = context.effectiveSourceAlias()?.let { SqlTableAlias(it) },
-            identifier = SqlIdentifier.of(parts)
-        )
+        val database = context.databaseName
+        val name = context.tableName
+        val alias = context.effectiveSourceAlias()?.let { SqlTableAlias(it) }
+        if (database == null) return SqlTable.Ident(name, alias)
+        return SqlTable.Ident("$database.$name", alias, identifier = SqlIdentifier.of(database, name))
     }
 
+    /** Rebind user filters and combine soft-delete and cursor predicates without mutating the source. */
     private fun where(
         dataSource: KronosDataSourceWrapper,
         parameters: MutableMap<String, Any?>,
@@ -262,6 +286,11 @@ internal class SelectPlanner(
         return and(where, cursorCondition(parameters, parameterFields))
     }
 
+    /**
+     * Construct a lexicographic seek predicate. Each alternative constrains earlier fields
+     * to their cursor values and compares the next field using its own sorting direction.
+     * Keep the original Field for every named parameter so conversion uses its metadata.
+     */
     private fun cursorCondition(
         parameters: MutableMap<String, Any?>,
         parameterFields: MutableMap<String, Field>
@@ -316,6 +345,7 @@ internal class SelectPlanner(
             else -> SqlExpr.Binary(left, SqlBinaryOperator.And, right)
         }
 
+    /** SQL Server requires deterministic ordering for OFFSET. Use a primary key only if the caller supplied no order. */
     private fun sqlServerPageOrderItems(dataSource: KronosDataSourceWrapper): List<SqlOrderingItem>? {
         if (dataSource === NoneDataSourceWrapper) return null
         if (dataSource.dbType != DBType.Mssql) return null
@@ -334,12 +364,11 @@ internal class SelectPlanner(
         )
     }
 
+    /** Prefer a visible projection alias, otherwise bind the source expression or nested query in this plan. */
     private fun SelectOrderItem.toOrderingItem(
         selectItems: List<SqlSelectItem>,
         dataSource: KronosDataSourceWrapper,
-        parameters: MutableMap<String, Any?>,
-        parameterCounter: MutableMap<String, Int>,
-        parameterFields: MutableMap<String, Field>
+        bindings: Bindings
     ): SqlOrderingItem =
         SqlOrderingItem(
             expr = when (this) {
@@ -347,22 +376,28 @@ internal class SelectPlanner(
                 is SelectOrderItem.ExprItem -> context.bindExpr(expr)
                 is SelectOrderItem.SelectableItem ->
                     SqlExpr.Subquery(
-                        query.materializeSqlQuery(parameters, parameterCounter, dataSource, parameterFields)
+                        bindings.materialize(query, dataSource)
                     )
             },
             ordering = ordering
         )
 
-    private fun List<SqlSelectItem>.orderAliasExpr(outputName: String): SqlExpr? =
-        asSequence()
-            .mapNotNull { (it as? SqlSelectItem.Expr)?.metadata }
-            .firstOrNull { it.outputName == outputName && it.userReferenceable }
-            ?.let { metadata ->
-                when (metadata.scope) {
-                    SqlSelectItemSourceScope.Aggregate,
-                    SqlSelectItemSourceScope.Window -> SqlExpr.Column(columnName = outputName)
-                    SqlSelectItemSourceScope.Selected -> SqlExpr.Column(columnName = outputName)
-                    else -> null
-                }
+    /**
+     * Stop at the first referenceable label, including a physical source match. A later
+     * computed label must never shadow it. Scan directly without creating a sequence
+     * pipeline and intermediate iterators for each ordering field.
+     */
+    private fun List<SqlSelectItem>.orderAliasExpr(outputName: String): SqlExpr? {
+        for (item in this) {
+            val metadata = (item as? SqlSelectItem.Expr)?.metadata ?: continue
+            if (metadata.outputName != outputName || !metadata.userReferenceable) continue
+            return when (metadata.scope) {
+                SqlSelectItemSourceScope.Aggregate,
+                SqlSelectItemSourceScope.Window,
+                SqlSelectItemSourceScope.Selected -> SqlExpr.Column(columnName = outputName)
+                else -> null
             }
+        }
+        return null
+    }
 }

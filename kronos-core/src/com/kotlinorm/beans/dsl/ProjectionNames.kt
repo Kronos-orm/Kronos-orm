@@ -23,6 +23,12 @@ import com.kotlinorm.syntax.statement.SqlSelectItem
  * The first occurrence keeps its name and later occurrences use `_1`, `_2`, ... .
  */
 internal fun List<KTableForSelect.ProjectionItem>.withUniqueOutputNames(): List<KTableForSelect.ProjectionItem> {
+    // Even one item needs a snapshot: a callback can mutate its list after returning.
+    // There is no second label to collide with, so avoid both intermediate name lists.
+    if (size == 1) {
+        val item = first()
+        return listOf(item.withOutputName(item.requestedOutputName()))
+    }
     val requestedNames = map { it.requestedOutputName() }
     val allocatedNames = allocateProjectionNames(requestedNames)
     return mapIndexed { index, item -> item.withOutputName(allocatedNames[index]) }

@@ -40,14 +40,34 @@ internal class ProjectionOutputFiles(private val nativeProjectionAnchorName: Str
     private lateinit var module: IrModuleFragment
     private val projectionFilesBySourceEntry = linkedMapOf<String, IrFile>()
 
+    private var nativeAnchor: IrFile? = null
     private val sourceFiles = mutableMapOf<FirFileSymbol, IrFile>()
 
-    /** Index original files before materialization adds its own synthetic output files. */
+    /**
+     * Resolve output ownership once per module, before adding synthetic files.
+     * Generated files can lack FIR metadata, so index them independently of source symbols.
+     * Preserve the first match if a source entry already has an output file.
+     */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
     fun attach(fragment: IrModuleFragment) {
         module = fragment
         for (file in fragment.files) {
+            if (file.packageFqName == GeneratedProjectionPackageFqName) {
+                indexOutput(file)
+            }
             val source = (file.metadata as? FirMetadataSource.File)?.fir ?: continue
             sourceFiles[source.symbol] = file
+        }
+    }
+
+    /** JVM tracks source entries. Native routes every projection to a single visible anchor. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun indexOutput(file: IrFile) {
+        val name = nativeProjectionAnchorName
+        if (name == null) {
+            projectionFilesBySourceEntry.putIfAbsent(file.fileEntry.name, file)
+        } else if (nativeAnchor == null && file.declarations.any { it is IrClass && it.name.asString() == name }) {
+            nativeAnchor = file
         }
     }
 
@@ -59,24 +79,14 @@ internal class ProjectionOutputFiles(private val nativeProjectionAnchorName: Str
      * IR file for the original source entry so generated classes share its incremental output
      * ownership.
      */
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
     fun forSource(sourceFile: IrFile): IrFile {
-        nativeProjectionAnchorName?.let { anchorName ->
-            return module.files.firstOrNull { file ->
-                file.packageFqName == GeneratedProjectionPackageFqName &&
-                    file.declarations.filterIsInstance<IrClass>().any { it.name.asString() == anchorName }
-            } ?: error("Missing source-visible Native projection anchor: $anchorName")
+        if (nativeProjectionAnchorName != null) {
+            return nativeAnchor ?: error("Missing source-visible Native projection anchor: $nativeProjectionAnchorName")
         }
-        val sourceEntry = sourceFile.fileEntry.name
-        return projectionFilesBySourceEntry.getOrPut(sourceEntry) {
-            module.files.firstOrNull { file ->
-                file.isGeneratedProjectionFile() && file.fileEntry.name == sourceEntry
-            } ?: createProjectionFile(sourceFile)
+        return projectionFilesBySourceEntry.getOrPut(sourceFile.fileEntry.name) {
+            createProjectionFile(sourceFile)
         }
     }
-
-    private fun IrFile.isGeneratedProjectionFile(): Boolean =
-        packageFqName == GeneratedProjectionPackageFqName
 
     /**
      * Build the IR file that owns projections from this source. Keep a distinct package declaration

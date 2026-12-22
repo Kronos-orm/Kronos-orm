@@ -18,8 +18,11 @@
 
 // Verifies generated providers retain accessible KPojo and enum metadata while omitting non-constructible shapes.
 
+import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.annotations.Serialize
+import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.utils.EnumFactory
 import com.kotlinorm.utils.GeneratedTypeProvider
 import com.kotlinorm.utils.GeneratedTypeRegistrar
@@ -47,13 +50,41 @@ class PublicDefaultArgumentsKPojo(
 class PublicInternalConstructorKPojo internal constructor() : KPojo
 
 private enum class PrivateSerializedStatus { HIDDEN }
+private enum class PrivateIgnoredStatus { HIDDEN }
 
 internal class SerializedPrivateEnumEntity : KPojo {
+    @Ignore
+    private var ignored: PrivateIgnoredStatus? = null
+
     @Serialize
     private var status: PrivateSerializedStatus? = null
 
     @Serialize
     private var statuses: List<PrivateSerializedStatus> = emptyList()
+}
+
+class EnumProjectionSource : KPojo {
+    var current: PublicVisibilityStatus? = null
+    @Serialize
+    var previous: PublicVisibilityStatus? = null
+}
+
+private inline fun <reified T : KPojo> KSelectable<T>.selectedResultType(): KType = typeOf<T>()
+
+/**
+ * The source class has resolved FIR annotations. Its generated projection has only IR
+ * property annotations. Both factories must preserve the same per-column serialization
+ * policy even when a projected alias differs from the original name.
+ */
+private fun checkEnumProjection(factories: Map<KType, KPojoFactory>) {
+    val source = typeOf<EnumProjectionSource>()
+    val projection = EnumProjectionSource().map { [it.current, it.previous.alias("archived")] }.selectedResultType()
+    check(source != projection)
+    for ((type, serialized) in listOf(source to "previous", projection to "archived")) {
+        val fields = factories.getValue(type).create(type).__columns.associateBy { it.name }
+        check(!fields.getValue("current").serializable)
+        check(fields.getValue(serialized).serializable)
+    }
 }
 
 abstract class PublicAbstractKPojo : KPojo
@@ -76,6 +107,10 @@ class PublicVisibilityOwner {
     inner class InnerKPojo : KPojo
 }
 
+/**
+ * Capture actual registrations from the generated provider and inspect both factory kinds.
+ * Constructing the projected type tests its provider entry without executing a database query.
+ */
 fun box(): String {
     val kPojoFactories = linkedMapOf<KType, KPojoFactory>()
     val enumFactories = linkedMapOf<KType, EnumFactory>()
@@ -94,38 +129,26 @@ fun box(): String {
         }
     })
 
-    val publicFactory = kPojoFactories[typeOf<PublicVisibilityEntity>()]
-        ?: return "Fail: public KPojo factory was not contributed"
-    if (publicFactory.create(typeOf<PublicVisibilityEntity>()) !is PublicVisibilityEntity) {
-        return "Fail: public KPojo factory returned the wrong type"
-    }
-    val internalFactory = kPojoFactories[typeOf<InternalVisibilityEntity>()]
-        ?: return "Fail: internal KPojo factory was not contributed"
-    if (internalFactory.create(typeOf<InternalVisibilityEntity>()) !is InternalVisibilityEntity) {
-        return "Fail: internal KPojo factory returned the wrong type"
-    }
-    val defaultArgumentsFactory = kPojoFactories[typeOf<PublicDefaultArgumentsKPojo>()]
-        ?: return "Fail: default-arguments KPojo factory was not contributed"
-    val defaultArgumentsValue = defaultArgumentsFactory.create(typeOf<PublicDefaultArgumentsKPojo>())
-    if (defaultArgumentsValue !is PublicDefaultArgumentsKPojo || defaultArgumentsValue.id != 7) {
-        return "Fail: default-arguments KPojo factory returned $defaultArgumentsValue"
-    }
-    val internalConstructorFactory = kPojoFactories[typeOf<PublicInternalConstructorKPojo>()]
-        ?: return "Fail: internal-constructor KPojo factory was not contributed"
-    if (
-        internalConstructorFactory.create(typeOf<PublicInternalConstructorKPojo>())
-            !is PublicInternalConstructorKPojo
-    ) {
-        return "Fail: internal-constructor KPojo factory returned the wrong type"
-    }
-    val serializedPrivateEnumFactory = kPojoFactories[typeOf<SerializedPrivateEnumEntity>()]
-        ?: return "Fail: serialized private-enum KPojo factory was not contributed"
-    if (
-        serializedPrivateEnumFactory.create(typeOf<SerializedPrivateEnumEntity>())
-            !is SerializedPrivateEnumEntity
-    ) {
-        return "Fail: serialized private-enum KPojo factory returned the wrong type"
-    }
+    // Each successful construction must yield the requested type and use constructor defaults.
+    kPojoFactories.create<PublicVisibilityEntity>()
+    kPojoFactories.create<InternalVisibilityEntity>()
+    check(kPojoFactories.create<PublicDefaultArgumentsKPojo>().id == 7)
+    kPojoFactories.create<PublicInternalConstructorKPojo>()
+    kPojoFactories.create<SerializedPrivateEnumEntity>()
+    checkEnumProjection(kPojoFactories)
+    checkExcludedFactories(kPojoFactories)
+    return verifyEnumFactories(enumFactories)
+}
+
+private inline fun <reified T : KPojo> Map<KType, KPojoFactory>.create(): T {
+    val key = typeOf<T>()
+    val instance = getValue(key).create(key)
+    check(instance is T) { "Factory for $key returned $instance" }
+    return instance
+}
+
+/** Abstract, inaccessible and argument-requiring declarations cannot supply a fresh instance. */
+private fun checkExcludedFactories(kPojoFactories: Map<KType, KPojoFactory>) {
     val nonConstructibleTypes = setOf(
         typeOf<PublicAbstractKPojo>(),
         typeOf<PublicSealedKPojo>(),
@@ -138,10 +161,16 @@ fun box(): String {
         typeOf<PublicVisibilityOwner.InnerKPojo>(),
     )
     val contributedNonConstructibleTypes = kPojoFactories.keys.intersect(nonConstructibleTypes)
-    if (contributedNonConstructibleTypes.isNotEmpty()) {
-        return "Fail: non-constructible KPojo factories were $contributedNonConstructibleTypes"
+    check(contributedNonConstructibleTypes.isEmpty()) {
+        "Fail: non-constructible KPojo factories were $contributedNonConstructibleTypes"
     }
+}
 
+/**
+ * Accessible declarations own their readers. Hidden enum fields excluded by mapping rules
+ * must neither force a reader nor prevent the enclosing model factory from being emitted.
+ */
+private fun verifyEnumFactories(enumFactories: Map<KType, EnumFactory>): String {
     val publicEnumFactory = enumFactories[typeOf<PublicVisibilityStatus>()]
         ?: return "Fail: public enum factory was not contributed"
     if (publicEnumFactory.create("DONE") != PublicVisibilityStatus.DONE) {
@@ -152,12 +181,16 @@ fun box(): String {
     if (internalEnumFactory.create("INTERNAL") != InternalVisibilityStatus.INTERNAL) {
         return "Fail: internal enum factory did not decode INTERNAL"
     }
+    if (typeOf<PrivateIgnoredStatus>() in enumFactories) {
+        return "Fail: fully ignored private enum factory was contributed"
+    }
     if (typeOf<PrivateSerializedStatus>() in enumFactories) {
         return "Fail: optional serialized private enum factory was contributed"
     }
     return "OK"
 }
 
+/** Load the same module provider that the test compiler configured for the main module. */
 private fun generatedProvider(): GeneratedTypeProvider {
     val moduleCoordinate = "kronos-test:main"
     val hash = MessageDigest.getInstance("SHA-256")

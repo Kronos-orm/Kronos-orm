@@ -77,7 +77,10 @@ object KronosProjectionRegistry {
         val state = session.projectionState ?: return
         val models = state.models
         val aliasName = Name.identifier(alias)
-        val updated = models.values.distinctBy { it.classId }.mapNotNull { model ->
+        // Each model has two keys. Visit the result key only, without allocating a
+        // second copy of the session registry for each resolved alias.
+        val updated = models.entries.mapNotNull { (id, model) ->
+            if (id != model.classId) return@mapNotNull null
             val fields = model.fields.refineAlias(aliasName, occurrence, type)
             val contextFields = model.contextFields.refineAlias(aliasName, occurrence, type)
             if (fields === model.fields && contextFields === model.contextFields) {
@@ -147,22 +150,19 @@ private fun List<KronosProjectionField>.refineAlias(
     occurrence: ProjectionAliasOccurrence,
     type: ConeKotlinType
 ): List<KronosProjectionField> {
-    val matchingCandidates = indices.filter { index ->
-        this[index].requestedName == alias && this[index].aliasOccurrence?.overlaps(occurrence) == true
-    }
-    val narrowestMatchingRange = matchingCandidates.minOfOrNull { index ->
-        this[index].aliasOccurrence?.rangeSize ?: Int.MAX_VALUE
-    }
-    val candidateIndexes = matchingCandidates
-        .filter { index -> this[index].aliasOccurrence?.rangeSize == narrowestMatchingRange }
-        .toSet()
-    if (candidateIndexes.isEmpty()) return this
+    // Most models belong to a different lambda. Reject those without allocating
+    // candidate lists, and preserve all ties for the innermost matching range.
+    fun KronosProjectionField.matchSize(): Int? =
+        aliasOccurrence?.takeIf { requestedName == alias && it.overlaps(occurrence) }?.rangeSize
+
+    val narrowest = minOfOrNull { it.matchSize() ?: Int.MAX_VALUE } ?: return this
+    if (narrowest == Int.MAX_VALUE) return this
 
     var changed = false
-    val refined = mapIndexed { index, field ->
-        if (index in candidateIndexes && field.type != type) {
+    val refined = map { field ->
+        if (field.matchSize() == narrowest && field.type != type) {
             changed = true
-            // The signature feeds generated type identity and must track the refined field type.
+            // Preserve the original symbol already bound to the call while updating member types.
             field.copy(type = type, signature = "${field.signature}:refined:${type}")
         } else {
             field

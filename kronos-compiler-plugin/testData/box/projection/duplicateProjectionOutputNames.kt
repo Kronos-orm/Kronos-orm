@@ -23,11 +23,14 @@ import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.TransactionIsolation
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
+import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.interfaces.KAtomicActionTask
 import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.union.union
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -181,6 +184,24 @@ private fun verifyUnionOutputNames(wrapper: DuplicateProjectionWrapper): String?
     ).firstOrNull()
 }
 
+/** Resolve both projections before reading either getter, so a later registration cannot replace the first. */
+private fun verifyWindowThenCount(): String? {
+    val ranked = DuplicateProjectionUser().map { [rowNumber().over { sortedBy(it.id) }.alias("metric")] }
+    val counted = DuplicateProjectionUser().map { [count().alias("metric")] }
+    val rank: Int? = ranked.first(DuplicateProjectionWrapper(mapOf("metric" to 2))).metric
+    val total: Long? = counted.first(DuplicateProjectionWrapper(mapOf("metric" to 3L))).metric
+    return expect(rank == 2 && total == 3L) { "window then count: $rank, $total" }
+}
+
+/** A fresh shared label keeps the reverse registration order independent of the previous projection pair. */
+private fun verifyCountThenWindow(): String? {
+    val counted = DuplicateProjectionUser().map { [count().alias("score")] }
+    val ranked = DuplicateProjectionUser().map { [rowNumber().over { sortedBy(it.id) }.alias("score")] }
+    val total: Long? = counted.first(DuplicateProjectionWrapper(mapOf("score" to 3L))).score
+    val rank: Int? = ranked.first(DuplicateProjectionWrapper(mapOf("score" to 2))).score
+    return expect(total == 3L && rank == 2) { "count then window: $total, $rank" }
+}
+
 fun box(): String {
     val wrapper = DuplicateProjectionWrapper()
     Kronos.dataSource = { wrapper }
@@ -188,6 +209,8 @@ fun box(): String {
         verifyPrimaryDuplicateNames(wrapper),
         verifyMixedSourceAndExpressionAliases(),
         verifyRepeatedExplicitAliases(),
+        verifyWindowThenCount(),
+        verifyCountThenWindow(),
         verifyUnionOutputNames(wrapper),
     )
     return failures.firstOrNull() ?: "OK"

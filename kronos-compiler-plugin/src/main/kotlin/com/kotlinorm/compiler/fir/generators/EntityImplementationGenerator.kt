@@ -20,7 +20,6 @@ import com.kotlinorm.compiler.fir.entity.KronosEntityDeclarationGenerationExtens
 import com.kotlinorm.compiler.fir.entity.KronosEntityKey
 import com.kotlinorm.compiler.fir.resolvers.ResolvedEntity
 import com.kotlinorm.compiler.fir.utils.canOwnEntityMembers
-import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousObject
@@ -29,13 +28,11 @@ import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
 import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
-import org.jetbrains.kotlin.fir.declarations.utils.delegateFields
 import org.jetbrains.kotlin.fir.extensions.declarationGenerators
 import org.jetbrains.kotlin.fir.extensions.extensionService
 import org.jetbrains.kotlin.fir.extensions.generatedMembers
 import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
 import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
-import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 
 /**
  * Complete the plugin's own declarations during the compiler's resolved class check.
@@ -48,7 +45,7 @@ import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
  */
 internal fun FirRegularClass.generateEntityImplementations(session: FirSession) {
     if (session.lazyDeclarationResolver !== FirDummyCompilerLazyDeclarationResolver) return
-    if (!canOwnEntityMembers() || typeParameters.isNotEmpty()) return
+    if (!canOwnEntityMembers(session) || typeParameters.isNotEmpty()) return
 
     // Use Kotlin's generated member scope, which owns the symbols FIR2IR will consume.
     // Source overrides, inherited members and declarations from other plugins are immutable here.
@@ -68,7 +65,7 @@ internal fun FirRegularClass.generateEntityImplementations(session: FirSession) 
 @OptIn(DirectDeclarationsAccess::class)
 internal fun FirAnonymousObject.generateEntityImplementations(session: FirSession) {
     if (session.lazyDeclarationResolver !== FirDummyCompilerLazyDeclarationResolver) return
-    if (!canOwnEntityMembers() || delegatesEntityContract(session)) return
+    if (!canOwnEntityMembers(session)) return
     val members = session.extensionService.declarationGenerators
         .filterIsInstance<KronosEntityDeclarationGenerationExtension>().singleOrNull()
         ?.anonymousMembers(this) ?: return
@@ -78,18 +75,6 @@ internal fun FirAnonymousObject.generateEntityImplementations(session: FirSessio
         replaceDeclarations(declarations + members)
     }
 }
-
-/**
- * Delegating KPojo supplies its own contract, but an unrelated delegated interface
- * must not force a source entity back through backend generation. Leave unresolved
- * delegates alone until their actual contract is known.
- */
-@OptIn(DirectDeclarationsAccess::class)
-private fun FirAnonymousObject.delegatesEntityContract(session: FirSession): Boolean =
-    delegateFields.any { field ->
-        val type = (field.returnTypeRef as? FirResolvedTypeRef)?.coneType
-        type == null || type.isKPojoLikeType(session)
-    }
 
 /**
  * Fill only unimplemented members. A named class already owns the declaration,

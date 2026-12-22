@@ -16,6 +16,7 @@
 
 package com.kotlinorm.compiler.fir.resolvers
 
+import com.kotlinorm.compiler.fir.utils.runtimeMetadataType
 import com.kotlinorm.compiler.model.EntityPropertyMapping
 import com.kotlinorm.compiler.model.columnTypeForClassifier
 import com.kotlinorm.compiler.utils.AnnotationFqNames
@@ -28,7 +29,6 @@ import org.jetbrains.kotlin.fir.declarations.extractEnumValueArgumentInfo
 import org.jetbrains.kotlin.fir.declarations.findArgumentByName
 import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
 import org.jetbrains.kotlin.fir.expressions.FirAnnotation
-import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.name.ClassId
@@ -92,7 +92,7 @@ private data class SqlColumnType(val name: String, val length: Int = 0, val scal
  */
 private fun FirAnnotation?.resolveSqlType(session: FirSession, storageType: ConeKotlinType): SqlColumnType? {
     if (this == null) {
-        val classifier = (storageType.fullyExpandedType(session) as? ConeClassLikeType)?.lookupTag?.classId
+        val classifier = (storageType.runtimeMetadataType(session) as? ConeClassLikeType)?.lookupTag?.classId
         return SqlColumnType(columnTypeForClassifier(classifier?.asFqNameString()))
     }
     // Explicit dimensions are meaningful only after positional arguments have names.

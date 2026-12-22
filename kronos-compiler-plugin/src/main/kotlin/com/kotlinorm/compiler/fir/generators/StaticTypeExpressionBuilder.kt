@@ -20,6 +20,7 @@ package com.kotlinorm.compiler.fir.generators
 
 import com.kotlinorm.compiler.fir.utils.isConcreteRuntimeType
 import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
+import com.kotlinorm.compiler.fir.utils.runtimeMetadataType
 import com.kotlinorm.compiler.utils.StaticContainerKindClassId
 import com.kotlinorm.compiler.utils.StaticTypeArgumentClassId
 import com.kotlinorm.compiler.utils.StaticTypeInfoClassId
@@ -30,7 +31,6 @@ import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
-import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.resolve.substitution.substitutorByMap
 import org.jetbrains.kotlin.fir.resolve.toSymbol
@@ -76,7 +76,7 @@ internal fun staticTypeInfo(session: FirSession, type: ConeKotlinType): FirExpre
  * bounds so self-referential constraints do not recurse into another full descriptor.
  */
 internal fun entityStaticTypeInfo(session: FirSession, type: ConeKotlinType): FirExpression? {
-    val declared = type.fullyExpandedType(session)
+    val declared = type.runtimeMetadataType(session)
     val classifier = declared.toSymbol(session) ?: return null
     val parents = declared.metadataParents(session, classifier) ?: return null
     val shape = if (declared is ConeClassLikeType) {
@@ -101,7 +101,7 @@ private fun ConeKotlinType.metadataParents(
 /** Resolve the complete bound list before following a container or emitting its static references. */
 private fun FirTypeParameterSymbol.expandedBounds(session: FirSession): List<ConeKotlinType>? {
     return fir.bounds.map { bound ->
-        (bound as? FirResolvedTypeRef)?.coneType?.fullyExpandedType(session) ?: return null
+        (bound as? FirResolvedTypeRef)?.coneType?.runtimeMetadataType(session) ?: return null
     }
 }
 
@@ -198,7 +198,7 @@ private fun staticTypeArgument(session: FirSession, projection: ConeTypeProjecti
     val arguments = linkedMapOf<String, FirExpression>("variance" to variance)
     // Only a star may omit the actual type from the Core constructor.
     if (projection != ConeStarProjection) {
-        val value = (projection as? ConeKotlinTypeProjection)?.type?.fullyExpandedType(session) ?: return null
+        val value = (projection as? ConeKotlinTypeProjection)?.type?.runtimeMetadataType(session) ?: return null
         arguments["type"] = staticTypeRef(session, value) ?: return null
     }
     return construct(session, StaticTypeArgumentClassId, arguments)
@@ -284,7 +284,7 @@ private fun ConeClassLikeType.containerShape(session: FirSession): ContainerShap
 
 /** Read both projected and invariant elements. A star has no explicit value type. */
 private fun ConeClassLikeType.elementType(session: FirSession): ConeKotlinType? =
-    (typeArguments.singleOrNull() as? ConeKotlinTypeProjection)?.type?.fullyExpandedType(session)
+    (typeArguments.singleOrNull() as? ConeKotlinTypeProjection)?.type?.runtimeMetadataType(session)
 
 /**
  * Follow instantiated parents so a class such as Rows<K,V> : Iterable<V> exposes V.
@@ -314,11 +314,11 @@ private fun ConeClassLikeType.directParents(
     val substitutor = substitutorByMap(substitution, session)
     // A typealias may expose a different classifier and arguments after substitution.
     return classifier.fir.superTypeRefs.map { ref ->
-        val parent = (ref as? FirResolvedTypeRef)?.coneType?.fullyExpandedType(session)
+        val parent = (ref as? FirResolvedTypeRef)?.coneType?.runtimeMetadataType(session)
             as? ConeClassLikeType ?: return null
         // A star is a projection, so the ordinary type substitutor cannot represent it.
         val projected = if (stars.isEmpty()) parent else parent.projectStars(stars)
-        substitutor.substituteOrSelf(projected).fullyExpandedType(session) as? ConeClassLikeType ?: return null
+        substitutor.substituteOrSelf(projected).runtimeMetadataType(session) as? ConeClassLikeType ?: return null
     }
 }
 

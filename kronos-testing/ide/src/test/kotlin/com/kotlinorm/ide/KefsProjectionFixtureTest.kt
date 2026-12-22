@@ -298,6 +298,20 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         right.<caret>
     """, setOf("key"), setOf("uid", "id", "name"))
 
+    fun testWindowThenCountSharingAlias() = assertNoEditorErrors("WindowThenCount.kt", """
+        val ranked = Person().map { [rowNumber().over { sortedBy(it.id) }.alias("metric")] }
+        val counted = Person().map { [count().alias("metric")] }
+        val rank: Int? = ranked.first().metric
+        val total: Long? = counted.first().metric
+    """)
+
+    fun testCountThenWindowSharingAlias() = assertNoEditorErrors("CountThenWindow.kt", """
+        val counted = Person().map { [count().alias("score")] }
+        val ranked = Person().map { [rowNumber().over { sortedBy(it.id) }.alias("score")] }
+        val total: Long? = counted.first().score
+        val rank: Int? = ranked.first().score
+    """)
+
     fun testDerivedWindowAliasTypes() = assertNoEditorErrors("WindowTypes.kt", """
         val ranked = Person().select {
             [it.id, rowNumber().over { partitionBy(it.age); orderBy(it.createdAt.desc()) }.alias("rn")]

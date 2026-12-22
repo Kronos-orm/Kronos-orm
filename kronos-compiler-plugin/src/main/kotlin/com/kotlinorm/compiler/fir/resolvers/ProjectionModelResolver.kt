@@ -509,13 +509,16 @@ internal class ProjectionModelResolver(private val session: FirSession) {
     private fun FirStatement.toAliasLiteralProjectionField(aliasScopeId: Long): KronosProjectionField? {
         val alias = stringLiteralValue() ?: return null
         if (!GeneratedProjectionFieldIdentifierRegex.matches(alias)) return null
+        // An earlier resolution of the receiver may already have recorded its type.
+        // Use it before naming the class, even when only the literal survives in FIR.
+        val occurrence = aliases.occurrence(aliasScopeId, source)
         return KronosProjectionField(
             name = Name.identifier(alias),
-            type = session.builtinTypes.nullableAnyType.coneType,
+            type = aliases.lookup(alias, occurrence) ?: session.builtinTypes.nullableAnyType.coneType,
             source = source,
             sourceName = Name.identifier(alias),
             signature = "aliasLiteral:$alias",
-            aliasOccurrence = aliases.occurrence(aliasScopeId, source),
+            aliasOccurrence = occurrence,
         )
     }
 

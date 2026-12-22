@@ -16,14 +16,13 @@
 
 package com.kotlinorm.compiler.backend.resolvers
 
-import com.kotlinorm.compiler.backend.utils.isIgnoredForAll
 import com.kotlinorm.compiler.backend.utils.collectConcreteEnumLeaves
 import com.kotlinorm.compiler.backend.utils.concreteEnumClassOrNull
 import com.kotlinorm.compiler.backend.utils.declaredType
+import com.kotlinorm.compiler.backend.utils.propertyMapping
 import com.kotlinorm.compiler.core.ErrorReporter
-import com.kotlinorm.compiler.utils.CascadeAnnotationFqName
+import com.kotlinorm.compiler.model.MappingAction
 import com.kotlinorm.compiler.utils.ErrorMessages
-import com.kotlinorm.compiler.utils.SerializeAnnotationFqName
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.ir.declarations.IrClass
@@ -36,7 +35,6 @@ import org.jetbrains.kotlin.ir.types.defaultType
 import org.jetbrains.kotlin.ir.util.defaultType
 import org.jetbrains.kotlin.ir.util.file
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
-import org.jetbrains.kotlin.ir.util.hasAnnotation
 import org.jetbrains.kotlin.ir.util.properties
 
 internal data class ProviderContributions(
@@ -119,11 +117,13 @@ internal class ProviderContributionResolver(
     private fun collectFieldEnums(required: MutableSet<IrClass>, discovered: MutableSet<IrClass>) {
         for (model in factories) {
             for (property in model.properties) {
-                if (property.isIgnoredForAll()) continue
-                val serialized = property.hasAnnotation(SerializeAnnotationFqName)
-                if (!serialized && property.hasAnnotation(CascadeAnnotationFqName)) continue
+                // Source fields already have FIR mappings. IR-only projections expose the same
+                // flags through their copied annotations, including serialization on aliases.
+                val mapping = property.propertyMapping()
+                if (mapping.ignores(MappingAction.ALL)) continue
+                if (mapping.cascade && !mapping.serialized) continue
                 val type = property.declaredType() ?: continue
-                if (!serialized) type.concreteEnumClassOrNull()?.let(required::add)
+                if (!mapping.serialized) type.concreteEnumClassOrNull()?.let(required::add)
                 type.collectConcreteEnumLeaves(discovered)
             }
         }

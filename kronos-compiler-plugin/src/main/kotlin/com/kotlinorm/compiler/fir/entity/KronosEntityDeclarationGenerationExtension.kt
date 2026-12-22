@@ -72,7 +72,7 @@ class KronosEntityDeclarationGenerationExtension(session: FirSession) : FirDecla
      */
     override fun getCallableNamesForClass(classSymbol: FirClassSymbol<*>, context: MemberGenerationContext): Set<Name> {
         val owner = (classSymbol as? FirRegularClassSymbol)?.fir ?: return emptySet()
-        if (!owner.canOwnEntityMembers() || !owner.isKPojoClass(session)) return emptySet()
+        if (!owner.canOwnEntityMembers(session) || !owner.isKPojoClass(session)) return emptySet()
         return owner.missingMemberNames()
     }
 

@@ -41,6 +41,10 @@ class KPojoFieldMetadataBoxTest : AbstractKronosJvmBoxSuite("kpojoFieldMetadata"
     @Test
     fun resolvedEntityMembers() = box("resolvedEntityMembers")
 
+    /** Java platform fields keep Kotlin nullability separate from SQL constraints. */
+    @Test
+    fun platformFieldMetadata() = box("platformFieldMetadata")
+
     /** Verify substituted parent columns and the strategy bound to the same inherited field. */
     @Test
     fun inheritedColumnMetadata() = box("inheritedColumnMetadata")
@@ -48,6 +52,10 @@ class KPojoFieldMetadataBoxTest : AbstractKronosJvmBoxSuite("kpojoFieldMetadata"
     /** Verify annotations and runtime storage on an anonymous object with no named entity declaration. */
     @Test
     fun anonymousFieldMetadata() = box("anonymousFieldMetadata")
+
+    /** Kotlin owns the KPojo contract only when that interface is delegated. */
+    @Test
+    fun delegatedEntityContract() = box("delegatedEntityContract")
 
     /** Verify that a local model binds its generic ancestors to concrete iterable and map types. */
     @Test

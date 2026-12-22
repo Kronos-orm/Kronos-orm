@@ -46,6 +46,11 @@ fun installTargetDependency(registry: GeneratedTypeMetadataRegistry) { calls += 
 // A same-name call in the aggregate must not hide the target's actual registry entry.
 fun installTargetDependency(label: String) { calls += "$label;" }
 
+// Context parameters are not regular value parameters in FIR. A zero-argument startup
+// must not bind to this overload, even though it also returns Unit.
+context(label: String)
+fun installNativeMetadataDependencies() { calls += label }
+
 @PublishedApi
 internal fun installNativeMetadataDependencies() {
     installNativeMetadataDependencies(generatedTypeMetadataRegistry)

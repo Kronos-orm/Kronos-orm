@@ -699,6 +699,19 @@ jobs:
           "/opt/mssql-tools18/bin/sqlcmd -S localhost -U '${SQLSERVER_USERNAME}' -P '${SQLSERVER_PASSWORD}' -C -Q \"IF DB_ID('${SQLSERVER_DATABASE}') IS NULL CREATE DATABASE ${SQLSERVER_DATABASE}; SELECT DB_NAME(DB_ID('${SQLSERVER_DATABASE}'));\" || /opt/mssql-tools/bin/sqlcmd -S localhost -U '${SQLSERVER_USERNAME}' -P '${SQLSERVER_PASSWORD}' -Q \"IF DB_ID('${SQLSERVER_DATABASE}') IS NULL CREATE DATABASE ${SQLSERVER_DATABASE}; SELECT DB_NAME(DB_ID('${SQLSERVER_DATABASE}'));\""
     - name: Run integration tests
       run: scripts/run build test -m kronos-testing -p jvm
+    - name: Verify schema, nullable equality and outer joins on all seven databases
+      shell: bash
+      run: |
+        required=()
+        for db in Sqlite H2 Mysql Postgres SqlServer Oracle Dm8; do
+          suite="com.kotlinorm.integration.$db"
+          required+=(
+            --require-test "${suite}SchemaSyncRegressionTest#typedAlterationsChangeOnlyTheRequestedColumns"
+            --require-test "${suite}ComplexQueryProjectionIntegrationTest#nullableEqualityMatchesKotlinInPredicatesAndCaseBranches"
+            --require-test "${suite}ComplexQueryProjectionIntegrationTest#leftJoinExtendsNonNullColumnsBeforeWhereAndCase"
+          )
+        done
+        scripts/run .github/scripts/verify-kmp-test-results.main.kts "${required[@]}" build/reports/kronos-testing/jvm
     - name: Stop integration databases
       if: always()
       run: docker compose -f kronos-testing/docker-compose.integration.yml down -v

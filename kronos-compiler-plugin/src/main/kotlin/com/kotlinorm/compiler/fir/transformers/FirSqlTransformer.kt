@@ -209,6 +209,7 @@ internal class FirSqlTransformer(private val calls: FirRuntimeCalls) {
         val scalar = FirScalarExpressionResolver(
             calls, lambda.rowBindings(isUpdate), insertSelect = receiver == KTableForInsertSelectClassId
         )
+        // An assignment records a write at its original position, even when it is not a return value.
         if (receiver == KTableForSetClassId) {
             return FirMutationTransformer(scalar, scope).assignments(body, isUpdate)
         }
@@ -231,6 +232,7 @@ internal class FirSqlTransformer(private val calls: FirRuntimeCalls) {
                 )::collect
             else -> return null
         }
+        // All result-producing callbacks share the same branch and early-return traversal.
         return FirCallbackFlow(
             lambda, type, scalar,
             condition = receiver == KTableForConditionClassId,

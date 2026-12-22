@@ -16,23 +16,27 @@
 
 package com.kotlinorm.compiler.fir.dsl.condition
 
+import com.kotlinorm.compiler.fir.dsl.RowBindings
+import com.kotlinorm.compiler.fir.dsl.hasRowCondition
 import com.kotlinorm.compiler.fir.dsl.function.SqlFunctionChecker
+import com.kotlinorm.compiler.fir.dsl.function.sqlFunctionKind
 import com.kotlinorm.compiler.fir.dsl.insert.InsertRowsChecker
 import com.kotlinorm.compiler.fir.utils.effectiveReceiver
 import com.kotlinorm.compiler.fir.utils.callable
-import com.kotlinorm.compiler.fir.utils.directLambda
+import com.kotlinorm.compiler.fir.utils.callbackCandidates
 import com.kotlinorm.compiler.fir.utils.dslBody
 import com.kotlinorm.compiler.fir.utils.isConditionCallback
 import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
-import com.kotlinorm.compiler.fir.utils.lastExpression
+import com.kotlinorm.compiler.fir.utils.isBooleanNot
 import com.kotlinorm.compiler.fir.utils.receiverClassId
-import com.kotlinorm.compiler.utils.ComparisonProperty
+import com.kotlinorm.compiler.utils.FunctionKind
+import com.kotlinorm.compiler.utils.KotlinStdlib
 import com.kotlinorm.compiler.utils.DslReceiverClassIds
 import com.kotlinorm.compiler.utils.KTableForConditionClassId
 import com.kotlinorm.compiler.utils.KotlinValueOperand
 import com.kotlinorm.compiler.utils.PredicateGate
 import com.kotlinorm.compiler.utils.isJoinSourceClassId
-import com.kotlinorm.compiler.utils.isMutationWhere
+import com.kotlinorm.compiler.utils.isWriteFilter
 import com.kotlinorm.compiler.utils.isOrmOperation
 import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
 import org.jetbrains.kotlin.diagnostics.reportOn
@@ -46,18 +50,25 @@ import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirFunctionCallChec
 import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
 import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+import org.jetbrains.kotlin.fir.expressions.FirBooleanOperatorExpression
 import org.jetbrains.kotlin.fir.expressions.FirCheckedSafeCallSubject
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+import org.jetbrains.kotlin.fir.expressions.FirReturnExpression
 import org.jetbrains.kotlin.fir.expressions.FirSafeCallExpression
 import org.jetbrains.kotlin.fir.expressions.FirSmartCastExpression
 import org.jetbrains.kotlin.fir.expressions.FirWhenExpression
 import org.jetbrains.kotlin.fir.expressions.FirWrappedExpression
+import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirAnonymousFunctionSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirVariableSymbol
+import org.jetbrains.kotlin.fir.types.isBooleanOrNullableBoolean
+import org.jetbrains.kotlin.fir.types.classId
+import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
 
 /**
@@ -78,42 +89,86 @@ class KronosConditionCheckersExtension(session: FirSession) : FirAdditionalCheck
  */
 private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerKind.Common) {
     /**
-     * Validate source symbols in each resolved ORM condition callback. Detect a write with a single
-     * unrecognized comparison separately, since dropping it can leave the mutation unfiltered.
+     * Check entity filters at their declaration, even if the caller saves the filtered
+     * rows and performs the mutation later. Query-only filter overloads remain independent.
      */
+    @OptIn(UnresolvedExpressionTypeAccess::class)
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(expression: FirFunctionCall) {
         val operation = expression.callable()?.callableId ?: return
         if (!operation.isOrmOperation()) return
-        val arguments = expression.argumentList.arguments
-        for (argument in arguments) {
-            val lambda = argument.directLambda() ?: continue
-            if (!lambda.isConditionCallback()) continue
-            if (operation.isMutationWhere() && arguments.size == 1) {
-                lambda.untranslatedComparison()?.let {
-                    reporter.reportOn(it.source, KronosConditionDiagnostics.IGNORED_WRITE_CONDITION)
-                }
+        val write = operation.isWriteFilter(expression.resolvedType.classId)
+        for (argument in expression.argumentList.arguments) {
+            // Follow stored callbacks for mutations without checking unrelated source aliases.
+            for ((lambda, reusable) in argument.callbackCandidates()) {
+                if (!lambda.isConditionCallback()) continue
+                if (write) checkWritePredicates(lambda)
+                if (!reusable) checkConditionLambda(lambda)
             }
-            checkConditionLambda(lambda)
+        }
+    }
+
+    /** Inspect every predicate statement, including explicit and implicit callback returns. */
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    private fun checkWritePredicates(lambda: FirAnonymousFunction) {
+        val row = lambda.valueParameters.singleOrNull()?.symbol ?: return
+        for (statement in lambda.dslBody?.statements.orEmpty()) {
+            if (statement is FirExpression) checkWriteOperand(statement, row)
         }
     }
 
     /**
-     * In a write predicate such as filter { it.age.gt(18) }, gt may be an application extension.
-     * If it is the only statement, dropping it would leave the mutation without a WHERE clause.
-     * Restrict the diagnostic to direct row fields so local Kotlin comparisons stay legal.
+     * A user extension such as `it.age.gt(18)` can look like a SQL comparison while
+     * executing only against the placeholder row. Inspect both logical operands and
+     * report the offending call, leaving unrelated Kotlin computations untouched.
      */
-    private fun FirAnonymousFunction.untranslatedComparison(): FirFunctionCall? {
-        val body = dslBody ?: return null
-        if (body.statements.size != 1) return null
-        val call = body.lastExpression() as? FirFunctionCall ?: return null
-        val id = call.callable()?.callableId ?: return null
-        if (id.classId == KTableForConditionClassId || !ComparisonProperty.matches(id.callableName)) return null
-        if (call.argumentList.arguments.size != 1) return null
-        val field = call.explicitReceiver as? FirPropertyAccessExpression ?: return null
-        val row = field.explicitReceiver as? FirPropertyAccessExpression ?: return null
-        return call.takeIf { valueParameters.any { it.symbol == row.callable() } }
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    private fun checkWriteOperand(value: FirExpression, row: FirVariableSymbol<*>) {
+        when (value) {
+            is FirBooleanOperatorExpression -> {
+                checkWriteOperand(value.leftOperand, row)
+                checkWriteOperand(value.rightOperand, row)
+            }
+            // Branch results contribute SQL even when a captured value selects the branch.
+            is FirWhenExpression -> value.branches.forEach { branch ->
+                for (statement in branch.result.statements) {
+                    if (statement is FirExpression) checkWriteOperand(statement, row)
+                }
+            }
+            is FirReturnExpression -> checkWriteOperand(value.result, row)
+            is FirFunctionCall -> checkWriteCall(value, row)
+            else -> Unit
+        }
     }
+
+    /** Inspect the SQL operand of negation and dynamic gates without visiting the Kotlin gate argument. */
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    private fun checkWriteCall(call: FirFunctionCall, row: FirVariableSymbol<*>) {
+        val id = call.callable()?.callableId ?: return
+        if (id.isBooleanNot() || PredicateGate.resolve(id) != null) {
+            call.explicitReceiver?.let { checkWriteOperand(it, row) }
+        } else if (call.isUntranslatedComparison(row)) {
+            reporter.reportOn(call.source, KronosConditionDiagnostics.IGNORED_WRITE_CONDITION)
+        }
+    }
+
+    /**
+     * Reject application predicates on a row field regardless of spelling. Only resolved
+     * calls in predicate position qualify. A Kotlin helper producing a comparison parameter
+     * is legal and is never visited as a standalone predicate.
+     */
+    @OptIn(UnresolvedExpressionTypeAccess::class)
+    private fun FirFunctionCall.isUntranslatedComparison(row: FirVariableSymbol<*>): Boolean {
+        val id = callable()?.callableId ?: return false
+        if (!resolvedType.isBooleanOrNullableBoolean || id.classId == KTableForConditionClassId) return false
+        // Standard operators and registered functions have dedicated SQL resolvers.
+        if (id.packageName in predicatePackages || sqlFunctionKind() != FunctionKind.OTHER) return false
+        val receiver = explicitReceiver as? FirPropertyAccessExpression
+        if (receiver?.receiverExpression()?.rootVariableSymbol() == row) return true
+        return argumentList.arguments.any { it.receiverExpression()?.rootVariableSymbol() == row }
+    }
+
+    private val predicatePackages = setOf(KotlinStdlib.root, KotlinStdlib.collections, KotlinStdlib.ranges, KotlinStdlib.text)
 
     /**
      * Collect the row and correlated outer sources before visiting the original callback. Nested
@@ -122,7 +177,7 @@ private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerK
     @OptIn(SymbolInternals::class)
     context(context: CheckerContext, reporter: DiagnosticReporter)
     private fun checkConditionLambda(lambda: FirAnonymousFunction) {
-        val sourceSymbols = linkedSetOf<FirVariableSymbol<*>>()
+        val sourceSymbols = linkedSetOf<FirValueParameterSymbol>()
         sourceSymbols += lambda.valueParameters.map { it.symbol }
         sourceSymbols += context.containingDeclarations
             .asSequence()
@@ -149,7 +204,7 @@ private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerK
 
     private class ConditionSourceVisitor(
         private val session: FirSession,
-        private val sourceSymbols: Set<FirVariableSymbol<*>>,
+        private val sourceSymbols: Set<FirValueParameterSymbol>,
         private val report: (FirPropertyAccessExpression) -> Unit,
     ) : FirDefaultVisitorVoid() {
         override fun visitElement(element: FirElement) {
@@ -177,8 +232,14 @@ private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerK
                 .forEach { receiver -> receiver.accept(this) }
         }
 
+        /** Captured tests choose a Kotlin branch. Only SQL CASE guards require registered column owners. */
         override fun visitWhenExpression(whenExpression: FirWhenExpression) {
-            whenExpression.branches.forEach { branch -> branch.result.accept(this) }
+            val sql = whenExpression.hasRowCondition(RowBindings(sourceSymbols.toList(), isConflict = false))
+            if (sql) whenExpression.subjectVariable?.initializer?.accept(this)
+            for (branch in whenExpression.branches) {
+                if (sql) branch.condition.accept(this)
+                branch.result.accept(this)
+            }
         }
 
         /**
@@ -194,7 +255,7 @@ private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerK
             val ownerType = property?.fir?.dispatchReceiverType
             if (ownerType?.isKPojoLikeType(session) == true) {
                 val root = propertyAccessExpression.receiverExpression()?.rootVariableSymbol()
-                if (root == null || root !in sourceSymbols) {
+                if (root !is FirValueParameterSymbol || root !in sourceSymbols) {
                     report(propertyAccessExpression)
                     return
                 }

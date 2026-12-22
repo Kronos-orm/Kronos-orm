@@ -94,6 +94,11 @@ abstract class ComplexQueryProjectionIntegrationSuite(
         })
     }
 
+    /**
+     * A payment id is non-null in its own table but nullable on the right of LEFT JOIN.
+     * Keep a matched row, a null/null pair and a null/value pair to distinguish Kotlin
+     * inequality from an ordinary SQL comparison that would drop both unmatched rows.
+     */
     @Test
     fun leftJoinExtendsNonNullColumnsBeforeWhereAndCase() {
         requireDatabaseAvailable()
@@ -110,21 +115,45 @@ abstract class ComplexQueryProjectionIntegrationSuite(
         ComplexCustomer(id = 3, age = 3).insert().execute()
         OuterPayment(id = 1).insert().execute()
 
+        // Both missing payments survive id != 1 even though their declared id type is Int.
         val rows = ComplexCustomer().join(OuterPayment()) { customer, payment ->
             leftJoin { customer.id == payment.id }
                 .map {
                     [
                         customer.id,
                         payment.id.alias("paymentId"),
+                        (payment.id == customer.age).alias("sameAge"),
+                        (customer.age != payment.id).alias("otherAge"),
                         (if (payment.id == customer.age) 1 else 0).alias("sameValue"),
                     ]
                 }
                 .where { payment.id != 1 }
-                .orderBy { customer.id.asc() }
+                .sortedBy { customer.id }
         }.toList()
         assertEquals(listOf(2, 3), rows.map { it.id })
         assertEquals(listOf<Int?>(null, null), rows.map { it.paymentId })
         assertEquals(listOf(1, 0), rows.map { it.sameValue })
+        assertEquals(listOf(true, false), rows.map { it.sameAge })
+        assertEquals(listOf(false, true), rows.map { it.otherAge })
+        checkOuterJoinPredicates()
+    }
+
+    /**
+     * Store the joined source before selecting. The matched row and the row where
+     * both operands are null compare equal, while only the third row compares unequal.
+     */
+    private fun checkOuterJoinPredicates() {
+        val equal = ComplexCustomer().join(OuterPayment()) { customer, payment ->
+            val source = leftJoin { customer.id == payment.id }
+            source.map { customer.id }.where { payment.id == customer.age }.sortedBy { customer.id }
+        }.toList<Int>()
+        // Reverse the operands to check null extension independently of expression order.
+        val different = ComplexCustomer().join(OuterPayment()) { customer, payment ->
+            val source = leftJoin { customer.id == payment.id }
+            source.map { customer.id }.where { customer.age != payment.id }.sortedBy { customer.id }
+        }.toList<Int>()
+        assertEquals(listOf(1, 2), equal)
+        assertEquals(listOf(3), different)
     }
 
     /**
@@ -153,16 +182,52 @@ abstract class ComplexQueryProjectionIntegrationSuite(
         assertEquals(listOf(2, 3, 5), different)
         checkNullableParameters(null, listOf(1, 2), listOf(3, 4, 5))
         checkNullableParameters(1, listOf(3, 4, 5), listOf(1, 2))
+        checkNullableParameters(2, emptyList(), listOf(1, 2, 3, 4, 5))
         checkNullableProjections(pairs)
+        checkRangeBranches(pairs)
+        checkSafeComparisons(pairs, null)
+        checkSafeComparisons(pairs, 1)
         checkNullableAssignments()
     }
 
-    /** A captured null is a filter value, while a bound non-null value must also match null rows on !=. */
+    /**
+     * Verify closed ranges in both Kotlin control-flow forms on the same five rows.
+     * The score includes null, both inclusive endpoints and a repeated lower endpoint.
+     */
+    private fun checkRangeBranches(pairs: List<Pair<Int?, Int?>>) {
+        val rows = ComplexCustomer().map {
+            [
+                it.id,
+                (when (it.score ?: 0) {
+                    in 1..2 -> 1
+                    else -> 0
+                }).alias("insideRange"),
+                (if ((it.score ?: 0) !in 1..2) 1 else 0).alias("outsideRange"),
+            ]
+        }.sortedBy { it.id }.toList()
+        // Kotlin computes the expected values independently of the SQL renderer.
+        val expected = pairs.map { (_, score) -> if ((score ?: 0) in 1..2) 1 else 0 }
+        assertEquals(expected, rows.map { it.insideRange })
+        assertEquals(expected.map { 1 - it }, rows.map { it.outsideRange })
+    }
+
+    /**
+     * A captured null is a filter value. With a non-null parameter, inequality must
+     * include missing columns. Reverse both expressions in the projection so the
+     * same truth table checks WHERE and scalar Boolean rendering independently.
+     */
     private fun checkNullableParameters(value: Int?, equal: List<Int>, different: List<Int>) {
         val same = ComplexCustomer().filter { it.age == value }.map { it.id }.sortedBy { it.id }.toList<Int>()
         val other = ComplexCustomer().filter { it.age != value }.map { it.id }.sortedBy { it.id }.toList<Int>()
         assertEquals(equal, same)
         assertEquals(different, other)
+
+        // A SQL UNKNOWN would disappear in WHERE or become null in the projected row.
+        val rows = ComplexCustomer().map {
+            [it.id, (value == it.age).alias("sameAge"), (value != it.age).alias("otherAge")]
+        }.sortedBy { it.id }.toList()
+        assertEquals(rows.map { it.id in equal }, rows.map { it.sameAge })
+        assertEquals(rows.map { it.id in different }, rows.map { it.otherAge })
     }
 
     /**
@@ -176,16 +241,54 @@ abstract class ComplexQueryProjectionIntegrationSuite(
                 (it.age == it.score).alias("equalValues"),
                 (it.age != it.score).alias("differentValues"),
                 (if (it.age == it.score) 1 else 0).alias("sameValue"),
+                (if (it.age != it.score) 1 else 0).alias("otherValue"),
             ]
         }.sortedBy { it.id }.toList()
         // Derive expectations from the Kotlin operands rather than a second SQL comparison.
         assertEquals(pairs.map { (a, b) -> a == b }, rows.map { it.equalValues })
         assertEquals(pairs.map { (a, b) -> a != b }, rows.map { it.differentValues })
         assertEquals(listOf(1, 0, 0, 1, 0), rows.map { it.sameValue })
+        assertEquals(listOf(0, 1, 1, 0, 1), rows.map { it.otherValue })
     }
 
-    /** A conditional assignment must evaluate the two database columns separately for every row. */
+    /**
+     * A null receiver skips let and yields null, even when the argument is null too.
+     * When let runs, a missing argument instead compares unequal. Exercise both the
+     * value returned by SELECT and the rows retained by the same nullable predicate.
+     */
+    private fun checkSafeComparisons(pairs: List<Pair<Int?, Int?>>, value: Int?) {
+        val rows = ComplexCustomer().map { row ->
+            [
+                row.id,
+                row.age?.let { age -> age == value }.alias("sameAge"),
+                row.age?.let { age -> age != value }.alias("otherAge"),
+                row.age?.let { age -> age != row.score }.alias("otherScore"),
+            ]
+        }.sortedBy { it.id }.toList()
+        val equal = pairs.map { (age, _) -> age?.let { it == value } }
+        val different = pairs.map { (age, _) -> age?.let { it != value } }
+        assertEquals(equal, rows.map { it.sameAge })
+        assertEquals(different, rows.map { it.otherAge })
+        assertEquals(pairs.map { (age, score) -> age?.let { it != score } }, rows.map { it.otherScore })
+
+        // SQL WHERE includes true only. The two skipped receivers must stay excluded.
+        val filtered = ComplexCustomer().filter { row -> row.age?.let { age -> age != value } }
+            .map { it.id }.sortedBy { it.id }.toList<Int>()
+        assertEquals(different.mapIndexedNotNull { index, keep -> if (keep == true) index + 1 else null }, filtered)
+    }
+
+    /**
+     * Evaluate both operators for every stored pair. Reuse the flag only after reading
+     * the first result so neither UPDATE can conceal incorrect handling of null operands.
+     */
     private fun checkNullableAssignments() {
+        ComplexCustomer().filter { it.id in listOf(1, 2, 3, 4, 5) }.update {
+            it.archived = if (it.age == it.score) 1 else 0
+        }.execute()
+        val equalFlags = ComplexCustomer().map { it.archived }.sortedBy { it.id }.toList<Int>()
+        assertEquals(listOf(1, 0, 0, 1, 0), equalFlags)
+
+        // Neither operand is modified, so the second set of flags is the exact complement.
         ComplexCustomer().filter { it.id in listOf(1, 2, 3, 4, 5) }.update {
             it.archived = if (it.age != it.score) 1 else 0
         }.execute()

@@ -19,6 +19,7 @@
 package com.kotlinorm.compiler.backend.symbols
 
 import com.kotlinorm.compiler.backend.utils.valueParameters
+import com.kotlinorm.compiler.utils.KotlinStdlib
 import com.kotlinorm.compiler.utils.PairClassId
 import com.kotlinorm.compiler.utils.PairFqName
 import com.kotlinorm.compiler.utils.StringClassId
@@ -28,9 +29,6 @@ import org.jetbrains.kotlin.ir.symbols.IrConstructorSymbol
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.util.isVararg
-import org.jetbrains.kotlin.name.CallableId
-import org.jetbrains.kotlin.name.FqName
-import org.jetbrains.kotlin.name.Name
 
 /**
  * Pair class symbol (kotlin.Pair)
@@ -54,13 +52,7 @@ val pairConstructorSymbol: IrConstructorSymbol
 context(context: IrPluginContext)
 val listOfFunctionSymbol: IrSimpleFunctionSymbol
     get() {
-        val functions = context.referenceFunctions(
-            CallableId(
-                FqName("kotlin.collections"),
-                null,
-                Name.identifier("listOf")
-            )
-        )
+        val functions = context.referenceFunctions(KotlinStdlib.listOfFunction)
         return functions.first {
             it.owner.parameters.valueParameters.singleOrNull()?.isVararg == true
         }
@@ -78,9 +70,8 @@ val stringClassSymbol: IrClassSymbol
  */
 context(context: IrPluginContext)
 val typeOfFunctionSymbol: IrSimpleFunctionSymbol
-    get() = context.referenceFunctions(
-        CallableId(FqName("kotlin.reflect"), null, Name.identifier("typeOf"))
-    ).firstRequired("kotlin.reflect.typeOf function not found in classpath")
+    get() = context.referenceFunctions(KotlinStdlib.typeOf)
+        .firstRequired("kotlin.reflect.typeOf function not found in classpath")
 
 /**
  * String.plus function symbol

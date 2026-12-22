@@ -16,17 +16,26 @@
 
 package com.kotlinorm.compiler.fir.generators
 
+import com.kotlinorm.compiler.fir.entity.KronosEntityDeclarationGenerationExtension
 import com.kotlinorm.compiler.fir.entity.KronosEntityKey
 import com.kotlinorm.compiler.fir.resolvers.ResolvedEntity
 import com.kotlinorm.compiler.fir.utils.canOwnEntityMembers
+import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
 import org.jetbrains.kotlin.fir.FirSession
+import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
+import org.jetbrains.kotlin.fir.declarations.FirAnonymousObject
+import org.jetbrains.kotlin.fir.declarations.FirCallableDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
 import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
+import org.jetbrains.kotlin.fir.declarations.utils.delegateFields
+import org.jetbrains.kotlin.fir.extensions.declarationGenerators
+import org.jetbrains.kotlin.fir.extensions.extensionService
 import org.jetbrains.kotlin.fir.extensions.generatedMembers
 import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
 import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
+import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 
 /**
  * Complete the plugin's own declarations during the compiler's resolved class check.
@@ -46,14 +55,51 @@ internal fun FirRegularClass.generateEntityImplementations(session: FirSession) 
     val entity = ResolvedEntity(this, session)
     for (member in generatedMembers(session)) {
         if ((member.origin as? FirDeclarationOrigin.Plugin)?.key !== KronosEntityKey) continue
-        when (member) {
-            is FirNamedFunction -> if (member.body == null) {
-                entity.entityMethodBody(member)?.let(member::replaceBody)
-            }
-            is FirProperty -> if (member.initializer == null) {
-                entity.entityInitializer(member)?.let(member::replaceInitializer)
-            }
-            else -> Unit
-        }
+        entity.completeMember(member)
     }
 }
+
+/**
+ * Kotlin's generatedMembers extension only visits FirRegularClass. An object
+ * expression such as object : KPojo { var id = 1 } owns a FirAnonymousObject
+ * instead. Publish fully implemented declarations directly on that object
+ * before FIR2IR visits its members. A delegated implementation owns its methods.
+ */
+@OptIn(DirectDeclarationsAccess::class)
+internal fun FirAnonymousObject.generateEntityImplementations(session: FirSession) {
+    if (session.lazyDeclarationResolver !== FirDummyCompilerLazyDeclarationResolver) return
+    if (!canOwnEntityMembers() || delegatesEntityContract(session)) return
+    val members = session.extensionService.declarationGenerators
+        .filterIsInstance<KronosEntityDeclarationGenerationExtension>().singleOrNull()
+        ?.anonymousMembers(this) ?: return
+    // Do not expose partially generated declarations to Kotlin's subsequent checks.
+    val entity = ResolvedEntity(this, session)
+    if (members.isNotEmpty() && members.all(entity::completeMember)) {
+        replaceDeclarations(declarations + members)
+    }
+}
+
+/**
+ * Delegating KPojo supplies its own contract, but an unrelated delegated interface
+ * must not force a source entity back through backend generation. Leave unresolved
+ * delegates alone until their actual contract is known.
+ */
+@OptIn(DirectDeclarationsAccess::class)
+private fun FirAnonymousObject.delegatesEntityContract(session: FirSession): Boolean =
+    delegateFields.any { field ->
+        val type = (field.returnTypeRef as? FirResolvedTypeRef)?.coneType
+        type == null || type.isKPojoLikeType(session)
+    }
+
+/**
+ * Fill only unimplemented members. A named class already owns the declaration,
+ * whereas an anonymous object can still discard an incomplete group safely.
+ */
+private fun ResolvedEntity.completeMember(member: FirCallableDeclaration): Boolean =
+    when (member) {
+        is FirNamedFunction -> member.body != null ||
+            entityMethodBody(member)?.also(member::replaceBody) != null
+        is FirProperty -> member.initializer != null ||
+            entityInitializer(member)?.also(member::replaceInitializer) != null
+        else -> false
+    }

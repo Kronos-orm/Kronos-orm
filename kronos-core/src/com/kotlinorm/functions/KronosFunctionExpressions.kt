@@ -65,6 +65,7 @@ object KronosFunctionExpressions {
             )
             "NULL_SAFE_EQ", "NULL_SAFE_NE" -> nullableEquality(args, kind == "NULL_SAFE_EQ")
             "EQ", "NOT_EQ" -> SqlExpr.Binary(args.first(), equalityOperator(kind, args.last()), args.last())
+            "BETWEEN", "NOT_BETWEEN" -> SqlExpr.Between(args[0], args[1], args[2], withNot = kind == "NOT_BETWEEN")
             "COALESCE" -> SqlExpr.Coalesce(args)
             "VALUE" -> args.single()
             else -> SqlExpr.Binary(args.first(), binaryOperator(kind), args.last())

@@ -158,6 +158,7 @@ private fun assignWhenPresent(
         }
     }
     branches += buildWhenBranch(false) {
+        // Missing keys preserve the current value. An explicit null went through the write branch.
         this.condition = buildElseIfTrueCondition {}
         result = buildBlock {
             coneTypeOrNull = unitType
@@ -213,6 +214,7 @@ private fun FirNamedFunctionSymbol.call(
         variance = Variance.INVARIANT
         typeRef = buildResolvedTypeRef { coneType = typeArgument }
     }
+    // FIR2IR consumes the parameter mapping directly, so preserve declaration order.
     argumentList = buildResolvedArgumentList(
         buildArgumentList { this.arguments.addAll(arguments) },
         arguments.zip(fir.valueParameters).toMap(linkedMapOf())

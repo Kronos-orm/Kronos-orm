@@ -56,6 +56,7 @@ import org.jetbrains.kotlin.ir.util.createThisReceiverParameter
 import org.jetbrains.kotlin.ir.util.properties
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.ClassIdBasedLocality
+import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.types.Variance
 
 /**
@@ -67,6 +68,9 @@ internal class ProjectionClassGenerator(
     private val pluginContext: IrPluginContext,
     private val sourceFile: IrFile,
 ) {
+    /** Pair each FIR output name with the actual property emitted into this class. */
+    class Materialized(val declaration: IrClass, val properties: Map<Name, IrProperty>)
+
     /**
      * Materialize the FIR projection model in its owning IR file. Build the class, constructor and
      * properties together so reads, writes and provider registration target a single backend
@@ -78,8 +82,7 @@ internal class ProjectionClassGenerator(
         file: IrFile,
         members: KronosProjectionGeneratedMembers,
         metadataClass: IrClass,
-        onDeclared: (IrClass) -> Unit,
-    ): IrClass {
+    ): Materialized {
         val irClass = pluginContext.irFactory.buildClass {
             origin = IrDeclarationOrigin.DEFINED
             // Reuse the FIR2IR class header. Only its lazy members lack executable bodies.
@@ -95,19 +98,11 @@ internal class ProjectionClassGenerator(
         }
 
         file.declarations += irClass
-        // Publish the symbol before filling the body, so any recursive lookup sees this owner.
-        onDeclared(irClass)
-
-        members.storage.forEach { (property, sourceName) ->
-            // Local classifiers have no globally addressable symbol. Link the original alias.
-            val propertyType = property.returnTypeRef.coneType.toIrTypeOrNull() ?: run {
-                val original = sourceName?.let { name -> metadataClass.properties.firstOrNull { it.name == name } }
-                original?.getter?.returnType ?: original?.backingField?.type ?: pluginContext.irBuiltIns.anyNType
-            }
-            val markers = property.annotations.map { annotation ->
-                (annotation.annotationTypeRef.coneType as ConeClassLikeType).lookupTag.classId
-            }
-            irClass.addProjectionProperty(property, propertyType, markers)
+        // Index only declared projection storage. Later KPojo fake overrides are not selected fields.
+        val properties = members.storage.associate { (property, sourceName) ->
+            val type = property.returnTypeRef.coneType.toIrTypeOrNull()
+                ?: sourcePropertyType(metadataClass, sourceName)
+            property.name to irClass.addProjectionProperty(property, type)
         }
         irClass.addNoArgConstructor()
         irClass.addFakeOverrides(IrTypeSystemContextImpl(pluginContext.irBuiltIns))
@@ -115,7 +110,14 @@ internal class ProjectionClassGenerator(
         // A compiled library must expose the same result/context shape as source resolution.
         // The compiler serializes the complete IR shape, including the generated KPojo members.
         pluginContext.metadataDeclarationRegistrar.registerClassAsMetadataVisible(irClass)
-        return irClass
+        return Materialized(irClass, properties)
+    }
+
+    /** A local classifier has no global symbol. Follow the original property selected by FIR. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun sourcePropertyType(metadataClass: IrClass, sourceName: Name?): IrType {
+        val original = sourceName?.let { name -> metadataClass.properties.firstOrNull { it.name == name } }
+        return original?.getter?.returnType ?: original?.backingField?.type ?: pluginContext.irBuiltIns.anyNType
     }
 
     /**
@@ -126,7 +128,6 @@ internal class ProjectionClassGenerator(
     private fun IrClass.addProjectionProperty(
         declaration: FirProperty,
         type: IrType,
-        markers: List<ClassId>
     ): IrProperty {
         return addProperty {
             origin = IrDeclarationOrigin.DEFINED
@@ -136,7 +137,8 @@ internal class ProjectionClassGenerator(
             isVar = declaration.isVar
         }.also { property ->
             // ProjectionDeclarationBuilder emits only argument-free marker annotations.
-            for (markerId in markers) {
+            for (annotation in declaration.annotations) {
+                val markerId = (annotation.annotationTypeRef.coneType as ConeClassLikeType).lookupTag.classId
                 val marker = checkNotNull(referenceProjectionSourceClass(markerId))
                 val builder = DeclarationIrBuilder(pluginContext, property.symbol)
                 property.annotations += builder.irAnnotation(marker.owner.constructors.single().symbol)
@@ -145,13 +147,13 @@ internal class ProjectionClassGenerator(
                 this.type = type
             }
             // The FIR declaration owns the read/write contract. Only the physical symbols are new.
-            if (declaration.getter != null) {
+            declaration.getter?.let { getter ->
                 property.addDefaultGetter(this, pluginContext.irBuiltIns)
-                property.getter?.visibility = property.visibility
+                property.getter?.visibility = DescriptorVisibilities.toDescriptorVisibility(getter.status.visibility)
             }
-            if (declaration.setter != null) {
+            declaration.setter?.let { setter ->
                 property.addDefaultSetter(this, pluginContext.irBuiltIns)
-                property.setter?.visibility = property.visibility
+                property.setter?.visibility = DescriptorVisibilities.toDescriptorVisibility(setter.status.visibility)
             }
         }
     }

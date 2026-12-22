@@ -112,6 +112,7 @@ private fun IrClass.capturesExternalValues(): Boolean {
         override fun visitClass(declaration: IrClass) = Unit
     })
 
+    // Resolve reads after collecting declarations, including locals introduced later in IR.
     var capturesExternalValue = false
     acceptChildrenVoid(object : IrVisitorVoid() {
         override fun visitElement(element: IrElement) {

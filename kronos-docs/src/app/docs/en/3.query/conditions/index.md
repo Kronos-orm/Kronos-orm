@@ -2,7 +2,7 @@
 
 ## Conditions for {{ $.title("where") }}, {{ $.title("having") }}, `filter`, and {{ $.title("on") }}
 
-Kronos condition DSL is used in `where`, `having`, `filter`, and `on` blocks. You can write Kotlin operators and Kronos condition helpers in the same expression.
+Use the condition DSL in `where`, `having`, `filter` and join predicates such as `leftJoin { user.id == order.userId }`. The join predicate becomes the SQL `ON` clause.
 
 ```kotlin group="Condition entry" name="kotlin" icon="kotlin"
 val users = User()
@@ -379,6 +379,14 @@ An empty iterable, or an iterable whose generated child conditions all have no v
 
 ## Match a range
 
+For a non-null `Int` column, `in` with a closed range emits `BETWEEN`. Both bounds are inclusive. Use `!in` for `NOT BETWEEN`.
+
+```kotlin
+val lower = 18
+val upper = 40
+val users = User().filter { it.age in lower..upper }.map { it.id }.toList()
+```
+
 Use `between` and `notBetween` with Kotlin ranges.
 
 ```kotlin group="Between" name="kotlin" icon="kotlin"
@@ -750,6 +758,8 @@ val users = User()
 The Boolean arguments of `takeIf` and `takeUnless` are evaluated in Kotlin. An `if` or `when` whose test depends only on captured values also chooses its branch in Kotlin. When the test reads a query column, Kronos emits a SQL `CASE` expression.
 
 Update and delete reject a supplied `where` callback if it fails to record a SQL predicate. Explicitly returning `null` or disabling a condition with a supported gate still follows the configured no-value strategy.
+
+For `filter { ... }.update { ... }` and `filter { ... }.delete()`, Kronos requires a remaining predicate. If `takeIf(false)` removes the only condition, the operation fails before execution. A filtered update also requires at least one assignment.
 
 Properties of ordinary Kotlin objects are runtime values in SQL comparisons, so `it.id == filter.id` uses the direct form. This includes regular classes, data classes, objects, companion or `@JvmStatic` properties, and top-level properties. Current source fields also participate directly in condition expressions.
 

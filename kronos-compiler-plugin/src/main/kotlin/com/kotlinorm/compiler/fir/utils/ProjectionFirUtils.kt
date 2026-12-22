@@ -145,6 +145,7 @@ internal fun FirStatement.excludedProjectionSourceFieldNames(
 ): Set<String>? {
     val statement = projectionStatementOrNull() ?: return null
     statement.collectionLiteralItemsOrNull()?.let { items ->
+        // One unrecognized item invalidates the entire exclusion list, including earlier matches.
         val excludedNames = linkedSetOf<String>()
         items.forEach { item ->
             excludedNames += item.excludedProjectionSourceFieldNames(

@@ -84,6 +84,7 @@ fun box(): String {
     checkNullableLetComparison("abc", null)
     checkSafeStringProjection()
     checkSubjectProjection()
+    checkClosedRangeProjection(18)
     checkJoinedProjection()
     conditionalProjection()?.let { return it }
     val statement = ProjectionFilterReceiverUser()
@@ -199,4 +200,28 @@ private fun checkNullableLetComparison(value: String, missing: String?) {
     val predicate = filtered.where as SqlExpr.Binary
     check(predicate.operator == SqlBinaryOperator.Equal)
     check(predicate.right is SqlExpr.Parameter)
+}
+
+/**
+ * The bounds and the tested expression are separate SQL operands. A subject-based when
+ * must keep the COALESCE expression, and a negated range must invert only BETWEEN.
+ */
+private fun checkClosedRangeProjection(minimum: Int) {
+    val statement = ProjectionFilterReceiverUser().map {
+        [
+            (when (it.id ?: 0) {
+                in minimum..65 -> "adult"
+                else -> "other"
+            }).alias("category"),
+            (if ((it.id ?: 0) !in 1..10) 1 else 0).alias("outside"),
+        ]
+    }.toSqlQuery() as SqlQuery.Select
+    // Inspect the expression tree to catch an accidental Kotlin evaluation on the model.
+    val tests = statement.select.map {
+        val branch = (it as SqlSelectItem.Expr).expr as SqlExpr.Case
+        branch.branches.single().`when` as SqlExpr.Between
+    }
+    check(tests.all { it.expr is SqlExpr.Coalesce })
+    check(tests[0] == SqlExpr.Between(tests[0].expr, SqlExpr.NumberLiteral("18"), SqlExpr.NumberLiteral("65")))
+    check(tests[1] == SqlExpr.Between(tests[1].expr, SqlExpr.NumberLiteral("1"), SqlExpr.NumberLiteral("10"), withNot = true))
 }

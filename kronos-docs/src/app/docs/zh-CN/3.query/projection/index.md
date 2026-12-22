@@ -368,6 +368,37 @@ WHERE `q`.`nameLength` > :nameLengthMin
 
 `filter` 的 receiver 是第一层查询生成的 `Selected` 投影。它暴露 `id`、`name` 和 `nameLength`，没有被第一层选出的 source 字段不会出现在这个 receiver 上。`nameLengths.filter { ... }` 等价于 `nameLengths.map().where { ... }`；外层还需要改变返回字段时，继续使用显式 `map { ... }`。
 
+## 用 CASE WHEN 和 COALESCE 计算投影值
+
+假设 `name` 是 `String?`，`age` 是 `Int?`。可以用 Kotlin 表达式为每行生成显示名和年龄分组。
+
+```kotlin
+val rows = User().map {
+    [
+        (it.name?.lowercase() ?: "guest") to "displayName",
+        (if (it.age == null) 0 else 1).alias("hasAge"),
+        (when (it.age) {
+            null -> "unknown"
+            0 -> "newborn"
+            else -> "older"
+        }).alias("ageGroup")
+    ]
+}.toList()
+```
+
+数据库执行 `COALESCE(LOWER(name), 'guest')` 和两个 `CASE WHEN` 表达式。年龄为空时，`IS NULL` 命中第一个分支。`?:` 只替换空值，因此空字符串仍保留为空字符串。
+
+返回标量的 `when` 可以使用 `in` 或 `!in` 判断闭区间，包含上下界。下例将缺失的年龄按零处理。这条规则只适用于 `..` 闭区间，不涵盖 `until`、`step` 或自定义 `contains`。
+
+```kotlin
+val categories = User().map {
+    (when (it.age ?: 0) {
+        in 18..65 -> "adult"
+        else -> "other"
+    }).alias("category")
+}.toList()
+```
+
 ## 可空值的相等比较
 
 比较两个可空列时，两边都为 `null`，`==` 返回 `true`，`!=` 返回 `false`。只有一边为 `null` 时，结果相反。对可空列投影比较结果时，PostgreSQL 使用 `IS NOT DISTINCT FROM`，MySQL 使用 `<=>`。与空字面量比较使用 `IS NULL` 或 `IS NOT NULL`。

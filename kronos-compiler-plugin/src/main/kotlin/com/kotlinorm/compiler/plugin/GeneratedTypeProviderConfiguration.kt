@@ -145,12 +145,7 @@ internal data class GeneratedTypeProviderConfiguration(
      */
     fun fragmentFor(sourceIdentity: String): GeneratedTypeProviderConfiguration {
         require(sourceIdentity.isNotBlank()) { "Generated provider source identity must not be blank" }
-        val sourceHash = MessageDigest.getInstance("SHA-256")
-            .digest(sourceIdentity.toByteArray(Charsets.UTF_8))
-            .joinToString(separator = "") { byte ->
-                (byte.toInt() and HASH_BYTE_MASK).toString(HEX_RADIX).padStart(2, '0')
-            }
-            .take(GENERATED_PROVIDER_SOURCE_HASH_LENGTH)
+        val sourceHash = providerHash(sourceIdentity)
         return GeneratedTypeProviderConfiguration(
             id = "$id:$sourceHash",
             fqName = FqName("${fqName.asString()}_$sourceHash")
@@ -224,6 +219,7 @@ internal fun CompilerConfiguration.generatedTypeProviderConfigurationOrNull(): G
  * explicit Native opt-out, otherwise the validated provider identity
  */
 internal fun CompilerConfiguration.generatedTypeProviderMode(): GeneratedTypeProviderMode {
+    // Toolchain derives both names from a coordinate. Explicit build plugins provide a complete pair.
     if (get(ModuleCoordinateKey) != null) return moduleCoordinateProviderMode()
     require(get(JvmSourceSetPrefixKey) == null) {
         "Compiler option '$JVM_SOURCE_SET_PREFIX_OPTION_NAME' requires '$MODULE_COORDINATE_OPTION_NAME'"
@@ -264,33 +260,21 @@ internal fun CompilerConfiguration.generatedTypeProviderMode(): GeneratedTypePro
     } ?: GeneratedTypeProviderMode.Missing
 }
 
-/** Expands a build module coordinate using the compiler's actual platform and main/test module name. */
+/**
+ * Match Toolchain's generated provider resources to this compilation. IDE sessions can omit
+ * the module name, and shared Native metadata compilations do not emit executable providers.
+ */
 private fun CompilerConfiguration.moduleCoordinateProviderMode(): GeneratedTypeProviderMode {
     val coordinate = requireNotNull(get(ModuleCoordinateKey))
-    val parts = coordinate.split(':')
-    require(parts.size == 2 && parts.all { it.matches(Regex("[A-Za-z0-9_.-]+")) }) {
-        "Compiler option '$MODULE_COORDINATE_OPTION_NAME' must be group:module: $coordinate"
-    }
-    require(listOf(GeneratedProviderIdKey, GeneratedProviderFqNameKey, NativeProviderIdKey,
-        NativeProviderEntryFqNameKey).all { get(it) == null } && get(SkipGeneratedProviderKey) != true) {
-        "Module coordinates cannot be combined with explicit generated provider options"
-    }
-    val module = parts[1]
+    val module = validateModuleCoordinate(coordinate)
     val name = get(CommonConfigurationKeys.MODULE_NAME)
     val prefix = get(JvmSourceSetPrefixKey).orEmpty()
     require(prefix in setOf("", "jvm")) { "Unsupported JVM source-set prefix: $prefix" }
     // IDE FIR-only loading can carry plugin options without a CLI compilation identity.
     if (name == null) return GeneratedTypeProviderMode.Missing
     val platform = get(CommonConfigurationKeys.TARGET_PLATFORM)
-    // Konan compiles shared Native fragments with a Native platform and -Xmetadata-klib.
-    // These frontend-only KLIBs must not acquire a runtime provider identity.
-    val nativeMetadata = platform?.isNative() == true && get(CommonConfigurationKeys.METADATA_KLIB) == true
-    if (platform?.isCommon() == true || nativeMetadata) {
-        val metadataScopes = setOf("common", "native", "apple", "ios", "linux", "macos", "mingw", "tvos", "watchos")
-            .flatMap { listOf(it, "${it}Main") }
-        require(name == module || metadataScopes.any { name == "${module}_$it" }) {
-            "Unsupported metadata compiler module '$name' for Kronos module '$module'"
-        }
+    if (isMetadataCompilation()) {
+        requireMetadataModule(name, module)
         return GeneratedTypeProviderMode.Missing
     }
     val suffix = when (name) {
@@ -300,13 +284,48 @@ private fun CompilerConfiguration.moduleCoordinateProviderMode(): GeneratedTypeP
     }
     val jvm = platform?.isJvm() == true || get(JVMConfigurationKeys.JVM_TARGET) != null
     require(jvm || platform?.isNative() == true) { "Unsupported compiler platform for Kronos module '$module': $platform" }
-    val scope = if (jvm) {
-        if (prefix.isEmpty()) suffix.lowercase() else prefix + suffix
-    } else "common$suffix"
-    val identity = "gradle:$coordinate::$module:$scope"
-    val hash = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
-        .joinToString("") { (it.toInt() and HASH_BYTE_MASK).toString(HEX_RADIX).padStart(2, '0') }
-        .take(GENERATED_PROVIDER_SOURCE_HASH_LENGTH)
+    val scope = if (jvm) jvmScope(prefix, suffix) else "common$suffix"
+    return runtimeProviderMode("gradle:$coordinate::$module:$scope", jvm)
+}
+
+/** JVM-only Toolchain projects use main/test, while KMP JVM compilations use jvmMain/jvmTest. */
+private fun jvmScope(prefix: String, suffix: String): String =
+    if (prefix.isEmpty()) suffix.lowercase() else prefix + suffix
+
+/** Do not mix Toolchain coordinates with an explicit provider generated by another build plugin. */
+private fun CompilerConfiguration.validateModuleCoordinate(coordinate: String): String {
+    val parts = coordinate.split(':')
+    require(parts.size == 2 && parts.all { it.matches(Regex("[A-Za-z0-9_.-]+")) }) {
+        "Compiler option '$MODULE_COORDINATE_OPTION_NAME' must be group:module: $coordinate"
+    }
+    require(listOf(GeneratedProviderIdKey, GeneratedProviderFqNameKey, NativeProviderIdKey,
+        NativeProviderEntryFqNameKey).all { get(it) == null } && get(SkipGeneratedProviderKey) != true) {
+        "Module coordinates cannot be combined with explicit generated provider options"
+    }
+    return parts[1]
+}
+
+/** Konan also reports a Native platform when compiling a shared fragment with -Xmetadata-klib. */
+private fun CompilerConfiguration.isMetadataCompilation(): Boolean {
+    val platform = get(CommonConfigurationKeys.TARGET_PLATFORM)
+    return platform?.isCommon() == true ||
+        (platform?.isNative() == true && get(CommonConfigurationKeys.METADATA_KLIB) == true)
+}
+
+/** Validate the published hierarchy even for a compilation without a runtime registration entry. */
+private fun requireMetadataModule(name: String, module: String) {
+    val scopes = setOf("common", "native", "apple", "ios", "linux", "macos", "mingw", "tvos", "watchos")
+    require(name == module || scopes.any { name == "${module}_$it" || name == "${module}_${it}Main" }) {
+        "Unsupported metadata compiler module '$name' for Kronos module '$module'"
+    }
+}
+
+/**
+ * Derive the executable symbol from the same identity that the build plugin writes to resources.
+ * Source fragments belong to JVM output tracking and dependency entries belong to Native linking.
+ */
+private fun CompilerConfiguration.runtimeProviderMode(identity: String, jvm: Boolean): GeneratedTypeProviderMode {
+    val hash = providerHash(identity)
     return if (jvm) {
         require(get(NativeProviderDependencyEntriesKey).isNullOrEmpty() && get(NativeProviderDependencyEntriesFileKey) == null) {
             "Native dependency entries require a Native compiler platform"
@@ -340,6 +359,12 @@ private fun CompilerConfiguration.nativeDependencyEntries(): List<FqName> {
         FqName(entry)
     }
 }
+
+/** Provider names and source suffixes share the build plugins' UTF-8, 16-digit SHA-256 convention. */
+private fun providerHash(identity: String): String = MessageDigest.getInstance("SHA-256")
+    .digest(identity.toByteArray(Charsets.UTF_8))
+    .joinToString("") { (it.toInt() and HASH_BYTE_MASK).toString(HEX_RADIX).padStart(2, '0') }
+    .take(GENERATED_PROVIDER_SOURCE_HASH_LENGTH)
 
 private const val HASH_BYTE_MASK = 0xff
 private const val HEX_RADIX = 16

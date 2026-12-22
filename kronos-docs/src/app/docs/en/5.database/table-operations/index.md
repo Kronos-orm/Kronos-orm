@@ -12,6 +12,8 @@ Make sure each `KPojo` has the table, column, primary key, index, and strategy a
 `TableOperation` exposes build APIs for dry-run review. Use statement builders when you need a syntax object, and task builders when you need the rendered SQL and parameters for the active dialect.
 
 ```kotlin group="Dry Run 1" name="statement" icon="kotlin"
+import com.kotlinorm.orm.ddl.schema
+
 val table = Kronos.dataSource.schema
 
 val createStatement = table.buildCreateTableStatement(User())
@@ -33,7 +35,7 @@ println(atomicTasks.map { it.operationType })
 ```text group="Dry Run 1" name="SQLite output"
 DELETE FROM "user"
 {}
-[TRUNCATE, TRUNCATE, TRUNCATE]
+[TRUNCATE]
 ```
 
 CTAS can also be built before execution.

@@ -245,6 +245,7 @@ internal class ProjectionModelResolver(private val session: FirSession) {
     ): List<KronosProjectionField> {
         val statement = projectionStatementOrNull() ?: return emptyList()
 
+        // Selecting a row expands all mapped fields. A member access contributes just one.
         val propertyAccess = statement as? FirPropertyAccessExpression
         if (propertyAccess != null) {
             if (

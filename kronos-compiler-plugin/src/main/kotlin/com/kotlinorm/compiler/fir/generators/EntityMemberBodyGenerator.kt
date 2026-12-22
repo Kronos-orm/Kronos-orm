@@ -208,6 +208,7 @@ internal class EntityBodyBuilder(
             }
         }
         branches += buildWhenBranch(false) {
+            // An unknown property yields null on read and leaves the entity unchanged on write.
             condition = buildElseIfTrueCondition {}
             result = buildBlock {
                 coneTypeOrNull = resultType

@@ -2,7 +2,7 @@
 
 ## {{ $.title("where") }}、{{ $.title("having") }}、`filter` 和 {{ $.title("on") }} 条件
 
-Kronos 条件 DSL 用在 `where`、`having`、`filter` 和 `on` 块中。你可以在同一个表达式中写 Kotlin 操作符和 Kronos 条件函数。
+在 `where`、`having`、`filter` 和连接条件中可以使用同一套条件 DSL。例如，`leftJoin { user.id == order.userId }` 的条件会生成 SQL 的 `ON` 子句。
 
 ```kotlin group="Condition entry" name="kotlin" icon="kotlin"
 val users = User()
@@ -379,6 +379,14 @@ val users = User()
 
 ## 匹配范围
 
+对于非空的 `Int` 列，`in` 搭配闭区间生成 `BETWEEN`，包含上下界。`!in` 则生成 `NOT BETWEEN`。
+
+```kotlin
+val lower = 18
+val upper = 40
+val users = User().filter { it.age in lower..upper }.map { it.id }.toList()
+```
+
 使用 `between` 和 `notBetween` 匹配 Kotlin range。
 
 ```kotlin group="Between" name="kotlin" icon="kotlin"
@@ -750,6 +758,8 @@ val users = User()
 `takeIf` 和 `takeUnless` 的布尔参数由 Kotlin 求值。`if` 或 `when` 的判断只依赖捕获值时，由 Kotlin 选择分支；判断读取查询列时，Kronos 会生成 SQL `CASE` 表达式。
 
 更新或删除时，传给 `where` 的回调如果没有记录 SQL 谓词，操作会报错。显式返回 `null`，或用受支持的门控语法关闭条件时，仍按配置的无值策略处理。
+
+使用 `filter { ... }.update { ... }` 或 `filter { ... }.delete()` 时，必须保留过滤条件。如果 `takeIf(false)` 移除了唯一条件，操作会在执行前报错。过滤更新还要求至少有一个赋值。
 
 普通 Kotlin 对象的属性在 SQL 比较中按运行时值处理，因此 `it.id == filter.id` 直接使用即可；这包括普通 class、data class、object、companion 或 `@JvmStatic` 属性以及顶层属性。当前 source 字段也直接参与条件表达式。
 

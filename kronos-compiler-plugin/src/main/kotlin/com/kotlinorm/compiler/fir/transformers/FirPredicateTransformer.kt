@@ -22,7 +22,7 @@ import com.kotlinorm.compiler.fir.dsl.condition.booleanArgument
 import com.kotlinorm.compiler.fir.dsl.condition.conditionBranches
 import com.kotlinorm.compiler.fir.dsl.condition.gatedCondition
 import com.kotlinorm.compiler.fir.dsl.condition.nullArgument
-import com.kotlinorm.compiler.fir.dsl.referencesRow
+import com.kotlinorm.compiler.fir.dsl.hasRowCondition
 import com.kotlinorm.compiler.fir.resolvers.FirPredicateCallResolver
 import com.kotlinorm.compiler.fir.resolvers.FirPredicateOperandResolver
 import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
@@ -212,9 +212,7 @@ internal class FirPredicateTransformer(
      * A condition depending on a database row is instead expressed as a SQL CASE.
      */
     private fun conditional(expr: FirWhenExpression, negated: Boolean): FirExpression? {
-        val rowDependent = expr.subjectVariable?.initializer?.referencesRow(scalar.rows) == true ||
-            expr.branches.any { it.condition.referencesRow(scalar.rows) }
-        return if (rowDependent) rowConditional(expr, negated) else capturedConditional(expr, negated)
+        return if (expr.hasRowCondition(scalar.rows)) rowConditional(expr, negated) else capturedConditional(expr, negated)
     }
 
     /**

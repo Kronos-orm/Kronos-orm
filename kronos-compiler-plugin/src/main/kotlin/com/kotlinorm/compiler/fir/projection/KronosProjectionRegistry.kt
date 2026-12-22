@@ -86,6 +86,7 @@ object KronosProjectionRegistry {
                 model.copy(fields = fields, contextFields = contextFields)
             }
         }
+        // Replace both views together. Cached members still reference the old field types.
         updated.forEach { model ->
             models[model.classId] = model
             models[model.contextClassId] = model

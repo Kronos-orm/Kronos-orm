@@ -32,6 +32,7 @@ internal fun mangleProjectionName(sourceType: ConeKotlinType, fields: List<Krono
         append(sourceClass)
         fields.forEach { field ->
             append('|')
+            // Include both names so an explicit alias differs from an automatically suffixed duplicate.
             append(field.requestedName.asString())
             append("->")
             append(field.name.asString())

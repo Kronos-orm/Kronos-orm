@@ -368,6 +368,37 @@ Use {{ $.keyword("query/sorting-pagination-aggregation", ["Sorting, Pagination, 
 
 The `filter` receiver is the generated `Selected` projection from the first query. It exposes `id`, `name`, and `nameLength`; it does not expose source fields that were not selected. `nameLengths.filter { ... }` is equivalent to `nameLengths.map().where { ... }`. Use an explicit outer `map { ... }` when that layer should also change the returned fields.
 
+## Compute values with CASE WHEN and COALESCE
+
+Suppose `name` is a `String?` and `age` is an `Int?`. Use Kotlin expressions to give each row a display name and an age category.
+
+```kotlin
+val rows = User().map {
+    [
+        (it.name?.lowercase() ?: "guest") to "displayName",
+        (if (it.age == null) 0 else 1).alias("hasAge"),
+        (when (it.age) {
+            null -> "unknown"
+            0 -> "newborn"
+            else -> "older"
+        }).alias("ageGroup")
+    ]
+}.toList()
+```
+
+The database evaluates `COALESCE(LOWER(name), 'guest')` and two `CASE WHEN` expressions. A null age matches the first branch through `IS NULL`. An empty name stays empty because `?:` only replaces nulls.
+
+A scalar `when` can also test a closed range with `in` or `!in`. Both endpoints are included. The example treats a missing age as zero. This rule covers `..` ranges only and does not extend to `until`, `step` or a custom `contains`.
+
+```kotlin
+val categories = User().map {
+    (when (it.age ?: 0) {
+        in 18..65 -> "adult"
+        else -> "other"
+    }).alias("category")
+}.toList()
+```
+
 ## Comparing nullable values
 
 When both columns are null, `==` returns `true` and `!=` returns `false`. When exactly one is null, the results are reversed. For a nullable equality projection, PostgreSQL uses `IS NOT DISTINCT FROM` and MySQL uses `<=>`. Comparisons with a null literal use `IS NULL` or `IS NOT NULL`.

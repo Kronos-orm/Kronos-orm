@@ -70,9 +70,13 @@ private val extensions = buildSet {
 internal fun CallableId.isOrmOperation(): Boolean =
     !isLocal && (classId?.isOrmClause() ?: (this in extensions))
 
-/** Only these WHERE clauses restrict an existing mutation. Query predicates do not write rows. */
-internal fun CallableId.isMutationWhere() =
-    callableName == WhereFunctionName && (classId == UpdateClauseClassId || classId == DeleteClauseClassId)
+/** Entity filter returns a reusable source for update/delete. A derived query filter cannot mutate rows. */
+internal fun CallableId.isWriteFilter(result: ClassId?): Boolean =
+    when (callableName) {
+        FilterFunctionName -> classId == null && packageName == SelectPackageFqName && result == FilteredRowsClassId
+        WhereFunctionName -> classId == UpdateClauseClassId || classId == DeleteClauseClassId
+        else -> false
+    }
 
 /** Both the companion and class forms of Kronos collection builders can occur in FIR. */
 internal val KronosCollectionFactories = listOf("LinkedHashSet", "KStack").flatMap { name ->

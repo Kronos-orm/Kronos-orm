@@ -60,6 +60,7 @@ internal fun projectionReceiverBindings(
         )
     }
 
+    // Local projection parameters take precedence over captured JOIN rows with the same name.
     joinLambda ?: return ProjectionReceiverBindings(bindings)
     val joinReceiverType = joinLambda.joinSourceReceiverType() ?: return ProjectionReceiverBindings(bindings)
     val joinScope = joinLambda.body?.source ?: joinLambda.source

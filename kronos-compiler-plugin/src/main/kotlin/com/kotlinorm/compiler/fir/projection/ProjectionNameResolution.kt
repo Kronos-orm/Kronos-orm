@@ -21,6 +21,7 @@ import org.jetbrains.kotlin.name.Name
 
 /** Keeps requested projection names stable and suffixes later collisions with `_N`. */
 internal fun List<KronosProjectionField>.withUniqueProjectionNames(): List<KronosProjectionField> {
+    // Reserve explicit aliases first so a duplicate id cannot take a later user-specified id_1.
     val reservedNames = mapTo(linkedSetOf()) { it.requestedName.asString() }
     val usedNames = linkedSetOf<String>()
     val nextSuffixByName = mutableMapOf<String, Int>()

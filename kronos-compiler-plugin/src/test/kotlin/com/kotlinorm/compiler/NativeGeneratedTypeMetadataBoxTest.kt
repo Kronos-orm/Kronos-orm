@@ -40,6 +40,11 @@ class NativeGeneratedTypeMetadataBoxTest : AbstractKronosJvmBoxTest() {
     }
 
     @Test
+    fun nullableRegistryOverloadCannotReplaceTheGeneratedEntry() {
+        assertGenerationRejected("nullableSourceEntry", "Native generated metadata entry 'fixture.installNativeMetadata' was not found")
+    }
+
+    @Test
     fun missingSourceProviderIsRejectedBeforeNativeLinking() {
         assertGenerationRejected("missingSourceProvider", "Native source provider 'fixture.installNativeMetadataProvider' was not found")
     }

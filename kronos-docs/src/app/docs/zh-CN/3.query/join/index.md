@@ -26,7 +26,7 @@ source 参数只在外层 lambda 中声明一次，关系和查询子句直接�
 
 上例假设 `User.id` 非空。在这条查询中，即使 `Order.status` 声明为 `String`，没有订单的启用用户也会返回一行，投影中的 `status` 类型为 `String?`。`leftJoin` 让右侧字段可空，`rightJoin` 让此前的左侧字段可空，`fullJoin` 让两侧字段都可空。
 
-连接条件在当前连接补空之前求值。若两个连接键本身都可空，`==` 会匹配两个空键。要排除这种匹配，可写 `leftJoin { user.id != null && user.id == order.userId }`。
+`ON` 子句在外连接补空之前比较连接键。`leftJoin { user.id == order.userId }` 使用 SQL 等值比较，两个空键不会匹配。没有匹配订单的用户仍会返回，其 `status` 为 `null`。
 
 ## 选择连接类型
 

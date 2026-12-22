@@ -50,9 +50,8 @@ internal class NativeInitializationExtension(
 
     /** Leave overloads, extension receivers and indirect Kotlin references alone. */
     override fun intercept(callInfo: CallInfo, symbol: FirNamedFunctionSymbol): CallReturnType? {
-        if (symbol.callableId != InitializeMetadataId || symbol.fir.receiverParameter != null ||
-            symbol.fir.valueParameters.isNotEmpty() || callInfo.arguments.isNotEmpty()
-        ) return null
+        if (symbol.callableId != InitializeMetadataId || callInfo.arguments.isNotEmpty()) return null
+        if (!symbol.hasStartupSignature()) return null
         return (symbol.fir.returnTypeRef as? FirResolvedTypeRef)?.let { CallReturnType(it) }
     }
 
@@ -64,8 +63,8 @@ internal class NativeInitializationExtension(
      */
     override fun transform(call: FirFunctionCall, originalSymbol: FirNamedFunctionSymbol): FirFunctionCall {
         val candidates = session.symbolProvider.getTopLevelFunctionSymbols(aggregate.parent(), aggregate.shortName())
-        val target = candidates.singleOrNull { it.isStartupEntry() }
-            ?: error("Missing generated Native dependency entry '$aggregate'; apply the Kronos Gradle plugin.")
+        val target = candidates.singleOrNull { it.fir.origin.fromSource && it.hasStartupSignature() }
+            ?: error("Missing generated Native dependency entry '$aggregate'; include the generated Native registration source.")
         // Both the public API and its generated implementation take no arguments.
         return buildFunctionCall {
             source = call.source
@@ -79,9 +78,9 @@ internal class NativeInitializationExtension(
         }
     }
 
-    /** Only bind the local startup function. Cross-module calls use the registry overload. */
-    private fun FirNamedFunctionSymbol.isStartupEntry(): Boolean =
-        fir.origin.fromSource && !fir.status.isSuspend && fir.receiverParameter == null &&
+    /** Context parameters are implicit at the call site but still require arguments in the target ABI. */
+    private fun FirNamedFunctionSymbol.hasStartupSignature(): Boolean =
+        !fir.status.isSuspend && fir.receiverParameter == null && fir.contextParameters.isEmpty() &&
             typeParameterSymbols.isEmpty() && fir.valueParameters.isEmpty() && resolvedReturnType.isUnit
 
     override fun ownsSymbol(symbol: FirRegularClassSymbol) = false

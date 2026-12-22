@@ -46,6 +46,7 @@ internal enum class CompiledHelper(nameInCore: String) {
     INSERT_OUTPUT("compiledInsertOutput"),
     SOURCE_VALUE("compiledSourceValue"),
     BINARY("compiledBinary"),
+    BETWEEN("compiledBetween"),
     CASE("compiledCase"),
     FUNCTION("compiledFunction"),
     MODIFIED_FUNCTION("compiledModifiedFunction"),

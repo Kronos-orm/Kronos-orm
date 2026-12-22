@@ -100,6 +100,7 @@ internal class ProjectionStorageResolver(private val session: FirSession, source
             val local = relation.keys(MappingAnnotations.cascadeProperties).toMutableSet()
             val target = relation.target()
             if (target != null) {
+                // A reverse cascade names this row’s keys on its target side.
                 for (reverse in members(target).values) {
                     if (reverse.keys(MappingAnnotations.cascadeProperties).isNotEmpty() && reverse.target()?.classId == owner.classId) {
                         local.addAll(reverse.keys(MappingAnnotations.cascadeTargetProperties))

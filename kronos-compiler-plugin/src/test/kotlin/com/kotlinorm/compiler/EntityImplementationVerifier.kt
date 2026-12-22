@@ -16,6 +16,7 @@
 
 package com.kotlinorm.compiler
 
+import com.kotlinorm.compiler.utils.KPojoFqName
 import com.kotlinorm.compiler.utils.KPojoMembers
 import com.kotlinorm.compiler.utils.entityMetadataNames
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
@@ -30,23 +31,54 @@ import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
+import org.jetbrains.kotlin.test.model.TestFile
 
-/** Fail the resolvedEntityMembers box test if a missing FIR implementation would otherwise be masked by IR. */
+/** Fail a source entity box test if a missing FIR implementation would otherwise be masked by IR. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-internal object EntityImplementationVerifier : IrGenerationExtension {
+internal class EntityImplementationVerifier private constructor(
+    private val targets: Set<String>,
+) : IrGenerationExtension {
+    companion object {
+        private const val ANONYMOUS_ROW = "<anonymous KPojo>"
+        private val fixtures = mapOf(
+            "staticTypeMetadata/projectedContainerMetadata.kt" to setOf("ProjectedFields"),
+            "kpojoFieldMetadata/resolvedEntityMembers.kt" to setOf(
+                "LateRow", "NestedRow", "LocalRow", "ExplicitRow", "SingleRow", "EnumRow", "IndexedRow"
+            ),
+            "kpojoFieldMetadata/anonymousFieldMetadata.kt" to setOf("Owner", ANONYMOUS_ROW),
+            "kpojoFieldMetadata/inheritedColumnMetadata.kt" to setOf("LeftFirst", "RightFirst", "InheritedUser"),
+            "kpojoGeneratedBodies/customAccessorStorage.kt" to setOf("StoredName"),
+            "kpojoFieldMetadata/projectedContainerMetadata.kt" to setOf("ProjectedContainers"),
+            "kpojoFieldMetadata/cascadeFieldPolicies.kt" to setOf("RelatedRow", "PolicyOwner"),
+            "kpojoFieldMetadata/scopedParameterMetadata.kt" to setOf("ScopedRow"),
+        )
+
+        /** Include the suite directory because distinct fixtures share the same Kotlin file name. */
+        fun forFiles(files: List<TestFile>): EntityImplementationVerifier? {
+            val targets = files.flatMap { file ->
+                fixtures["${file.originalFile.parentFile.name}/${file.name}"].orEmpty()
+            }.toSet()
+            return if (targets.isEmpty()) null else EntityImplementationVerifier(targets)
+        }
+    }
+
+    /** An object expression has no stable class name. Ignore unrelated synthetic classes. */
+    private fun IrClass.fixtureName(): String =
+        if (name.isSpecial && superTypes.any { it.classFqName == KPojoFqName }) ANONYMOUS_ROW else name.asString()
+
     /**
      * Inspect the class immediately after FIR2IR. The fixture has unrelated overloads.
      * Compare against the complete contract so missing declarations, fake overrides and
      * partially generated members cannot pass just because a particular call is unused.
      */
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
-        val remaining = mutableSetOf(
-            "LateRow", "NestedRow", "LocalRow", "ExplicitRow", "SingleRow", "EnumRow", "IndexedRow"
-        )
+        val remaining = targets.toMutableSet()
         // Function bodies can contain classes absent from the package's declaration list.
         moduleFragment.acceptChildrenVoid(object : IrVisitorVoid() {
             override fun visitElement(element: IrElement) {
-                if (element is IrClass && remaining.remove(element.name.asString())) {
+                if (element is IrClass && element.fixtureName() in targets) {
+                    // Check every matching object even when several share the anonymous name.
+                    remaining.remove(element.fixtureName())
                     verifyContract(element)
                 }
                 element.acceptChildrenVoid(this)

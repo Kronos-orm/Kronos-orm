@@ -43,8 +43,10 @@ class TableAlteration<T : KPojo> @PublishedApi internal constructor(
     }
 
     fun modifyColumn(property: KProperty1<T, *>) {
-        require(owner.dataSource.dbType != DBType.SQLite) { "SQLite cannot modify a column in place" }
         change(property) { field ->
+            require(owner.dataSource.dbType != DBType.SQLite) {
+                "SQLite cannot modify $table.${field.columnName} in place"
+            }
             // SQL Server stores defaults as separate constraints. ALTER COLUMN retains them.
             val column = if (owner.dataSource.dbType == DBType.Mssql) field.copy(defaultValue = null) else field
             SqlDdlStatement.AlterTable.ModifyColumn(tableName, column.toColumnDefinition(dialect::getColumnType))
@@ -56,14 +58,26 @@ class TableAlteration<T : KPojo> @PublishedApi internal constructor(
     }
 
     /**
+     * A typed reference guarantees the Kotlin property exists, but ignored properties and
+     * relationships have no physical column. Manual mappings may also assign two columns
+     * to the same property. Diagnose these separately before checking dialect capabilities.
+     */
+    private fun mappedColumn(property: KProperty1<T, *>): Field {
+        val matches = columns.filter { it.isColumn && it.name == property.name }
+        require(matches.isNotEmpty()) { "No mapped column for $table.${property.name}" }
+        require(matches.size == 1) {
+            "Ambiguous column mapping for $table.${property.name}: ${matches.joinToString { it.columnName }}"
+        }
+        return matches.single()
+    }
+
+    /**
      * Resolve a Kotlin property to one mapped column before adding the statement to the plan.
      * Match the key by both property and SQL name because the runtime strategy can override
      * the key annotation. Reject duplicate changes before any DDL reaches the database.
      */
     private fun change(property: KProperty1<T, *>, statement: (Field) -> SqlDdlStatement.AlterTable) {
-        val field = requireNotNull(columns.singleOrNull { it.isColumn && it.name == property.name }) {
-            "No unique mapped column for $table.${property.name}"
-        }
+        val field = mappedColumn(property)
         // The property and the physical name can differ after applying the naming strategy.
         require(
             field.primaryKey == PrimaryKeyType.NOT && field.name != primaryKey?.name &&

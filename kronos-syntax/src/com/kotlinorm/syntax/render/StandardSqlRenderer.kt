@@ -28,6 +28,9 @@ import com.kotlinorm.syntax.token.SqlUnsafeToken
 open class StandardSqlRenderer(
     protected val dialect: SqlDialect = SqlDialect.Standard
 ) : SqlPrinter {
+    /** SQL Server and Oracle require a numeric scalar wherever a predicate supplies a value. */
+    protected open val supportsPredicateValues: Boolean = true
+
     override fun renderStatement(statement: SqlStatement): String = when (statement) {
         is SqlQuery -> renderQuery(statement)
         is SqlDmlStatement -> renderDml(statement)
@@ -105,6 +108,9 @@ open class StandardSqlRenderer(
         is SqlExpr.BooleanLiteral -> renderPredicateBooleanLiteral(expr.boolean)
         is SqlExpr.Unary -> renderPredicateUnary(expr)
         is SqlExpr.Binary -> renderPredicateBinary(expr)
+        // A nullable Boolean CASE (for example a safe let) is a value even in WHERE.
+        is SqlExpr.Case, is SqlExpr.SimpleCase ->
+            if (supportsPredicateValues) renderExpr(expr) else "${renderExpr(expr)} = 1"
         else -> renderExpr(expr)
     }
 
@@ -172,7 +178,7 @@ open class StandardSqlRenderer(
         }
         is SqlDmlStatement.Update -> buildString {
             append("UPDATE ${renderTable(statement.table)} SET ")
-            append(statement.setPairs.joinToString(", ") { "${renderAssignmentTarget(it.target)} = ${renderExpr(it.value)}" })
+            append(statement.setPairs.joinToString(", ") { "${renderAssignmentTarget(it.target)} = ${renderScalarValue(it.value)}" })
             statement.where?.let { append(" WHERE ${renderPredicate(it)}") }
             statement.returning?.let { append(" ${renderReturning(it)}") }
         }
@@ -455,17 +461,49 @@ open class StandardSqlRenderer(
         expr.escape?.let { append(" ESCAPE ${renderExpr(it)}") }
     }
 
+    /** Keep comparison operators in predicate positions and convert only their scalar results. */
+    private fun renderScalarValue(expr: SqlExpr): String = numericBooleanValue(expr) ?: renderExpr(expr)
+
+    /**
+     * Kotlin null-safe equality always returns a Boolean, while an ordinary comparison
+     * or BETWEEN can produce SQL UNKNOWN. Use a second test for false in the latter case
+     * so a skipped safe call still projects null. Rendering the predicate itself must
+     * bypass this conversion, including when it appears as the condition of another CASE.
+     */
+    private fun numericBooleanValue(expr: SqlExpr): String? {
+        if (supportsPredicateValues) return null
+        if (expr is SqlExpr.BooleanLiteral) return if (expr.boolean) "1" else "0"
+        if (expr is SqlExpr.Binary && expr.isNullComparison()) {
+            return "CASE WHEN ${renderPredicate(expr)} THEN 1 ELSE 0 END"
+        }
+
+        // Do not cast arithmetic or ordinary scalar columns to Boolean.
+        if (!expr.isPredicateValue()) return null
+        val predicate = renderPredicate(expr)
+        return "CASE WHEN $predicate THEN 1 WHEN NOT ($predicate) THEN 0 ELSE NULL END"
+    }
+
+    private fun SqlExpr.Binary.isNullComparison(): Boolean =
+        operator is SqlBinaryOperator.IsDistinctFrom || (operator is SqlBinaryOperator.Is && right == SqlExpr.NullLiteral)
+
+    private fun SqlExpr.isPredicateValue(): Boolean = when (this) {
+        is SqlExpr.Binary -> operator.isComparison() || operator === SqlBinaryOperator.And || operator === SqlBinaryOperator.Or
+        is SqlExpr.Unary -> operator === SqlUnaryOperator.Not
+        is SqlExpr.Between, is SqlExpr.In, is SqlExpr.Like -> true
+        else -> false
+    }
+
     private fun renderCase(expr: SqlExpr.Case): String = buildString {
         append("CASE ")
-        append(expr.branches.joinToString(" ") { "WHEN ${renderPredicate(it.`when`)} THEN ${renderExpr(it.then)}" })
-        expr.default?.let { append(" ELSE ${renderExpr(it)}") }
+        append(expr.branches.joinToString(" ") { "WHEN ${renderPredicate(it.`when`)} THEN ${renderScalarValue(it.then)}" })
+        expr.default?.let { append(" ELSE ${renderScalarValue(it)}") }
         append(" END")
     }
 
     private fun renderSimpleCase(expr: SqlExpr.SimpleCase): String = buildString {
         append("CASE ${renderExpr(expr.expr)} ")
-        append(expr.branches.joinToString(" ") { "WHEN ${renderExpr(it.`when`)} THEN ${renderExpr(it.then)}" })
-        expr.default?.let { append(" ELSE ${renderExpr(it)}") }
+        append(expr.branches.joinToString(" ") { "WHEN ${renderExpr(it.`when`)} THEN ${renderScalarValue(it.then)}" })
+        expr.default?.let { append(" ELSE ${renderScalarValue(it)}") }
         append(" END")
     }
 
@@ -788,7 +826,7 @@ open class StandardSqlRenderer(
         }
 
     protected open fun renderSelectItemExpr(expr: SqlExpr): String =
-        if (expr is SqlExpr.Binary) "(${renderExpr(expr)})" else renderExpr(expr)
+        numericBooleanValue(expr) ?: if (expr is SqlExpr.Binary) "(${renderExpr(expr)})" else renderExpr(expr)
 
     protected open fun renderReturning(returning: SqlReturning): String =
         returning.items.joinToString(", ", "RETURNING ") { renderSelectItem(it) }

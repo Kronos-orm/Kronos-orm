@@ -38,6 +38,7 @@ import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.name.CallableId
+import org.jetbrains.kotlin.util.OperatorNameConventions
 
 /**
  * Prefer the receiver written in the source. When FIR binds it implicitly, the
@@ -120,3 +121,20 @@ internal tailrec fun FirExpression.withoutCasts(): FirExpression {
 /** Inspect a named or spread argument without changing the call's resolved parameter mapping. */
 internal tailrec fun FirExpression.argumentValue(): FirExpression =
     if (this is FirWrappedArgumentExpression) expression.argumentValue() else this
+
+/**
+ * Match the resolved contains and rangeTo declarations together. Only a closed Kotlin
+ * range has inclusive bounds that can be passed unchanged to SQL BETWEEN. This excludes
+ * until, stepped progressions, custom contains extensions and application range types.
+ */
+internal fun FirFunctionCall.closedRangeReceiver(): FirFunctionCall? {
+    val contains = callable()?.callableId ?: return null
+    if (contains.callableName != OperatorNameConventions.CONTAINS) return null
+    if (contains.classId != KTableForConditionClassId && contains.packageName != KotlinStdlib.ranges) return null
+    // The receiver of contains is the entire range expression in both filter and when.
+    val range = explicitReceiver as? FirFunctionCall ?: return null
+    val factory = range.callable()?.callableId ?: return null
+    return range.takeIf {
+        factory.callableName == OperatorNameConventions.RANGE_TO && factory.packageName in KotlinStdlib.rangePackages
+    }
+}

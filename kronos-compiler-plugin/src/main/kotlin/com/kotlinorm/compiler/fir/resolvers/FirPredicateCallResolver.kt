@@ -22,6 +22,7 @@ import com.kotlinorm.compiler.fir.dsl.condition.IterableCondition
 import com.kotlinorm.compiler.fir.dsl.condition.gatedCondition
 import com.kotlinorm.compiler.fir.dsl.referencesRow
 import com.kotlinorm.compiler.fir.utils.callable
+import com.kotlinorm.compiler.fir.utils.closedRangeReceiver
 import com.kotlinorm.compiler.fir.utils.collectionLiteralItemsOrNull
 import com.kotlinorm.compiler.fir.utils.isBooleanNot
 import com.kotlinorm.compiler.fir.utils.isMembershipSource
@@ -281,7 +282,7 @@ internal class FirPredicateCallResolver(
 
     // A progression or an open-ended range may have a different upper bound or step.
     private fun closedRange(call: FirFunctionCall, negated: Boolean): FirExpression? {
-        val range = closedRangeReceiver(call) ?: return null
+        val range = call.closedRangeReceiver() ?: return null
         if (!hasValueBounds(range)) return null
         val value = operands.resolve(call.argumentList.arguments.singleOrNull() ?: return null)
             ?.takeIf { it.column } ?: return null
@@ -292,20 +293,6 @@ internal class FirPredicateCallResolver(
         val start = range.explicitReceiver ?: return false
         val end = range.argumentList.arguments.singleOrNull() ?: return false
         return operands.isKotlinValue(start) && operands.isKotlinValue(end)
-    }
-
-    private fun isRangeContains(call: FirFunctionCall): Boolean {
-        val id = call.callable()?.callableId ?: return false
-        return id.callableName == OperatorNameConventions.CONTAINS &&
-            (id.classId == KTableForConditionClassId || id.packageName == KotlinStdlib.ranges)
-    }
-
-    private fun closedRangeReceiver(call: FirFunctionCall): FirFunctionCall? {
-        if (!isRangeContains(call)) return null
-        val range = call.explicitReceiver as? FirFunctionCall ?: return null
-        val id = range.callable()?.callableId ?: return null
-        if (id.callableName != OperatorNameConventions.RANGE_TO || id.packageName !in KotlinStdlib.rangePackages) return null
-        return range
     }
 
     private companion object {

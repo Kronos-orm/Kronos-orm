@@ -100,8 +100,41 @@ private fun verifyColumns(row: KPojo) {
     check(cascade.usage.toList() == listOf(KOperationType.SELECT))
 }
 
+private interface DisplayLabel {
+    fun label(): String
+}
+
+private object FixedLabel : DisplayLabel {
+    override fun label() = "fixture"
+}
+
+/** An unrelated interface delegate must leave KPojo generation in FIR. */
+private fun verifyIndependentDelegate() {
+    val row = object : KPojo, DisplayLabel by FixedLabel {
+        var key: Int = 2
+    }
+    row["key"] = 9
+    check(row.label() == "fixture")
+    check(row.toDataMap() == mapOf("key" to 9))
+}
+
+/** Generating the other members must preserve source implementations of the KPojo contract. */
+private fun verifyExplicitOverrides() {
+    val row: KPojo = object : KPojo {
+        var value = 1
+        override var __tableName = "custom_table"
+        override fun get(name: String): Any? = if (name == "value") value * 2 else null
+    }
+    row["value"] = 7
+    check(row["value"] == 14)
+    check(row.__tableName == "custom_table")
+    check(row.toDataMap() == mapOf("value" to 7))
+}
+
 /** An ignore mask affects both map directions without blocking direct key access. */
 fun box(): String {
+    verifyIndependentDelegate()
+    verifyExplicitOverrides()
     val row = anonymousRow()
     verifyColumns(row)
     verifyStrategy(row)

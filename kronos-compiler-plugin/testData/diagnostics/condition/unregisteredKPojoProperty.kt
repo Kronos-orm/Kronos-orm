@@ -20,6 +20,7 @@ import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.join.join
+import com.kotlinorm.orm.select.filter
 import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.update.update
 
@@ -45,6 +46,12 @@ data class IndirectConditionDiagnosticProbe(
 fun invalidSelectWhereAndHaving() {
     val probe = ConditionDiagnosticUser(id = 7)
     val indirectProbe = IndirectConditionDiagnosticProbe(id = 8)
+
+    // A captured Kotlin guard is read locally, but a row-dependent CASE test needs a registered source.
+    ConditionDiagnosticUser().filter { if (probe.id == 7) it.id == 1 else it.id == 2 }
+    ConditionDiagnosticUser().filter {
+        if (it.id == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!>) it.value == 1 else it.value == 2
+    }
 
     ConditionDiagnosticUser()
         .map()
@@ -136,9 +143,25 @@ fun invalidCorrelatedSubqueryAndRealValueField() {
 
 fun Int?.eq(expected: Int) = this == expected
 
+fun matchesId(id: Int?) = id == 8
+fun Int?.isAllowed() = this == 9
+
+/**
+ * Invalid predicates must be diagnosed at their own source locations even when
+ * wrapped by a Boolean operator or selected dynamically. Ordinary comparisons stay valid.
+ */
 fun ignoredExtensionMustNotDropWriteFilter(row: ConditionDiagnosticUser) {
     row.update().where { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(1)<!> }
     row.delete().where { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(2)<!> }
+    row.filter { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(3)<!> }.delete()
+    row.filter { it.value != null && !<!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(4)<!> }.update { it.value = 5 }
+    row.delete().where { it.id == 1 || <!KRONOS_IGNORED_WRITE_CONDITION!>it.value.eq(2)<!> }
+    // Both alternatives must be checked before runtime selects one.
+    val enabled = true
+    row.filter { if (enabled) <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(6)<!> else it.id == 7 }.delete()
+    row.filter { <!KRONOS_IGNORED_WRITE_CONDITION!>matchesId(it.id)<!> }.delete()
+    row.filter { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.isAllowed()<!> }.delete()
+    row.filter { it.id == 3 }.delete()
     row.update().where { it.id == 1 }
     row.delete().where { it.id == 2 }
 }

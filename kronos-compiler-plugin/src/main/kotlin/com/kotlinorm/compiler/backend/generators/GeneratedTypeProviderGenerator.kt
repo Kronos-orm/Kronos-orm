@@ -22,7 +22,6 @@ import com.kotlinorm.compiler.backend.resolvers.factoryConstructor
 import com.kotlinorm.compiler.backend.symbols.enumFactorySymbol
 import com.kotlinorm.compiler.backend.symbols.generatedTypeProviderSymbol
 import com.kotlinorm.compiler.backend.symbols.generatedTypeRegistrarSymbol
-import com.kotlinorm.compiler.backend.symbols.kPojoClassSymbol
 import com.kotlinorm.compiler.backend.symbols.kPojoFactorySymbol
 import com.kotlinorm.compiler.backend.symbols.listOfFunctionSymbol
 import com.kotlinorm.compiler.backend.symbols.typeOfFunctionSymbol
@@ -68,6 +67,9 @@ import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
+import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+import org.jetbrains.kotlin.ir.declarations.IrValueParameter
+import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
 import org.jetbrains.kotlin.ir.declarations.impl.IrFileImpl
 import org.jetbrains.kotlin.ir.declarations.moduleDescriptor
 import org.jetbrains.kotlin.ir.expressions.IrExpression
@@ -76,7 +78,6 @@ import org.jetbrains.kotlin.ir.expressions.impl.IrFunctionExpressionImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrGetEnumValueImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrInstanceInitializerCallImpl
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
-import org.jetbrains.kotlin.ir.types.IrSimpleType
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.types.defaultType
@@ -102,8 +103,6 @@ private object ProviderNames {
     val create = Name.identifier("create")
 
     val registrarParameter = Name.identifier("registrar")
-    val typeParameter = Name.identifier("type")
-    val nameParameter = Name.identifier("name")
 }
 
 /**
@@ -172,66 +171,45 @@ internal object GeneratedTypeProviderGenerator {
         useSourceFragments: Boolean,
         errorReporter: ErrorReporter
     ): List<IrClass> {
-        if (moduleFragment.files.isEmpty()) return emptyList()
+        val first = moduleFragment.files.firstOrNull() ?: return emptyList()
         val resolver = ProviderContributionResolver(
             pluginContext, moduleFragment, roots.kPojoClasses, roots.enumClasses, errorReporter
         )
+        val existing = moduleFragment.files.filter { it.packageFqName == GeneratedFactoryPackageFqName }
         if (!useSourceFragments) {
-            return listOfNotNull(
-                generateProvider(
-                    pluginContext = pluginContext,
-                    moduleFragment = moduleFragment,
-                    provider = provider,
-                    contributions = resolver.forModule(roots.queryTypes),
-                    sourceFile = null,
-                    emitEmptyProvider = true,
-                    errorReporter = errorReporter
-                )
-            )
+            // The build plugin writes a service entry even for a module with no entities.
+            val file = existing.firstOrNull() ?: moduleFragment.newProviderFile(first)
+            val contributions = resolver.forModule(roots.queryTypes)
+            return listOfNotNull(generateProvider(pluginContext, file, provider, contributions, errorReporter))
         }
 
-        // Snapshot real source files before adding generated provider files. A source fragment is
-        // attached to its own file entry so Kotlin's incremental output mapping can replace or
-        // remove exactly that fragment while leaving registrations from unchanged sources intact.
-        val sourceFiles = moduleFragment.files
-            .asSequence()
-            .filterNot { file ->
-                file.packageFqName == GeneratedFactoryPackageFqName ||
-                    file.packageFqName == GeneratedProjectionPackageFqName
-            }
-            .distinctBy { it.fileEntry.name }
-            .toList()
-        return sourceFiles.mapNotNull { sourceFile ->
-            generateProvider(
-                pluginContext = pluginContext,
-                moduleFragment = moduleFragment,
-                provider = provider.fragmentFor(sourceFile.fileEntry.name),
-                contributions = resolver.forSource(sourceFile, roots.queryTypesByFile[sourceFile].orEmpty()),
-                sourceFile = sourceFile,
-                emitEmptyProvider = false,
-                errorReporter = errorReporter
-            )
+        // Compute the index once. Looking through every module file for each provider is quadratic.
+        val bySource = existing.associateBy { it.fileEntry.name }
+        val sources = moduleFragment.files.filterNot {
+            it.packageFqName == GeneratedFactoryPackageFqName || it.packageFqName == GeneratedProjectionPackageFqName
+        }.distinctBy { it.fileEntry.name }
+        return sources.mapNotNull { source ->
+            val contributions = resolver.forSource(source, roots.queryTypesByFile[source].orEmpty())
+            // Empty fragments must not survive removal of the last model in a file.
+            if (contributions.isEmpty()) return@mapNotNull null
+            val path = source.fileEntry.name
+            val file = bySource[path] ?: moduleFragment.newProviderFile(source)
+            generateProvider(pluginContext, file, provider.fragmentFor(path), contributions, errorReporter)
         }
     }
 
     /**
-     * Create one provider class for the supplied output identity and contribution set. A source
-     * fragment without contributions needs no class. Attach the class to its output file before
-     * filling the constructor, ID and registration method.
+     * Emit one JVM provider in its selected output file. Bind its parent and receiver before
+     * constructing the methods, since generated lambdas need the final declaration owner.
      */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun generateProvider(
         pluginContext: IrPluginContext,
-        moduleFragment: IrModuleFragment,
+        file: IrFile,
         provider: GeneratedTypeProviderConfiguration,
         contributions: ProviderContributions,
-        sourceFile: IrFile?,
-        emitEmptyProvider: Boolean,
         errorReporter: ErrorReporter
     ): IrClass? {
-        if (!emitEmptyProvider && contributions.isEmpty()) return null
-
-        val file = createProviderFile(moduleFragment, sourceFile)
         val providerName = provider.fqName.shortName()
         if (file.declarations.any { (it as? IrClass)?.name == providerName }) return null
 
@@ -247,45 +225,18 @@ internal object GeneratedTypeProviderGenerator {
             createThisReceiverParameter()
         }
 
+        // The class is discoverable by ServiceLoader only through a public no-arg constructor.
         file.declarations += providerClass
         providerClass.addNoArgConstructor(pluginContext)
         providerClass.addIdGetter(pluginContext, provider.id)
-        providerClass.addContributeFunction(
-            pluginContext,
-            contributions.kPojoClasses,
-            contributions.enumClasses,
-            contributions.staticMetadataTypes,
-            errorReporter
-        )
+        providerClass.addContributeFunction(pluginContext, contributions, errorReporter)
         return providerClass
     }
 
-    /**
-     * Place the provider in the generated package using the source file entry that owns its
-     * incremental output. Reuse the matching file for several contributions from that source. A
-     * module-wide provider can reuse the package file regardless of source.
-     */
-    private fun createProviderFile(moduleFragment: IrModuleFragment, sourceFile: IrFile?): IrFile {
-        if (sourceFile != null) {
-            moduleFragment.files
-                .firstOrNull { file ->
-                    file.packageFqName == GeneratedFactoryPackageFqName &&
-                        file.fileEntry.name == sourceFile.fileEntry.name
-                }
-                ?.let { return it }
-            val packageFragment = MutablePackageFragmentDescriptor(
-                sourceFile.moduleDescriptor,
-                GeneratedFactoryPackageFqName
-            )
-            return IrFileImpl(sourceFile.fileEntry, packageFragment, moduleFragment).also { moduleFragment.files += it }
-        }
-        moduleFragment.files
-            .firstOrNull { it.packageFqName == GeneratedFactoryPackageFqName }
-            ?.let { return it }
-        val sourceFile = moduleFragment.files.firstOrNull()
-            ?: error("Kronos generated type provider requires at least one source file")
-        val packageFragment = MutablePackageFragmentDescriptor(sourceFile.moduleDescriptor, GeneratedFactoryPackageFqName)
-        return IrFileImpl(sourceFile.fileEntry, packageFragment, moduleFragment).also { moduleFragment.files += it }
+    /** Reuse the real source entry so incremental output cleanup can remove this class on a rename. */
+    private fun IrModuleFragment.newProviderFile(source: IrFile): IrFile {
+        val fragment = MutablePackageFragmentDescriptor(source.moduleDescriptor, GeneratedFactoryPackageFqName)
+        return IrFileImpl(source.fileEntry, fragment, this).also { files += it }
     }
 
     /**
@@ -307,6 +258,7 @@ internal object GeneratedTypeProviderGenerator {
         }.apply {
             overriddenSymbols = listOf(providerProperty.symbol)
         }
+        // Kotlin IR represents the property and the virtual getter as separate override edges.
         val getter = property.addGetter {
             visibility = DescriptorVisibilities.PUBLIC
             modality = Modality.FINAL
@@ -329,9 +281,7 @@ internal object GeneratedTypeProviderGenerator {
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun IrClass.addContributeFunction(
         pluginContext: IrPluginContext,
-        kPojoClasses: List<IrClass>,
-        enumClasses: List<IrClass>,
-        staticMetadataTypes: List<IrSimpleType>,
+        contributions: ProviderContributions,
         errorReporter: ErrorReporter
     ) {
         val providerContribute = with(pluginContext) {
@@ -344,6 +294,7 @@ internal object GeneratedTypeProviderGenerator {
             returnType = providerContribute.returnType
             origin = IrDeclarationOrigin.DEFINED
         }.apply {
+            // Copy the interface parameter type without reusing its symbol in the new method.
             val registrarParameter = providerContribute.parameters.single { it.kind == IrParameterKind.Regular }
             parameters = listOf(
                 this@addContributeFunction.thisReceiver!!.copyTo(this, kind = IrParameterKind.DispatchReceiver),
@@ -359,7 +310,7 @@ internal object GeneratedTypeProviderGenerator {
             overriddenSymbols = listOf(providerContribute.symbol)
         }
 
-        fillContributeBody(pluginContext, contribute, kPojoClasses, enumClasses, staticMetadataTypes, errorReporter)
+        fillContributeBody(pluginContext, contribute, contributions, errorReporter)
     }
 
     /** Fills a source-declared Native provider so KLIB metadata owns its callable symbols. */
@@ -381,10 +332,9 @@ internal object GeneratedTypeProviderGenerator {
         val contributions = ProviderContributionResolver(
             context, module, roots.kPojoClasses, roots.enumClasses, errorReporter
         ).forModule(roots.queryTypes)
-        val contribute = providerClass.declarations.filterIsInstance<org.jetbrains.kotlin.ir.declarations.IrSimpleFunction>()
+        val contribute = providerClass.declarations.filterIsInstance<IrSimpleFunction>()
             .single { it.name == ProviderNames.contributeTo }
-        fillContributeBody(context, contribute, contributions.kPojoClasses, contributions.enumClasses,
-            contributions.staticMetadataTypes, errorReporter)
+        fillContributeBody(context, contribute, contributions, errorReporter)
     }
 
     /**
@@ -395,51 +345,40 @@ internal object GeneratedTypeProviderGenerator {
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun fillContributeBody(
         pluginContext: IrPluginContext,
-        contribute: org.jetbrains.kotlin.ir.declarations.IrSimpleFunction,
-        kPojoClasses: List<IrClass>,
-        enumClasses: List<IrClass>,
-        staticMetadataTypes: List<IrSimpleType>,
+        contribute: IrSimpleFunction,
+        contributions: ProviderContributions,
         errorReporter: ErrorReporter
     ) {
-        val kPojoCandidates = kPojoClasses.mapNotNull { klass ->
-            klass.factoryConstructor(errorReporter)?.let { klass to it }
-        }
         contribute.body = pluginContext.irBuiltIns.createIrBuilder(contribute.symbol).irBlockBody {
             val registrar = contribute.parameters.single { it.kind == IrParameterKind.Regular }
-            val registerKPojo = with(pluginContext) {
-                generatedTypeRegistrarSymbol.owner.functions.single { it.name == ProviderNames.registerKPojo }
-            }
-            val registerEnum = with(pluginContext) {
-                generatedTypeRegistrarSymbol.owner.functions.single { it.name == ProviderNames.registerEnum }
-            }
-            val registerTypeInfo = with(pluginContext) {
-                generatedTypeRegistrarSymbol.owner.functions.single { it.name == ProviderNames.registerTypeInfo }
-            }
-            kPojoCandidates.forEach { (klass, constructor) ->
+            val methods = with(pluginContext) { generatedTypeRegistrarSymbol.owner.functions.toList() }
+            val registerKPojo = methods.single { it.name == ProviderNames.registerKPojo }
+            val registerEnum = methods.single { it.name == ProviderNames.registerEnum }
+            val registerTypeInfo = methods.single { it.name == ProviderNames.registerTypeInfo }
+            for (klass in contributions.kPojoClasses) {
+                val selectedConstructor = klass.factoryConstructor(errorReporter) ?: continue
                 val ownerId = klass.fqNameWhenAvailable?.asString() ?: klass.name.asString()
                 +irCall(registerKPojo.symbol).apply {
                     arguments[0] = irGet(registrar)
-                    arguments[1] = irCall(with(pluginContext) { typeOfFunctionSymbol }).apply {
-                        typeArguments[0] = klass.defaultType
-                    }
+                    arguments[1] = registrationTypeOf(pluginContext, klass)
                     arguments[2] = irString(ownerId)
-                    arguments[KPOJO_SIGNATURE_SLOT] = irString(constructor.signature(klass))
-                    arguments[KPOJO_FACTORY_SLOT] = buildKPojoFactory(pluginContext, contribute, constructor)
+                    arguments[KPOJO_SIGNATURE_SLOT] = irString(selectedConstructor.signature(klass))
+                    arguments[KPOJO_FACTORY_SLOT] = buildKPojoFactory(pluginContext, contribute, selectedConstructor)
                 }
             }
-            enumClasses.forEach { enumClass ->
+            // The enum name list and its factory must follow the same declaration order.
+            for (enumClass in contributions.enumClasses) {
                 val entries = enumClass.declarations.filterIsInstance<IrEnumEntry>()
                 +irCall(registerEnum.symbol).apply {
                     arguments[0] = irGet(registrar)
-                    arguments[1] = irCall(with(pluginContext) { typeOfFunctionSymbol }).apply {
-                        typeArguments[0] = enumClass.defaultType
-                    }
+                    arguments[1] = registrationTypeOf(pluginContext, enumClass)
                     arguments[2] = buildStringList(pluginContext, entries.map { it.name.asString() })
                     arguments[ENUM_FACTORY_SLOT] = buildEnumFactory(pluginContext, contribute, enumClass, entries)
                 }
             }
-            staticMetadataTypes.forEach { type ->
-                val typeInfo = with(pluginContext) { buildStaticTypeInfo(type) } ?: return@forEach
+            // Descriptors also cover query-only types with no factory in this module.
+            for (metadataType in contributions.staticMetadataTypes) {
+                val typeInfo = with(pluginContext) { buildStaticTypeInfo(metadataType) } ?: continue
                 +irCall(registerTypeInfo.symbol).apply {
                     arguments[0] = irGet(registrar)
                     arguments[1] = typeInfo
@@ -447,6 +386,11 @@ internal object GeneratedTypeProviderGenerator {
             }
         }
     }
+
+    /** Both factory kinds register under the concrete, non-null declaring type. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun IrBuilderWithScope.registrationTypeOf(pluginContext: IrPluginContext, owner: IrClass): IrExpression =
+        irCall(with(pluginContext) { typeOfFunctionSymbol }).apply { typeArguments[0] = owner.defaultType }
 
     private fun IrBuilderWithScope.buildStringList(
         pluginContext: IrPluginContext,
@@ -457,53 +401,19 @@ internal object GeneratedTypeProviderGenerator {
         arguments[0] = irVararg(pluginContext.irBuiltIns.stringType, values.map(::irString))
     }
 
-    /**
-     * Build the factory closure using the selected constructor. Match the runtime factory interface
-     * and let a constructor with default arguments initialize the model itself on each invocation.
-     */
+    /** Omit optional arguments so Kotlin evaluates constructor defaults on each factory invocation. */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun IrBuilderWithScope.buildKPojoFactory(
         pluginContext: IrPluginContext,
         parent: IrFunction,
         constructor: IrConstructor
-    ): IrExpression = with(pluginContext) {
-        val factoryCreate = kPojoFactorySymbol.owner.functions.single { it.name == ProviderNames.create }
-        val typeParameter = factoryCreate.parameters.single { it.kind == IrParameterKind.Regular }
-        val lambda = irFactory.buildFun {
-            origin = IrDeclarationOrigin.LOCAL_FUNCTION_FOR_LAMBDA
-            name = SpecialNames.ANONYMOUS
-            visibility = DescriptorVisibilities.LOCAL
-            returnType = kPojoClassSymbol.defaultType
-            modality = Modality.FINAL
-        }.apply {
-            this.parent = parent
-            parameters = parameters + irFactory.buildValueParameter(
-                IrValueParameterBuilder().apply {
-                    name = ProviderNames.typeParameter
-                    type = typeParameter.type
-                    kind = IrParameterKind.Regular
-                },
-                this
-            )
-            body = irBuiltIns.createIrBuilder(symbol).irBlockBody {
-                +irReturn(irCall(constructor.symbol))
-            }
-        }
-        val functionType = irBuiltIns.functionN(1).typeWith(typeParameter.type, kPojoClassSymbol.defaultType)
-        val functionExpression = IrFunctionExpressionImpl(
-            UNDEFINED_OFFSET,
-            UNDEFINED_OFFSET,
-            functionType,
-            lambda,
-            IrStatementOrigin.LAMBDA
-        )
-        irSamConversion(functionExpression, kPojoFactorySymbol.defaultType)
+    ): IrExpression = buildFactory(pluginContext, parent, with(pluginContext) { kPojoFactorySymbol }) { _, _ ->
+        irCall(constructor.symbol)
     }
 
     /**
-     * Build a factory that resolves serialized names to directly referenced enum entries. Generate
-     * branches in declaration order and return null for an unknown name so the registry can
-     * distinguish a miss.
+     * Bind names to the actual enum entry symbols. Unknown names return null so Core can apply
+     * its configured error policy instead of throwing inside the generated factory.
      */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun IrBuilderWithScope.buildEnumFactory(
@@ -511,50 +421,57 @@ internal object GeneratedTypeProviderGenerator {
         parent: IrFunction,
         enumClass: IrClass,
         entries: List<IrEnumEntry>
-    ): IrExpression = with(pluginContext) {
-        val factoryCreate = enumFactorySymbol.owner.functions.single { it.name == ProviderNames.create }
-        val nameParameter = factoryCreate.parameters.single { it.kind == IrParameterKind.Regular }
+    ): IrExpression = buildFactory(pluginContext, parent, with(pluginContext) { enumFactorySymbol }) { name, result ->
+        // Emit a reference to each singleton, never a reflective lookup or a fresh instance.
+        val branches = entries.map { entry ->
+            irBranch(
+                irEquals(irGet(name), irString(entry.name.asString())),
+                IrGetEnumValueImpl(startOffset, endOffset, enumClass.defaultType, entry.symbol)
+            )
+        } + irElseBranch(irNull(result))
+        irWhen(result, branches)
+    }
+
+    /**
+     * Both Core factory interfaces have one create argument. Derive the lambda signature from
+     * the resolved interface and bind a fresh parameter to the provider's local function.
+     * Only the returned expression differs between a constructor and an enum lookup.
+     */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun IrBuilderWithScope.buildFactory(
+        context: IrPluginContext,
+        parent: IrFunction,
+        factory: IrClassSymbol,
+        result: IrBuilderWithScope.(IrValueParameter, IrType) -> IrExpression
+    ): IrExpression = with(context) {
+        val create = factory.owner.functions.single { it.name == ProviderNames.create }
+        val parameter = create.parameters.single { it.kind == IrParameterKind.Regular }
         val lambda = irFactory.buildFun {
             origin = IrDeclarationOrigin.LOCAL_FUNCTION_FOR_LAMBDA
             name = SpecialNames.ANONYMOUS
             visibility = DescriptorVisibilities.LOCAL
-            returnType = factoryCreate.returnType
+            returnType = create.returnType
             modality = Modality.FINAL
         }.apply {
             this.parent = parent
-            parameters = parameters + irFactory.buildValueParameter(
+            val argument = irFactory.buildValueParameter(
                 IrValueParameterBuilder().apply {
-                    name = ProviderNames.nameParameter
-                    type = nameParameter.type
+                    name = parameter.name
+                    type = parameter.type
                     kind = IrParameterKind.Regular
-                },
-                this
+                }, this
             )
+            parameters = listOf(argument)
             body = irBuiltIns.createIrBuilder(symbol).irBlockBody {
-                val nameParameter = parameters.single { it.kind == IrParameterKind.Regular }
-                val branches = entries.map { entry ->
-                    irBranch(
-                        irEquals(irGet(nameParameter), irString(entry.name.asString())),
-                        IrGetEnumValueImpl(
-                            startOffset,
-                            endOffset,
-                            enumClass.defaultType,
-                            entry.symbol
-                        )
-                    )
-                } + irElseBranch(irNull(factoryCreate.returnType))
-                +irReturn(irWhen(factoryCreate.returnType, branches))
+                +irReturn(result.invoke(this, argument, create.returnType))
             }
         }
-        val functionType = irBuiltIns.functionN(1).typeWith(nameParameter.type, factoryCreate.returnType)
-        val functionExpression = IrFunctionExpressionImpl(
-            UNDEFINED_OFFSET,
-            UNDEFINED_OFFSET,
-            functionType,
-            lambda,
-            IrStatementOrigin.LAMBDA
+        // The function expression and the SAM conversion must describe the same ABI.
+        val functionType = irBuiltIns.functionN(1).typeWith(parameter.type, create.returnType)
+        val expression = IrFunctionExpressionImpl(
+            UNDEFINED_OFFSET, UNDEFINED_OFFSET, functionType, lambda, IrStatementOrigin.LAMBDA
         )
-        irSamConversion(functionExpression, enumFactorySymbol.defaultType)
+        irSamConversion(expression, factory.defaultType)
     }
 
     private fun IrConstructor.signature(owner: IrClass): String {

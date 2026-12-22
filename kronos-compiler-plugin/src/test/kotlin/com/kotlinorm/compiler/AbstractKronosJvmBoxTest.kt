@@ -226,8 +226,8 @@ private class KronosCompilerPluginConfigurator(
         configuration: CompilerConfiguration
     ) {
         // Observe FIR2IR output before the production extension can synthesize missing members.
-        if (module.files.any { it.name == "resolvedEntityMembers.kt" }) {
-            IrGenerationExtension.registerExtension(EntityImplementationVerifier)
+        EntityImplementationVerifier.forFiles(module.files)?.let { verifier ->
+            IrGenerationExtension.registerExtension(verifier)
         }
         with(registrar) {
             registerExtensions(configuration)

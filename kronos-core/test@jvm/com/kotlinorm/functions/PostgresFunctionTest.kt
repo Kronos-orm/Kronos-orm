@@ -60,6 +60,21 @@ class PostgresFunctionTest : PostgresTestBase() {
     }
 
     @Test
+    fun nullableParameterOnTheLeftRetainsItsBindingAndColumnIdentity() {
+        val value: Int? = 7
+        val (sql, params) = NullableRow().filter { value != it.a }.map { it.b }.build()
+        assertTrue("IS DISTINCT FROM :a" in sql, sql)
+        assertEquals(mapOf("a" to 7), params)
+    }
+
+    @Test
+    fun nonNullEqualityKeepsTheIndexedColumnAndOrdinaryOperator() {
+        val (sql, params) = Record().filter { it.x == 7L }.map { it.x }.build()
+        assertTrue("\"x\" = :x" in sql, sql)
+        assertEquals(mapOf("x" to 7L), params)
+    }
+
+    @Test
     fun upsertSeparatesCurrentAndIncoming() {
         val row = ReadOnlyRow(7, 21, "new")
         val (sql, _) = row.upsert().onConflict { it.id }.update { current, incoming ->

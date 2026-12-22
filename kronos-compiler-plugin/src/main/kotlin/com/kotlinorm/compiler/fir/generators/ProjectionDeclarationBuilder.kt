@@ -105,6 +105,7 @@ internal object ProjectionDeclarationBuilder {
         }
         classKind = ClassKind.CLASS
         name = model.nameFor(classId)
+        // Reuse the symbol returned by call refinement so type and declaration identity agree.
         this.symbol = symbol
         superTypeRefs += buildResolvedTypeRef {
             coneType = KPojoClassId.constructClassLikeType(emptyArray(), false)
@@ -169,6 +170,7 @@ internal object ProjectionDeclarationBuilder {
                 .constructClassType(emptyArray(), false, ConeAttributes.Empty)
         }
         symbol = FirConstructorSymbol(classSymbol.classId)
+        // Hidden relation keys have storage but no public constructor parameter.
         valueParameters += model.fieldsFor(classSymbol.classId).map { field ->
             buildProjectionConstructorParameter(
                 session, symbol, field, sources.fields[field.name]
@@ -198,6 +200,7 @@ internal object ProjectionDeclarationBuilder {
         this.symbol = FirValueParameterSymbol()
         containingDeclarationSymbol = constructorSymbol
         valueParameterKind = FirValueParameterKind.Regular
+        // Kotlin types a null default as Nothing?, independently of the parameter type.
         defaultValue = if ((field.type as? ConeClassLikeType)?.isMarkedNullable == true) {
             buildLiteralExpression(
                 source = null,

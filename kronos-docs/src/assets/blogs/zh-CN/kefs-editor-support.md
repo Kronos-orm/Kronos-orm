@@ -1,6 +1,6 @@
 # 使用 KEFS 支持 Kronos 编辑器分析
 
-Kronos 的 DSL 很依赖 Kotlin 编译期信息。`select { ... }` 会生成查询结果行的投影字段，查询结果继续 `select { ... }` 时又会成为新的输入类型，`orderBy { ... }` 还会拿到当前查询可排序的字段集合。
+Kronos 的 DSL 很依赖 Kotlin 编译期信息。`map { ... }` 会生成查询结果行的投影字段，查询结果继续 `map { ... }` 时又会成为新的输入类型，`sortedBy { ... }` 还会拿到当前查询可排序的字段集合。
 
 <figure class="article-cover">
 <img src="/assets/images/features/img-2.png" alt="Kotlin 编辑器分析生成的投影属性、补全与跳转" width="1672" height="941">
@@ -16,9 +16,9 @@ Kronos 的 DSL 很依赖 Kotlin 编译期信息。`select { ... }` 会生成查�
 编辑器分析覆盖这些场景：
 
 - 识别 `KPojo` 生成成员，例如 `toDataMap`、`fromMapData`、字段 metadata 和动态访问能力。
-- 识别 `select { ... }` 编译期生成的结果行字段。
-- 识别查询结果继续 `.select { ... }` 时的输入类型。
-- 在 `orderBy { ... }` 中同时提示原始字段和当前查询生成的 alias。
+- 识别 `map { ... }` 编译期生成的结果行字段。
+- 识别查询结果继续 `.map { ... }` 时的输入类型。
+- 在 `sortedBy { ... }` 中同时提示原始字段和当前查询生成的 alias。
 - 在 `where`、`groupBy`、`having` 中按 Kronos 规则提示当前可用字段。
 - 将缺 alias、投影名重复、标量子查询形态错误、谓词子查询列数错误、insert-select 字段数量和类型错误等 DSL 问题直接显示在编辑器中。
 
@@ -53,7 +53,7 @@ data class UserNameLengthOrderContext(
 
 ```kotlin
 val query = User()
-    .select {
+    .map {
         // it: User
         // 生成结果行 UserNameLengthRow(id, nameLength)
         [it.id, length(it.name).alias("nameLength")]
@@ -62,25 +62,25 @@ val query = User()
         // it: User
         it.status == 1
     }
-    .orderBy {
+    .sortedBy {
         // it: UserNameLengthOrderContext
         it.nameLength.desc()
     }
 
-val rows = query.queryList()
+val rows = query.toList()
 // rows: List<UserNameLengthRow>
 
 rows.first().id
 rows.first().nameLength
 ```
 
-这类代码里，IDEA 可以围绕 `id`、`nameLength` 做补全和类型分析。`queryList()` 的返回结果会展示当前结果行形状，包含编译期生成的投影字段。
+这类代码里，IDEA 可以围绕 `id`、`nameLength` 做补全和类型分析。`toList()` 的返回结果会展示当前结果行形状，包含编译期生成的投影字段。
 
 同一个查询里的 `where` 读取输入字段。刚刚 select 出来的 alias 要等查询结果继续作为输入时再过滤。IDEA 会在下面的 `nameLength` 上提示错误：
 
 ```kotlin
 User()
-    .select {
+    .map {
         // it: User
         [it.id, length(it.name).alias("nameLength")]
     }
@@ -88,33 +88,33 @@ User()
         // it: User
         it.nameLength > 8
     }
-    .queryList()
+    .toList()
 ```
 
 查询结果继续作为输入时，`it` 就是上一段查询生成的结果行：
 
 ```kotlin
 val q = User()
-    .select {
+    .map {
         // it: User
         [it.id, length(it.name).alias("nameLength")]
     }
 
-q.select { [it.id, it.nameLength] }
+q.map { [it.id, it.nameLength] }
     .where {
         // it: UserNameLengthRow
         it.nameLength > 8
     }
-    .queryList()
+    .toList()
 ```
 
 ## 窗口函数结果过滤
 
-窗口函数 alias 可以在同一个查询的 `orderBy` 中使用。需要按窗口函数结果过滤时，把当前查询结果继续作为输入。
+窗口函数 alias 可以在同一个查询的 `sortedBy` 中使用。需要按窗口函数结果过滤时，把当前查询结果继续作为输入。
 
 ```kotlin
 val ranked = Order()
-    .select {
+    .map {
         // it: Order
         [
             it.id,
@@ -123,14 +123,14 @@ val ranked = Order()
                 .over {
                     // 这里继续引用外层 it: Order 的字段组织窗口表达式
                     partitionBy(it.userId)
-                    orderBy(it.createTime.desc())
+                    sortedByDescending(it.createTime)
                 }
                 .alias("rn")
         ]
     }
 
 ranked
-    .select {
+    .map {
         // it: RankedOrderRow
         [it.id, it.userId]
     }
@@ -138,19 +138,19 @@ ranked
         // it: RankedOrderRow
         it.rn == 1
     }
-    .queryList()
+    .toList()
 ```
 
 如果直接写成下面这样，IDEA 会把 `rn` 标红：
 
 ```kotlin
 Order()
-    .select {
+    .map {
         // it: Order
         [
             it.id,
             rowNumber()
-                .over { orderBy(it.createTime.desc()) }
+                .over { sortedByDescending(it.createTime) }
                 .alias("rn")
         ]
     }
@@ -159,40 +159,40 @@ Order()
 
 ## alias 相关报错
 
-直接字段可以继承字段名，函数、聚合、窗口函数、标量子查询和计算表达式作为 select item 时必须显式写 `.alias("name")`。
+直接字段可以继承字段名，函数、聚合、窗口函数、标量子查询和计算表达式作为投影项时需要通过 `.alias("name")` 或 `to "name"` 指定别名。
 
 ```kotlin
 User()
-    .select { [it.id, length(it.name)] }
+    .map { [it.id, length(it.name)] }
 ```
 
-IDEA 会提示：非直接字段投影需要 `.alias("name")`。
+IDEA 会提示计算字段缺少别名。
 
 ```kotlin
 User()
-    .select { [it.id, length(it.name).alias("id")] }
+    .map { [it.id, length(it.name).alias("id")] }
 ```
 
 这里会提示投影字段名重复。下面这种 alias 和原始字段冲突的写法也会报错，因为排序上下文无法区分两个 `name`：
 
 ```kotlin
 User()
-    .select { [it.id, length(it.name).alias("name")] }
+    .map { [it.id, length(it.name).alias("name")] }
 ```
 
 ## 标量子查询报错
 
-标量子查询只能返回一列，并且通常需要显式 `.take(1)`。作为 select item 时还需要 alias。
+标量子查询只能返回一列。在投影中，`.firstOrNull()` 将子查询限制为一行，无匹配时返回空值。也可以使用 `.take(1)` 并指定别名。
 
 ```kotlin
 User()
-    .select { u ->
+    .map { u ->
         [
             u.id,
             Order()
-                .select { it.amount }
+                .map { it.amount }
                 .where { it.userId == u.id }
-                .orderBy { it.createTime.desc() }
+                .sortedByDescending { it.createTime }
                 .take(1)
                 .alias("lastAmount")
         ]
@@ -203,27 +203,27 @@ User()
 
 ```kotlin
 // 缺少 alias
-User().select { u ->
-    [u.id, Order().select { it.amount }.where { it.userId == u.id }.take(1)]
+User().map { u ->
+    [u.id, Order().map { it.amount }.where { it.userId == u.id }.take(1)]
 }
 
 // 缺少 take(1)
-User().select { u ->
+User().map { u ->
     [
         u.id,
         Order()
-            .select { it.amount }
+            .map { it.amount }
             .where { it.userId == u.id }
             .alias("lastAmount")
     ]
 }
 
 // 返回多列
-User().select { u ->
+User().map { u ->
     [
         u.id,
         Order()
-            .select { [it.amount, it.status] }
+            .map { [it.amount, it.status] }
             .where { it.userId == u.id }
             .take(1)
             .alias("lastOrder")
@@ -237,10 +237,10 @@ User().select { u ->
 
 ```kotlin
 User()
-    .select()
+    .map()
     .where { user ->
-        user.id in Order().select { it.userId } &&
-            exists(Order().select().where { it.userId == user.id })
+        user.id in Order().map { it.userId } &&
+            exists(Order().map().where { it.userId == user.id })
     }
 ```
 
@@ -248,29 +248,29 @@ User()
 
 ```kotlin
 // 单值 IN 右侧不能返回多列
-User().select().where {
-    it.id in Order().select { [it.userId, it.status] }
+User().map().where {
+    it.id in Order().map { [it.userId, it.status] }
 }
 
 // row-value tuple 左右列数必须一致
-User().select().where {
-    [it.id, it.status] in Order().select { it.userId }
+User().map().where {
+    [it.id, it.status] in Order().map { it.userId }
 }
 
 // 单元素 tuple 不合法，应该写 it.id in query
-User().select().where {
-    [it.id] in Order().select { it.userId }
+User().map().where {
+    [it.id] in Order().map { it.userId }
 }
 
 // any/some/all 右侧也必须是单列查询
-Order().select().where {
-    it.status > any(Order().select { [it.status, it.amount] })
+Order().map().where {
+    it.status > any(Order().map { [it.status, it.amount] })
 }
 ```
 
 ## insert-select 的提示
 
-`insert<Target> { ... }` 的 lambda receiver 来自源查询生成的结果行。Kotlin 编辑器分析会让你在 values 中访问源投影字段，并提示数量或类型不匹配的问题。
+`insertInto<Target> { ... }` 的 lambda receiver 来自源查询生成的结果行。Kotlin 编辑器分析会让你在 values 中访问源投影字段，并提示数量或类型不匹配的问题。
 
 ```kotlin
 data class UserOrderSummary(
@@ -279,9 +279,9 @@ data class UserOrderSummary(
 ) : KPojo
 
 Order()
-    .select { [it.userId, count(it.id).alias("orderCount")] }
+    .map { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
-    .insert<UserOrderSummary> { [it.userId, it.orderCount] }
+    .insertInto<UserOrderSummary> { [it.userId, it.orderCount] }
     .execute()
 ```
 
@@ -289,14 +289,14 @@ Order()
 
 ```kotlin
 val orderCounts = Order()
-    .select { [it.userId, count(it.id).alias("orderCount")] }
+    .map { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
 
-orderCounts.insert<UserOrderSummary> {
+orderCounts.insertInto<UserOrderSummary> {
     [it.userId]
 }
 
-orderCounts.insert<UserOrderSummary> {
+orderCounts.insertInto<UserOrderSummary> {
     [it.orderCount, it.userId]
 }
 ```

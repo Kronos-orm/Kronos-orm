@@ -87,6 +87,7 @@ fun DeclarationIrBuilder.createPropertySetter(irClass: IrClass, irFunction: IrFu
             .filter { it.backingField != null && !it.isDelegated && !it.isConst }
             .map { prop ->
                 val fieldType = prop.backingField!!.type
+                // SAFE_CAST can produce null even when the physical field type is non-null.
                 val castType = if (fieldType.isNullable()) fieldType else fieldType.makeNullable()
                 irBranch(
                     irEquals(nameParam(), irString(prop.name.asString())),

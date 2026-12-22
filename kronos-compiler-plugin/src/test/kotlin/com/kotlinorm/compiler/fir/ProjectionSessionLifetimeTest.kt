@@ -149,6 +149,9 @@ class ProjectionSessionLifetimeTest {
         assertEquals(listOf(field.name), members.properties.map { it.name })
         assertEquals(listOf(field.name, key.name), members.storage.map { it.property.name })
         // Hidden keys still support hydration, but their accessors cannot leak into a consumer API.
+        assertSame(members.properties.single(), members.visibleProperty(field.name))
+        assertNull(members.visibleProperty(key.name))
+        assertNull(members.visibleProperty(Name.identifier("notSelected")))
         val hidden = members.storage.last().property
         assertEquals(Visibilities.Private, hidden.status.visibility)
         assertEquals(Visibilities.Private, hidden.getter?.status?.visibility)

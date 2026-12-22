@@ -23,7 +23,7 @@ import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.name.StandardClassIds
 import org.jetbrains.kotlin.util.OperatorNameConventions
 
-/** Keep session-independent IDs only. Resolve the actual symbols in the current FIR session. */
+/** Keep session-independent IDs only. Resolve symbols in the active FIR session or IR context. */
 internal object KotlinStdlib {
     val root = FqName("kotlin")
     val text = FqName("kotlin.text")
@@ -43,12 +43,13 @@ internal object KotlinStdlib {
     val typeOf = CallableId(FqName("kotlin.reflect"), Name.identifier("typeOf"))
     val to = CallableId(root, Name.identifier("to"))
     val mapContainsKey = Name.identifier("containsKey")
+    val listOfFunction = CallableId(collections, Name.identifier("listOf"))
     val mutableListOf = CallableId(collections, Name.identifier("mutableListOf"))
     val mutableMapOf = CallableId(collections, Name.identifier("mutableMapOf"))
     val arrayOfFunction = CallableId(root, Name.identifier("arrayOf"))
     // Tuple membership depends on positional order. A set can supply projection
     // fields but would collapse equal elements in a tuple comparison.
-    val tupleFactories = setOf(arrayOfFunction, CallableId(collections, Name.identifier("listOf")), mutableListOf)
+    val tupleFactories = setOf(arrayOfFunction, listOfFunction, mutableListOf)
     val collectionFactories = tupleFactories + CallableId(collections, Name.identifier("setOf"))
     val array = StandardClassIds.Array
     /** Kotlin collection membership distinguishes object, primitive and unsigned array types. */

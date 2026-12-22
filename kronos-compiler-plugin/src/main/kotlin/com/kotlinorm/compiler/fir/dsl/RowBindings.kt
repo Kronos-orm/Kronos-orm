@@ -23,6 +23,7 @@ import com.kotlinorm.compiler.fir.utils.callable
 import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+import org.jetbrains.kotlin.fir.expressions.FirWhenExpression
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
@@ -101,3 +102,7 @@ internal fun FirExpression.referencesRow(rows: RowBindings): Boolean {
     })
     return found
 }
+
+/** A row in the subject or test requires SQL CASE. Rows in branch results alone still allow Kotlin control flow. */
+internal fun FirWhenExpression.hasRowCondition(rows: RowBindings): Boolean =
+    subjectVariable?.initializer?.referencesRow(rows) == true || branches.any { it.condition.referencesRow(rows) }

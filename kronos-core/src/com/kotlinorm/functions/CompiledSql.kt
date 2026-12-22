@@ -58,6 +58,10 @@ fun compiledFunction(name: String, vararg values: Any?): KronosFunctionExpr {
 fun compiledBinary(kind: String, left: Any?, right: Any?): KronosFunctionExpr =
     KronosFunctionExpressions.conditional(kind, listOf(left, right))
 
+/** Preserve a closed range as a single SQL predicate in projections and CASE branches. */
+fun compiledBetween(kind: String, value: Any?, start: Any?, end: Any?): KronosFunctionExpr =
+    KronosFunctionExpressions.conditional(kind, listOf(value, start, end))
+
 /** A safe call yields null only when its receiver is null. Inside let the receiver is non-null. */
 fun compiledLetComparison(kind: String, receiver: Any, other: Any?): KronosFunctionExpr {
     if (other != null && other !is Field && other !is KronosFunctionExpr && other !is SqlExpr) {

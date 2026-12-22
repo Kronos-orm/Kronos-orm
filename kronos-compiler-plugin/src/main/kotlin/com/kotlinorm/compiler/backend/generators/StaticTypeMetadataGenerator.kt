@@ -66,6 +66,7 @@ context(context: IrPluginContext, builder: IrBuilderWithScope)
 fun buildStaticTypeInfo(type: IrType): IrExpression? {
     val simpleType = type as? IrSimpleType ?: return null
     val typeRef = buildStaticTypeRef(simpleType) ?: return null
+    // Substitute the concrete arguments before recording inheritance edges.
     val directSupertypes = simpleType.substitutedDirectSupertypes().map {
         buildStaticTypeRef(it) ?: return null
     }
@@ -123,6 +124,7 @@ private fun buildStaticTypeArgument(argument: IrTypeArgument): IrExpression? {
     val entryName: String
     val typeRef: IrExpression?
     when (argument) {
+        // A star carries no explicit type. Encoding Any? here would change its variance.
         is IrStarProjection -> {
             entryName = "STAR"
             typeRef = null

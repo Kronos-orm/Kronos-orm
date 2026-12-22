@@ -38,11 +38,20 @@ class OrmSymbolsTest {
     }
 
     @Test
+    fun onlyEntityFilterCanFeedAMutation() {
+        val filter = CallableId(SelectPackageFqName, FilterFunctionName)
+        assertTrue(filter.isWriteFilter(FilteredRowsClassId))
+        assertFalse(filter.isWriteFilter(SelectClauseClassId))
+        assertFalse(CallableId(SelectClauseClassId, FilterFunctionName).isWriteFilter(FilteredRowsClassId))
+        assertFalse(CallableId(FqName("example"), FilterFunctionName).isWriteFilter(FilteredRowsClassId))
+    }
+
+    @Test
     fun mutationWhereRequiresBothTheClauseAndTheOperation() {
-        assertTrue(CallableId(UpdateClauseClassId, WhereFunctionName).isMutationWhere())
-        assertTrue(CallableId(DeleteClauseClassId, WhereFunctionName).isMutationWhere())
-        assertFalse(CallableId(SelectClauseClassId, WhereFunctionName).isMutationWhere())
-        assertFalse(CallableId(UpdateClauseClassId, UpdateFunctionName).isMutationWhere())
+        assertTrue(CallableId(UpdateClauseClassId, WhereFunctionName).isWriteFilter(null))
+        assertTrue(CallableId(DeleteClauseClassId, WhereFunctionName).isWriteFilter(null))
+        assertFalse(CallableId(SelectClauseClassId, WhereFunctionName).isWriteFilter(null))
+        assertFalse(CallableId(UpdateClauseClassId, UpdateFunctionName).isWriteFilter(null))
     }
 
     @Test

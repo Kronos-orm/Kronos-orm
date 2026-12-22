@@ -69,7 +69,7 @@ object KronosConditionDiagnostics : KtDiagnosticsContainer() {
 object KronosConditionDiagnosticMessages : BaseDiagnosticRendererFactory() {
     override val MAP by KtDiagnosticFactoryToRendererMap("KronosCondition") { map ->
         map.put(KronosConditionDiagnostics.IGNORED_WRITE_CONDITION,
-            "This Kotlin extension does not generate a SQL predicate. Use a comparison operator in the write filter.")
+            "This Kotlin call does not generate a SQL predicate. Use a supported SQL comparison in the filter.")
         map.put(KronosConditionDiagnostics.INVALID_INSERT_ROWS,
             "Use a flat insert mapping or nonempty rows of equal width. Do not mix rows and individual values.")
         map.put(KronosConditionDiagnostics.INVALID_FILTERED_UPDATE,

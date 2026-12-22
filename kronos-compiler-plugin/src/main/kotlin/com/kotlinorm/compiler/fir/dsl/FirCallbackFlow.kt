@@ -210,7 +210,7 @@ internal class FirCallbackFlow(
 
         /** Only Kotlin branches need new blocks. SQL predicates already carry their own subject. */
         private fun FirExpression.requiresControlFlow() = when (this) {
-            is FirWhenExpression -> isKotlinBranch()
+            is FirWhenExpression -> !hasRowCondition(scalar.rows)
             is FirBlock, is FirTryExpression -> true
             else -> false
         }
@@ -427,11 +427,6 @@ internal class FirCallbackFlow(
     private fun FirExpression.resultType(selector: Boolean) =
         if (selector && coneTypeOrNull?.isNothing != true) returnType else coneTypeOrNull
 
-    // Row-dependent tests belong to SQL CASE. Only captured Kotlin values choose a runtime branch.
-    private fun FirWhenExpression.isKotlinBranch(): Boolean =
-        subjectVariable?.initializer?.referencesRow(scalar.rows) != true &&
-            branches.none { it.condition.referencesRow(scalar.rows) }
-
     /** Keep a lifted receiver visible while resolving a nested selector in the same scope. */
     private fun control(
         value: FirExpression, selector: Boolean, nested: Boolean, scope: SelectorScope?
@@ -478,6 +473,7 @@ internal class FirCallbackFlow(
                     block = this@FirCallbackFlow.block(arm.block, selector, nested) ?: return null
                 }
             }
+            // Cleanup still runs on every exit, but its last expression cannot become a SQL result.
             finallyBlock = value.finallyBlock?.let { block(it, selector = false, nested = true) ?: return null }
         }
         else -> null

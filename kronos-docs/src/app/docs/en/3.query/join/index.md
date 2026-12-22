@@ -26,7 +26,7 @@ The source parameters are declared once in the outer lambda and captured by rela
 
 The example assumes a non-null `User.id`. Each enabled user without orders still produces a row. Even if `Order.status` is a `String`, the projected `status` is a `String?`. A `leftJoin` makes the right side nullable, a `rightJoin` makes the preceding left side nullable, and a `fullJoin` makes both sides nullable.
 
-The join condition runs before the current join fills missing rows with nulls. If both keys are nullable, `==` matches two null keys. To exclude those matches, use `leftJoin { user.id != null && user.id == order.userId }`.
+The `ON` clause compares keys before the outer join fills missing rows with nulls. In `leftJoin { user.id == order.userId }`, SQL equality leaves two null keys unmatched. The user still appears with a null `status`.
 
 ## Choose a relation type
 

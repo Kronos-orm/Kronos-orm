@@ -40,11 +40,13 @@ import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
 import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
 import org.jetbrains.kotlin.fir.analysis.checkers.declaration.DeclarationCheckers
+import org.jetbrains.kotlin.fir.analysis.checkers.declaration.FirDeclarationChecker
 import org.jetbrains.kotlin.fir.analysis.checkers.declaration.FirPropertyChecker
 import org.jetbrains.kotlin.fir.analysis.checkers.declaration.FirRegularClassChecker
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckers
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirFunctionCallChecker
 import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
+import org.jetbrains.kotlin.fir.declarations.FirAnonymousObject
 import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.declarations.hasAnnotation
@@ -70,6 +72,8 @@ class KronosKPojoCheckersExtension(session: FirSession) : FirAdditionalCheckersE
             KronosEntityMetadataChecker,
             KronosInaccessibleKPojoFactoryChecker,
         )
+        override val anonymousObjectCheckers: Set<FirDeclarationChecker<FirAnonymousObject>> =
+            setOf(KronosAnonymousEntityChecker)
         override val propertyCheckers: Set<FirPropertyChecker> = setOf(KronosScalarEnumMetadataChecker)
     }
 
@@ -78,6 +82,17 @@ class KronosKPojoCheckersExtension(session: FirSession) : FirAdditionalCheckersE
             KronosTypedResultEnumMetadataChecker,
             DirectQueryTaskDescriptorChecker
         )
+    }
+}
+
+/** Object expressions own entity metadata but never register a named construction factory. */
+private object KronosAnonymousEntityChecker : FirDeclarationChecker<FirAnonymousObject>(MppCheckerKind.Common) {
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    override fun check(declaration: FirAnonymousObject) {
+        if (!declaration.isKPojoClass(context.session)) return
+        declaration.captureTableComment(context.session, context.containingFileSymbol)
+        declaration.captureEntityTable(context.session)
+        declaration.generateEntityImplementations(context.session)
     }
 }
 

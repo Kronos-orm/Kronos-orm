@@ -353,6 +353,7 @@ private class NavigationHost(private val loader: ClassLoader) {
                 val source = arguments!![0]
                 val url = arguments[1] as String
                 val qualifiedName = projectionLinkName(url) ?: return@hostProxy null
+                // Stock PSI links and Kotlin K2 popups expose their originating element differently.
                 val sourceElement = when {
                     targetType.isInstance(source) -> targetType.getMethod("getTargetElement").callHost(source)
                     source.javaClass.name == "org.jetbrains.kotlin.idea.k2.codeinsight.quickDoc.KotlinDocumentationTarget" ->
@@ -365,6 +366,7 @@ private class NavigationHost(private val loader: ClassLoader) {
                         .firstOrNull { it.qualifiedName == qualifiedName && sourceValid(it.file) }
                         ?.file?.declarations?.singleOrNull()
                 }
+                // A popup can outlive its source module. Recreate its target in the current module.
                 val declaration = live ?: synchronized(this) { documentationSources[qualifiedName] }?.let { recipe ->
                     val file = createNavigationFile(sourceElement, recipe.name, recipe.text)
                     val module = sourceModule(sourceElement, project).module

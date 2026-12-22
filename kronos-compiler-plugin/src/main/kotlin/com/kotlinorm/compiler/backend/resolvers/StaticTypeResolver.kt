@@ -99,6 +99,7 @@ internal fun IrSimpleType.staticContainerShape(): StaticContainerShape {
         return StaticContainerShape("ARRAY", typeArgumentOrNull(0))
     }
 
+    // Recognize indirect container implementations after applying their type arguments.
     findSubstitutedSupertype(MAP_TYPE_KEY)?.let {
         return StaticContainerShape("MAP")
     }
@@ -188,6 +189,7 @@ private fun IrSimpleType.staticReferenceSignature(normalizeRootNullability: Bool
                             Variance.OUT_VARIANCE -> '+'
                         }
                     )
+                    // Only the root can ignore nullability. List<T> and List<T?> must remain distinct.
                     val nestedSignature = (argument.type as? IrSimpleType)
                         ?.staticReferenceSignature()
                         ?: return null

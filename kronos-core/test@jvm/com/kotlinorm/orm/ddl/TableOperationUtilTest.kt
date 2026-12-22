@@ -126,6 +126,18 @@ class TableOperationUtilTest {
         assertFailsWith<IllegalArgumentException> { byPhysicalName.dropColumn(Ledger::amount) }
     }
 
+    /** Manual mappings can associate multiple SQL columns with one Kotlin property. */
+    @Test
+    fun ambiguousMappingReportsBothColumnNamesBeforeBuildingSql() {
+        val wrapper = RecordingWrapper(DBType.Mysql)
+        val columns = listOf(Field("total", "amount"), Field("subtotal", "amount"))
+        val change = TableAlteration<Ledger>(wrapper.schema, "ledger", columns, null)
+        val error = assertFailsWith<IllegalArgumentException> { change.dropColumn(Ledger::amount) }
+        assertEquals("Ambiguous column mapping for ledger.amount: total, subtotal", error.message)
+        assertEquals(0, wrapper.queries.size)
+        assertEquals(0, wrapper.actions.size)
+    }
+
     @Test
     fun sqlServerModifyingAColumnDoesNotRecreateItsDefaultConstraint() {
         val wrapper = RecordingWrapper(DBType.Mssql)
@@ -947,19 +959,32 @@ class TableOperationUtilTest {
         assertEquals(KOperationType.CREATE, wrapper.actions.single().operationType)
     }
 
+    /**
+     * Field validation precedes dialect checks. An ignored property must name the invalid
+     * mapping even on SQLite, where an otherwise valid modification is unsupported.
+     * Neither failure may execute changes accumulated earlier in the same block.
+     */
     @Test
     fun rejectedAlterationsNeverApplyEarlierOperations() {
         val wrapper = RecordingWrapper(DBType.SQLite)
-        assertFailsWith<IllegalArgumentException> {
+        val unsupported = assertFailsWith<IllegalArgumentException> {
             wrapper.schema.alterTable<SubqueryOrderArchive> {
-                addColumn(SubqueryOrderArchive::status)
-                modifyColumn(SubqueryOrderArchive::userId)
+                addColumn(SubqueryOrderArchive::userId)
+                modifyColumn(SubqueryOrderArchive::status)
             }
         }
+        assertEquals("SQLite cannot modify tb_subquery_order_archive.status in place", unsupported.message)
+        // A reference to a metadata property is valid Kotlin, but it has no backing SQL column.
         val manual = ManualDdlKPojo(mutableListOf(ddlField("id", KColumnType.INT)))
-        assertFailsWith<IllegalArgumentException> {
-            wrapper.schema.alterTable(manual) { dropColumn(ManualDdlKPojo::__tableComment) }
+        val unmapped = ManualDdlKPojo::__tableComment
+        val changes = listOf<TableAlteration<ManualDdlKPojo>.() -> Unit>(
+            { addColumn(unmapped) }, { modifyColumn(unmapped) }, { dropColumn(unmapped) }
+        )
+        for (change in changes) {
+            val error = assertFailsWith<IllegalArgumentException> { wrapper.schema.alterTable(manual, change) }
+            assertEquals("No mapped column for manual_ddl.__tableComment", error.message)
         }
+        assertEquals(0, wrapper.batchActions.size)
         assertEquals(0, wrapper.actions.size)
         assertEquals(0, wrapper.queries.size)
         assertEquals(0, wrapper.transactionCount)

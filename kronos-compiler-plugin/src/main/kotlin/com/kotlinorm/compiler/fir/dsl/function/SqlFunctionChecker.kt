@@ -156,6 +156,7 @@ private class FunctionVisitor(
             report(call, it)
             return
         }
+        // A grouped aggregate can feed a window, but a window cannot contain another window.
         val window = SqlModifier.OVER in chain.parts
         if (window) {
             checkWindowPosition(call)

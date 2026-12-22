@@ -37,7 +37,6 @@ import org.jetbrains.kotlin.ir.types.classOrNull
 import org.jetbrains.kotlin.ir.types.defaultType
 import org.jetbrains.kotlin.ir.types.typeWith
 import org.jetbrains.kotlin.ir.util.kotlinFqName
-import org.jetbrains.kotlin.ir.util.properties
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.ClassIdBasedLocality
 import org.jetbrains.kotlin.name.FqName
@@ -55,10 +54,10 @@ class KronosProjectionIrTransformer(
     private val pluginContext: IrPluginContext,
     nativeProjectionAnchorName: String? = null
 ) : IrElementTransformerVoidWithContext() {
-    private val materializedProjectionClasses = linkedMapOf<FqName, IrClass>()
+    private val materializedProjectionClasses = linkedMapOf<FqName, ProjectionClassGenerator.Materialized>()
     private val localTables = mutableMapOf<ClassId, IrClass>()
     val projectionClasses: Collection<IrClass>
-        get() = materializedProjectionClasses.values
+        get() = materializedProjectionClasses.values.map { it.declaration }
 
     private val files = ProjectionOutputFiles(nativeProjectionAnchorName)
     private var currentSourceFile: IrFile? = null
@@ -122,7 +121,7 @@ class KronosProjectionIrTransformer(
         val receiver = symbol.owner.parent as? IrClass ?: return null
         if (!receiver.isGeneratedProjectionClass()) return null
         val emitted = materializeGeneratedProjectionClass(receiver) ?: return null
-        return emitted.properties.firstOrNull { it.name == property.name }
+        return emitted.properties[property.name]
     }
 
     /** Exclude regular helpers and foreign functions before reading positional type arguments. */
@@ -149,9 +148,9 @@ class KronosProjectionIrTransformer(
         val projectionClass = call.generatedClassAt(ProjectionSymbols.resultIndex) ?: return null
         val contextClass = call.generatedClassAt(ProjectionSymbols.contextIndex) ?: return null
         val source = sourceType.classOrNull?.owner
-        val materializedProjectionType = materializeGeneratedProjectionClass(projectionClass, source)?.symbol?.defaultType
+        val materializedProjectionType = materializeGeneratedProjectionClass(projectionClass, source)?.declaration?.symbol?.defaultType
             ?: return null
-        val materializedContextType = materializeGeneratedProjectionClass(contextClass, source)?.symbol?.defaultType
+        val materializedContextType = materializeGeneratedProjectionClass(contextClass, source)?.declaration?.symbol?.defaultType
             ?: return null
 
         // FIR2IR referenced the lazy symbols. Bind reified arguments to the emitted classes.
@@ -170,7 +169,7 @@ class KronosProjectionIrTransformer(
     private fun materializeGeneratedProjectionClass(
         generatedClass: IrClass,
         source: IrClass? = null
-    ): IrClass? {
+    ): ProjectionClassGenerator.Materialized? {
         val fqName = generatedClass.kotlinFqName
         materializedProjectionClasses[fqName]?.let { return it }
         val useSite = currentSourceFile ?: (generatedClass.parent as? IrFile)
@@ -188,7 +187,9 @@ class KronosProjectionIrTransformer(
         val generator = ProjectionClassGenerator(pluginContext, sourceFile)
         val table = resolveTable(members, source, generator) ?: return null
         val output = files.forSource(sourceFile)
-        return generator.generate(generatedClass, output, members, table) {
+        // Publish the class and its accessor index together. Class references during generation
+        // use the compiler's source finder and never re-enter this traversal.
+        return generator.generate(generatedClass, output, members, table).also {
             materializedProjectionClasses[fqName] = it
         }
     }

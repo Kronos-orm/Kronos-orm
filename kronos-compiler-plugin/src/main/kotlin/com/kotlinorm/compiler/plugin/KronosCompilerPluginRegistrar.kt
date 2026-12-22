@@ -36,8 +36,14 @@ class KronosCompilerPluginRegistrar : CompilerPluginRegistrar() {
 
     override val supportsK2: Boolean = true
 
+    /**
+     * Resolve the provider mode once per compilation so both phases agree on module identity.
+     * FIR binds a generated Native entry when present. IR needs the complete mode to emit
+     * platform registrations even in modules with no query expressions.
+     */
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
         val provider = configuration.generatedTypeProviderMode()
+        // JVM and metadata-only compilations do not declare a Native initialization entry.
         val nativeEntry = (provider as? GeneratedTypeProviderMode.Native)?.entryFqName
         FirExtensionRegistrar.registerExtension(KronosFirExtensionRegistrar(nativeEntry))
 

@@ -239,6 +239,7 @@ class KronosProjectionCallRefinementExtension(
         if (!originalSymbol.isCallbackInvoke()) sqlTransformer.rewrite(call, originalSymbol)
         val refined = reference.resolvedSymbol as? FirNamedFunctionSymbol ?: return call
         session.generatedProjectionCall(call, originalSymbol, refined)?.let { return it }
+        // Retain the original callable identity for FIR2IR while exposing the refined return type.
         val signature = buildNamedFunctionCopy(refined.fir) {
             origin = FirDeclarationOrigin.SubstitutionOverride.CallSite
             symbol = FirNamedFunctionSymbol(originalSymbol.callableId)

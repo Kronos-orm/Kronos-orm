@@ -23,7 +23,9 @@ import com.kotlinorm.compiler.fir.dsl.RowBindings
 import com.kotlinorm.compiler.fir.dsl.referencesRow
 import com.kotlinorm.compiler.fir.utils.Comparison
 import com.kotlinorm.compiler.fir.utils.callable
+import com.kotlinorm.compiler.fir.utils.closedRangeReceiver
 import com.kotlinorm.compiler.fir.utils.comparison
+import com.kotlinorm.compiler.fir.utils.isBooleanNot
 import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
 import com.kotlinorm.compiler.fir.utils.lastExpression
 import com.kotlinorm.compiler.fir.utils.projectionStatementOrNull
@@ -97,8 +99,34 @@ internal class FirScalarExpressionResolver(
         is FirWhenExpression -> conditional(expr)
         else -> {
             val result = expr.comparison()?.let { binary(expr, it, subject) }
-            if (result == null && expr is FirFunctionCall) functions.resolve(expr) else result
+            if (result == null && expr is FirFunctionCall) {
+                rangeTest(expr, subject) ?: functions.resolve(expr)
+            } else result
         }
+    }
+
+    /**
+     * Resolve both `if (row.age in 18..65)` and `when (row.age) { !in 18..65 -> ... }`.
+     * A subject reference is meaningful only in its enclosing when. Keep the tested value
+     * as one SQL operand so a computed column is not repeated in two comparisons.
+     */
+    private fun rangeTest(expr: FirFunctionCall, subject: Scalar?): Scalar? {
+        val negated = expr.callable()?.callableId?.isBooleanNot() == true
+        val membership = if (negated) expr.explicitReceiver as? FirFunctionCall ?: return null else expr
+        val range = membership.closedRangeReceiver() ?: return null
+        val operand = membership.argumentList.arguments.singleOrNull() ?: return null
+        // Leave ordinary Kotlin membership to the caller. Only row-dependent tests become SQL.
+        val value = read(operand, subject)?.takeIf { it.column } ?: return null
+        return range.emitBetween(expr, value, negated)
+    }
+
+    /** Resolve each bound independently so a column can supply either inclusive endpoint. */
+    private fun FirFunctionCall.emitBetween(origin: FirExpression, value: Scalar, negated: Boolean): Scalar? {
+        val start = read(explicitReceiver ?: return null) ?: return null
+        val end = read(argumentList.arguments.singleOrNull() ?: return null) ?: return null
+        val kind = calls.text(if (negated) "NOT_BETWEEN" else "BETWEEN")
+        val test = calls.emit(origin, CompiledHelper.BETWEEN, kind, value.expression, start.expression, end.expression)
+        return test?.let { Scalar(it, true) }
     }
 
     /**

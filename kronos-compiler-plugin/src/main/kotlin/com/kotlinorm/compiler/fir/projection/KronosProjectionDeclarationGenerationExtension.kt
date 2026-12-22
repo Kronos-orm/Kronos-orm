@@ -95,9 +95,9 @@ class KronosProjectionDeclarationGenerationExtension(
     ): List<FirPropertySymbol> {
         val classSymbol = context?.owner as? FirRegularClassSymbol ?: return emptyList()
         val model = KronosProjectionRegistry.find(session, classSymbol.classId) ?: return emptyList()
-        return projectionMembers(session, classSymbol, model).properties
-            .filter { it.name == callableId.callableName }
-            .map { it.symbol }
+        val members = projectionMembers(session, classSymbol, model)
+        // Hydration keys have backing storage, but the member scope must not expose them.
+        return listOfNotNull(members.visibleProperty(callableId.callableName)?.symbol)
     }
 
     /**
@@ -158,14 +158,22 @@ data class KronosProjectionGeneratedMembers(
     val queryFile: FirFileSymbol,
 ) {
     internal val storageByName = storage.associateBy { it.property.name }
-    val properties = storage.mapNotNull { it.property.takeIf { field -> field.status.visibility == Visibilities.Public } }
+    val properties = storage.mapNotNull { it.visibleProperty }
+
+    /** Resolve a public projection member by its output name without scanning every selected property. */
+    internal fun visibleProperty(name: Name): FirProperty? =
+        storageByName[name]?.visibleProperty
 }
 
 data class ProjectionStorageProperty(
     val property: FirProperty,
     /** Original property for a direct alias whose local classifier has no global IR symbol. */
     val sourceName: Name?,
-)
+) {
+    /** The same visibility gate applies to enumeration and individual member resolution. */
+    internal val visibleProperty: FirProperty?
+        get() = property.takeIf { it.status.visibility == Visibilities.Public }
+}
 
 /**
  * Marks FIR declarations synthesized for generated select projection classes.

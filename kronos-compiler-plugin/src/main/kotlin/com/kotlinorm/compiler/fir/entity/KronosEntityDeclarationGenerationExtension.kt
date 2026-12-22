@@ -25,6 +25,9 @@ import org.jetbrains.kotlin.GeneratedDeclarationKey
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
+import org.jetbrains.kotlin.fir.declarations.FirAnonymousObject
+import org.jetbrains.kotlin.fir.declarations.FirCallableDeclaration
+import org.jetbrains.kotlin.fir.declarations.FirClass
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
 import org.jetbrains.kotlin.fir.declarations.FirProperty
@@ -70,9 +73,32 @@ class KronosEntityDeclarationGenerationExtension(session: FirSession) : FirDecla
     override fun getCallableNamesForClass(classSymbol: FirClassSymbol<*>, context: MemberGenerationContext): Set<Name> {
         val owner = (classSymbol as? FirRegularClassSymbol)?.fir ?: return emptySet()
         if (!owner.canOwnEntityMembers() || !owner.isKPojoClass(session)) return emptySet()
-        // Inspect only source declarations. Querying the generated scope here would re-enter this extension.
+        return owner.missingMemberNames()
+    }
+
+    /**
+     * Anonymous objects have no generatedMembers scope. Build their missing signatures
+     * with the same contract symbols as named classes. The resolved class checker
+     * attaches this list only after every member has an implementation.
+     */
+    internal fun anonymousMembers(owner: FirAnonymousObject): List<FirCallableDeclaration>? {
+        val result = mutableListOf<FirCallableDeclaration>()
+        for (name in owner.missingMemberNames()) {
+            // An incomplete contract must not leave a partially implemented object.
+            val member = if (name in KPojoMembers.methods) {
+                entityFunction(owner.symbol, name)
+            } else {
+                entityProperty(owner.symbol, name)
+            }
+            result += member ?: return null
+        }
+        return result
+    }
+
+    /** Inspect only source declarations. Querying the generated scope here would re-enter this extension. */
+    private fun FirClass.missingMemberNames(): Set<Name> {
         val names = (KPojoMembers.methods + entityMetadataNames).toMutableSet()
-        for (member in owner.declarations) member.entityOverrideName()?.let(names::remove)
+        for (member in declarations) member.entityOverrideName()?.let(names::remove)
         return names
     }
 
@@ -100,20 +126,23 @@ class KronosEntityDeclarationGenerationExtension(session: FirSession) : FirDecla
         }
     }
 
+    override fun generateFunctions(callableId: CallableId, context: MemberGenerationContext?): List<FirNamedFunctionSymbol> {
+        val owner = context?.owner ?: return emptyList()
+        return listOfNotNull(entityFunction(owner, callableId.callableName)?.symbol)
+    }
+
     /**
      * Recreate the corresponding KPojo function in the requested entity's scope.
      * Operators retain the contract's operator flag. The generic map readers need a
      * type parameter owned by the generated method so their return types bind correctly.
      */
-    override fun generateFunctions(callableId: CallableId, context: MemberGenerationContext?): List<FirNamedFunctionSymbol> {
-        val owner = context?.owner ?: return emptyList()
-        val name = callableId.callableName
-        if (name !in KPojoMembers.methods) return emptyList()
+    private fun entityFunction(owner: FirClassSymbol<*>, name: Name): FirNamedFunction? {
+        if (name !in KPojoMembers.methods) return null
         val method = contract?.declarations?.filterIsInstance<FirNamedFunction>()?.singleOrNull { it.name == name }
-            ?: return emptyList()
+            ?: return null
         // Map readers return the new override's type parameter. Reusing the contract symbol would
         // leave a reference to a type parameter owned by a different declaration.
-        val function = createMemberFunction(owner, KronosEntityKey, name, returnTypeProvider = { parameters ->
+        return createMemberFunction(owner, KronosEntityKey, name, returnTypeProvider = { parameters ->
             parameters.singleOrNull()?.symbol?.constructType(emptyArray(), false) ?: method.symbol.resolvedReturnType
         }) {
             modality = Modality.OPEN
@@ -128,25 +157,26 @@ class KronosEntityDeclarationGenerationExtension(session: FirSession) : FirDecla
             }
             for (parameter in method.valueParameters) valueParameter(parameter.name, parameter.symbol.resolvedReturnType)
         }
-        return listOf(function.symbol)
+    }
+
+    override fun generateProperties(callableId: CallableId, context: MemberGenerationContext?): List<FirPropertySymbol> {
+        val owner = context?.owner ?: return emptyList()
+        return listOfNotNull(entityProperty(owner, callableId.callableName)?.symbol)
     }
 
     /**
      * Publish a mutable metadata property with the same type as the KPojo contract.
      * Concrete storage allows the entity's runtime configuration to replace the default.
      */
-    override fun generateProperties(callableId: CallableId, context: MemberGenerationContext?): List<FirPropertySymbol> {
-        val owner = context?.owner ?: return emptyList()
-        val name = callableId.callableName
-        if (name !in entityMetadataNames) return emptyList()
+    private fun entityProperty(owner: FirClassSymbol<*>, name: Name): FirProperty? {
+        if (name !in entityMetadataNames) return null
         val property = contract?.declarations?.filterIsInstance<FirProperty>()?.singleOrNull { it.name == name }
-            ?: return emptyList()
-        val generated = createMemberProperty(
+            ?: return null
+        return createMemberProperty(
             owner, KronosEntityKey, name, property.symbol.resolvedReturnType, isVal = false, hasBackingField = true
         ) {
             modality = Modality.OPEN
             status { isOverride = true }
         }
-        return listOf(generated.symbol)
     }
 }

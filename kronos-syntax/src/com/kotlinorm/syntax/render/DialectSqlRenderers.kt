@@ -619,15 +619,9 @@ open class SqliteSqlRenderer : StandardSqlRenderer(SqlDialect.SQLite) {
     }
 }
 
-/**
- * Oracle-compatible databases and SQL Server cannot select a predicate directly.
- * IS NULL and null-safe equality never produce UNKNOWN, so their numeric CASE needs
- * no null arm. Leave ordinary comparisons alone to preserve three-valued logic.
- */
-private fun SqlExpr.isNullComparison(): Boolean = this is SqlExpr.Binary &&
-    (operator is SqlBinaryOperator.IsDistinctFrom || (operator is SqlBinaryOperator.Is && right == SqlExpr.NullLiteral))
-
 open class OracleSqlRenderer : StandardSqlRenderer(SqlDialect.Oracle) {
+    override val supportsPredicateValues: Boolean = false
+
     override fun quoteIdent(identifier: String): String =
         super.quoteIdent(identifier.uppercase())
 
@@ -726,7 +720,6 @@ open class OracleSqlRenderer : StandardSqlRenderer(SqlDialect.Oracle) {
         !(expr is SqlExpr.Binary && expr.operator === SqlBinaryOperator.Mod) && super.requiresComparisonOperandParens(expr)
 
     override fun renderSelectItemExpr(expr: SqlExpr): String = when {
-        expr.isNullComparison() -> "CASE WHEN ${renderPredicate(expr)} THEN 1 ELSE 0 END"
         expr is SqlExpr.Binary && expr.operator === SqlBinaryOperator.Mod -> renderExpr(expr)
         else -> super.renderSelectItemExpr(expr)
     }
@@ -866,9 +859,7 @@ open class OracleSqlRenderer : StandardSqlRenderer(SqlDialect.Oracle) {
 }
 
 open class SqlServerSqlRenderer : StandardSqlRenderer(SqlDialect.SqlServer) {
-    override fun renderSelectItemExpr(expr: SqlExpr): String =
-        if (expr.isNullComparison()) "CASE WHEN ${renderPredicate(expr)} THEN 1 ELSE 0 END"
-        else super.renderSelectItemExpr(expr)
+    override val supportsPredicateValues: Boolean = false
 
     override fun renderSelect(query: SqlQuery.Select): String {
         val limit = query.limit

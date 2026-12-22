@@ -57,6 +57,7 @@ internal fun FirFunctionCall.scalarSubqueryCandidates(): List<FirExpression> {
  */
 internal fun FirFunctionCall.predicateSubqueryCandidate(): PredicateSubqueryCandidate? {
     val name = calleeReference.name
+    // Kotlin resolves row in query as query.contains(row), reversing the source operands.
     if (name == ContainsFunctionName) {
         val query = receiverCandidates().firstOrNull { it.isQuery() } ?: return null
         val left = argumentList.arguments.firstOrNull() ?: return null

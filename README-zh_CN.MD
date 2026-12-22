@@ -85,6 +85,8 @@ AI 编程助手可参考 `.agents/skills/` 下的技能指南获取架构与工�
 ## 快速示例
 
 ```kotlin
+import com.kotlinorm.orm.ddl.schema
+
 data class User(
     @PrimaryKey(identity = true) val id: Long? = null,
     val username: String? = null,
@@ -105,6 +107,17 @@ User(id = id).delete().by { it.id }.execute()
 ## 投影与子查询示例
 
 Kronos 为 Kotlin 查询加入了编译期生成投影类型，选出的 alias 可以被下一层查询继续消费。
+
+数据库用 `COALESCE` 计算显示名，用 `CASE WHEN` 判断是否填写年龄。
+
+```kotlin
+val profiles = User().map {
+    [
+        (it.username?.lowercase() ?: "guest") to "displayName",
+        (if (it.age == null) 0 else 1).alias("hasAge")
+    ]
+}.toList()
+```
 
 ```kotlin
 val rankedOrders = Order()
@@ -135,7 +148,7 @@ val orderCounts = Order()
 // 投影类型：{ userId: Int?, orderCount: Long? }
 
 orderCounts
-    .insert<UserOrderSummary> { [it.userId, it.orderCount] }
+    .insertInto<UserOrderSummary> { [it.userId, it.orderCount] }
     .execute()
 
 val activeUsers = User()

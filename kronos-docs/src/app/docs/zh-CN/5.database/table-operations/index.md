@@ -12,6 +12,8 @@
 `TableOperation` 提供 build API 作为 dry-run 入口。需要语法对象时使用 statement builder；需要当前方言渲染后的 SQL 和参数时使用 task builder。
 
 ```kotlin group="Dry Run 1" name="statement" icon="kotlin"
+import com.kotlinorm.orm.ddl.schema
+
 val table = Kronos.dataSource.schema
 
 val createStatement = table.buildCreateTableStatement(User())
@@ -33,7 +35,7 @@ println(atomicTasks.map { it.operationType })
 ```text group="Dry Run 1" name="SQLite output"
 DELETE FROM "user"
 {}
-[TRUNCATE, TRUNCATE, TRUNCATE]
+[TRUNCATE]
 ```
 
 CTAS 也可以先构建任务，再决定是否执行。

@@ -18,8 +18,8 @@ package com.kotlinorm.compiler.fir.resolvers
 
 import com.kotlinorm.compiler.model.MappingAction
 import org.jetbrains.kotlin.fir.FirSession
+import org.jetbrains.kotlin.fir.declarations.FirClass
 import org.jetbrains.kotlin.fir.declarations.FirProperty
-import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.declarations.utils.hasBackingField
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 
@@ -32,7 +32,7 @@ import org.jetbrains.kotlin.fir.symbols.SymbolInternals
  * lazy so an unresolved parent never prevents a local strategy or getter from being built.
  * Never share FIR expressions between members, only their source declarations and types.
  */
-internal class ResolvedEntity(val declaration: FirRegularClass, val session: FirSession) {
+internal class ResolvedEntity(val declaration: FirClass, val session: FirSession) {
     val owner get() = declaration.symbol
     val localProperties = declaration.declaredEntityProperties()
     private val storage = localProperties.filter { it.hasBackingField }

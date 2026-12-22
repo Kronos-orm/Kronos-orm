@@ -84,6 +84,8 @@ AI coding assistants can use the skill guide under `.agents/skills/` for archite
 ## Quick Example
 
 ```kotlin
+import com.kotlinorm.orm.ddl.schema
+
 data class User(
     @PrimaryKey(identity = true) val id: Long? = null,
     val username: String? = null,
@@ -104,6 +106,17 @@ User(id = id).delete().by { it.id }.execute()
 ## Projection and Subquery Example
 
 Kronos adds compiler-generated projection types to Kotlin queries, so selected aliases can be consumed by the next query layer.
+
+The database computes the display name with `COALESCE` and the age indicator with `CASE WHEN`.
+
+```kotlin
+val profiles = User().map {
+    [
+        (it.username?.lowercase() ?: "guest") to "displayName",
+        (if (it.age == null) 0 else 1).alias("hasAge")
+    ]
+}.toList()
+```
 
 ```kotlin
 val rankedOrders = Order()
@@ -134,7 +147,7 @@ val orderCounts = Order()
 // projection: { userId: Int?, orderCount: Long? }
 
 orderCounts
-    .insert<UserOrderSummary> { [it.userId, it.orderCount] }
+    .insertInto<UserOrderSummary> { [it.userId, it.orderCount] }
     .execute()
 
 val activeUsers = User()

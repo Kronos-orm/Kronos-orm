@@ -38,7 +38,6 @@ import org.jetbrains.kotlin.ir.util.isNullable
 import org.jetbrains.kotlin.name.CallableId
 import org.jetbrains.kotlin.name.FqName
 
-
 /**
  * Fills a common-source Native registration skeleton with compiler-owned type
  * descriptors. The skeleton is source-visible to downstream KMP modules, so
@@ -68,10 +67,17 @@ internal object NativeGeneratedTypeMetadataEntryGenerator {
         roots: GeneratedProviderRoots,
         errorReporter: ErrorReporter
     ) {
+        val aggregateName = entryFqName.nativeDependencyAggregate()
+        val providerName = FqName(entryFqName.asString() + "Provider")
+        val requested = dependencyEntries.toSet() + entryFqName + aggregateName
+        // Only top-level declarations can provide registration entry points. Compare short names
+        // first so the full module scan need not compute an FQ name for every unrelated function.
+        val names = requested.mapTo(mutableSetOf()) { it.shortName() }
         val declarations = moduleFragment.files.asSequence().flatMap { it.declarations.asSequence() }
-        val functions = declarations.filterIsInstance<IrFunction>()
-        if (functions.none { it.fqNameWhenAvailable == entryFqName }) {
-            // Property types only contribute when their owning entity is present.
+        val entries = declarations.filterIsInstance<IrSimpleFunction>()
+            .filter { it.name in names && it.fqNameWhenAvailable in requested && it.isRegistryEntry() }
+            .groupBy { it.fqNameWhenAvailable }
+        if (entries[entryFqName]?.singleOrNull() == null) {
             check(roots.isEmpty()) {
                 "Native generated metadata entry '$entryFqName' was not found. " +
                     "Include the generated Kotlin registration source in the target compilation."
@@ -79,20 +85,15 @@ internal object NativeGeneratedTypeMetadataEntryGenerator {
             return
         }
 
-        val providerName = FqName(entryFqName.asString() + "Provider")
-        val provider = declarations.filterIsInstance<IrClass>().singleOrNull { it.fqNameWhenAvailable == providerName }
-            ?: error("Native source provider '$providerName' was not found; regenerate its Kotlin registration source.")
+        val provider = declarations.filterIsInstance<IrClass>().singleOrNull {
+            it.name == providerName.shortName() && it.fqNameWhenAvailable == providerName
+        } ?: error("Native source provider '$providerName' was not found; regenerate its Kotlin registration source.")
         GeneratedTypeProviderGenerator.fillNativeProvider(
             pluginContext, moduleFragment, provider, providerId, roots, errorReporter
         )
         // Toolchain can emit the entire dependency graph as Kotlin source.
         // Only target-specific entries invisible to common code require linkage here.
         if (dependencyEntries.isEmpty()) return
-        val aggregateName = entryFqName.nativeDependencyAggregate()
-        // Index only requested entry points once, even when many targets contribute dependencies.
-        val requested = dependencyEntries.toSet() + aggregateName
-        val entries = functions.filter { it.fqNameWhenAvailable in requested && it.isRegistryEntry() }
-            .groupBy { it.fqNameWhenAvailable }
         val aggregate = entries[aggregateName]?.singleOrNull()
             ?: error("Missing generated Native dependency entry '$aggregateName'")
         addTargetDependencyEntries(pluginContext, aggregate, aggregateName, dependencyEntries, entries)

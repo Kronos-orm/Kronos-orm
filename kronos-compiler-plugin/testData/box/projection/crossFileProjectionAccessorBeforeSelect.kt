@@ -32,6 +32,13 @@ fun box(): String {
     val id: Int? = row.id
     if (renamed != "Ada" || id != 7) return "Fail: projected values were $id/$renamed"
     verifyProjectionMetadata(row)?.let { return it }
+    // A fresh instance from the runtime's empty constructor must use the same accessor
+    // symbols, while keeping its backing fields independent from the hydrated row.
+    val fresh = row.javaClass.getConstructor().newInstance()
+    fresh.id = 13
+    fresh.renamed = "Bea"
+    check(fresh.toDataMap() == mapOf("id" to 13, "renamed" to "Bea")) { fresh.toDataMap() }
+    check(row.id == 7 && row.renamed == "Ada")
     // Reading through KPojo must observe the alias setter rather than a second backing field.
     row.renamed = "Grace"
     if (row.renamed != "Grace" || row.toDataMap()["renamed"] != "Grace") return "Fail: stale alias storage"

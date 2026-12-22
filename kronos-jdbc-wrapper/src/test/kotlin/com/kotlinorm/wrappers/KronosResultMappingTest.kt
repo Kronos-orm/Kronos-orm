@@ -1143,6 +1143,18 @@ class KronosResultMappingTest {
         assertEquals(listOf(mapOf("payload" to "physical")), rows)
     }
 
+    /** A copied default registry can acquire custom scalar handling without affecting its source. */
+    @Test
+    fun `appended vendor readers can normalize plain values`() {
+        val source = KronosColumnMapperRegistry.defaults()
+        val copy = source.copy()
+        val context = genericContext()
+        val row = singleRowResultSet("value" to 42)
+        copy.registerVendorReader({ _, _, value, _ -> value.toString() }, prepend = false)
+        assertEquals(42, source.readJdbcValue(row, 1, context))
+        assertEquals("42", copy.readJdbcValue(row, 1, context))
+    }
+
     @Test
     fun `physical reader runs before Oracle fallback and can handle null`() {
         val readers = KronosColumnMapperRegistry.defaults().apply {

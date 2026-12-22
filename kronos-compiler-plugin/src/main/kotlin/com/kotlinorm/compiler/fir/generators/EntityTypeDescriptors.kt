@@ -130,7 +130,7 @@ internal class EntityTypeDescriptors(private val owner: FirRegularClass, private
             owner.generatedNestedClassifiers(session)
         val names = nested.mapTo(mutableSetOf()) { it.symbol.classId.shortClassName }
         // An object occupies the value namespace as well as the classifier namespace.
-        owner.declarations.filterIsInstance<FirCallableDeclaration>().mapTo(names) { it.symbol.callableId.callableName }
+        owner.declarations.filterIsInstance<FirCallableDeclaration>().mapNotNullTo(names) { it.symbol.callableId?.callableName }
         val base = "KronosColumnTypes"
         var candidate = Name.identifier(base)
         var suffix = 0

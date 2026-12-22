@@ -170,7 +170,11 @@ class KronosColumnMapperRegistry private constructor(
             }
         }
         val value = resultSet.getObject(position) ?: return null
-        val vendorValue = vendorReaders.firstNotNullOfOrNull { it.read(resultSet, position, value, context) }
+        // These final JVM types cannot be a driver wrapper, LOB or XML. A user reader,
+        // even one appended after the built-in, still gets the chance to handle them.
+        val readers = vendorReaders
+        if (readers === defaultVendorReaders && value.isPlainJdbcValue()) return value
+        val vendorValue = readers.firstNotNullOfOrNull { it.read(resultSet, position, value, context) }
         if (vendorValue != null) return vendorValue
         return when (value) {
             is Clob -> value.characterStream.use(Reader::readText)
@@ -197,22 +201,31 @@ class KronosColumnMapperRegistry private constructor(
          *
          * @return a new independently mutable registry
          */
-        fun defaults(): KronosColumnMapperRegistry = KronosColumnMapperRegistry().apply {
-            register(KronosPhysicalValueReader { resultSet, position, context ->
-                if (context.isOracleNumberColumn(resultSet, position)) {
-                    KronosPhysicalReadResult.Handled(resultSet.getBigDecimal(position))
-                } else {
-                    KronosPhysicalReadResult.NotHandled
-                }
-            }, prepend = false)
-            registerVendorReader(KronosVendorValueReader { _, _, value, _ ->
-                if (value.javaClass.name == "org.postgresql.util.PGobject") {
-                    value.javaClass.methods.firstOrNull { it.name == "getValue" && it.parameterCount == 0 }
-                        ?.invoke(value)
-                } else null
-            }, prepend = false)
-        }
+        fun defaults(): KronosColumnMapperRegistry =
+            KronosColumnMapperRegistry(defaultPhysicalReaders, defaultVendorReaders)
+
+        // The arrays are immutable after publication. Registration replaces the receiving registry's array.
+        private val defaultPhysicalReaders = arrayOf(KronosPhysicalValueReader { resultSet, position, context ->
+            if (context.isOracleNumberColumn(resultSet, position)) {
+                KronosPhysicalReadResult.Handled(resultSet.getBigDecimal(position))
+            } else {
+                KronosPhysicalReadResult.NotHandled
+            }
+        })
+
+        private val defaultVendorReaders = arrayOf(KronosVendorValueReader { _, _, value, _ ->
+            if (value.javaClass.name == "org.postgresql.util.PGobject") {
+                value.javaClass.methods.firstOrNull { it.name == "getValue" && it.parameterCount == 0 }
+                    ?.invoke(value)
+            } else null
+        })
     }
+}
+
+/** Restrict the shortcut to final classes. A custom Number or Date can implement a JDBC interface. */
+private fun Any.isPlainJdbcValue(): Boolean = when (this) {
+    is String, is Int, is Long, is Boolean, is ByteArray, is Double, is Float, is Short, is Byte -> true
+    else -> false
 }
 
 private fun KronosStatementContext.isOracleNumberColumn(resultSet: ResultSet, position: Int): Boolean {

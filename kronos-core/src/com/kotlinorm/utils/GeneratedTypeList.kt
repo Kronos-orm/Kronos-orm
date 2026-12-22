@@ -16,15 +16,15 @@
 
 package com.kotlinorm.utils
 
-import com.kotlinorm.annotations.InternalKronosApi
-
 /**
+ * Generated initializers call this factory in the consumer module, so it must be
+ * accessible without requiring an opt-in on user entities.
+ *
  * Snapshot one list in a compiler-generated descriptor shared by multiple entities.
  * Kotlin's vararg listOf can expose a writable array through List.set on the JVM.
  * A private copy behind AbstractList protects both the input and the published graph,
  * including nested generic arguments, without changing user-created StaticTypeInfo.
  */
-@InternalKronosApi
 fun <T> generatedTypeList(vararg values: T): List<T> =
     if (values.isEmpty()) emptyList() else GeneratedTypeList(values.copyOf())
 

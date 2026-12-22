@@ -16,13 +16,10 @@
 
 package com.kotlinorm.utils
 
-import com.kotlinorm.annotations.InternalKronosApi
-
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
-@OptIn(InternalKronosApi::class)
 class GeneratedTypeListTest {
     /** A descriptor list is a structural value and cannot expose a mutable backing array. */
     @Test

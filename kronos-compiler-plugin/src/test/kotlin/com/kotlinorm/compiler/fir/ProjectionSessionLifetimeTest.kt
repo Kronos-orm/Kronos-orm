@@ -22,6 +22,7 @@ import com.kotlinorm.compiler.fir.projection.KronosProjectionField
 import com.kotlinorm.compiler.fir.projection.KronosProjectionModel
 import com.kotlinorm.compiler.fir.projection.KronosProjectionRegistry
 import com.kotlinorm.compiler.fir.projection.ProjectionAliasOccurrence
+import com.kotlinorm.compiler.fir.projection.ProjectionReceiverBinding
 import org.jetbrains.kotlin.KtRealPsiSourceElement
 import org.jetbrains.kotlin.KtSourceElement
 import org.jetbrains.kotlin.cli.extensionsStorage
@@ -132,6 +133,42 @@ class ProjectionSessionLifetimeTest {
             assertSame(property.symbol, requireNotNull(property.setter).propertySymbol)
             assertSame(property.symbol, requireNotNull(property.backingField).propertySymbol)
         }
+    }
+
+    /** A narrower lexical scope wins when an explicit receiver and a captured JOIN share a name. */
+    @Test
+    fun `receiver scope accepts an exact source and an unresolved location`() = withSource { source ->
+        val type = session().builtinTypes.stringType.coneType
+        val local = ProjectionReceiverBinding(Name.identifier("row"), null, type, source, 0)
+        val captured = local.copy(scope = null, lexicalPriority = 1)
+        assertTrue(local.contains(source))
+        assertTrue(local.contains(null))
+        assertTrue(captured.contains(source))
+        assertTrue(local.scopeSize < captured.scopeSize)
+    }
+
+    /**
+     * A derived query can expose an alias only in its context. Late type resolution
+     * must refresh this view without rewriting the public result fields. A missing
+     * model in another session must not borrow either view from this session.
+     */
+    @Test
+    fun `a context only alias cannot change the public result type`() = withSource { source ->
+        val owner = session()
+        val base = model(owner, source)
+        assertNull(KronosProjectionRegistry.generatedMembers(owner, base.classId))
+        KronosProjectionDeclarationGenerationExtension(owner)
+        assertNull(KronosProjectionRegistry.generatedMembers(owner, base.contextClassId))
+        val occurrence = ProjectionAliasOccurrence(1, 2, 10)
+        val context = base.fields.single().copy(aliasOccurrence = occurrence)
+        KronosProjectionRegistry.register(owner, base.copy(contextFields = listOf(context)))
+        // Only the context field owns this alias occurrence.
+        val newType = owner.builtinTypes.longType.coneType
+        KronosProjectionRegistry.refineAliasFieldType(owner, "value", occurrence, newType)
+        val updated = requireNotNull(KronosProjectionRegistry.find(owner, base.contextClassId))
+        assertSame(base.fields, updated.fields)
+        assertEquals(newType, updated.contextFields.single().type)
+        assertSame(updated, KronosProjectionRegistry.find(owner, base.classId))
     }
 
     @Test

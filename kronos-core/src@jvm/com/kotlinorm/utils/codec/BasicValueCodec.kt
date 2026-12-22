@@ -25,6 +25,7 @@ import com.kotlinorm.interfaces.ScalarCoercionMode
 import com.kotlinorm.syntax.render.SqlDialectFamily
 import com.kotlinorm.utils.GeneratedTypeMetadataSnapshot
 import com.kotlinorm.utils.KTypeKey
+import com.kotlinorm.utils.isRuntimeType
 import java.math.BigDecimal
 import java.math.BigInteger
 import kotlin.reflect.KClassifier

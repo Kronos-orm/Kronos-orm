@@ -68,27 +68,52 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
      * routing. Keep every known declaration as an input alias so the same
      * binding works for both dynamic objects and ordinary KPojo instances.
      */
-    private val dynamicSourceTableNames = buildSet {
-        if (metadata.dynamic) {
-            pojo::class.simpleName?.let(tableNamingStrategy::k2db)?.let(::add)
-            add(tableNamingStrategy.k2db("<no name provided>"))
-        }
-        metadata.allFields.mapTo(this) { it.tableName }
-    } - tableName - ""
-    private val sourceColumnNames = allColumns.map { it.columnName }.toSet()
-    private val derivedSourceOutputNamesByColumn = allColumns.associate { field ->
-        field.columnName to field.name.ifBlank { field.columnName }
+    private val dynamicSourceTableNames = declaredTableAliases()
+    private val sourceColumnNames = if (dynamicSourceTableNames.isEmpty()) emptySet() else {
+        allColumns.mapTo(hashSetOf()) { it.columnName }
     }
-    private val sourceIdentityFrame = SourceIdentityScope.frame(listOf(pojo))
+    private val sourceIdentityFrame = SourceIdentityScope.frame(pojo)
+    private var currentBinding: SourceBinding? = null
+
+    /**
+     * Keep a binding until a correlated subquery introduces an alias or a derived
+     * query changes the source shape. Physical columns require no output-name map.
+     * Recheck both attributes on every access because alias allocation can happen
+     * inside a nested predicate, after earlier fields have already been read.
+     */
     val sourceBinding: SourceBinding
-        get() = SourceBinding(
-            tableName = tableName,
-            alias = sourceTableAlias ?: sourceIdentityAlias(),
-            dynamicTableNames = dynamicSourceTableNames,
-            sourceColumnNames = sourceColumnNames,
-            derived = sourceQuery != null,
-            derivedOutputNamesByColumn = derivedSourceOutputNamesByColumn
-        )
+        get() {
+            val alias = effectiveSourceAlias()
+            val derived = sourceQuery != null
+            val previous = currentBinding
+            if (previous != null && previous.alias == alias && previous.derived == derived) return previous
+
+            // Only derived tables expose projected names in place of physical column names.
+            val outputs = if (derived) allColumns.associate { field ->
+                field.columnName to field.name.ifBlank { field.columnName }
+            } else emptyMap()
+            return SourceBinding(tableName, alias, dynamicSourceTableNames, sourceColumnNames, derived, outputs)
+                .also { currentBinding = it }
+        }
+
+    /**
+     * Ordinary static entities with one matching table need no routing lookup.
+     * For sharded entities preserve declared names. Dynamic rows also accept the
+     * compiler's anonymous and inferred table names, excluding empty and live names.
+     */
+    private fun declaredTableAliases(): Set<String> {
+        if (!metadata.dynamic && allFields.all { it.tableName == tableName || it.tableName.isEmpty() }) return emptySet()
+        return buildSet {
+            if (metadata.dynamic) {
+                pojo::class.simpleName?.let(tableNamingStrategy::k2db)?.let(::add)
+                add(tableNamingStrategy.k2db("<no name provided>"))
+            }
+            allFields.mapTo(this) { it.tableName }
+            remove(tableName)
+            remove("")
+        }
+    }
+
     val sourceValues: MutableMap<String, Any?> = pojo.toDataMap()
     val patchValues: MutableMap<String, Any?> = linkedMapOf()
     val parameterValues: MutableMap<String, Any?> = linkedMapOf()
@@ -166,9 +191,7 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     }
 
     fun setSelectedFields(fields: Iterable<Field>) {
-        val normalizedFields = fields.map { sourceBinding.bindField(it) }
-        selectedFields = normalizedFields.filter { it.isColumn }.toLinkedSet()
-        cascadeFields = normalizedFields.filter { !it.isColumn }.toLinkedSet()
+        partitionFields(fields, sourceBinding, deduplicateAcrossKinds = false)
         projectionItems = selectedFields
             .map { KTableForSelect.ProjectionItem.FieldItem(it) }
             .withUniqueOutputNames()
@@ -177,15 +200,42 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         distinct = false
     }
 
+    /**
+     * Route each field once, retaining encounter order in each collection.
+     * Compiled projections originally deduplicated across both kinds before splitting.
+     * Direct field replacement instead allows equal descriptors in different sets.
+     */
+    private fun partitionFields(
+        fields: Iterable<Field>,
+        binding: SourceBinding,
+        deduplicateAcrossKinds: Boolean
+    ) {
+        val columns = LinkedHashSet<Field>()
+        val relations = LinkedHashSet<Field>()
+        for (field in fields) {
+            val bound = binding.bindField(field)
+            // Field equality excludes isColumn. Keep the first descriptor even
+            // when a dynamic source also supplies an equal field of the other kind.
+            if (bound.isColumn) {
+                if (!deduplicateAcrossKinds || bound !in relations) columns.add(bound)
+            } else if (!deduplicateAcrossKinds || bound !in columns) relations.add(bound)
+        }
+        selectedFields = columns
+        cascadeFields = relations
+    }
+
+    /**
+     * Capture the callback's fields and output labels independently. A relation can
+     * request cascade loading without contributing an expression to the SQL list.
+     * Only aliasing and dynamic table routing require a second binding pass.
+     */
     fun setProjectionItems(projections: List<KTableForSelect.ProjectionItem>, fields: Iterable<Field>) {
         val binding = sourceBinding
-        val fieldsSet = fields.map { binding.bindField(it) }.toList().toLinkedSet()
-        projectionItems = projections
-            .qualifyProjectionItems(sourceTableAlias)
-            .map { binding.bindProjectionItem(it) }
-            .withUniqueOutputNames()
-        selectedFields = fieldsSet.filter { it.isColumn }.toLinkedSet()
-        cascadeFields = fieldsSet.filter { !it.isColumn }.toLinkedSet()
+        partitionFields(fields, binding, deduplicateAcrossKinds = true)
+        val qualified = projections.qualifyProjectionItems(sourceTableAlias)
+        val bound = if (binding.requiresRebinding) qualified.map(binding::bindProjectionItem) else qualified
+        // Naming always creates a fresh list, so callers need not copy the callback list.
+        projectionItems = bound.withUniqueOutputNames()
         selectedFieldsByOutputName = projectionItems.fieldItemsByOutputName()
         selectAll = selectedFields.isEmpty() && projections.none {
             it is KTableForSelect.ProjectionItem.SelectItemValue || it is KTableForSelect.ProjectionItem.ScalarSubqueryValue
@@ -200,7 +250,7 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         }
 
     fun sourceColumnName(field: Field): String =
-        sourceBinding.columnName(field)
+        if (sourceQuery == null) field.columnName else sourceBinding.columnName(field)
 
     fun bindExpr(expr: SqlExpr): SqlExpr =
         sourceBinding.bindExpr(expr)
@@ -322,6 +372,11 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
             else -> SqlExpr.Binary(left, SqlBinaryOperator.And, right)
         }
 
+    /**
+     * Bind a local predicate into this query's namespace. Preserve its expression
+     * tree when all names are available, allocating a rename table only on collision.
+     * Keep each field beside its value so parameter codecs see the same source.
+     */
     internal fun mergeParameters(
         expr: SqlExpr?,
         parameters: Map<String, Any?>,
@@ -329,14 +384,15 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     ): SqlExpr? {
         if (expr == null) return null
         if (parameters.isEmpty()) return expr
-        val renames = linkedMapOf<String, String>()
-        parameters.forEach { (name, value) ->
+        var renames: MutableMap<String, String>? = null
+        for ((name, value) in parameters) {
             val uniqueName = bindParameter(name, value, fields[name])
             if (uniqueName != name) {
+                if (renames == null) renames = linkedMapOf()
                 renames[name] = uniqueName
             }
         }
-        return expr.renameNamedParameters(renames)
+        return if (renames == null) expr else expr.renameNamedParameters(renames)
     }
 
     private fun bindParameter(name: String, value: Any?, field: Field? = null): String {
@@ -346,7 +402,13 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         return uniqueName
     }
 
+    /**
+     * Plain, unused names require no allocation. A nested query can already supply
+     * a suffix, in which case subsequent duplicates must continue from the largest
+     * suffix observed, even when lower numbers remain unused.
+     */
     private fun uniqueParameterName(name: String): String {
+        if ('@' !in name && name !in parameterValues) return name
         val (baseName, existingSuffix) = splitParameterSuffix(name)
         if (name !in parameterValues) {
             parameterNameCounter[baseName] = maxOf((parameterNameCounter[baseName] ?: 0), existingSuffix ?: 0)
@@ -364,6 +426,7 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     }
 
     private fun splitParameterSuffix(name: String): Pair<String, Int?> {
+        if ('@' !in name) return name to null
         val match = parameterSuffixRegex.matchEntire(name) ?: return name to null
         return match.groupValues[1] to match.groupValues[2].toInt()
     }
@@ -477,11 +540,13 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
 }
 
 private fun List<KTableForSelect.ProjectionItem>.fieldItemsByOutputName(): Map<String, Field> =
-    mapNotNull { item ->
-        val fieldItem = item as? KTableForSelect.ProjectionItem.FieldItem ?: return@mapNotNull null
-        val outputName = fieldItem.outputName ?: fieldItem.field.name.ifBlank { fieldItem.field.columnName }
-        outputName to fieldItem.field
-    }.toMap(linkedMapOf())
+    buildMap {
+        for (item in this@fieldItemsByOutputName) {
+            if (item !is KTableForSelect.ProjectionItem.FieldItem) continue
+            val label = item.outputName ?: item.field.name.ifBlank { item.field.columnName }
+            put(label, item.field)
+        }
+    }
 
 internal sealed class SelectOrderItem {
     abstract val ordering: SqlOrdering

@@ -16,7 +16,9 @@
 
 package com.kotlinorm.utils.codec
 
+import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.enums.ValueCodecDirection.DECODE
 import com.kotlinorm.enums.ValueCodecDirection.ENCODE
@@ -25,6 +27,11 @@ import com.kotlinorm.enums.ValueCodecOrigin.PARAMETER
 import com.kotlinorm.exceptions.ValueMappingException
 import com.kotlinorm.interfaces.valueCodec
 import com.kotlinorm.syntax.render.SqlDialect
+import com.kotlinorm.utils.StaticTypeInfo
+import com.kotlinorm.utils.StaticTypeRef
+import com.kotlinorm.utils.decodeDatabaseValue
+import com.kotlinorm.utils.toDatabaseParameterValue
+import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -37,7 +44,62 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Check JDBC scalar results at the registry boundary and exercise individual coercions directly. */
+@OptIn(InternalKronosApi::class)
 class DatabaseScalarBoundaryTest {
+    /**
+     * Exercise the same column metadata instance across rows and temporary registrations.
+     * The decoder must retain the column label for errors and discard its old shape on copy.
+     */
+    @Test
+    fun columnReaderCachesOnlyTheDeclaredShape() {
+        val field = Field("id", "id", kType = typeOf<Int>(), typeInfo = StaticTypeInfo(StaticTypeRef("kotlin.Int", false)))
+        val column = ResultColumnMetadata(typeOf<Int>(), field, columnLabel = "alias")
+        assertEquals(7, decodeDatabaseValue(7L, column))
+        val registration = ValueCodecRegistry.register(valueCodec(
+            supports = { _, context -> context.field === field },
+            convert = { _, _ -> 11 }
+        ))
+        try {
+            assertEquals(11, decodeDatabaseValue(7L, column))
+        } finally {
+            registration.close()
+        }
+        // A stale reader for the old Int type would return an Int for a copied Long column.
+        assertEquals(7, decodeDatabaseValue(7L, column))
+        val wider = column.copy(type = typeOf<Long>(), typeInfo = StaticTypeInfo(StaticTypeRef("kotlin.Long", false)))
+        assertEquals(7L, decodeDatabaseValue(7, wider))
+        val overflow = assertFailsWith<ValueMappingException> { decodeDatabaseValue(Long.MAX_VALUE, column) }
+        assertEquals("alias", overflow.valueName)
+        assertFailsWith<ValueMappingException> { decodeDatabaseValue(null, column) }
+    }
+
+    /**
+     * The fast parameter path must respect a registration change between batch rows.
+     * A callback failure must still include the exact batch row and the failing element index.
+     */
+    @Test
+    fun expandedBatchRetainsRowAndElementDiagnostics() {
+        val wrapper = SampleMysqlJdbcWrapper.sampleMysqlJdbcWrapper
+        val field = Field("id", "id", kType = typeOf<Int>())
+        val fields = mapOf("id" to field)
+        assertEquals(7, toDatabaseParameterValue(wrapper, fields, "id", 7, batchIndex = 0))
+        val registration = ValueCodecRegistry.register(valueCodec(
+            supports = { value, context -> context.field === field && value == 8 },
+            convert = { _, _ -> error("rejected") }
+        ))
+        try {
+            val failure = assertFailsWith<ValueMappingException> {
+                toDatabaseParameterValue(wrapper, fields, "id", listOf(7, 8), expandAsList = true, batchIndex = 1)
+            }
+            assertEquals(1, failure.batchIndex)
+            assertEquals("id[1]", failure.valueName)
+        } finally {
+            registration.close()
+        }
+        assertEquals(8, toDatabaseParameterValue(wrapper, fields, "id", 8, batchIndex = 2))
+    }
+
+
     /**
      * Factory-generated integer fields can be passed unchanged in both directions, but matching
      * callbacks must still see later rows of the same batch when registered between iterations.

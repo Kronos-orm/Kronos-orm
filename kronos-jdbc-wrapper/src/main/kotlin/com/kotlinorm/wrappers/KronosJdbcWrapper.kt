@@ -223,29 +223,37 @@ class KronosJdbcWrapper private constructor(
         }
 
         val connection = dataSource.connection
-        val originalAutoCommit = connection.autoCommit
-        val originalIsolation = connection.transactionIsolation
-        val deadline = timeout?.let { System.currentTimeMillis() + it * 1000L }
-        transactionContext.set(KronosJdbcTransaction(connection, deadline))
         try {
-            connection.autoCommit = false
-            if (isolation != null) connection.transactionIsolation = isolation.level
-            val result = TransactionScope(connection).block()
-            connection.commit()
-            return result
-        } catch (throwable: Throwable) {
-            runCatching { connection.rollback() }.exceptionOrNull()?.let { throwable.addSuppressed(it) }
-            throw throwable
-        } finally {
-            transactionContext.remove()
-            runCatching {
-                if (isolation != null) connection.transactionIsolation = originalIsolation
-                connection.autoCommit = originalAutoCommit
+            // Some drivers query the server for isolation. Read it only if we need to restore it.
+            val originalAutoCommit = connection.autoCommit
+            val originalIsolation = isolation?.let { connection.transactionIsolation }
+            val deadline = timeout?.let { System.currentTimeMillis() + it * 1000L }
+            transactionContext.set(KronosJdbcTransaction(connection, deadline))
+            try {
+                connection.autoCommit = false
+                if (isolation != null) connection.transactionIsolation = isolation.level
+                val result = TransactionScope(connection).block()
+                connection.commit()
+                return result
+            } catch (throwable: Throwable) {
+                runCatching { connection.rollback() }.exceptionOrNull()?.let { throwable.addSuppressed(it) }
+                throw throwable
+            } finally {
+                transactionContext.remove()
+                // A failed isolation reset must not prevent the auto-commit reset.
+                if (originalIsolation != null) runCatching { connection.transactionIsolation = originalIsolation }
+                runCatching { connection.autoCommit = originalAutoCommit }
             }
+        } finally {
+            // Close even when a pooled connection fails before the transaction starts.
             runCatching { connection.close() }
         }
     }
 
+    /**
+     * Open one statement for the parsed layout and release the cursor before statement cleanup.
+     * The mapper owns the current cursor only until it returns, including on conversion failure.
+     */
     private fun <T> query(task: KAtomicQueryTask, mapper: (ResultSet, KronosStatementContext) -> T): T {
         val parsed = task.parsed()
         return withHandle { handle ->

@@ -64,6 +64,15 @@ internal data class KPojoRuntimeMetadata(
 internal fun KType.isDynamicKPojoMarker(): Boolean = classifier == KPojo::class && arguments.isEmpty()
 
 /**
+ * Resolve the fields used by a cascade loader from the type and table captured at
+ * task build time. Static relation discovery needs no indexes or write strategies.
+ * Keep the ordinary instance snapshot for dynamic tables, including custom getters.
+ */
+internal fun KPojo.resolveRuntimeFields(resolvedType: KType, tableName: String): Set<Field> =
+    if (resolvedType.isDynamicKPojoMarker()) resolveInstanceMetadata(resolvedType, tableName).allFields
+    else kPojoAllFieldsCache[resolvedType]!!
+
+/**
  * Resolves generated or dynamic metadata for this KPojo exactly once per call.
  *
  * Static metadata reads the KType-keyed caches and therefore requires compiler-

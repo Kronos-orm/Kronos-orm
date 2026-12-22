@@ -35,6 +35,7 @@ import com.kotlinorm.syntax.expr.SqlInRightOperand
 import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.utils.Extensions.patchTo
 import com.kotlinorm.utils.LinkedHashSet
+import com.kotlinorm.utils.resolveRuntimeFields
 import com.kotlinorm.utils.resolveRuntimeMetadata
 
 /**
@@ -96,25 +97,29 @@ object CascadeSelectClause {
         cascadeSelectedProps: Set<Field>
     ): KronosQueryTask {
         val task = rootTask.toKronosQueryTask()
-        val metadata = pojo.resolveRuntimeMetadata()
-        if (metadata.allFields.all { it.isColumn }) return task
+        // Read both live getters once in metadata order. The row may have been routed
+        // to a new shard since the query was constructed.
+        val type = pojo.__kType
+        val tableName = pojo.__tableName
+        val allFields = pojo.resolveRuntimeFields(type, tableName)
+        if (allFields.all { it.isColumn }) return task
 
         // Keep allowed names scoped to this table. An explicit allowlist may request
         // a relation whose property does not otherwise appear in the SQL projection.
         val allowed = cascadeAllowed?.let { fields ->
-            buildSet<String> { for (field in fields) if (field.tableName == metadata.tableName) add(field.name) }
+            buildSet<String> { for (field in fields) if (field.tableName == tableName) add(field.name) }
         }
         val selected = selectFields.mapTo(hashSetOf()) { it.name }
         cascadeFields.mapTo(selected) { it.name }
-        val relations = metadata.allFields.filter {
+        val relations = allFields.filter {
             !it.isColumn && (it.name in selected || it.name in allowed.orEmpty())
         }
         if (relations.isEmpty()) return task
 
-        val references = findValidRefs(metadata.kType, relations, operationType, allowed, cascadeAllowed.isNullOrEmpty())
+        val references = findValidRefs(type, relations, operationType, allowed, cascadeAllowed.isNullOrEmpty())
         val valid = if (operationType == KOperationType.SELECT) references else references.filterNot { it.mapperByThis }
         if (valid.isNotEmpty()) {
-            task.attachRelations(metadata.tableName, valid, cascadeAllowed, cascadeSelectedProps, operationType)
+            task.attachRelations(tableName, valid, cascadeAllowed, cascadeSelectedProps, operationType)
         }
         return task
     }

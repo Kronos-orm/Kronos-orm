@@ -90,7 +90,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
                     if (fields.isEmpty() && selectItems.isEmpty()) {
                         throw EmptyFieldsException()
                     }
-                    context.setProjectionItems(projectionItems.toList(), fields)
+                    context.setProjectionItems(projectionItems, fields)
                 }
             }
         }

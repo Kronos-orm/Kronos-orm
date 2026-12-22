@@ -40,21 +40,20 @@ import org.jetbrains.kotlin.fir.types.constructClassLikeType
  * from the declaration in the source file that owns the class.
  */
 @OptIn(SymbolInternals::class)
-internal fun ResolvedEntity.entityInitializer(property: FirProperty): FirExpression? {
+internal fun ResolvedEntity.entityInitializer(
+    property: FirProperty,
+    descriptors: EntityTypeDescriptors?,
+): FirExpression? {
     return when (property.name) {
-        KPojoMembers.columns -> buildEntityColumnsExpression()
-        KPojoMembers.tableName -> {
-            val sourceTable = table ?: return null
-            // Naming is configurable at runtime, including after compilation of this model.
-            tableNameExpression(session, owner.classId, sourceTable.name)
-        }
+        KPojoMembers.columns -> buildEntityColumnsExpression(descriptors)
+        KPojoMembers.tableName -> tableNameExpression()
         KPojoMembers.tableIndexes -> buildTableIndexes(session, owner)
         // The checker has captured KDoc using the containing source file. Local
         // classes need no second lookup through a package-level classifier index.
         KPojoMembers.tableComment -> stringLiteral(declaration.resolvedTableComment())
         // defaultType retains the owner's own type parameters, including outer class parameters.
         KPojoMembers.type -> typeOfExpression(session, owner.defaultType())
-        else -> EntityStrategy.byMember[property.name]?.let { entityStrategy(it) }
+        else -> EntityStrategy.byMember[property.name]?.let { entityStrategy(it, descriptors) }
     }
 }
 
@@ -63,7 +62,10 @@ internal fun ResolvedEntity.entityInitializer(property: FirProperty): FirExpress
  * its column, so build the same Field metadata used by __columns in that case.
  * Only an entity without either override reads the runtime Kronos setting.
  */
-private fun ResolvedEntity.entityStrategy(strategy: EntityStrategy): FirExpression? {
+private fun ResolvedEntity.entityStrategy(
+    strategy: EntityStrategy,
+    descriptors: EntityTypeDescriptors?,
+): FirExpression? {
     val selection = resolveEntityStrategy(strategy.annotation) ?: return null
     // A disabled class has no selected column. A disabled property retains its field metadata.
     val field = when (selection) {
@@ -71,10 +73,7 @@ private fun ResolvedEntity.entityStrategy(strategy: EntityStrategy): FirExpressi
         EntityStrategySelection.Disabled -> construct(
             session, FieldClassId, mapOf("columnName" to stringLiteral(""), "name" to stringLiteral(""))
         )
-        is EntityStrategySelection.Property -> {
-            val sourceTable = table ?: return null
-            buildEntityFieldExpression(session, owner, selection.property, sourceTable.name)
-        }
+        is EntityStrategySelection.Property -> buildEntityFieldExpression(selection.property, descriptors)
     } ?: return null
     val enabled = selection is EntityStrategySelection.Property && selection.enabled
     return construct(

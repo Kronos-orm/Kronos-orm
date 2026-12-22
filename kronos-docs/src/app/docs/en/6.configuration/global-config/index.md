@@ -54,15 +54,13 @@ Kronos.dataSource = {
 
 ## Global Table Name Strategy
 
-The table name strategy means that by default (no annotated configuration), kronos automatically generates a **table name** for the database based on the **Kotlin class name**, e.g. `TbUser` -> `tb_user`.
+`Kronos.tableNamingStrategy` applies when a class has no `@Table`, `@Naming` or `@NamingWith`. See {{ $.keyword("configuration/naming-strategy", ["Naming Strategy"]) }} for entity overrides and custom strategies.
 
-**Parameters**:
-{{$.params([['tableNamingStrategy', 'Global Table Naming Strategy', 'KronosNamingStrategy', 'NoneNamingStrategy']])}}
-Creating a custom table naming strategy `KronosNamingStrategy` is detailed in: {{ $.keyword("configuration/naming-strategy", ["concept", "Naming Strategy"]) }}.
+{{$.params([['tableNamingStrategy', 'Global Table Naming Strategy', 'KronosNamingStrategy', 'NamingStrategy.NONE']])}}
 
-### {{ $.title("LineHumpNamingStrategy") }} table names
+### {{ $.title("NamingStrategy.LINE_HUMP") }} table names
 
-This strategy converts kotlin class names to underscore-separated lowercase strings, e.g., `ADataClass` -> `a_data_class`, and database table/column names to camel names, e.g., `user_name` -> `userName`.
+This strategy maps `ADataClass` to `a_data_class`. In the reverse direction, it maps `user_name` to `userName`.
 
 ```kotlin group="Naming 1" name="table" icon="kotlin"
 import com.kotlinorm.Kronos
@@ -74,9 +72,9 @@ Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
 UserProfile -> user_profile
 ```
 
-### {{ $.title("NoneNamingStrategy") }} table names
+### {{ $.title("NamingStrategy.NONE") }} table names
 
-`NoneNamingStrategy` leaves kotlin class names and database names unchanged. Kronos uses this strategy by default.
+`NamingStrategy.NONE` leaves Kotlin class names and database names unchanged. Kronos uses this strategy by default.
 
 ```kotlin group="Naming 2" name="none" icon="kotlin"
 import com.kotlinorm.Kronos
@@ -90,12 +88,11 @@ UserProfile -> UserProfile
 
 ## Global Column Naming Strategy
 
-Similar to the global table naming strategy, the column naming strategy refers to the default behavior where Kronos automatically generates **column names** based on the **property names** of Kotlin classes, for example: `classId` -> `class_id`.
+`Kronos.fieldNamingStrategy` applies to columns without an explicit `@Column` or an entity strategy. An explicit table name has no effect on column naming.
 
-**Parameters**:
-{{$.params([['fieldNamingStrategy', 'Global Column Name Strategy', 'KronosNamingStrategy', 'NoneNamingStrategy']])}}
+{{$.params([['fieldNamingStrategy', 'Global Column Name Strategy', 'KronosNamingStrategy', 'NamingStrategy.NONE']])}}
 
-Use the same naming strategy for columns when Kotlin property names should map to database column names.
+To convert `userName` to `user_name`, set the column strategy independently.
 
 ```kotlin group="Naming 3" name="field" icon="kotlin"
 import com.kotlinorm.Kronos

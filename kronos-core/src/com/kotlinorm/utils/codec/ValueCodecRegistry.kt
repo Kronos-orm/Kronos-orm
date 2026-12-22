@@ -69,7 +69,17 @@ internal object ValueCodecRegistry {
      * @return the validated logical result or JDBC-bindable encoded scalar
      * @throws ValueMappingException when no codec matches or conversion/output validation fails
      */
-    fun convert(request: ValueConversionRequest): Any? = convert(request, null)
+    fun convert(request: ValueConversionRequest): Any? {
+        val value = request.value
+        // Even exact primitive values belong to user codecs when one is registered.
+        if (value != null && request.storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
+            request.directDatabaseScalar(value)?.let { return it }
+        }
+        return convert(request, null)
+    }
+
+    /** A column or parameter has already tried its scalar reader. Continue without inspecting the same type again. */
+    internal fun convertAfterScalarCheck(request: ValueConversionRequest): Any? = convert(request, null)
 
     /**
      * Converts one request against an explicit generated metadata snapshot.
@@ -90,11 +100,6 @@ internal object ValueCodecRegistry {
         val value = request.value
         if (value == null) return validateResult(null, request, enforceSerializedText = false)
 
-        // Only the platform can prove that a logical scalar is already in its database representation.
-        // A matching user codec must still see exact-type values, including primitive parameters.
-        if (request.storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
-            request.directDatabaseScalar(value)?.let { return it }
-        }
         val context = request.context()
 
         if (request.direction == ValueCodecDirection.ENCODE) {

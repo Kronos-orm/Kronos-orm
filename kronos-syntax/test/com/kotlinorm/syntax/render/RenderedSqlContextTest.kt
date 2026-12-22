@@ -7,11 +7,18 @@
 
 package com.kotlinorm.syntax.render
 
+import com.kotlinorm.syntax.SqlIdentifier
+import com.kotlinorm.syntax.SqlNode
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.statement.SqlDmlStatement
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
+import com.kotlinorm.syntax.validate.SqlDialectValidator
+import com.kotlinorm.syntax.validate.SqlValidationDiagnostic
+import com.kotlinorm.syntax.validate.SqlValidationException
+import com.kotlinorm.syntax.validate.SqlValidationSeverity
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -113,4 +120,67 @@ class RenderedSqlContextTest {
         assertEquals(listOf("name", "id"), batch.statements[0].parameterNames)
         assertEquals(listOf("id"), batch.statements[1].parameterNames)
     }
+
+    /**
+     * Positional placeholders do not advance named occurrence indexes. A raw fragment
+     * may repeat an AST name as well as add a new one, both of which must be retained.
+     */
+    @Test
+    fun collectsMixedOccurrencesDuringOneWalk() {
+        val query = SqlQuery.Select(
+            select = listOf(
+                SqlSelectItem.Expr(SqlExpr.Parameter(SqlParameter.Positional(1))),
+                SqlSelectItem.Expr(named("ids")),
+                SqlSelectItem.Expr(named("ids").copy(expandAsList = true)),
+                SqlSelectItem.Expr(SqlExpr.UnsafeRaw("coalesce(:ids, :fallback)"))
+            )
+        )
+        val rendered = query.toRenderedSql(SqlRenderContext(parameterValues = mapOf("ids" to 1, "fallback" to 2)))
+        assertEquals(listOf("ids", "ids", "ids", "fallback"), rendered.parameterNames)
+        assertEquals(listOf(1, 1, 1, 2), rendered.orderedParameters)
+        assertEquals(setOf(1), rendered.listParameterOccurrences)
+    }
+
+    @Test
+    fun strictBindingSeparatesNullFromRepeatedMissingKeys() {
+        val query = SqlQuery.Select(
+            select = listOf("z", "provided", "z", "a").map { SqlSelectItem.Expr(named(it)) }
+        )
+        val context = SqlRenderContext(parameterValues = mapOf("provided" to null), strictParameterBinding = true)
+        val error = assertFailsWith<UnboundSqlParameterException> { query.toRenderedSql(context) }
+        assertEquals(listOf("z", "a"), error.parameterNames)
+    }
+
+    @Test
+    fun qualifiedColumnsKeepPartBoundariesAndEscapeEmbeddedQuotes() {
+        val column = SqlExpr.Column(
+            columnName = "value",
+            qualifier = SqlIdentifier.of("a.b", "tbl"),
+            identifier = SqlIdentifier.of("a]b", "value")
+        )
+        assertEquals("[a.b].[tbl].[a]]b].[value]", column.toSql(SqlDialect.SqlServer))
+        assertEquals(""a.b"."tbl"."a]b"."value"", column.toSql())
+    }
+
+    /**
+     * Even an invalid single-render request must validate the entire plan before throwing
+     * a cardinality error. Planner diagnostics precede validator errors in statement order.
+     */
+    @Test
+    fun multiStatementValidationRetainsErrorOrder() {
+        val first = SqlQuery.Select()
+        val second = SqlQuery.Select(from = listOf(table("orders")))
+        val planner = SqlDialectPlanner { _, _ ->
+            SqlPlan(listOf(first, second), listOf(errorDiagnostic("plan")))
+        }
+        val validator = object : SqlDialectValidator {
+            override fun validate(node: SqlNode, dialect: SqlDialect): List<SqlValidationDiagnostic> =
+                listOf(errorDiagnostic(if (node === first) "first" else "second"))
+        }
+        val context = SqlRenderContext(planner = planner, validator = validator)
+        val error = assertFailsWith<SqlValidationException> { first.toRenderedSql(context) }
+        assertEquals(listOf("plan", "first", "second"), error.diagnostics.map { it.code })
+    }
+
+    private fun errorDiagnostic(code: String) = SqlValidationDiagnostic(code, code, SqlValidationSeverity.Error)
 }

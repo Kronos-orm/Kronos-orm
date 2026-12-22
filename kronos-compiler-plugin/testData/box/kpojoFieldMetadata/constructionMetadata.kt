@@ -80,6 +80,8 @@ private fun verifyRows() {
     val other = second.__columns.single()
     val info = checkNotNull(column.typeInfo)
     val next = checkNotNull(other.typeInfo)
+    check(info === next)
+    check(info === first.__optimisticLock.field.typeInfo)
     check(info.type.arguments === next.type.arguments)
     check(info.declarationVariances === next.declarationVariances)
 
@@ -111,7 +113,9 @@ private fun verifyCascadeIsolation() {
         val fields = row.__columns.associateBy { it.name }
         check(fields.getValue("inherited").kType == typeOf<Long?>())
         check(fields.getValue("label").kType == null)
-        verifyRelation(fields.getValue("children"))
+        val children = fields.getValue("children")
+        check(children.typeInfo === first.typeInfo)
+        verifyRelation(children)
     }
 }
 

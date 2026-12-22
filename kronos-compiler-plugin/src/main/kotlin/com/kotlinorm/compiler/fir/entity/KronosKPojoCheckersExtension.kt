@@ -27,10 +27,13 @@ import com.kotlinorm.compiler.fir.resolvers.entityMapping
 import com.kotlinorm.compiler.model.MappingAction
 import com.kotlinorm.compiler.fir.resolvers.isAccessibleFromGeneratedProvider
 import com.kotlinorm.compiler.fir.resolvers.isGeneratedProviderKPojoCandidate
+import com.kotlinorm.compiler.fir.resolvers.namingStrategyArgument
+import com.kotlinorm.compiler.fir.resolvers.namingStrategyClass
 import com.kotlinorm.compiler.fir.resolvers.requiresGeneratedKPojoFactory
 import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.isKPojoClass
 import com.kotlinorm.compiler.utils.CascadeAnnotationClassId
+import com.kotlinorm.compiler.utils.EntityNamingSymbols
 import com.kotlinorm.compiler.utils.isTypedResultCall
 import com.kotlinorm.compiler.utils.mayBeTypedResultCall
 import org.jetbrains.kotlin.descriptors.ClassKind
@@ -47,8 +50,10 @@ import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckers
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirFunctionCallChecker
 import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousObject
+import org.jetbrains.kotlin.fir.declarations.FirClass
 import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
+import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
 import org.jetbrains.kotlin.fir.declarations.hasAnnotation
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.resolve.toClassSymbol
@@ -90,6 +95,7 @@ private object KronosAnonymousEntityChecker : FirDeclarationChecker<FirAnonymous
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(declaration: FirAnonymousObject) {
         if (!declaration.isKPojoClass(context.session)) return
+        declaration.checkEntityNaming()
         declaration.captureTableComment(context.session, context.containingFileSymbol)
         declaration.captureEntityTable(context.session)
         declaration.generateEntityImplementations(context.session)
@@ -106,6 +112,7 @@ private object KronosEntityMetadataChecker : FirRegularClassChecker(MppCheckerKi
         // Enum declarations contribute a reader even when only another module queries them.
         if (declaration.classKind == ClassKind.ENUM_CLASS) declaration.captureEnumVisibility(context.session)
         if (!declaration.isKPojoClass(context.session)) return
+        declaration.checkEntityNaming()
         declaration.captureTableComment(context.session, context.containingFileSymbol)
         declaration.captureEntityTable(context.session)
         declaration.captureEntityFactory(context.session)
@@ -117,6 +124,30 @@ private object KronosEntityMetadataChecker : FirRegularClassChecker(MppCheckerKi
         }
         reporter.reportOn(declaration.source, KronosKPojoDiagnostics.GENERIC_KPOJO_NOT_SUPPORTED)
     }
+}
+
+/**
+ * Check the annotations written on this entity before generating its metadata.
+ * For example, `@NamingWith(strategy = Prefix::class)` needs a singleton, even when
+ * the class implements KronosNamingStrategy and has a no-argument constructor.
+ * Keep the declaration and argument source ranges from the current FIR session so
+ * IDE highlighting works for aliased imports and partially edited declarations.
+ */
+context(context: CheckerContext, reporter: DiagnosticReporter)
+private fun FirClass.checkEntityNaming() {
+    val custom = getAnnotationByClassId(EntityNamingSymbols.namingWith, context.session) ?: return
+    val builtIn = getAnnotationByClassId(EntityNamingSymbols.naming, context.session)
+    if (builtIn != null) {
+        // Point to the second annotation in source order regardless of which style came first.
+        val conflict = if (annotations.indexOf(custom) > annotations.indexOf(builtIn)) custom else builtIn
+        reporter.reportOn(conflict.source, KronosKPojoDiagnostics.CONFLICTING_NAMING_ANNOTATIONS)
+    }
+
+    // An incomplete class literal already has a Kotlin diagnostic. Only reject resolved symbols.
+    val strategy = custom.namingStrategyClass(context.session) ?: return
+    if (strategy.classKind == ClassKind.OBJECT) return
+    val source = custom.namingStrategyArgument()?.source ?: custom.source
+    reporter.reportOn(source, KronosKPojoDiagnostics.NAMING_STRATEGY_MUST_BE_OBJECT)
 }
 
 /**

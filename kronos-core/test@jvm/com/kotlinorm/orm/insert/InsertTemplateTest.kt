@@ -66,6 +66,45 @@ class InsertTemplateTest : MysqlTestBase() {
         assertFalse("gender" in repeated.paramMap || "id" in repeated.paramMap)
     }
 
+    /**
+     * An upsert can supply a key after a previous preview requested a generated identity.
+     * Rebuilding must recalculate the column layout without changing the earlier task or
+     * picking up an entity mutation that happened after clause creation.
+     */
+    @Test
+    fun preparedKeyReplacesGeneratedKeyRequestWithoutReplacingTheRowSnapshot() {
+        val row = TestUser(username = "snapshot", gender = 1)
+        val insert = row.insert().withId()
+        val generated = insert.build().component3().single()
+        row.username = "changed"
+        val prepared = insert.withPreparedPrimaryKey("id", 12).build().component3().single()
+        assertEquals("id", generated.generatedKeyField?.name)
+        assertFalse("id" in generated.paramMap)
+        assertEquals(null, prepared.generatedKeyField)
+        assertEquals(12, prepared.paramMap["id"])
+        assertEquals("snapshot", prepared.paramMap["username"])
+        assertEquals(null, row.id)
+    }
+
+    /**
+     * Two layouts can have the same size and column set but a different binding order.
+     * Check both the immediate switch and the return to the earlier cached layout.
+     */
+    @Test
+    fun reorderingFullySuppliedColumnsAlsoReordersBindings() {
+        val insert = TestUser(id = 12, username = "row", gender = 1, score = 7).insert()
+        val columns = insert.allColumns
+        val first = insert.build().component3().single()
+        insert.allColumns = columns.reversed()
+        val reversed = insert.build().component3().single()
+        insert.allColumns = columns
+        val restored = insert.build().component3().single()
+        assertEquals(first.paramMap.keys.toList().reversed(), reversed.paramMap.keys.toList())
+        assertEquals(insert.toSqlStatement(), restored.statement)
+        assertEquals(first.sql, restored.sql)
+        assertEquals(first.paramMap.keys.toList(), restored.paramMap.keys.toList())
+    }
+
     /** The same table and fields must still use the wrapper's current identifier quoting. */
     @Test
     fun changingDialectsDoesNotReuseQuotedSql() {

@@ -44,6 +44,7 @@ internal class ResolvedEntity(val declaration: FirClass, val session: FirSession
     val writableFields by lazy(LazyThreadSafetyMode.NONE) { dynamicFields?.filterNot { it.status.isConst } }
     val exportFields by lazy(LazyThreadSafetyMode.NONE) { mappedFields(MappingAction.TO_MAP)?.map { it.property } }
     val hydrationFields by lazy(LazyThreadSafetyMode.NONE) { mappedFields(MappingAction.FROM_MAP) }
+    val naming by lazy(LazyThreadSafetyMode.NONE) { declaration.resolveEntityNaming(session) }
     val table by lazy(LazyThreadSafetyMode.NONE) { declaration.resolvedEntityTableName(session) }
     val properties by lazy(LazyThreadSafetyMode.NONE) { declaration.completeEntityProperties(session) }
 

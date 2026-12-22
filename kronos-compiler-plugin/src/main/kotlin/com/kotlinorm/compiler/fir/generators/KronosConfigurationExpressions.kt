@@ -18,8 +18,12 @@
 
 package com.kotlinorm.compiler.fir.generators
 
+import com.kotlinorm.compiler.fir.resolvers.EntityNaming
+import com.kotlinorm.compiler.fir.resolvers.ResolvedEntity
+import com.kotlinorm.compiler.utils.EntityNamingSymbols
 import com.kotlinorm.compiler.utils.KronosObjectClassId
 import com.kotlinorm.compiler.utils.NamingStrategyMembers
+import com.kotlinorm.compiler.utils.fixedDatabaseName
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
@@ -33,13 +37,10 @@ import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCall
 import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.builder.buildResolvedQualifier
 import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
-import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
-import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.constructType
-import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.Name
 
 /**
@@ -66,21 +67,37 @@ internal fun kronosPropertyAccess(session: FirSession, propertyName: Name): FirE
     }
 }
 
-/** Use exactly the same table name for the entity, its columns and its strategy fields. */
-internal fun tableNameExpression(session: FirSession, owner: ClassId, explicitName: String?): FirExpression? =
-    explicitName?.let(::stringLiteral) ?: namingExpression(session, NamingStrategyMembers.table, owner.shortClassName.asString())
+/** Keep explicit table names verbatim across the entity, its columns and its strategies. */
+internal fun ResolvedEntity.tableNameExpression(): FirExpression? {
+    val resolved = table ?: return null
+    return resolved.name?.let(::stringLiteral)
+        ?: namingExpression(NamingStrategyMembers.table, owner.classId.shortClassName.asString())
+}
 
 /**
- * Generate Kronos.fieldNamingStrategy.k2db("userId") or its table equivalent.
- * Bind k2db on the resolved strategy type so aliases of the strategy interface work.
+ * Fold known conventions to literals and emit a direct call for a custom singleton.
+ * Only an unannotated entity reads the configured global strategy at initialization.
+ * Always create a new FIR receiver and argument for each generated field.
  */
-internal fun namingExpression(session: FirSession, strategyName: Name, input: String): FirExpression? {
-    val strategyAccess = kronosPropertyAccess(session, strategyName) ?: return null
-    val strategyType = strategyAccess.coneTypeOrNull?.fullyExpandedType(session) as? ConeClassLikeType
-        ?: return null
-    val namingClass = session.symbolProvider.getClassLikeSymbolByClassId(strategyType.lookupTag.classId)
+internal fun ResolvedEntity.namingExpression(strategyName: Name, input: String): FirExpression? {
+    val receiver = when (val rule = naming) {
+        null -> return null
+        is EntityNaming.BuiltIn -> return stringLiteral(fixedDatabaseName(rule.strategy, input))
+        is EntityNaming.Custom -> objectQualifier(rule.strategy)
+        EntityNaming.Global -> kronosPropertyAccess(session, strategyName) ?: return null
+    }
+    return receiver.convertDatabaseName(session, input)
+}
+
+/**
+ * Bind the interface method rather than inspecting overloads declared on a custom
+ * singleton. For example, `object Names : BaseNaming()` can inherit k2db(String)
+ * and also declare an unrelated k2db(Int). Dispatch the former on Names directly.
+ */
+private fun FirExpression.convertDatabaseName(session: FirSession, input: String): FirExpression? {
+    val strategyAccess = this
+    val namingClass = session.symbolProvider.getClassLikeSymbolByClassId(EntityNamingSymbols.contract)
         as? FirRegularClassSymbol ?: return null
-    // Resolve the conversion method on the strategy, not the Kronos singleton.
     val function = namingClass.fir.declarations.filterIsInstance<FirNamedFunction>().singleOrNull {
         it.name == NamingStrategyMembers.toDatabase && it.valueParameters.size == 1
     } ?: return null

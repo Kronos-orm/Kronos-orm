@@ -50,10 +50,13 @@ internal fun FirRegularClass.generateEntityImplementations(session: FirSession) 
     // Use Kotlin's generated member scope, which owns the symbols FIR2IR will consume.
     // Source overrides, inherited members and declarations from other plugins are immutable here.
     val entity = ResolvedEntity(this, session)
+    val descriptors = EntityTypeDescriptors(this, session)
     for (member in generatedMembers(session)) {
         if ((member.origin as? FirDeclarationOrigin.Plugin)?.key !== KronosEntityKey) continue
-        entity.completeMember(member)
+        entity.completeMember(member, descriptors)
     }
+    // Attach only after all references are known. No holder is emitted for empty models.
+    descriptors.publish()
 }
 
 /**
@@ -71,7 +74,7 @@ internal fun FirAnonymousObject.generateEntityImplementations(session: FirSessio
         ?.anonymousMembers(this) ?: return
     // Do not expose partially generated declarations to Kotlin's subsequent checks.
     val entity = ResolvedEntity(this, session)
-    if (members.isNotEmpty() && members.all(entity::completeMember)) {
+    if (members.isNotEmpty() && members.all { entity.completeMember(it, null) }) {
         replaceDeclarations(declarations + members)
     }
 }
@@ -80,11 +83,14 @@ internal fun FirAnonymousObject.generateEntityImplementations(session: FirSessio
  * Fill only unimplemented members. A named class already owns the declaration,
  * whereas an anonymous object can still discard an incomplete group safely.
  */
-private fun ResolvedEntity.completeMember(member: FirCallableDeclaration): Boolean =
+private fun ResolvedEntity.completeMember(
+    member: FirCallableDeclaration,
+    descriptors: EntityTypeDescriptors?,
+): Boolean =
     when (member) {
         is FirNamedFunction -> member.body != null ||
             entityMethodBody(member)?.also(member::replaceBody) != null
         is FirProperty -> member.initializer != null ||
-            entityInitializer(member)?.also(member::replaceInitializer) != null
+            entityInitializer(member, descriptors)?.also(member::replaceInitializer) != null
         else -> false
     }

@@ -25,9 +25,10 @@ import com.kotlinorm.syntax.statement.SqlInsertMode
 import com.kotlinorm.syntax.table.SqlTable
 import com.kotlinorm.utils.LRUCache
 import com.kotlinorm.utils.toDatabaseParameterValue
+import kotlin.concurrent.Volatile
 
 /** Copy names, never mutable Field objects. Defaults and generated identities can change the column list per row. */
-private data class InsertShape(
+internal data class InsertShape(
     val dialect: SqlDialect,
     val table: String,
     val columns: List<String>,
@@ -35,6 +36,11 @@ private data class InsertShape(
 )
 
 private val insertTemplates = LRUCache<InsertShape, InsertTemplate>()
+
+// A run of independent inserts usually repeats one column layout. Publish the complete
+// immutable template in one write. Concurrent writers may only affect the next hit rate.
+@Volatile
+private var lastInsertTemplate: InsertTemplate? = null
 
 /**
  * Build the same scalar VALUES node for previews and execution. The task exposes this AST
@@ -60,26 +66,46 @@ internal fun insertTemplate(
     table: String,
     fields: List<Field>
 ): InsertTemplate {
-    val shape = InsertShape(wrapper.sqlDialect, table, fields.map { it.columnName }, fields.map { it.name })
-    insertTemplates[shape]?.let { return it }
+    val dialect = wrapper.sqlDialect
+    val last = lastInsertTemplate
+    if (last != null && last.matches(dialect, table, fields)) return last
 
-    // Compile outside the cache lock. A concurrent miss may safely produce the same immutable plan.
-    // Use only the key snapshot here, even if callers later rename their dynamic fields.
-    val statement = singleRowStatement(shape.table, shape.columns, shape.properties)
-    val rendered = statement.toRenderedSql(SqlRenderContext(dialect = shape.dialect))
-    // Match the core binder's lexical filter without reading the wrapper's dialect a second time.
-    val used = NamedParameterUtils.parameterNames(rendered.sql).used
-    val template = InsertTemplate(statement, rendered.sql, rendered.parameters.keys.filter { it in used })
-    insertTemplates[shape] = template
+    // Allocate name snapshots only when the previous shape differs. The LRU still handles
+    // alternating tables, default values and identity columns without recompiling their SQL.
+    val shape = InsertShape(dialect, table, fields.map { it.columnName }, fields.map { it.name })
+    val template = insertTemplates[shape] ?: shape.compile().also { insertTemplates[shape] = it }
+    lastInsertTemplate = template
     return template
+}
+
+/** Compile outside the cache lock, using only the snapshot even if the caller later renames fields. */
+private fun InsertShape.compile(): InsertTemplate {
+    val statement = singleRowStatement(table, columns, properties)
+    val rendered = statement.toRenderedSql(SqlRenderContext(dialect = dialect))
+    // Keep the core binder's lexical filter without reading the wrapper's dialect a second time.
+    val used = NamedParameterUtils.parameterNames(rendered.sql).used
+    return InsertTemplate(this, statement, rendered.sql, rendered.parameters.keys.filter { it in used })
 }
 
 /** Immutable SQL and binding order shared by inserts with identical physical and Kotlin names. */
 internal class InsertTemplate(
+    private val shape: InsertShape,
     private val statement: SqlDmlStatement.Insert,
     private val sql: String,
     private val names: List<String>
 ) {
+    /**
+     * Compare to the stored strings directly. Field identity is insufficient because a
+     * dynamic model can rename or reorder its columns without replacing the field objects.
+     */
+    fun matches(dialect: SqlDialect, table: String, fields: List<Field>): Boolean {
+        if (shape.table != table || shape.dialect != dialect || shape.columns.size != fields.size) return false
+        return fields.indices.all { index ->
+            val field = fields[index]
+            field.columnName == shape.columns[index] && field.name == shape.properties[index]
+        }
+    }
+
     /**
      * Bind only placeholders present in the rendered SQL, in the same order as the ordinary
      * renderer. Codecs, generated keys and JDBC null hints depend on this particular row.
@@ -94,7 +120,8 @@ internal class InsertTemplate(
     ): KronosAtomicActionTask {
         val parameters = LinkedHashMap<String, Any?>(names.size)
         var hasNull = false
-        for (name in names) {
+        for (index in names.indices) {
+            val name = names[index]
             val value = toDatabaseParameterValue(wrapper, fieldMap, name, values[name])
             parameters[name] = value
             if (value == null) hasNull = true

@@ -367,6 +367,7 @@ class ConfigReaderTest {
         assertNotNull(config["table"])
     }
 
+    /** Verify both the original TOML spelling and independently selectable enum names. */
     @Test
     fun testInitWithNoneNamingStrategy() {
         val configPath = File(tempDir, "noneStrategy.toml").apply {
@@ -395,6 +396,13 @@ class ConfigReaderTest {
         init(configPath)
         assertEquals(Kronos.noneNamingStrategy, codeGenConfig!!.strategy.tableNamingStrategy)
         assertEquals(Kronos.noneNamingStrategy, codeGenConfig!!.strategy.fieldNamingStrategy)
+
+        val file = File(configPath)
+        file.writeText(file.readText().replace("noneNamingStrategy", "NONE")
+            .replace("fieldNamingStrategy = \"NONE\"", "fieldNamingStrategy = \"LINE_HUMP\""))
+        init(configPath)
+        assertEquals(Kronos.noneNamingStrategy, codeGenConfig!!.strategy.tableNamingStrategy)
+        assertEquals(Kronos.lineHumpNamingStrategy, codeGenConfig!!.strategy.fieldNamingStrategy)
     }
 
     @Test

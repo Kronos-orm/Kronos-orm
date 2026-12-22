@@ -21,6 +21,10 @@ import com.kotlinorm.utils.IdentityHashMap
 object SourceIdentityScope {
     private val frames = PlatformThreadLocal { mutableListOf<Frame>() }
 
+    /** A plain select captures one table without constructing and mapping an input list. */
+    internal fun frame(source: KPojo): Frame =
+        Frame(listOf(Source(source, source.__tableName, 0)))
+
     fun frame(sources: List<KPojo>): Frame =
         Frame(sources.mapIndexed { index, source -> Source(source, source.__tableName, index) })
 
@@ -47,6 +51,17 @@ object SourceIdentityScope {
         val source = receiver as? KPojo ?: return declaredTableName
         val stack = frames.get()
         if (stack.isEmpty()) return declaredTableName
+
+        // A top-level single source cannot shadow an outer row. An alias assigned
+        // by a previous correlated predicate must still qualify subsequent reads.
+        if (stack.size == 1) {
+            val root = stack[0]
+            val single = root.singleSource
+            if (single != null) {
+                if (single.pojo !== source) return declaredTableName
+                return root.existingAliasFor(source) ?: single.tableName.ifBlank { declaredTableName }
+            }
+        }
 
         val frameIndex = stack.indexOfLast { it.contains(source) }
         if (frameIndex < 0) return declaredTableName
@@ -84,10 +99,14 @@ object SourceIdentityScope {
     class Frame internal constructor(
         private val sources: List<Source>
     ) {
-        private val aliases = IdentityHashMap<KPojo, String>()
-        private val sourceTableCounts = sources
-            .groupingBy { it.tableName }
-            .eachCount()
+        internal val singleSource = sources.singleOrNull()
+        private var assignedAliases: IdentityHashMap<KPojo, String>? = null
+        private fun aliases(): IdentityHashMap<KPojo, String> =
+            assignedAliases ?: IdentityHashMap<KPojo, String>().also { assignedAliases = it }
+
+        private val sourceTableCounts = if (sources.size < 2) emptyMap() else {
+            sources.groupingBy { it.tableName }.eachCount()
+        }
 
         fun contains(source: KPojo): Boolean =
             sources.any { it.pojo === source }
@@ -107,8 +126,14 @@ object SourceIdentityScope {
             aliasFor(source.pojo, reservedAliases)
         }
 
-        fun aliasFor(source: KPojo, reservedAliases: Set<String> = emptySet()): String =
-            aliases.getOrPut(source) {
+        /**
+         * Allocate the identity map only when correlation or a self-join actually
+         * needs it. Identity keys distinguish equal data-class rows, while the
+         * source index keeps aliases stable when a later sibling is visited first.
+         */
+        fun aliasFor(source: KPojo, reservedAliases: Set<String> = emptySet()): String {
+            val aliases = aliases()
+            return aliases.getOrPut(source) {
                 val sourceInfo = sourceOf(source)
                 val base = sourceInfo?.tableName?.takeIf { it.isNotBlank() } ?: source.__tableName
                 var index = sourceInfo?.index ?: aliases.size
@@ -119,10 +144,11 @@ object SourceIdentityScope {
                 } while (alias in reservedAliases)
                 alias
             }
+        }
 
         fun aliasForSource(source: KPojo): String? {
             val sourceInfo = sourceOf(source) ?: return null
-            return if (hasDuplicatePhysicalTable(sourceInfo.tableName) || aliases.containsKey(source)) {
+            return if (hasDuplicatePhysicalTable(sourceInfo.tableName) || existingAliasFor(source) != null) {
                 aliasFor(source)
             } else {
                 null
@@ -130,20 +156,20 @@ object SourceIdentityScope {
         }
 
         fun existingAliasFor(source: KPojo): String? =
-            aliases[source]
+            assignedAliases?.get(source)
 
         fun hasAliasForPhysicalTable(tableName: String): Boolean =
-            sources.any { source -> source.tableName == tableName && aliases.containsKey(source.pojo) }
+            sources.any { source -> source.tableName == tableName && existingAliasFor(source.pojo) != null }
 
         fun allAliases(): Collection<String> =
-            aliases.values
+            aliases().values
 
         fun aliasesByTableName(): Map<String, String> =
             sources.mapNotNull { source ->
                 if (hasDuplicatePhysicalTable(source.tableName)) {
                     null
                 } else {
-                    aliases[source.pojo]?.let { alias -> source.tableName to alias }
+                    existingAliasFor(source.pojo)?.let { alias -> source.tableName to alias }
                 }
             }.toMap()
     }

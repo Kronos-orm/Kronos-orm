@@ -17,13 +17,11 @@
 package com.kotlinorm.utils.codec
 
 import com.kotlinorm.beans.dsl.Field
-import com.kotlinorm.enums.ValueCodecDirection
-import com.kotlinorm.enums.ValueCodecOrigin
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.utils.StaticTypeInfo
+import com.kotlinorm.utils.isRuntimeType
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
-import kotlin.reflect.typeOf
 
 /**
  * Fixed built-in fallback order used only after all current user registrations.
@@ -87,37 +85,62 @@ internal actual fun Any.isBindableScalar(): Boolean = when (this) {
     else -> true
 }
 
-private val runtimeTypeClass = typeOf<Any>()::class
+/** Each reader is shared across columns. No row, driver, codec or user metadata is captured. */
+private val exactScalars = mapOf<KClass<*>, DatabaseScalarReader>(
+    String::class to exactScalar<String>(),
+    Int::class to exactScalar<Int>(),
+    Long::class to exactScalar<Long>(),
+    Boolean::class to exactScalar<Boolean>(),
+    Double::class to exactScalar<Double>(),
+    Float::class to exactScalar<Float>(),
+    Short::class to exactScalar<Short>(),
+    Byte::class to exactScalar<Byte>(),
+    Char::class to exactScalar<Char>(),
+    ByteArray::class to exactScalar<ByteArray>()
+)
 
-/** A forwarding or synthetic KType may observe every access to its metadata. */
-internal fun KType.isRuntimeType(): Boolean = this::class == runtimeTypeClass
+private inline fun <reified T : Any> exactScalar() = DatabaseScalarReader { if (it is T) it else null }
 
-/**
- * JDBC can use exact primitive values directly in either direction. Restrict this to immutable runtime
- * descriptors and plain fields so forwarding KTypes and custom field accessors still run in the usual order.
- * A different source declaration needs structural validation. A physical target can require another shape.
- */
-internal actual fun ValueConversionRequest.directDatabaseScalar(value: Any): Any? {
-    if (!hasPlainScalarTarget()) return null
-    val classifier = targetType.classifier
-    if (value.isJdbcPrimitive() && value::class == classifier) return value
-
-    // JDBC drivers often return Int for a Long column or the reverse. Overflow must reach the normal
-    // codec to report the original field, dialect and result label. Explicit descriptors remain authoritative.
-    if (direction != ValueCodecDirection.DECODE || origin != ValueCodecOrigin.DATABASE) return null
-    return when {
-        value is Int && classifier == Long::class && targetTypeInfo == null -> value.toLong()
-        value is Long && classifier == Int::class && targetTypeInfo == null -> value.toInt().takeIf { it.toLong() == value }
+private val jdbcInt = DatabaseScalarReader { value ->
+    when (value) {
+        is Int -> value
+        is Long -> value.toInt().takeIf { it.toLong() == value }
         else -> null
     }
 }
 
-private fun ValueConversionRequest.hasPlainScalarTarget(): Boolean =
-    targetType.isRuntimeType() && (sourceType == null || sourceType === targetType) &&
-        physicalTargetType == null && targetTypeInfo?.enumKey == null &&
-        (field == null || field::class == Field::class) && targetType.arguments.isEmpty()
+private val jdbcLong = DatabaseScalarReader { value ->
+    when (value) {
+        is Long -> value
+        is Int -> value.toLong()
+        else -> null
+    }
+}
 
-private fun Any.isJdbcPrimitive(): Boolean = when (this) {
-    is String, is Int, is Long, is Boolean, is Double, is Float, is Short, is Byte, is Char, is ByteArray -> true
-    else -> false
+/**
+ * Choose once for a JDBC result column. Only ordinary runtime types and fields have stable getters.
+ * A mismatching descriptor, enum or non-scalar must retain normal codec selection and diagnostics.
+ */
+internal actual fun databaseScalarReader(
+    type: KType,
+    field: Field?,
+    typeInfo: StaticTypeInfo?,
+    normalizeIntegerWidth: Boolean
+): DatabaseScalarReader {
+    val classifier = type.plainClassifier(field, typeInfo) ?: return DatabaseScalarReader.NONE
+    val exact = exactScalars[classifier] ?: return DatabaseScalarReader.NONE
+    // Width conversion is a JDBC read policy. A declared static scalar key must agree with the Kotlin type.
+    if (!normalizeIntegerWidth || (typeInfo != null && typeInfo.type.key != classifier.qualifiedName)) return exact
+    return when (classifier) {
+        Int::class -> jdbcInt
+        Long::class -> jdbcLong
+        else -> exact
+    }
+}
+
+/** Only ordinary fields and non-generic logical targets have stable scalar metadata. */
+private fun KType.plainClassifier(field: Field?, info: StaticTypeInfo?): KClass<*>? {
+    if (!isRuntimeType() || (field != null && field::class != Field::class)) return null
+    if (info?.enumKey != null || arguments.isNotEmpty()) return null
+    return classifier as? KClass<*>
 }

@@ -1,53 +1,61 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
 
-## 成员函数：
+## 表名和列名的优先级
 
-### 1. {{ $.title("db2k(name)")}} 数据库->Kotlin
+Kronos 按以下顺序分别确定表名和每一列的名称。
 
-将数据库表/列名转为kotlin类名/属性名。
+1. `@Table("accounts")` 指定表名，`@Column("login")` 只指定所在列的名称。
+2. 其余名称遵循实体上的 `@Naming` 或 `@NamingWith`。同一实体同时使用这两个注解会触发编译错误。
+3. 实体没有指定策略时，表名使用 `Kronos.tableNamingStrategy`，列名使用 `Kronos.fieldNamingStrategy`。
 
-- **函数声明**
+## 在编译期固定内置策略
 
- ```kotlin
-    fun db2k(name: String): String
- ```
-
-- **使用示例**
-
- ```kotlin
-    val kName = db2k("user_info")
- ```
-
-- **接收参数**
-
-{{ $.params([['name', '数据库表/列名', 'String']]) }}
-
-- **返回值**
-
-`String` - kotlin类名/属性名
-
-{{ $.hr() }}
-
-### 2. {{ $.title("k2db(name)")}} Kotlin->数据库
-
-将kotlin类名/属性名转为数据库表/列名。
-
-- **函数声明**
+多个应用共享实体时，可以用 `@Naming` 固定映射，避免应用的全局配置改变该实体的表名和列名。
 
 ```kotlin
-    fun k2db(name: String): String
+import com.kotlinorm.annotations.Column
+import com.kotlinorm.annotations.Naming
+import com.kotlinorm.beans.config.NamingStrategy
+import com.kotlinorm.interfaces.KPojo
+
+@Naming(NamingStrategy.LINE_HUMP)
+data class UserProfile(
+    val displayName: String? = null,
+    @Column("login") val loginName: String? = null
+) : KPojo
 ```
 
-- **使用示例**
+编译器将 `UserProfile` 映射为 `user_profile`，将 `displayName` 映射为 `display_name`。显式指定的列名仍为 `login`。如果全局配置使用下划线命名，而这个实体需要保留原名，可以使用 `@Naming(NamingStrategy.NONE)`。
+
+## 自定义命名策略
+
+给 `@NamingWith` 传入实现 `KronosNamingStrategy` 的 Kotlin `object`。生成的初始化代码直接调用该对象。`k2db` 将 Kotlin 名称转为数据库名称，`db2k` 负责反向转换。
 
 ```kotlin
-    val dbName = k2db("UserInfo")
+import com.kotlinorm.annotations.NamingWith
+import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.interfaces.KronosNamingStrategy
+
+object PrefixedNames : KronosNamingStrategy {
+    override fun k2db(name: String): String = "app_" + name
+    override fun db2k(name: String): String = name.removePrefix("app_")
+}
+
+@NamingWith(PrefixedNames::class)
+data class AuditLog(val eventId: Long? = null) : KPojo
 ```
 
-- **接收参数**
+这里的表名为 `app_AuditLog`，列名为 `app_eventId`。
 
-{{ $.params([['name', 'kotlin类名/属性名', 'String']]) }}
+## 设置全局默认值
 
-- **返回值**
+两项配置默认为 `NamingStrategy.NONE`。在使用实体前可以分别设置表名和列名策略。例如，让表名使用小写加下划线，列名保留属性原名。
 
-`String` - 数据库表/列名
+```kotlin
+import com.kotlinorm.Kronos
+
+Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
+Kronos.fieldNamingStrategy = Kronos.noneNamingStrategy
+```
+
+`Kronos.lineHumpNamingStrategy` 和 `Kronos.noneNamingStrategy` 分别对应 `NamingStrategy.LINE_HUMP` 和 `NamingStrategy.NONE`。

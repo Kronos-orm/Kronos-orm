@@ -51,7 +51,7 @@ open class KTableForCondition<T : KPojo>(
     var sqlExpr: SqlExpr? = null
     val parameterValues: MutableMap<String, Any?> = mutableMapOf()
     val parameterFields: MutableMap<String, Field> = mutableMapOf()
-    private val parameterNameCounter: MutableMap<String, Int> = mutableMapOf()
+    private var parameterNameCounter: MutableMap<String, Int>? = null
 
     /** A resolved callback can deliberately produce no predicate, for example through takeIf. */
     private var conditionWritten = false
@@ -631,17 +631,22 @@ open class KTableForCondition<T : KPojo>(
     fun tupleExpr(fields: List<Field>): SqlExpr =
         SqlExpr.Tuple(fields.map { column(it) })
 
+    /**
+     * The first predicate on a field can use its name directly. Allocate counters
+     * only for repeated fields and skip suffixes reserved by nested queries.
+     */
     private fun allocateParameterName(baseName: String): String {
         if (!parameterValues.containsKey(baseName)) {
             return baseName
         }
-        var count = (parameterNameCounter[baseName] ?: 0)
+        val counters = parameterNameCounter ?: mutableMapOf<String, Int>().also { parameterNameCounter = it }
+        var count = counters[baseName] ?: 0
         var candidate: String
         do {
             count++
             candidate = "$baseName@$count"
         } while (parameterValues.containsKey(candidate))
-        parameterNameCounter[baseName] = count
+        counters[baseName] = count
         return candidate
     }
 

@@ -46,6 +46,7 @@ internal class EntityImplementationVerifier private constructor(
                 "LateRow", "NestedRow", "LocalRow", "ExplicitRow", "SingleRow", "EnumRow", "IndexedRow"
             ),
             "kpojoFieldMetadata/constructionMetadata.kt" to setOf("ConstructionRow", "EmptyRow", "RelationRow"),
+            "kpojoFieldMetadata/sharedTypeDescriptors.kt" to setOf("DescriptorRow"),
             "kpojoFieldMetadata/platformFieldMetadata.kt" to setOf("PlatformRow"),
             "kpojoFieldMetadata/anonymousFieldMetadata.kt" to setOf("Owner", ANONYMOUS_ROW),
             "kpojoFieldMetadata/inheritedColumnMetadata.kt" to setOf("LeftFirst", "RightFirst", "InheritedUser"),

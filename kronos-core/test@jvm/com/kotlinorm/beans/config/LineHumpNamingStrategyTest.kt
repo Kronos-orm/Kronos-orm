@@ -26,6 +26,14 @@ class LineHumpNamingStrategyTest {
     }
 
     @Test
+    fun separatorsAndWhitespacePreserveWordBoundaries() {
+        assertEquals("UserId", lineHumpNamingStrategy.db2k("  __user___id_ "))
+        assertEquals("", lineHumpNamingStrategy.db2k("____"))
+        assertEquals("x_m_l_parser", lineHumpNamingStrategy.k2db("  XMLParser  "))
+        assertEquals("ä_é", lineHumpNamingStrategy.k2db("Ä_É"))
+    }
+
+    @Test
     fun testLine2Hump() {
         val strategy = lineHumpNamingStrategy
         assertEquals("helloWorld", strategy.db2k("hello_world"))

@@ -80,6 +80,12 @@ internal class SelectPlanner(
         return SqlQueryPlan(query, parameters, parameterFields)
     }
 
+    /**
+     * Build the visible projection in declaration order, keeping scalar subquery
+     * parameter names in the parent namespace. A plain count can skip field-only
+     * projections. Cursor-only labels are appended only for row fetching, so a
+     * regular query can return its freshly built list without another copy.
+     */
     private fun selectItems(
         dataSource: KronosDataSourceWrapper,
         parameters: MutableMap<String, Any?>,
@@ -118,7 +124,7 @@ internal class SelectPlanner(
         } else {
             context.selectedFields.map { it.toPlannerSelectItem() }
         }
-        if (totalCount) return visibleItems
+        if (totalCount || context.cursorOnlySelectFields.isEmpty()) return visibleItems
         return visibleItems + context.cursorOnlySelectFields.map { (field, alias) ->
             field.toCursorOnlySelectItem(alias)
         }

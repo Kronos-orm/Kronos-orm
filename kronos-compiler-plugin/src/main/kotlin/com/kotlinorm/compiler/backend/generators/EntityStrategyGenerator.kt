@@ -73,7 +73,7 @@ private fun IrBuilderWithScope.buildKronosSpecialField(irClass: IrClass, strateg
     val prop = irClass.entityProperties.firstOrNull { it.hasAnnotation(annotationFqName) }
     if (prop != null) {
         val annotation = prop.annotations.firstOrNull { it.isAnnotation(annotationFqName) }
-        val fieldExpr = buildFieldFromProperty(prop)
+        val fieldExpr = buildFieldFromProperty(prop, irClass)
         return irCall(kronosCommonStrategyConstructorSymbol).apply {
             arguments[0] = irBoolean(!annotation.explicitlyDisabled())
             arguments[1] = fieldExpr

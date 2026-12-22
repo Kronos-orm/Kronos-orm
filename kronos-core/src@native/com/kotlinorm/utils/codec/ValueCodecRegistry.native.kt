@@ -2,6 +2,7 @@
 
 package com.kotlinorm.utils.codec
 
+import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.enums.ValueCodecOrigin
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.exceptions.MissingEnumMetadata
@@ -17,13 +18,20 @@ import com.kotlinorm.interfaces.toStaticTypeRef
 import com.kotlinorm.utils.GeneratedTypeMetadataSnapshot
 import com.kotlinorm.utils.generatedTypeMetadata
 import com.kotlinorm.utils.platformIsEnumClass
+import com.kotlinorm.utils.StaticTypeInfo
 import kotlin.reflect.KClass
+import kotlin.reflect.KType
 
 internal actual val builtInCodecs: List<RegistryCodec> = listOf(PortableTemporalValueCodec, NativeValueCodec)
 internal actual val builtInEncodeCoercionCodecs: List<RegistryCodec> = listOf(PortableTemporalValueCodec, NativeEncodeCoercionCodec)
 
 /** Native encodes logical primitives as physical integer, real, text or blob values. Keep that shaping intact. */
-internal actual fun ValueConversionRequest.directDatabaseScalar(value: Any): Any? = null
+internal actual fun databaseScalarReader(
+    type: KType,
+    field: Field?,
+    typeInfo: StaticTypeInfo?,
+    normalizeIntegerWidth: Boolean
+): DatabaseScalarReader = DatabaseScalarReader.NONE
 
 /** Native physical values use the shared scalar/temporal/enum codecs after common dispatch. */
 private object NativeValueCodec : RegistryCodec {

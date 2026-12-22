@@ -1,10 +1,12 @@
 package com.kotlinorm.utils.codec
 
+import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.enums.ValueCodecDirection
+import com.kotlinorm.enums.ValueCodecOrigin
 import com.kotlinorm.interfaces.ValueCodecContext
 import com.kotlinorm.utils.GeneratedTypeMetadataSnapshot
 import com.kotlinorm.utils.StaticTypeInfo
 import com.kotlinorm.utils.isStructurallyAssignableTo
-import com.kotlinorm.enums.ValueCodecDirection
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 
@@ -43,8 +45,31 @@ internal interface RegistryCodec {
     ): Any?
 }
 
-/** Return a fully validated non-null platform scalar, or null to run normal matching and diagnostics. */
-internal expect fun ValueConversionRequest.directDatabaseScalar(value: Any): Any?
+/**
+ * A stateless platform conversion for an exact scalar target. A null result always requests full
+ * dispatch, including diagnostics. SQL null is handled separately, before this reader is invoked.
+ */
+internal fun interface DatabaseScalarReader {
+    fun read(value: Any): Any?
+
+    companion object {
+        val NONE = DatabaseScalarReader { null }
+    }
+}
+
+internal expect fun databaseScalarReader(
+    type: KType,
+    field: Field?,
+    typeInfo: StaticTypeInfo?,
+    normalizeIntegerWidth: Boolean
+): DatabaseScalarReader
+
+/** Other conversion boundaries may also pass through exact values but cannot normalize JDBC widths. */
+internal fun ValueConversionRequest.directDatabaseScalar(value: Any): Any? {
+    if (physicalTargetType != null || (sourceType != null && sourceType !== targetType)) return null
+    val normalize = direction == ValueCodecDirection.DECODE && origin == ValueCodecOrigin.DATABASE
+    return databaseScalarReader(targetType, field, targetTypeInfo, normalize).read(value)
+}
 
 internal fun ValueConversionRequest.effectiveTargetType(): KType =
     if (direction == ValueCodecDirection.ENCODE) physicalTargetType ?: targetType else targetType

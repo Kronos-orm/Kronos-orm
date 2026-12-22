@@ -28,8 +28,19 @@ internal fun List<KTableForSelect.ProjectionItem>.withUniqueOutputNames(): List<
     return mapIndexed { index, item -> item.withOutputName(allocatedNames[index]) }
 }
 
+/**
+ * Reserve user-supplied labels before allocating suffixes, so an existing id_1
+ * always keeps that name. A unique projection needs no suffix map or new list.
+ */
 internal fun allocateProjectionNames(requestedNames: List<String?>): List<String?> {
-    val reservedNames = requestedNames.filterNotNull().filterTo(linkedSetOf()) { it.isNotBlank() }
+    if (requestedNames.size < 2) return requestedNames
+    val reservedNames = hashSetOf<String>()
+    var collision = false
+    for (name in requestedNames) {
+        if (!name.isNullOrBlank() && !reservedNames.add(name)) collision = true
+    }
+    if (!collision) return requestedNames
+    // All names are known, including labels that occur after the first duplicate.
     val usedNames = linkedSetOf<String>()
     val nextSuffixByName = mutableMapOf<String, Int>()
 

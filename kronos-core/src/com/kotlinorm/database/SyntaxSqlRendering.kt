@@ -9,6 +9,7 @@ package com.kotlinorm.database
 
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.parser.NamedParameterUtils
+import com.kotlinorm.beans.parser.SqlParameterNames
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.syntax.render.RenderedSql
 import com.kotlinorm.syntax.render.SqlRenderContext
@@ -45,18 +46,37 @@ private fun SqlStatement.renderCore(
         )
     )
     val names = NamedParameterUtils.parameterNames(rendered.sql)
-    val parameters = rendered.parameters.filterKeys { it in names.used }
-    val bound = if (parametersArePrepared) parameters else {
-        // Only explicitly marked occurrences participate in list expansion.
-        val listNames: Set<String> = if (rendered.listParameterOccurrences.isEmpty()) emptySet() else {
-            rendered.listParameterOccurrences.mapNotNullTo(mutableSetOf()) { names.ordered.getOrNull(it) }
-        }
-        parameters.mapValues { (key, value) ->
-            toDatabaseParameterValue(dataSource, fieldsMap, key, value, expandAsList = key in listNames)
-        }
+    // Syntax has already bound each distinct name. Reuse the result if Core agrees on lexical order.
+    if (parametersArePrepared && names.ordered == rendered.parameterNames) return rendered
+    val bound = if (parametersArePrepared) {
+        rendered.parameters.filterKeys { it in names.used }
+    } else {
+        rendered.convertParameters(dataSource, fieldsMap, names)
     }
     return rendered.copy(
         parameters = bound,
         parameterNames = if (bound.size == names.used.size) names.ordered else names.ordered.filter { it in bound }
     )
+}
+
+/**
+ * Filter and convert in the original map order without constructing a separate filtered map.
+ * List expansion is occurrence based. Associate the indicated positions with lexical names
+ * once so repeated scalar occurrences of a list parameter retain the same converted value.
+ */
+private fun RenderedSql.convertParameters(
+    dataSource: KronosDataSourceWrapper,
+    fieldsMap: Map<String, Field>,
+    names: SqlParameterNames
+): Map<String, Any?> {
+    val listNames: Set<String> = if (listParameterOccurrences.isEmpty()) emptySet() else {
+        listParameterOccurrences.mapNotNullTo(mutableSetOf()) { names.ordered.getOrNull(it) }
+    }
+    val converted = LinkedHashMap<String, Any?>(names.used.size)
+    for ((key, value) in parameters) {
+        if (key in names.used) {
+            converted[key] = toDatabaseParameterValue(dataSource, fieldsMap, key, value, expandAsList = key in listNames)
+        }
+    }
+    return converted
 }

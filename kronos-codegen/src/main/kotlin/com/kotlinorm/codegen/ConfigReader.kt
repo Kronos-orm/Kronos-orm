@@ -19,8 +19,7 @@ import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.toml.TomlFactory
 import com.kotlinorm.Kronos
-import com.kotlinorm.Kronos.lineHumpNamingStrategy
-import com.kotlinorm.Kronos.noneNamingStrategy
+import com.kotlinorm.beans.config.NamingStrategy
 import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.logging.log
@@ -32,6 +31,17 @@ import java.io.File
 var mapper = ObjectMapper(TomlFactory())
 var codeGenConfig: TemplateConfig? = null
 
+/** Table and column settings accept the same built-ins as the entity annotations. */
+private fun namingStrategy(value: Any?): NamingStrategy? = when (value) {
+    "lineHumpNamingStrategy", NamingStrategy.LINE_HUMP.name -> NamingStrategy.LINE_HUMP
+    "noneNamingStrategy", NamingStrategy.NONE.name -> NamingStrategy.NONE
+    else -> null
+}
+
+/**
+ * Load a TOML project, checking required sections before replacing the active generator configuration.
+ * Missing naming options retain the code generator's own defaults.
+ */
 @Suppress("UNCHECKED_CAST")
 fun init(path: String) {
     val config = readConfig(path)
@@ -54,16 +64,8 @@ fun init(path: String) {
             )
         },
         strategy = StrategyConfig(
-            tableNamingStrategy = when (strategies["tableNamingStrategy"]) {
-                "lineHumpNamingStrategy" -> lineHumpNamingStrategy
-                "noneNamingStrategy" -> noneNamingStrategy
-                else -> null
-            },
-            fieldNamingStrategy = when (strategies["fieldNamingStrategy"]) {
-                "lineHumpNamingStrategy" -> lineHumpNamingStrategy
-                "noneNamingStrategy" -> noneNamingStrategy
-                else -> null
-            },
+            tableNamingStrategy = namingStrategy(strategies["tableNamingStrategy"]),
+            fieldNamingStrategy = namingStrategy(strategies["fieldNamingStrategy"]),
             createTimeStrategy = strategies["createTimeStrategy"]?.let {
                 KronosCommonStrategy(true, Field(it as String))
             },

@@ -38,8 +38,6 @@ internal actual fun registerPlatformGeneratedType(type: kotlin.reflect.KType, is
 
 internal actual fun platformValidateKPojoFactoryType(type: kotlin.reflect.KType) = Unit
 
-internal actual fun platformNamingLowercase(value: String): String = value.lowercase()
-
 @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
 internal actual fun platformIdentityHashCode(value: Any): Int = value.identityHashCode()
 

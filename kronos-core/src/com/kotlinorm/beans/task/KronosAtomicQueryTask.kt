@@ -63,9 +63,7 @@ data class KronosAtomicQueryTask(
 ) : KAtomicQueryTask {
 
     init {
-        val labelsByCase = resultColumns.keys.groupBy(String::lowercase)
-        val conflict = labelsByCase.values.firstOrNull { it.size > 1 }
-        if (conflict != null) throw ConflictingResultColumnLabels(conflict)
+        if (resultColumns.size > 1) checkResultLabels(resultColumns.keys)
     }
 
     /**
@@ -75,4 +73,18 @@ data class KronosAtomicQueryTask(
      * @return parsed JDBC statement metadata for this query
      */
     override fun parsed() = parseSqlStatement(sql, paramMap, listParameterOccurrences)
+}
+
+/**
+ * A valid projection only needs a set of normalized labels. Build diagnostic groups
+ * on failure so several collisions still report the first group in declaration order.
+ */
+private fun checkResultLabels(labels: Set<String>) {
+    val seen = HashSet<String>(labels.size + labels.size / 3 + 1)
+    for (label in labels) {
+        if (!seen.add(label.lowercase())) {
+            val first = labels.groupBy(String::lowercase).values.first { it.size > 1 }
+            throw ConflictingResultColumnLabels(first)
+        }
+    }
 }

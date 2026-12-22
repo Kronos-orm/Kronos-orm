@@ -7,6 +7,10 @@
 
 package com.kotlinorm.syntax.render
 
+import com.kotlinorm.syntax.SqlNode
+import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlParameter
+import com.kotlinorm.syntax.inspect.SqlNodeWalker
 import com.kotlinorm.syntax.validate.SqlDialectValidator
 import com.kotlinorm.syntax.validate.SqlValidationSeverity
 
@@ -41,46 +45,61 @@ class UnboundSqlParameterException(
     val parameterNames: List<String>
 ) : IllegalArgumentException("Unbound SQL parameter(s): ${parameterNames.joinToString(", ")}")
 
-internal fun renderedSql(
-    sql: String,
-    context: SqlRenderContext,
-    astParameterNames: List<String>? = null,
-    listParameterOccurrences: Set<Int> = emptySet()
-): RenderedSql {
-    val names = mergeParameterNames(
-        astParameterNames = astParameterNames,
-        renderedParameterNames = SqlRenderedParameterScanner.collectNamedParameters(sql)
-    )
-    val missing = names.distinct().filterNot { it in context.parameterValues }
-    if (context.strictParameterBinding && missing.isNotEmpty()) {
-        throw UnboundSqlParameterException(missing)
-    }
-    val parameters = names.distinct().associateWith { context.parameterValues[it] }
-    return RenderedSql(
-        sql = sql,
-        parameters = parameters,
-        parameterNames = names,
-        listParameterOccurrences = listParameterOccurrences
-    )
-}
-
-private fun mergeParameterNames(astParameterNames: List<String>?, renderedParameterNames: List<String>): List<String> {
-    if (astParameterNames == null) return renderedParameterNames
-    val names = astParameterNames.toMutableList()
-    val remainingAstCounts = astParameterNames.groupingBy { it }.eachCount().toMutableMap()
-    for (renderedName in renderedParameterNames) {
-        val remaining = remainingAstCounts[renderedName] ?: 0
-        if (remaining > 0) {
-            remainingAstCounts[renderedName] = remaining - 1
-        } else {
-            names += renderedName
+/**
+ * Collect named occurrences and list positions during the same AST walk. Positional
+ * placeholders do not participate in list indexing. Raw fragments can add names unseen
+ * by the AST, so the rendered SQL remains part of the binding contract.
+ */
+internal fun renderedSql(sql: String, context: SqlRenderContext, node: SqlNode): RenderedSql {
+    val names = mutableListOf<String>()
+    val expansions = buildSet<Int> {
+        SqlNodeWalker.walk(node) { visited ->
+            val parameter = visited as? SqlExpr.Parameter ?: return@walk
+            val named = parameter.parameter as? SqlParameter.Named ?: return@walk
+            if (parameter.expandAsList) add(names.size)
+            names.add(named.name)
         }
     }
-    return names
+    supplementNames(names, SqlRenderedParameterScanner.collectNamedParameters(sql))
+    return RenderedSql(sql, context.bindOccurrences(names), names, expansions)
+}
+
+/**
+ * Ordinary statements render each named parameter in AST order. Only build counts when
+ * dialect rewriting or raw SQL changes that sequence. Repeated extra occurrences remain
+ * at the end in lexical order, preserving the original compatibility rule.
+ */
+private fun supplementNames(names: MutableList<String>, rendered: List<String>) {
+    if (names == rendered || rendered.isEmpty()) return
+    val remaining = mutableMapOf<String, Int>()
+    for (name in names) remaining[name] = (remaining[name] ?: 0) + 1
+    for (name in rendered) {
+        val count = remaining[name] ?: 0
+        if (count > 0) remaining[name] = count - 1 else names.add(name)
+    }
+}
+
+/**
+ * Validate all missing keys before reading any values in strict mode. A null value with
+ * an existing key is bound. Resolve each distinct name once in first-appearance order.
+ */
+private fun SqlRenderContext.bindOccurrences(names: List<String>): Map<String, Any?> {
+    if (names.isEmpty()) return emptyMap()
+    if (strictParameterBinding) {
+        val distinct = names.toSet()
+        val missing = distinct.filterNot { it in parameterValues }
+        if (missing.isNotEmpty()) throw UnboundSqlParameterException(missing)
+        return distinct.associateWith { parameterValues[it] }
+    }
+    val values = LinkedHashMap<String, Any?>(names.size)
+    for (name in names) {
+        if (!values.containsKey(name)) values[name] = parameterValues[name]
+    }
+    return values
 }
 
 internal fun throwOnDialectErrors(context: SqlRenderContext, diagnostics: List<com.kotlinorm.syntax.validate.SqlValidationDiagnostic>) {
-    if (!context.validateBeforeRender) return
+    if (!context.validateBeforeRender || diagnostics.isEmpty()) return
     val errors = diagnostics.filter { it.severity == SqlValidationSeverity.Error }
     if (errors.isNotEmpty()) {
         throw com.kotlinorm.syntax.validate.SqlValidationException(errors)
@@ -88,7 +107,12 @@ internal fun throwOnDialectErrors(context: SqlRenderContext, diagnostics: List<c
 }
 
 internal object SqlRenderedParameterScanner {
+    /**
+     * Scan for placeholders outside quoted literals and identifiers, including those
+     * emitted by raw SQL. Statements without a colon need no scanner state or output list.
+     */
     fun collectNamedParameters(sql: String): List<String> {
+        if (':' !in sql) return emptyList()
         val names = mutableListOf<String>()
         var index = 0
         var inSingleQuote = false

@@ -123,23 +123,27 @@ open class StandardSqlRenderer(
         is SqlTable.Graph -> renderGraphTable(table)
     }
 
+    /**
+     * Write list clauses directly into the SELECT buffer. Rendering still goes through
+     * each dialect's item, table and predicate hooks. Empty optional clauses add no prefix.
+     */
     protected open fun renderSelect(query: SqlQuery.Select): String = buildString {
         append("SELECT")
-        query.quantifier?.let { append(" ${renderQuantifier(it)}") }
-        append(" ")
-        append(if (query.select.isEmpty()) "*" else query.select.joinToString(", ") { renderSelectItem(it) })
-        if (query.from.isNotEmpty()) append(query.from.joinToString(", ", " FROM ") { renderTable(it) })
-        query.where?.let { append(" WHERE ${renderPredicate(it)}") }
-        query.groupBy?.let { append(" ${renderGroup(it)}") }
-        query.having?.let { append(" HAVING ${renderPredicate(it)}") }
+        query.quantifier?.let { append(' ').append(renderQuantifier(it)) }
+        append(' ')
+        if (query.select.isEmpty()) append('*') else query.select.joinTo(this, ", ") { renderSelectItem(it) }
+        if (query.from.isNotEmpty()) query.from.joinTo(this, ", ", " FROM ") { renderTable(it) }
+        query.where?.let { append(" WHERE ").append(renderPredicate(it)) }
+        query.groupBy?.let { append(' ').append(renderGroup(it)) }
+        query.having?.let { append(" HAVING ").append(renderPredicate(it)) }
         if (query.window.isNotEmpty()) {
-            append(query.window.joinToString(", ", " WINDOW ") { renderWindowItem(it) })
+            query.window.joinTo(this, ", ", " WINDOW ") { renderWindowItem(it) }
         }
-        query.qualify?.let { append(" QUALIFY ${renderPredicate(it)}") }
+        query.qualify?.let { append(" QUALIFY ").append(renderPredicate(it)) }
         if (query.orderBy.isNotEmpty()) {
-            append(query.orderBy.joinToString(", ", " ORDER BY ") { renderOrderingItem(it) })
+            query.orderBy.joinTo(this, ", ", " ORDER BY ") { renderOrderingItem(it) }
         }
-        query.limit?.let { append(" ${renderLimit(it)}") }
+        query.limit?.let { append(' ').append(renderLimit(it)) }
     }
 
     protected open fun renderSetQuery(query: SqlQuery.Set): String = buildString {
@@ -809,9 +813,10 @@ open class StandardSqlRenderer(
 
     protected open fun renderSelectItem(item: SqlSelectItem): String = when (item) {
         is SqlSelectItem.Asterisk -> item.qualifier?.let { "${renderIdentifier(it)}.*" } ?: "*"
-        is SqlSelectItem.Expr -> renderSelectItemExpr(item.expr) + (item.alias?.let {
-            " AS ${renderSelectItemAlias(it, item.metadata)}"
-        } ?: "")
+        is SqlSelectItem.Expr -> {
+            val expression = renderSelectItemExpr(item.expr)
+            item.alias?.let { "$expression AS ${renderSelectItemAlias(it, item.metadata)}" } ?: expression
+        }
     }
 
     protected open fun renderSelectItemAlias(alias: String, metadata: SqlSelectItemAliasMetadata?): String =
@@ -1579,14 +1584,21 @@ open class StandardSqlRenderer(
     private fun renderFunctionName(name: SqlIdentifier): String =
         name.parts.joinToString(".") { safeUnquotedIdent(it) }
 
-    protected open fun quoteIdent(identifier: String): String =
-        dialect.leftQuote + identifier.replace(dialect.rightQuote, dialect.rightQuote + dialect.rightQuote) + dialect.rightQuote
+    protected open fun quoteIdent(identifier: String): String {
+        val right = dialect.rightQuote
+        val escaped = if (right in identifier) identifier.replace(right, right + right) else identifier
+        return dialect.leftQuote + escaped + right
+    }
 
+    /** Keep dialect quoting even for simple columns, avoiding a join buffer for a single part. */
     protected fun renderIdentifier(identifier: SqlIdentifier): String =
-        identifier.parts.joinToString(".") { quoteIdent(it) }
+        if (identifier.parts.size == 1) quoteIdent(identifier.last)
+        else identifier.parts.joinToString(".") { quoteIdent(it) }
 
+    /** Qualified names need a separator, but never a concatenated list of all name parts. */
     protected fun renderQualifiedIdentifier(qualifier: SqlIdentifier?, identifier: SqlIdentifier): String =
-        (qualifier?.parts.orEmpty() + identifier.parts).joinToString(".") { quoteIdent(it) }
+        if (qualifier == null) renderIdentifier(identifier)
+        else "${renderIdentifier(qualifier)}.${renderIdentifier(identifier)}"
 
     private fun quoteString(value: String): String = buildString {
         append("'")

@@ -151,6 +151,7 @@ val KronosCommonStrategyFqName = FqName("com.kotlinorm.beans.config.KronosCommon
 val KronosObjectFqName = FqName("com.kotlinorm.Kronos")
 val GeneratedTypeProviderFqName = FqName("com.kotlinorm.utils.GeneratedTypeProvider")
 private val KronosUtilsPackage = FqName("com.kotlinorm.utils")
+internal val GeneratedTypeListId = CallableId(KronosUtilsPackage, Name.identifier("generatedTypeList"))
 internal val GetSafeValueId = CallableId(KronosUtilsPackage, Name.identifier("getSafeValue"))
 /** Entity, destination KType, input map, property key and serialization flag. */
 internal const val GET_SAFE_VALUE_PARAMETER_COUNT = 5

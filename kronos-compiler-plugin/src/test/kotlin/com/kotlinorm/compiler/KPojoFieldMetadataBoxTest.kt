@@ -31,6 +31,10 @@ class KPojoFieldMetadataBoxTest : AbstractKronosJvmBoxSuite("kpojoFieldMetadata"
     @Test
     fun tableMetadata() = box("tableMetadata")
 
+    /** Check naming precedence on entities, inherited fields, strategy fields and generated projections. */
+    @Test
+    fun entityNaming() = box("entityNaming")
+
     /**
      * Verifies generated column metadata from column-related annotations.
      */
@@ -44,6 +48,10 @@ class KPojoFieldMetadataBoxTest : AbstractKronosJvmBoxSuite("kpojoFieldMetadata"
     /** Empty read-only descriptor lists can be shared while columns and strategies stay local. */
     @Test
     fun constructionMetadata() = box("constructionMetadata")
+
+    /** Reuse immutable type graphs for complete substituted types without aliasing different projections. */
+    @Test
+    fun sharedTypeDescriptors() = box("sharedTypeDescriptors")
 
     /** Java platform fields keep Kotlin nullability separate from SQL constraints. */
     @Test

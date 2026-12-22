@@ -22,12 +22,9 @@ import com.kotlinorm.compiler.backend.symbols.fieldConstructorSymbol
 import com.kotlinorm.compiler.backend.symbols.ignoreRulesCompanionSymbol
 import com.kotlinorm.compiler.backend.symbols.ignoreRulesFactorySymbol
 import com.kotlinorm.compiler.backend.symbols.fieldNamingStrategyGetterSymbol
-import com.kotlinorm.compiler.backend.symbols.k2dbFunctionSymbol
 import com.kotlinorm.compiler.backend.symbols.kCascadeConstructorSymbol
 import com.kotlinorm.compiler.backend.symbols.kColumnTypeSymbol
-import com.kotlinorm.compiler.backend.symbols.kronosObjectSymbol
 import com.kotlinorm.compiler.backend.symbols.typeOfFunctionSymbol
-import com.kotlinorm.compiler.backend.utils.dispatchReceiver
 import com.kotlinorm.compiler.backend.utils.findAnnotation
 import com.kotlinorm.compiler.backend.utils.isColumnType
 import com.kotlinorm.compiler.model.columnTypeForClassifier
@@ -38,7 +35,6 @@ import com.kotlinorm.compiler.utils.ColumnAnnotationFqName
 import com.kotlinorm.compiler.utils.ColumnTypeAnnotationFqName
 import com.kotlinorm.compiler.utils.DateTimeFormatAnnotationFqName
 import com.kotlinorm.compiler.utils.DefaultValueAnnotationFqName
-import com.kotlinorm.compiler.utils.ErrorMessages
 import com.kotlinorm.compiler.utils.IgnoreAnnotationFqName
 import com.kotlinorm.compiler.utils.NonNullAnnotationFqName
 import com.kotlinorm.compiler.utils.PrimaryKeyAnnotationFqName
@@ -98,26 +94,26 @@ private object CascadeParameter {
 
 /**
  * Build the metadata for one IR-backed property, shared by the columns list and field strategies.
- * A projected field can belong to a different source table, so prefer the supplied table expression
- * and then the metadata owner before looking up the property's declaring class.
+ * Resolve inherited fields against the concrete entity. Projections use the same source table,
+ * but the planner has already chosen their output labels, including aliases and duplicate suffixes.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBuilderWithScope)
 fun buildFieldFromProperty(
     irProperty: IrProperty,
-    metadataClass: IrClass? = null,
-    tableNameExpr: IrExpression? = null
+    metadataClass: IrClass,
+    isProjection: Boolean = false
 ): IrExpression {
     val propertyName = irProperty.name.asString()
     val propertyType = irProperty.backingField?.type ?: context.irBuiltIns.anyNType
     val key = irProperty.findAnnotation(PrimaryKeyAnnotationFqName)
-    val table = tableNameExpr ?: irProperty.resolveTableName(metadataClass)
+    // SQL already aliases a mapped column to its Kotlin name or to the requested output label.
+    val column = if (isProjection) propertyName else irProperty.findAnnotation(ColumnAnnotationFqName).stringArg(0)
     return builder.irCall(fieldConstructorSymbol).apply {
-        // Resolve the physical name once. Only unmapped names use the runtime strategy.
-        arguments[FieldParameter.COLUMN_NAME] = irProperty.findAnnotation(ColumnAnnotationFqName)
-            .stringArg(0)?.let { builder.irString(it) } ?: buildNamingStrategyCall(propertyName)
+        arguments[FieldParameter.COLUMN_NAME] = column?.let { builder.irString(it) }
+            ?: builder.entityDatabaseName(metadataClass, propertyName) { fieldNamingStrategyGetterSymbol }
         arguments[FieldParameter.NAME] = builder.irString(propertyName)
-        arguments[FieldParameter.TABLE_NAME] = table
+        arguments[FieldParameter.TABLE_NAME] = builder.getTableNameExpr(metadataClass)
         arguments[FieldParameter.PRIMARY_KEY] = buildPrimaryKeyType(key)
         arguments[FieldParameter.NULLABLE] = builder.irBoolean(
             key == null && irProperty.findAnnotation(NonNullAnnotationFqName) == null
@@ -125,15 +121,6 @@ fun buildFieldFromProperty(
         bindColumnDefinition(irProperty, propertyType)
         bindPropertyStorage(irProperty, propertyType)
     }
-}
-
-/** Read the source table for projections and the declaring table for ordinary entity properties. */
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-context(context: IrPluginContext, builder: IrBuilderWithScope)
-private fun IrProperty.resolveTableName(metadataClass: IrClass?): IrExpression {
-    val owner = metadataClass ?: parent as? IrClass
-        ?: error(ErrorMessages.cannotFindClassForProperty(name.asString(), null))
-    return builder.getTableNameExpr(owner)
 }
 
 /**
@@ -206,21 +193,6 @@ private fun IrConstructorCall?.stringArg(index: Int): String? =
 
 private fun IrConstructorCall?.intArg(index: Int): Int? =
     arg(index)?.intValueOrNull()
-
-/**
- * Generates: Kronos.fieldNamingStrategy.k2db(propertyName)
- */
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-context(context: IrPluginContext, builder: IrBuilderWithScope)
-private fun buildNamingStrategyCall(propertyName: String): IrExpression {
-    val strategyGetter = builder.irCall(fieldNamingStrategyGetterSymbol).apply {
-        dispatchReceiver = builder.irGetObject(kronosObjectSymbol)
-    }
-    return builder.irCall(k2dbFunctionSymbol).apply {
-        dispatchReceiver = strategyGetter
-        arguments[1] = builder.irString(propertyName)
-    }
-}
 
 /**
  * Resolve an inferred column type against the enum from the active Core dependency.

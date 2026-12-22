@@ -1,53 +1,61 @@
 {% import "../../../macros/macros-en.njk" as $ %}
 
-## Member Functions:
+## How Kronos chooses a name
 
-### 1. {{ $.title("db2k(name)")}} Database Name -> Kotlin Name
+Kronos resolves the table and each column separately, in this order.
 
-Convert database table/column names to kotlin class/property names.
+1. `@Table("accounts")` fixes the table name. `@Column("login")` fixes only that column.
+2. The entity's `@Naming` or `@NamingWith` applies to the remaining names. Using both annotations on one class is a compile-time error.
+3. Without an entity strategy, Kronos uses `Kronos.tableNamingStrategy` for tables and `Kronos.fieldNamingStrategy` for columns.
 
-- **Function Declaration**
+## Fix a built-in strategy at compile time
 
-   ```kotlin
-      fun db2k(name: String): String
-   ```
+Use `@Naming` when a model should keep its database names even if another application changes the global settings.
 
-- **Usage Example**
-  
-   ```kotlin
-      val kName = db2k("user_info")
-   ```
+```kotlin
+import com.kotlinorm.annotations.Column
+import com.kotlinorm.annotations.Naming
+import com.kotlinorm.beans.config.NamingStrategy
+import com.kotlinorm.interfaces.KPojo
 
-- **Reception Parameters**
+@Naming(NamingStrategy.LINE_HUMP)
+data class UserProfile(
+    val displayName: String? = null,
+    @Column("login") val loginName: String? = null
+) : KPojo
+```
 
-{{ $.params([['name', 'Database table/column names', 'String']]) }}
+The compiler maps `UserProfile` to `user_profile` and `displayName` to `display_name`. The explicit column stays `login`. Use `@Naming(NamingStrategy.NONE)` to keep implicit names exactly as declared, even with a global underscore strategy.
 
-- **Return**
+## Define a custom strategy
 
-  `String` - kotlin class name/property name
+Pass a Kotlin `object` implementing `KronosNamingStrategy` to `@NamingWith`. The generated initializer calls the object directly. `k2db` converts Kotlin names to database identifiers and `db2k` converts them back.
 
-{{ $.hr() }}
+```kotlin
+import com.kotlinorm.annotations.NamingWith
+import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.interfaces.KronosNamingStrategy
 
-### 2. {{ $.title("k2db(name)")}} Kotlin Name -> Database Name
+object PrefixedNames : KronosNamingStrategy {
+    override fun k2db(name: String): String = "app_" + name
+    override fun db2k(name: String): String = name.removePrefix("app_")
+}
 
-Convert Kotlin class names/property names to database table/column names.
+@NamingWith(PrefixedNames::class)
+data class AuditLog(val eventId: Long? = null) : KPojo
+```
 
-- **Function Declaration**
+This maps `AuditLog` to `app_AuditLog` and `eventId` to `app_eventId`.
 
-  ```kotlin
-      fun k2db(name: String): String
-  ```
+## Set global defaults
 
-- **Usage Example**
+Both settings default to `NamingStrategy.NONE`. Configure them independently before using your models. This example converts table names to lowercase with underscores and preserves property names.
 
-  ```kotlin
-      val dbName = k2db("UserInfo")
-  ```
+```kotlin
+import com.kotlinorm.Kronos
 
-- **Reception Parameters**
+Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
+Kronos.fieldNamingStrategy = Kronos.noneNamingStrategy
+```
 
-{{ $.params([['name', 'Kotlin class name/property name', 'String']]) }}
-
-- **Return**
-
-  `String` - Database table/column names
+`Kronos.lineHumpNamingStrategy` and `Kronos.noneNamingStrategy` refer to `NamingStrategy.LINE_HUMP` and `NamingStrategy.NONE` respectively.

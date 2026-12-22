@@ -17,8 +17,7 @@
 package com.kotlinorm
 
 import com.kotlinorm.beans.config.KronosCommonStrategy
-import com.kotlinorm.beans.config.LineHumpNamingStrategy
-import com.kotlinorm.beans.config.NoneNamingStrategy
+import com.kotlinorm.beans.config.NamingStrategy
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.logging.KronosLoggingConfig
 import com.kotlinorm.beans.parser.NoneDataSourceWrapper
@@ -105,10 +104,10 @@ object Kronos {
     /** IANA time-zone id; `null` keeps the JVM system-default behavior. */
     var timeZone: String? = null
 
-    val lineHumpNamingStrategy by lazy { LineHumpNamingStrategy() }
+    val lineHumpNamingStrategy: NamingStrategy = NamingStrategy.LINE_HUMP
 
     @Suppress("MemberVisibilityCanBePrivate")
-    val noneNamingStrategy by lazy { NoneNamingStrategy() }
+    val noneNamingStrategy: NamingStrategy = NamingStrategy.NONE
 
     // 列名策略
     var fieldNamingStrategy: KronosNamingStrategy = noneNamingStrategy

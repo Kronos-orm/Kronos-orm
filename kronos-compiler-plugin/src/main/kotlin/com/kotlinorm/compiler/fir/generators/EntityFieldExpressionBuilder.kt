@@ -55,7 +55,6 @@ import org.jetbrains.kotlin.fir.expressions.builder.buildVarargArgumentsExpressi
 import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
-import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjectionOut
 import org.jetbrains.kotlin.fir.types.coneType
@@ -69,15 +68,13 @@ import org.jetbrains.kotlin.types.ConstantValueKind
  * Unsupported generic, cascade, or metadata shapes return null so the caller
  * can keep the complete backend initializer without silently losing metadata.
  */
-internal fun buildEntityFieldExpression(
-    session: FirSession,
-    owner: FirClassSymbol<*>,
+internal fun ResolvedEntity.buildEntityFieldExpression(
     property: EntityProperty,
-    tableName: String?,
+    descriptors: EntityTypeDescriptors?,
 ): FirExpression? {
     val mapping = property.declaration.resolvedEntityMapping(session) ?: return null
     val field = property.resolveEntityField(session, mapping) ?: return null
-    return field.toFieldExpression(session, owner, tableName)
+    return field.toFieldExpression(this, descriptors)
 }
 
 /**
@@ -85,18 +82,19 @@ internal fun buildEntityFieldExpression(
  * so it must never be exposed as the declared property's KType or static descriptor.
  */
 private fun EntityFieldMetadata.toFieldExpression(
-    session: FirSession,
-    owner: FirClassSymbol<*>,
-    tableName: String?,
+    entity: ResolvedEntity,
+    descriptors: EntityTypeDescriptors?,
 ): FirExpression? {
-    val arguments = columnArguments(session) ?: return null
-    arguments["tableName"] = tableNameExpression(session, owner.classId, tableName) ?: return null
+    val session = entity.session
+    // The concrete entity owns the naming policy, even for a property declared on a parent.
+    val arguments = columnArguments(entity) ?: return null
+    arguments["tableName"] = entity.tableNameExpression() ?: return null
     property.getAnnotationByClassId(CascadeAnnotationClassId, session)?.let {
         arguments["cascade"] = it.buildCascade(session) ?: return null
     }
     // Unannotated fields can share Core's immutable empty rules.
     if (ignored.isNotEmpty()) arguments["ignoreRules"] = buildIgnoreRules(session, this) ?: return null
-    if (!addStorageMetadata(session, arguments)) return null
+    if (!addStorageMetadata(session, arguments, descriptors)) return null
     return construct(session, FieldClassId, arguments)
 }
 
@@ -104,11 +102,12 @@ private fun EntityFieldMetadata.toFieldExpression(
  * Bind SQL column identity, type and dimensions before adding the table-specific
  * arguments. Missing explicit column names use the configured naming strategy.
  */
-private fun EntityFieldMetadata.columnArguments(session: FirSession): MutableMap<String, FirExpression>? {
+private fun EntityFieldMetadata.columnArguments(entity: ResolvedEntity): MutableMap<String, FirExpression>? {
+    val session = entity.session
     val field = this
     val arguments = linkedMapOf<String, FirExpression>()
     arguments["columnName"] = field.columnName?.let(::stringLiteral)
-        ?: namingExpression(session, NamingStrategyMembers.field, property.name.asString()) ?: return null
+        ?: entity.namingExpression(NamingStrategyMembers.field, property.name.asString()) ?: return null
     arguments["name"] = stringLiteral(property.name.asString())
     arguments["type"] = enumEntry(session, KColumnTypeClassId, field.columnType) ?: return null
     arguments["primaryKey"] = enumEntry(session, PrimaryKeyTypeClassId, field.primaryKey) ?: return null
@@ -130,10 +129,13 @@ private fun EntityFieldMetadata.columnArguments(session: FirSession): MutableMap
 private fun EntityFieldMetadata.addStorageMetadata(
     session: FirSession,
     arguments: MutableMap<String, FirExpression>,
+    descriptors: EntityTypeDescriptors?,
 ): Boolean {
     if (property.delegate != null) return true
     arguments["kType"] = typeOfExpression(session, valueType) ?: return false
-    val descriptor = entityStaticTypeInfo(session, valueType) ?: return valueType.containsLocalEntityClassifier(session)
+    // A local or anonymous entity cannot own a static nested classifier.
+    val descriptor = if (descriptors == null) entityStaticTypeInfo(session, valueType) else descriptors.read(valueType)
+    if (descriptor == null) return valueType.containsLocalEntityClassifier(session)
     arguments["typeInfo"] = descriptor
     return true
 }
@@ -143,9 +145,9 @@ private fun EntityFieldMetadata.addStorageMetadata(
  * no field can be assigned directly. Defer the list as a unit if an inherited
  * column or unresolved mapping could change the emitted order or field types.
  */
-internal fun ResolvedEntity.buildEntityColumnsExpression(): FirExpression? {
+internal fun ResolvedEntity.buildEntityColumnsExpression(descriptors: EntityTypeDescriptors?): FirExpression? {
     val columns = properties ?: return null
-    val tableName = (table ?: return null).name
+    if (table == null) return null
     // An unresolved property invalidates the entire list. Only ALL actually excludes a field.
     val fields = ArrayList<FirExpression>(columns.size)
     for (property in columns) {
@@ -153,7 +155,7 @@ internal fun ResolvedEntity.buildEntityColumnsExpression(): FirExpression? {
         // A fully ignored column never needs SQL dimensions or codec metadata.
         if (mapping.ignores(MappingAction.ALL)) continue
         val resolved = property.resolveEntityField(session, mapping) ?: return null
-        fields += resolved.toFieldExpression(session, owner, tableName) ?: return null
+        fields += resolved.toFieldExpression(this, descriptors) ?: return null
     }
     return listExpression(session, FieldClassId.constructClassLikeType(emptyArray(), false), fields, mutable = true)
 }

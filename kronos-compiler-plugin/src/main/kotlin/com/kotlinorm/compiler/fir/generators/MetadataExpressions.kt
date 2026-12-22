@@ -18,6 +18,7 @@
 
 package com.kotlinorm.compiler.fir.generators
 
+import com.kotlinorm.compiler.utils.GeneratedTypeListId
 import com.kotlinorm.compiler.utils.KotlinStdlib
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
@@ -82,8 +83,8 @@ internal fun construct(
 
 /**
  * Entity columns and indexes need independent mutable lists, even when empty.
- * Descriptor lists are read-only. Use the empty and singleton overloads to avoid
- * allocating a vararg array and a copied mutable collection for every scalar field.
+ * Empty descriptors use the standard empty list. Non-empty descriptor lists
+ * must reject indexed mutation, including calls from Java and mutable casts.
  */
 internal fun listExpression(
     session: FirSession,
@@ -91,15 +92,18 @@ internal fun listExpression(
     values: List<FirExpression>,
     mutable: Boolean,
 ): FirExpression? {
-    val factory = if (mutable) KotlinStdlib.mutableListOf else KotlinStdlib.listOfFunction
+    val factory = when {
+        mutable -> KotlinStdlib.mutableListOf
+        values.isEmpty() -> KotlinStdlib.listOfFunction
+        else -> GeneratedTypeListId
+    }
     val listType = if (mutable) StandardClassIds.MutableList else StandardClassIds.List
-    // Only the read-only factory has a dedicated one-element overload.
-    val useVararg = values.isNotEmpty() && (mutable || values.size > 1)
+    // Resolve the overload before constructing the argument array.
     val function = session.topLevelFunctions(factory).singleOrNull { candidate ->
         val parameters = candidate.fir.valueParameters
-        if (values.isEmpty()) parameters.isEmpty() else parameters.singleOrNull()?.isVararg == useVararg
+        if (values.isEmpty()) parameters.isEmpty() else parameters.singleOrNull()?.isVararg == true
     } ?: return null
-    val arguments = if (useVararg) listOf(listElements(elementType, values)) else values
+    val arguments = if (values.isEmpty()) emptyList() else listOf(listElements(elementType, values))
     return function.call(listType.constructClassLikeType(arrayOf(elementType), false), arguments, typeArgument = elementType)
 }
 

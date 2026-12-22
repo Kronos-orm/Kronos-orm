@@ -18,59 +18,64 @@ package com.kotlinorm.beans.config
 
 import com.kotlinorm.interfaces.KronosNamingStrategy
 
-class LineHumpNamingStrategy : KronosNamingStrategy {
-    override fun k2db(name: String): String {
-        return humpToLine(name)
-    }
+/**
+ * Built-in naming strategies are stateless. Custom strategies implement [KronosNamingStrategy]
+ * directly, so they can use application configuration without modifying this enum.
+ */
+enum class NamingStrategy : KronosNamingStrategy {
+    /** Preserve table and property names exactly as declared. */
+    NONE {
+        override fun k2db(name: String): String = name
+        override fun db2k(name: String): String = name
+    },
 
-    override fun db2k(name: String): String {
-        return lineToHump(name)
-    }
-
-    /**
-     * Converts a line separated string to a hump case string.
-     *
-     * @param line The line separated string to be converted.
-     * @return The hump case string.
-     */
-    private fun lineToHump(line: String): String {
-        val str = line.trim()
-        if (str.isEmpty()) return ""
-        return str.split("_")
-            .mapIndexed { index, word ->
-                when {
-                    index == 0 || word.isEmpty() -> word
-                    else -> word.replaceFirstChar { it.uppercaseChar() }
-                }
-            }
-            .joinToString("")
-    }
-
-    /**
-     * Converts a hump case string to a line separated string.
-     *
-     * @param hump The hump case string to be converted.
-     * @return The line separated string.
-     */
-    private fun humpToLine(hump: String): String {
-        val str = hump.trim()
-        if (str.isEmpty()) return ""
-        val list = mutableListOf<String>()
-        var i = 1
-        var j = 0
-        while (i < str.length) {
-            if (str[i] in 'A'..'Z') {
-                list.add(str.substring(j, i))
-                j = i
-            }
-            i++
-        }
-        list.add(str.substring(j))
-        return list.joinToString("_") { com.kotlinorm.utils.platformNamingLowercase(it) }
+    /** Convert lower camel case to underscore-separated names and back. */
+    LINE_HUMP {
+        override fun k2db(name: String): String = humpToLine(name)
+        override fun db2k(name: String): String = lineToHump(name)
     }
 }
 
-class NoneNamingStrategy : KronosNamingStrategy {
-    override fun k2db(name: String): String = name
-    override fun db2k(name: String): String = name
+/**
+ * Converts a line separated string to a hump case string.
+ *
+ * @param line The line separated string to be converted.
+ * @return The hump case string.
+ */
+private fun lineToHump(line: String): String {
+    val str = line.trim()
+    val separator = str.indexOf('_')
+    if (separator < 0) return str
+    // Consecutive separators represent empty words. Uppercase only the next nonempty word.
+    return buildString(str.length) {
+        append(str, 0, separator)
+        var capitalize = true
+        for (i in separator + 1 until str.length) {
+            val ch = str[i]
+            if (ch != '_') append(if (capitalize) ch.uppercaseChar() else ch)
+            capitalize = ch == '_'
+        }
+    }
+}
+
+/**
+ * Converts a hump case string to a line separated string.
+ *
+ * @param hump The hump case string to be converted.
+ * @return The line separated string.
+ */
+private fun humpToLine(hump: String): String {
+    val str = hump.trim()
+    var start = 0
+    var result: StringBuilder? = null
+    for (i in 1 until str.length) {
+        if (str[i] !in 'A'..'Z') continue
+        // Use invariant case rules so generated names agree across compiler and runtime locales.
+        val buffer = result ?: StringBuilder(str.length + 4).also { result = it }
+        buffer.append(str.substring(start, i).lowercase()).append('_')
+        start = i
+    }
+    // Most database properties already consist of one word.
+    return result?.append(str.substring(start).lowercase())?.toString()
+        ?: str.lowercase()
 }

@@ -27,12 +27,14 @@ import com.kotlinorm.enums.ValueCodecOrigin
 import com.kotlinorm.enums.ValueStorage
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
+import com.kotlinorm.interfaces.KronosValueCodecs
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.render.SqlDialect
 import com.kotlinorm.utils.codec.PreparedValue
 import com.kotlinorm.utils.codec.PreparedValueKind
 import com.kotlinorm.utils.codec.ValueCodecRegistry
 import com.kotlinorm.utils.codec.ValueConversionRequest
+import com.kotlinorm.utils.codec.databaseScalarReader
 import com.kotlinorm.utils.codec.isTemporalRuntimeValue
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
@@ -114,19 +116,26 @@ fun decodeDatabaseValue(
     metadata: ResultColumnMetadata,
     dialect: SqlDialect? = null,
     valueName: String? = metadata.columnLabel
-): Any? = ValueCodecRegistry.convert(
-    ValueConversionRequest(
-        value = value,
-        direction = ValueCodecDirection.DECODE,
-        origin = ValueCodecOrigin.DATABASE,
-        targetType = metadata.type,
-        field = metadata.field,
-        storage = metadata.storage,
-        targetTypeInfo = metadata.typeInfo,
-        dialect = dialect,
-        valueName = valueName
+): Any? {
+    // The target is fixed for this column. Registration membership can change between any two rows.
+    if (value != null && metadata.storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
+        metadata.scalarReader().read(value)?.let { return it }
+    }
+    // SQL null, unsupported shapes and overflow keep the full diagnostic context.
+    return ValueCodecRegistry.convertAfterScalarCheck(
+        ValueConversionRequest(
+            value = value,
+            direction = ValueCodecDirection.DECODE,
+            origin = ValueCodecOrigin.DATABASE,
+            targetType = metadata.type,
+            field = metadata.field,
+            storage = metadata.storage,
+            targetTypeInfo = metadata.typeInfo,
+            dialect = dialect,
+            valueName = valueName
+        )
     )
-)
+}
 
 fun String.trimWhitespace(): String {
     return replace("\\s+".toRegex(), " ").trim()
@@ -231,6 +240,11 @@ fun toDatabaseValue(
     value: Any?
 ): Any? = prepareDatabaseValue(wrapper, field, value, field.name.ifBlank { field.columnName }, null)
 
+/**
+ * Bind a field once, regardless of whether it came from a single statement, batch or cascade.
+ * Preserve the declared field and source metadata for callbacks. Ready values have already been
+ * encoded, while strategy temporals still need their physical target and optional date format.
+ */
 private fun prepareDatabaseValue(
     wrapper: KronosDataSourceWrapper,
     field: Field,
@@ -240,54 +254,68 @@ private fun prepareDatabaseValue(
 ): Any? {
     val preparedValue = value as? PreparedValue
     val actualValue = if (preparedValue == null) value else preparedValue.value
-    val targetType = field.kType
-        ?: if (preparedValue?.kind == PreparedValueKind.STRATEGY_TEMPORAL) {
-            field.currentTemporalTargetKType(wrapper)
-        } else if (actualValue == null) {
-            return null
-        } else {
-            typeOf<Any>()
-        }
-    if (preparedValue?.kind == PreparedValueKind.READY_DATABASE_VALUE) {
-        return ValueCodecRegistry.acceptPrepared(
-            ValueConversionRequest(
-                value = actualValue,
-                direction = ValueCodecDirection.ENCODE,
-                origin = ValueCodecOrigin.PARAMETER,
-                targetType = targetType,
-                sourceType = preparedValue.sourceType,
-                field = field,
-                targetTypeInfo = field.typeInfo,
-                sourceTypeInfo = preparedValue.sourceTypeInfo,
-                dialect = wrapper.sqlDialect,
-                dateFormat = preparedValue.dateFormat,
-                batchIndex = batchIndex,
-                valueName = valueName
-            )
-        )
-    }
-    val physicalTargetType = field.databaseTargetKType(wrapper, actualValue)
-        .takeUnless {
-            preparedValue?.kind == PreparedValueKind.STRATEGY_TEMPORAL && field.storesTextValue()
-        }
+    val kind = preparedValue?.kind
+    val targetType = field.logicalParameterType(wrapper, actualValue, kind) ?: return null
+    val physicalTargetType = field.physicalParameterType(wrapper, actualValue, kind)
 
-    return ValueCodecRegistry.convert(
-        ValueConversionRequest(
-            value = actualValue,
-            direction = ValueCodecDirection.ENCODE,
-            origin = ValueCodecOrigin.PARAMETER,
-            targetType = targetType,
-            sourceType = preparedValue?.sourceType ?: field.kType,
-            field = field,
-            physicalTargetType = physicalTargetType,
-            targetTypeInfo = field.typeInfo,
-            sourceTypeInfo = preparedValue?.sourceTypeInfo ?: field.typeInfo,
-            dialect = wrapper.sqlDialect,
-            dateFormat = preparedValue?.dateFormat,
-            batchIndex = batchIndex,
-            valueName = valueName
-        )
+    // A ready parameter's absent source metadata is intentional. Only pending conversions inherit the field.
+    val ready = preparedValue?.takeIf { it.kind == PreparedValueKind.READY_DATABASE_VALUE }
+    val sourceType = if (ready != null) ready.sourceType else preparedValue?.sourceType ?: field.kType
+    val targetInfo = field.typeInfo
+    val sourceInfo = if (ready != null) ready.sourceTypeInfo else preparedValue?.sourceTypeInfo ?: field.typeInfo
+    val dialect = wrapper.sqlDialect
+
+    // Resolve the wrapper policy before sampling registrations. Custom wrappers may change that registry.
+    if (preparedValue == null && physicalTargetType == null) {
+        field.directParameter(actualValue, targetInfo)?.let { return it }
+    }
+    val request = ValueConversionRequest(
+        value = actualValue,
+        direction = ValueCodecDirection.ENCODE,
+        origin = ValueCodecOrigin.PARAMETER,
+        targetType = targetType,
+        sourceType = sourceType,
+        field = field,
+        physicalTargetType = physicalTargetType,
+        targetTypeInfo = targetInfo,
+        sourceTypeInfo = sourceInfo,
+        dialect = dialect,
+        dateFormat = preparedValue?.dateFormat,
+        batchIndex = batchIndex,
+        valueName = valueName
     )
+    return if (ready != null) ValueCodecRegistry.acceptPrepared(request) else ValueCodecRegistry.convertAfterScalarCheck(request)
+}
+
+/** Untyped null parameters need no conversion. Temporal strategies can infer a target from the SQL column. */
+private fun Field.logicalParameterType(
+    wrapper: KronosDataSourceWrapper,
+    value: Any?,
+    kind: PreparedValueKind?
+): KType? = kType ?: when {
+    kind == PreparedValueKind.STRATEGY_TEMPORAL -> currentTemporalTargetKType(wrapper)
+    value == null -> null
+    else -> typeOf<Any>()
+}
+
+/** A ready value already has its physical representation. Text strategies retain their formatting policy. */
+private fun Field.physicalParameterType(
+    wrapper: KronosDataSourceWrapper,
+    value: Any?,
+    kind: PreparedValueKind?
+): KType? {
+    if (kind == PreparedValueKind.READY_DATABASE_VALUE) return null
+    return databaseTargetKType(wrapper, value).takeUnless {
+        kind == PreparedValueKind.STRATEGY_TEMPORAL && storesTextValue()
+    }
+}
+
+/** A plain field supplies the same logical source and target. Never change integer widths on writes. */
+private fun Field.directParameter(value: Any?, info: StaticTypeInfo?): Any? {
+    if (value == null) return null
+    val target = kType ?: return null
+    if (this::class != Field::class || serializable || KronosValueCodecs.hasUserCodecs()) return null
+    return databaseScalarReader(target, this, info, normalizeIntegerWidth = false).read(value)
 }
 
 @PublishedApi

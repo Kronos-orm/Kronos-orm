@@ -261,15 +261,15 @@ class InsertClause<T : KPojo>(val pojo: T) {
      */
     private fun preparePrimaryKey() {
         val name = primaryKey.name
-        if (paramMap[name] == null) {
-            primaryKey.resolveGeneratedPrimaryKeyValue(null)?.let { generated ->
-                paramMap[name] = generated
-                pojo[name] = generated
-            }
-        }
+        val supplied = paramMap[name] != null
         // An explicit database default also owns key generation, independently of withId().
         identityGeneratedKeyField = primaryKey.takeIf {
-            it.primaryKey == PrimaryKeyType.IDENTITY && it.defaultValue == null && paramMap[name] == null
+            !supplied && it.primaryKey == PrimaryKeyType.IDENTITY && it.defaultValue == null
+        }
+        if (supplied || primaryKey.primaryKey == PrimaryKeyType.IDENTITY) return
+        primaryKey.resolveGeneratedPrimaryKeyValue(null)?.let { generated ->
+            paramMap[name] = generated
+            pojo[name] = generated
         }
     }
 
@@ -285,15 +285,25 @@ class InsertClause<T : KPojo>(val pojo: T) {
         metadata.optimisticLockStrategy?.execute { field, value -> paramMap[field.name] = value }
         metadata.logicDeleteStrategy?.execute(defaultValue = false) { field, value -> paramMap[field.name] = value }
 
-        // Only identities and defaulted fields need a value lookup to determine inclusion.
-        val fields = ArrayList<Field>(allColumns.size)
-        for (field in allColumns) {
-            if (!field.isColumn) continue
-            val canOmit = field.primaryKey == PrimaryKeyType.IDENTITY ||
-                (!includeUnsetDefaultValueFields && field.defaultValue != null)
-            if (!canOmit || paramMap[field.name] != null) fields.add(field)
+        // A fully populated row can use the metadata list directly. Copy only when an
+        // omitted field actually changes the SQL layout, keeping the original column order.
+        val columns = allColumns
+        val omitted = columns.indexOfFirst { it.omitFromInsert(includeUnsetDefaultValueFields) }
+        // A source projection is user code. Keep its list private even when all fields qualify.
+        if (omitted < 0) return if (sourceValueProvider == null) columns else columns.toMutableList()
+        val fields = ArrayList<Field>(columns.size - 1)
+        for (index in 0 until omitted) fields.add(columns[index])
+        for (index in omitted + 1 until columns.size) {
+            val field = columns[index]
+            if (!field.omitFromInsert(includeUnsetDefaultValueFields)) fields.add(field)
         }
         return fields
+    }
+
+    /** Read the row only for columns whose omission depends on whether a value was supplied. */
+    private fun Field.omitFromInsert(includeUnsetDefaultValueFields: Boolean): Boolean {
+        val optional = primaryKey == PrimaryKeyType.IDENTITY || (!includeUnsetDefaultValueFields && defaultValue != null)
+        return !isColumn || (optional && paramMap[name] == null)
     }
 
     private fun SqlQuery.rewriteProjection(values: List<SqlExpr>): SqlQuery =

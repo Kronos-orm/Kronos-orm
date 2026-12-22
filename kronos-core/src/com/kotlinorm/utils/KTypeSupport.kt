@@ -26,6 +26,12 @@ import kotlin.reflect.KClassifier
 import kotlin.reflect.KType
 import kotlin.reflect.KTypeParameter
 import kotlin.reflect.KVariance
+import kotlin.reflect.typeOf
+
+private val runtimeTypeClass by lazy { typeOf<Any>()::class }
+
+/** Only the runtime's typeOf implementation has stable metadata. Reinspect forwarding KTypes on every call. */
+internal fun KType.isRuntimeType(): Boolean = this::class == runtimeTypeClass
 
 /**
  * Immutable structural key for KType lookup without collapsing generic
@@ -50,16 +56,16 @@ internal data class KTypeKey(
          * @param ignoreTopLevelNullability whether the root nullable marker is excluded
          * @return recursive key retaining projections and nested nullability
          */
-        fun from(type: KType, ignoreTopLevelNullability: Boolean = false): KTypeKey = KTypeKey(
-            type.classifier,
-            type.isMarkedNullable && !ignoreTopLevelNullability,
-            type.arguments.map { argument ->
-                KTypeArgumentKey(
-                    argument.variance,
-                    argument.type?.let { from(it) }
-                )
-            }
-        )
+        fun from(type: KType, ignoreTopLevelNullability: Boolean = false): KTypeKey {
+            val classifier = type.classifier
+            val nullable = type.isMarkedNullable && !ignoreTopLevelNullability
+            val arguments = type.arguments
+            // Ordinary entity and scalar types have no projections to materialize.
+            if (arguments.isEmpty()) return KTypeKey(classifier, nullable, emptyList())
+            return KTypeKey(classifier, nullable, arguments.map { argument ->
+                KTypeArgumentKey(argument.variance, argument.type?.let { from(it) })
+            })
+        }
     }
 }
 
@@ -89,7 +95,12 @@ internal data class KTypeArgumentKey(
  * @return `true` when this type is [KPojo] or has a declared KPojo supertype
  */
 @InternalKronosApi
-fun KType.isKPojoType(): Boolean = isKPojoType(mutableSetOf())
+fun KType.isKPojoType(): Boolean = when (val declaration = classifier) {
+    is KClass<*> -> platformIsKPojoClass(declaration)
+    // Only recursive upper-bound traversal requires cycle detection.
+    is KTypeParameter -> isKPojoType(mutableSetOf())
+    else -> false
+}
 
 private fun KType.isKPojoType(visited: MutableSet<KClassifier>): Boolean {
     val currentClassifier = classifier ?: return false

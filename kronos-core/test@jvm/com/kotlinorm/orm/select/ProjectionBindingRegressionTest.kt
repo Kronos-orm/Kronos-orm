@@ -10,6 +10,7 @@ package com.kotlinorm.orm.select
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.SourceBinding
+import com.kotlinorm.beans.dsl.SourceIdentityScope
 import com.kotlinorm.beans.dsl.toSourceColumn
 import com.kotlinorm.beans.subquery.SubqueryOrder
 import com.kotlinorm.beans.subquery.SubqueryUser
@@ -30,6 +31,45 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ProjectionBindingRegressionTest : MysqlTestBase() {
+    /**
+     * A same-table subquery can assign an alias to its parent after the first
+     * column was read. Rebind the earlier expression, then reuse that new binding
+     * when the outer callback resumes.
+     */
+    @Test
+    fun `late correlation refreshes a previously unaliased binding`() {
+        val outer = SubqueryUser()
+        val inner = SubqueryUser()
+        val context = outer.map().context
+        val original = context.sourceBinding
+        val id = SqlExpr.Column(outer.__tableName, "id")
+        assertSame(original, context.sourceBinding)
+        assertSame(id, context.bindExpr(id))
+
+        // An inner access to the outer instance reveals the same-table correlation.
+        context.withSourceScope {
+            SourceIdentityScope.withFrame(SourceIdentityScope.frame(listOf(inner))) {
+                SourceIdentityScope.resolveTableName(outer, outer.__tableName)
+            }
+            val alias = outer.__tableName + "__k1"
+            assertEquals(alias, SourceIdentityScope.resolveTableName(outer, outer.__tableName))
+            assertEquals(alias, context.sourceBinding.alias)
+            assertEquals(SqlExpr.Column(alias, "id"), context.bindExpr(id))
+        }
+        assertEquals(null, original.alias)
+    }
+
+    /** An unused name after a nested suffix must not reset subsequent duplicate numbering. */
+    @Test
+    fun `plain and nested parameter names retain independent counters`() {
+        val context = SubqueryUser().map().context
+        val expr = SqlExpr.Column(columnName = "id")
+        context.mergeParameters(expr, mapOf("id@4" to 4), emptyMap())
+        context.mergeParameters(expr, mapOf("id" to 1, "other" to 2), emptyMap())
+        context.mergeParameters(expr, mapOf("id" to 5, "other" to 3), emptyMap())
+        assertEquals(mapOf("id@4" to 4, "id" to 1, "other" to 2, "id@5" to 5, "other@1" to 3), context.parameterValues)
+    }
+
     private val foreignKey = Field("user_id", "userId", tableName = "orders")
     private val dynamic = SourceBinding(
         tableName = "orders_2026",

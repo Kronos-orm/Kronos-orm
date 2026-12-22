@@ -89,6 +89,9 @@ private fun verifyInheritedFields(row: ActiveRow) {
     check(revision.kType == typeOf<Long?>())
     check(revision.columnName == "audit_revision")
     check(revision.tableName == "active_rows")
+    val descriptor = checkNotNull(revision.typeInfo)
+    check(descriptor === row.__optimisticLock.field.typeInfo)
+    check(descriptor === ActiveRow().__columns.single { it.name == "revision" }.typeInfo)
 }
 
 /**

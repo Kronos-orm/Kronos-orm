@@ -16,6 +16,7 @@
 
 package com.kotlinorm.utils.codec
 
+import com.kotlinorm.utils.isRuntimeType
 import kotlinx.datetime.number
 import java.time.Instant
 import java.time.LocalDate

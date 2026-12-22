@@ -24,6 +24,7 @@ import com.kotlinorm.compiler.backend.symbols.kronosObjectSymbol
 import com.kotlinorm.compiler.backend.symbols.tableNamingStrategyGetterSymbol
 import com.kotlinorm.compiler.backend.symbols.typeOfFunctionSymbol
 import com.kotlinorm.compiler.backend.utils.entityProperties
+import com.kotlinorm.compiler.backend.utils.findAnnotation
 import com.kotlinorm.compiler.backend.utils.isIgnoredForAll
 import com.kotlinorm.compiler.backend.utils.valueParameters
 import com.kotlinorm.compiler.fir.resolvers.EntityIndex
@@ -31,9 +32,11 @@ import com.kotlinorm.compiler.fir.resolvers.entityIndexes
 import com.kotlinorm.compiler.fir.resolvers.entityTableName
 import com.kotlinorm.compiler.fir.resolvers.resolvedTableComment
 import com.kotlinorm.compiler.utils.AnnotationFqNames
+import com.kotlinorm.compiler.utils.EntityNamingSymbols
 import com.kotlinorm.compiler.utils.KTableIndexClassId
 import com.kotlinorm.compiler.utils.KotlinStdlib
 import com.kotlinorm.compiler.utils.TableAnnotationFqName
+import com.kotlinorm.compiler.utils.fixedDatabaseName
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
@@ -45,10 +48,14 @@ import org.jetbrains.kotlin.ir.builders.irGetObject
 import org.jetbrains.kotlin.ir.builders.irString
 import org.jetbrains.kotlin.ir.builders.irVararg
 import org.jetbrains.kotlin.ir.declarations.IrClass
+import org.jetbrains.kotlin.ir.expressions.IrClassReference
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrExpressionBody
+import org.jetbrains.kotlin.ir.expressions.IrGetEnumValue
 import org.jetbrains.kotlin.ir.expressions.impl.IrVarargImpl
+import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
+import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.defaultType
 import org.jetbrains.kotlin.ir.types.typeWith
@@ -73,7 +80,7 @@ context(context: IrPluginContext)
 fun DeclarationIrBuilder.createColumns(irClass: IrClass, metadataClass: IrClass = irClass): IrExpressionBody {
     val fields = irClass.entityProperties
         .filter { !it.isIgnoredForAll() }
-        .map { buildFieldFromProperty(it, metadataClass) }
+        .map { buildFieldFromProperty(it, metadataClass, isProjection = irClass !== metadataClass) }
         .toList()
     return irExprBody(buildMutableListOf(fieldClassSymbol.defaultType, fields))
 }
@@ -155,7 +162,7 @@ fun DeclarationIrBuilder.createKTypeProperty(irClass: IrClass): IrExpressionBody
 
 /**
  * Read the source-resolved table name from FIR when it is available. For declarations represented only
- * in IR, check the resolved annotation, and use the runtime naming strategy for an unannotated class.
+ * in IR, check the explicit table before applying the entity convention or the global table strategy.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
@@ -168,22 +175,39 @@ internal fun IrBuilderWithScope.getTableNameExpr(irClass: IrClass): IrExpression
         tableAnnotation.arguments[0].stringValueOrNull()?.let { irString(it) }
             ?: error("@Table name for ${irClass.name.asString()} is not a string constant")
     } else {
-        buildTableNamingStrategyCall(irClass.name.asString())
+        entityDatabaseName(irClass, irClass.name.asString()) { tableNamingStrategyGetterSymbol }
     }
 }
 
 /**
- * Generates: Kronos.tableNamingStrategy.k2db(className)
+ * Complete only metadata left to IR, such as the source table of a generated projection.
+ * Fold built-in conventions into literals, including when the source is a binary dependency.
+ * Object strategies may read application state, so emit a call through KronosNamingStrategy.
+ * Resolve the global getter lazily to avoid looking it up for either explicit convention.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-context(context: IrPluginContext)
-private fun IrBuilderWithScope.buildTableNamingStrategyCall(className: String): IrExpression {
-    val strategyGetter = irCall(tableNamingStrategyGetterSymbol).apply {
-        dispatchReceiver = irGetObject(kronosObjectSymbol)
+context(_: IrPluginContext)
+internal fun IrBuilderWithScope.entityDatabaseName(
+    owner: IrClass,
+    input: String,
+    globalGetter: () -> IrSimpleFunctionSymbol
+): IrExpression {
+    owner.findAnnotation(EntityNamingSymbols.naming.asSingleFqName())?.let { annotation ->
+        val entry = annotation.arguments.single() as IrGetEnumValue
+        return irString(fixedDatabaseName(entry.symbol.owner.name, input))
+    }
+
+    // Use the resolved class literal directly. Looking up an object by name loses local symbols.
+    val custom = owner.findAnnotation(EntityNamingSymbols.namingWith.asSingleFqName())
+    val strategy = if (custom != null) {
+        val reference = custom.arguments.single() as IrClassReference
+        irGetObject(reference.symbol as IrClassSymbol)
+    } else {
+        irCall(globalGetter()).apply { arguments[0] = irGetObject(kronosObjectSymbol) }
     }
     return irCall(k2dbFunctionSymbol).apply {
-        dispatchReceiver = strategyGetter
-        arguments[1] = irString(className)
+        arguments[0] = strategy
+        arguments[1] = irString(input)
     }
 }
 

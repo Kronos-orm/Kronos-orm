@@ -54,17 +54,13 @@ Kronos.dataSource = {
 
 ## 全局表名策略
 
-表名策略指在默认情况下（无注解配置），kronos自动根据**Kotlin类名**生成数据库的**表名**，如：`TbUser` -> `tb_user`。
+实体未指定 `@Table`、`@Naming` 或 `@NamingWith` 时，表名由 `Kronos.tableNamingStrategy` 决定。实体级配置和自定义示例见 {{ $.keyword("configuration/naming-strategy", ["命名策略"]) }}。
 
-**参数**：
-{{$.params([['tableNamingStrategy', '全局表名策略', 'KronosNamingStrategy', 'NoneNamingStrategy']])}}
+{{$.params([['tableNamingStrategy', '全局表名策略', 'KronosNamingStrategy', 'NamingStrategy.NONE']])}}
 
-创建来自定义表名策略`KronosNamingStrategy`详见：{{ $.keyword("configuration/naming-strategy", ["概念","命名策略"]) }}。
+### {{ $.title("NamingStrategy.LINE_HUMP") }} 表名
 
-### {{ $.title("LineHumpNamingStrategy") }} 表名
-
-该策略将kotlin类名转换为下划线分隔的小写字符串，如：`ADataClass` -> `a_data_class`
-，将数据库表/列名转为驼峰命名，如：`user_name` -> `userName`。
+该策略将 Kotlin 类名转为小写并用下划线分隔单词，例如将 `ADataClass` 转为 `a_data_class`。反向转换时，`user_name` 会变成 `userName`。
 
 ```kotlin group="Naming 1" name="table" icon="kotlin"
 import com.kotlinorm.Kronos
@@ -76,9 +72,9 @@ Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
 UserProfile -> user_profile
 ```
 
-### {{ $.title("NoneNamingStrategy") }} 表名
+### {{ $.title("NamingStrategy.NONE") }} 表名
 
-`NoneNamingStrategy` 保持 Kotlin 类名和数据库名称原样。Kronos 默认使用该策略。
+`NamingStrategy.NONE` 保持 Kotlin 类名和数据库名称原样。Kronos 默认使用该策略。
 
 ```kotlin group="Naming 2" name="none" icon="kotlin"
 import com.kotlinorm.Kronos
@@ -92,12 +88,11 @@ UserProfile -> UserProfile
 
 ## 全局列名策略
 
-同全局表名策略类似，列名策略指在默认情况下，kronos自动根据Kotlin类的**属性名**生成**列名**，如：`classId` -> `class_id`。
+未使用 `@Column` 且实体没有指定命名策略时，列名由 `Kronos.fieldNamingStrategy` 决定。显式指定表名不影响列名。
 
-**参数**：
-{{$.params([['fieldNamingStrategy', '全局列名策略', 'KronosNamingStrategy', 'NoneNamingStrategy']])}}
+{{$.params([['fieldNamingStrategy', '全局列名策略', 'KronosNamingStrategy', 'NamingStrategy.NONE']])}}
 
-Kotlin 属性名需要映射到数据库列名时，给字段设置同样的命名策略。
+要将 `userName` 映射为 `user_name`，可以单独设置列名策略。
 
 ```kotlin group="Naming 3" name="field" icon="kotlin"
 import com.kotlinorm.Kronos

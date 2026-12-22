@@ -7,6 +7,7 @@ import com.kotlinorm.enums.IgnoreAction
 import com.kotlinorm.enums.PrimaryKeyType
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.utils.buildRuntimeFieldMap
+import com.kotlinorm.utils.resolveRuntimeFields
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
 import kotlin.reflect.typeOf
@@ -75,6 +76,8 @@ class DynamicObjectTableSelectTest {
         temp.__kType = typeOf<KPojo?>()
         temp.__tableName = "tmp_next_user"
         val routed = temp.resolveRuntimeMetadata()
+        val cascadeFields = temp.resolveRuntimeFields(temp.__kType, temp.__tableName)
+        assertEquals(listOf("tmp_next_user", "tmp_next_user"), cascadeFields.map { it.tableName })
         assertEquals("tmp_next_user", routed.fieldMap.getValue("NAME").tableName)
         assertEquals("tmp_runtime_user", original.fieldMap.getValue("NAME").tableName)
     }

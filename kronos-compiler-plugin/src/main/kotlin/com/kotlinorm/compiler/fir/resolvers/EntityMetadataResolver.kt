@@ -36,7 +36,7 @@ internal data class EntityIndex(
     val concurrently: Boolean,
 )
 
-/** A null name selects runtime naming. A missing EntityTableName means resolution is pending. */
+/** A null name requests the resolved table convention. A missing EntityTableName means resolution is pending. */
 internal data class EntityTableName(val name: String?)
 
 private object TableNameKey : FirDeclarationDataKey()
@@ -57,7 +57,8 @@ internal fun FirClass.resolvedEntityTableName(session: FirSession): EntityTableN
     entityTableName?.let { return it }
     if (annotations.any { it.toAnnotationClassIdSafe(session) == null }) return null
     val table = getAnnotationByClassId(MappingAnnotations.table, session) ?: return EntityTableName(null)
-    return EntityTableName(table.constantString(session, MappingAnnotations.name) ?: return null)
+    val name = table.mappingName(session) ?: return null
+    return EntityTableName(name.takeIf { it.isNotEmpty() })
 }
 
 /** Preserve all repeatable indexes or defer the whole list. A table name is not an index input. */

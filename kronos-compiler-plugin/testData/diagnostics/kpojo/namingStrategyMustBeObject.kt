@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 
-import com.kotlinorm.annotations.NamingWith
+import com.kotlinorm.annotations.Column
+import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.config.NamingStrategy
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosNamingStrategy
@@ -24,26 +25,38 @@ class InstanceNames : KronosNamingStrategy {
     override fun k2db(name: String): String = name
 }
 
-@NamingWith(<!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>InstanceNames::class<!>)
+typealias AliasNames = InstanceNames
+interface DerivedNames : KronosNamingStrategy
+
+@Table(namingWith = <!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>InstanceNames::class<!>)
 class ClassStrategy(var userId: Int = 0) : KPojo
 
-@NamingWith(strategy = <!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>KronosNamingStrategy::class<!>)
-class InterfaceStrategy(var userId: Int = 0) : KPojo
-
-@NamingWith(<!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>NamingStrategy::class<!>)
-class EnumStrategy(var userId: Int = 0) : KPojo
-
-typealias AliasNames = InstanceNames
-
-@NamingWith(strategy = <!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>AliasNames::class<!>)
-class AliasStrategy(var userId: Int = 0) : KPojo
+class InvalidColumns(
+    @Column(namingWith = <!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>DerivedNames::class<!>)
+    var userId: Int = 0,
+    @Column(namingWith = <!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>NamingStrategy::class<!>)
+    var loginCount: Int = 0
+) : KPojo {
+    @Column(namingWith = <!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>AliasNames::class<!>)
+    var displayName: String = ""
+}
 
 object Strategies {
     object Nested : KronosNamingStrategy {
         override fun db2k(name: String): String = name
         override fun k2db(name: String): String = name
     }
+    object Unrelated
 }
 
-@NamingWith(strategy = Strategies.Nested::class)
-class NestedStrategy(var userId: Int = 0) : KPojo
+// Only the Kotlin KClass bound should reject objects that do not implement the contract.
+@Table(namingWith = <!ARGUMENT_TYPE_MISMATCH!>Strategies.Unrelated::class<!>)
+class WrongContract(
+    @Column(namingWith = <!ARGUMENT_TYPE_MISMATCH!>Strategies.Unrelated::class<!>)
+    var userId: Int = 0
+) : KPojo
+
+@Table(namingWith = Strategies.Nested::class)
+class NestedStrategy(
+    @Column(namingWith = Strategies.Nested::class) var userId: Int = 0
+) : KPojo

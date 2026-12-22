@@ -33,6 +33,15 @@ enum class NamingStrategy : KronosNamingStrategy {
     LINE_HUMP {
         override fun k2db(name: String): String = humpToLine(name)
         override fun db2k(name: String): String = lineToHump(name)
+    },
+
+    /**
+     * Leave the choice to the enclosing mapping. At the global level the root
+     * convention is NONE, since there is no parent configuration to consult.
+     */
+    INHERIT {
+        override fun k2db(name: String): String = NONE.k2db(name)
+        override fun db2k(name: String): String = NONE.db2k(name)
     }
 }
 

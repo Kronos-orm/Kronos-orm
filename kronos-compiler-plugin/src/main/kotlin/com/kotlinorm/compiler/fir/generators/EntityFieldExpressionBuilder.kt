@@ -106,8 +106,10 @@ private fun EntityFieldMetadata.columnArguments(entity: ResolvedEntity): Mutable
     val session = entity.session
     val field = this
     val arguments = linkedMapOf<String, FirExpression>()
+    // Explicit names win even when the concrete table also specifies a policy.
     arguments["columnName"] = field.columnName?.let(::stringLiteral)
-        ?: entity.namingExpression(NamingStrategyMembers.field, property.name.asString()) ?: return null
+        ?: entity.namingExpression(NamingStrategyMembers.field, property.name.asString(), field.columnNaming)
+        ?: return null
     arguments["name"] = stringLiteral(property.name.asString())
     arguments["type"] = enumEntry(session, KColumnTypeClassId, field.columnType) ?: return null
     arguments["primaryKey"] = enumEntry(session, PrimaryKeyTypeClassId, field.primaryKey) ?: return null

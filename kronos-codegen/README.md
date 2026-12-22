@@ -118,6 +118,10 @@ logicDeleteStrategy = "deleted"
 optimisticLockStrategy = "version"
 ```
 
+TOML controls the generated Kotlin names. In entity code, `@Table` and `@Column` each accept `name`, `naming` and `namingWith`. A nonempty name wins. Otherwise, the column strategy takes precedence over the table strategy and then the global defaults.
+
+TOML 控制生成的 Kotlin 名称。实体中的 `@Table` 和 `@Column` 都接受 `name`、`naming` 和 `namingWith`。非空名称优先。未指定名称时，依次使用列策略、表策略和全局默认策略。
+
 A table with matching columns generates Kronos annotations.
 
 ```kotlin

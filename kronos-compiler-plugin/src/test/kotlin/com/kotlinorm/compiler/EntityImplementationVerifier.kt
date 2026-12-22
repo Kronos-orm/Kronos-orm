@@ -43,7 +43,7 @@ internal class EntityImplementationVerifier private constructor(
 ) : IrGenerationExtension {
     companion object {
         private const val ANONYMOUS_ROW = "<anonymous KPojo>"
-        private val namingRows = setOf("ExactName", "CustomRow", "PinnedRow", "DynamicRow", "UserURLLog")
+        private val namingRows = setOf("ExactName", "CustomRow", "PinnedRow", "DynamicRow", "UserURLLog", "MixedRow", "FixedColumn")
         private val fixtures = mapOf(
             "kpojoFieldMetadata/entityNaming.kt" to namingRows,
             "staticTypeMetadata/projectedContainerMetadata.kt" to setOf("ProjectedFields"),
@@ -131,7 +131,7 @@ private fun verifyNaming(row: IrClass) {
     val table = properties.getValue(KPojoMembers.tableName).backingField!!.initializer!!.expression
     val columns = properties.getValue(KPojoMembers.columns).backingField!!.initializer!!
     val name = row.name.asString()
-    val fixed = name == "ExactName" || name == "UserURLLog"
+    val fixed = name in setOf("ExactName", "UserURLLog", "FixedColumn", "MixedRow")
     check((table is IrConst) == (fixed || name == "PinnedRow")) { "Unexpected table initializer on $name" }
 
     // One k2db call for each implicit column and another if its table is dynamic.
@@ -143,8 +143,8 @@ private fun verifyNaming(row: IrClass) {
         }
     })
     val expected = when {
+        name == "PinnedRow" || name == "MixedRow" -> 1
         fixed -> 0
-        name == "PinnedRow" -> 1
         else -> 2
     }
     check(calls == expected) { "Expected $expected naming calls in $name columns, got $calls" }

@@ -43,9 +43,9 @@ class KPojoDiagnosticsTest : AbstractKronosJvmDiagnosticsSuite("kpojo") {
     @Test
     fun inaccessibleKPojoFactory() = diagnostics("inaccessibleKPojoFactory")
 
-    /** Both declaration orders highlight the second annotation, including an aliased import. */
+    /** Table and column conflicts highlight namingWith independently, in either argument order. */
     @Test
-    fun conflictingNamingAnnotations() = diagnostics("conflictingNamingAnnotations")
+    fun conflictingNamingStrategies() = diagnostics("conflictingNamingStrategies")
 
     /** The diagnostic covers the class literal, excluding the argument label in named calls. */
     @Test

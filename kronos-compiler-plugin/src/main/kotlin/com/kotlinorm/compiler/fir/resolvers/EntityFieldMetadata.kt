@@ -25,6 +25,7 @@ internal data class EntityFieldMetadata(
     val valueType: ConeKotlinType,
     val isColumn: Boolean,
     val columnName: String?,
+    val columnNaming: EntityNaming,
     val columnType: String,
     val length: Int,
     val scale: Int,

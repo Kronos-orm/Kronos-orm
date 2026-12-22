@@ -35,17 +35,17 @@ class KronosKPojoDiagnosticsRendererTest {
         )
     }
 
-    /** The editor needs an actionable choice when both naming annotations are present. */
+    /** The editor needs an actionable choice when both naming arguments select strategies. */
     @Test
-    fun `conflict diagnostic identifies both annotations`() {
-        val renderer = KronosKPojoDiagnosticMessages.MAP[KronosKPojoDiagnostics.CONFLICTING_NAMING_ANNOTATIONS]
-        assertEquals("Choose either @Naming or @NamingWith for this entity", renderer?.message)
+    fun `conflict diagnostic identifies both arguments`() {
+        val renderer = KronosKPojoDiagnosticMessages.MAP[KronosKPojoDiagnostics.CONFLICTING_NAMING_STRATEGIES]
+        assertEquals("Choose either naming or namingWith on this @Table or @Column", renderer?.message)
     }
 
     /** A class implementing the contract still needs to be declared as a Kotlin object. */
     @Test
     fun `custom naming diagnostic identifies the singleton contract`() {
         val renderer = KronosKPojoDiagnosticMessages.MAP[KronosKPojoDiagnostics.NAMING_STRATEGY_MUST_BE_OBJECT]
-        assertEquals("@NamingWith requires a Kotlin object implementing KronosNamingStrategy", renderer?.message)
+        assertEquals("namingWith requires a Kotlin object implementing KronosNamingStrategy", renderer?.message)
     }
 }

@@ -54,7 +54,7 @@ Kronos.dataSource = {
 
 ## Global Table Name Strategy
 
-`Kronos.tableNamingStrategy` applies when a class has no `@Table`, `@Naming` or `@NamingWith`. See {{ $.keyword("configuration/naming-strategy", ["Naming Strategy"]) }} for entity overrides and custom strategies.
+`Kronos.tableNamingStrategy` applies when `@Table` specifies neither a nonempty name nor a strategy. See {{ $.keyword("configuration/naming-strategy", ["Naming Strategy"]) }} for column overrides and custom strategies.
 
 {{$.params([['tableNamingStrategy', 'Global Table Naming Strategy', 'KronosNamingStrategy', 'NamingStrategy.NONE']])}}
 
@@ -88,7 +88,7 @@ UserProfile -> UserProfile
 
 ## Global Column Naming Strategy
 
-`Kronos.fieldNamingStrategy` applies to columns without an explicit `@Column` or an entity strategy. An explicit table name has no effect on column naming.
+When a column has no explicit name, Kronos checks the strategy on `@Column`, then `@Table`, then `Kronos.fieldNamingStrategy`. An explicit table name has no effect on column naming.
 
 {{$.params([['fieldNamingStrategy', 'Global Column Name Strategy', 'KronosNamingStrategy', 'NamingStrategy.NONE']])}}
 

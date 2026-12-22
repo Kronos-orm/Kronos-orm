@@ -76,15 +76,21 @@ internal fun ResolvedEntity.tableNameExpression(): FirExpression? {
 
 /**
  * Fold known conventions to literals and emit a direct call for a custom singleton.
- * Only an unannotated entity reads the configured global strategy at initialization.
+ * An inherited column convention uses the concrete table policy. If the table also
+ * inherits, read the corresponding global setting at initialization.
  * Always create a new FIR receiver and argument for each generated field.
  */
-internal fun ResolvedEntity.namingExpression(strategyName: Name, input: String): FirExpression? {
-    val receiver = when (val rule = naming) {
+internal fun ResolvedEntity.namingExpression(
+    strategyName: Name,
+    input: String,
+    columnNaming: EntityNaming = EntityNaming.Inherit,
+): FirExpression? {
+    val policy = if (columnNaming == EntityNaming.Inherit) naming else columnNaming
+    val receiver = when (val rule = policy) {
         null -> return null
         is EntityNaming.BuiltIn -> return stringLiteral(fixedDatabaseName(rule.strategy, input))
         is EntityNaming.Custom -> objectQualifier(rule.strategy)
-        EntityNaming.Global -> kronosPropertyAccess(session, strategyName) ?: return null
+        EntityNaming.Inherit -> kronosPropertyAccess(session, strategyName) ?: return null
     }
     return receiver.convertDatabaseName(session, input)
 }

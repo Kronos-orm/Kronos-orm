@@ -55,8 +55,8 @@ object KronosKPojoDiagnostics : KtDiagnosticsContainer() {
         getRendererFactory()
     )
 
-    val CONFLICTING_NAMING_ANNOTATIONS: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_CONFLICTING_NAMING_ANNOTATIONS",
+    val CONFLICTING_NAMING_STRATEGIES: KtDiagnosticFactory0 = KtDiagnosticFactory0(
+        "KRONOS_CONFLICTING_NAMING_STRATEGIES",
         Severity.ERROR,
         SourceElementPositioningStrategies.DEFAULT,
         kronosDiagnosticPsiElementClass(),
@@ -93,12 +93,12 @@ object KronosKPojoDiagnosticMessages : BaseDiagnosticRendererFactory() {
             ErrorMessages.INACCESSIBLE_KPOJO_FACTORY
         )
         map.put(
-            KronosKPojoDiagnostics.CONFLICTING_NAMING_ANNOTATIONS,
-            "Choose either @Naming or @NamingWith for this entity"
+            KronosKPojoDiagnostics.CONFLICTING_NAMING_STRATEGIES,
+            "Choose either naming or namingWith on this @Table or @Column"
         )
         map.put(
             KronosKPojoDiagnostics.NAMING_STRATEGY_MUST_BE_OBJECT,
-            "@NamingWith requires a Kotlin object implementing KronosNamingStrategy"
+            "namingWith requires a Kotlin object implementing KronosNamingStrategy"
         )
     }
 }

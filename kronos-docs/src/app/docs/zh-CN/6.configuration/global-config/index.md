@@ -54,7 +54,7 @@ Kronos.dataSource = {
 
 ## 全局表名策略
 
-实体未指定 `@Table`、`@Naming` 或 `@NamingWith` 时，表名由 `Kronos.tableNamingStrategy` 决定。实体级配置和自定义示例见 {{ $.keyword("configuration/naming-strategy", ["命名策略"]) }}。
+当 `@Table` 没有指定非空名称或策略时，表名由 `Kronos.tableNamingStrategy` 决定。列级配置和自定义示例见 {{ $.keyword("configuration/naming-strategy", ["命名策略"]) }}。
 
 {{$.params([['tableNamingStrategy', '全局表名策略', 'KronosNamingStrategy', 'NamingStrategy.NONE']])}}
 
@@ -88,7 +88,7 @@ UserProfile -> UserProfile
 
 ## 全局列名策略
 
-未使用 `@Column` 且实体没有指定命名策略时，列名由 `Kronos.fieldNamingStrategy` 决定。显式指定表名不影响列名。
+没有显式列名时，Kronos 依次查找 `@Column` 策略、`@Table` 策略和 `Kronos.fieldNamingStrategy`。显式表名不影响列名。
 
 {{$.params([['fieldNamingStrategy', '全局列名策略', 'KronosNamingStrategy', 'NamingStrategy.NONE']])}}
 

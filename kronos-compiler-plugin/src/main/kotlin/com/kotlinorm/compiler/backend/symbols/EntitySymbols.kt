@@ -17,6 +17,7 @@
 package com.kotlinorm.compiler.backend.symbols
 
 import com.kotlinorm.compiler.backend.utils.valueParameters
+import com.kotlinorm.compiler.utils.EntityNamingSymbols
 import com.kotlinorm.compiler.utils.FieldClassId
 import com.kotlinorm.compiler.utils.FieldFqName
 import com.kotlinorm.compiler.utils.GET_SAFE_VALUE_PARAMETER_COUNT
@@ -45,8 +46,6 @@ import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
 import org.jetbrains.kotlin.ir.symbols.IrConstructorSymbol
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
-import org.jetbrains.kotlin.name.ClassId
-import org.jetbrains.kotlin.name.FqName
 
 /**
  * KPojo interface symbol
@@ -178,14 +177,8 @@ val tableNamingStrategyGetterSymbol: IrSimpleFunctionSymbol
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
 val k2dbFunctionSymbol: IrSimpleFunctionSymbol
-    get() {
-        val namingStrategyClassId = ClassId.topLevel(FqName("com.kotlinorm.interfaces.KronosNamingStrategy"))
-        val cls = context.referenceClass(namingStrategyClassId) ?: error("KronosNamingStrategy not found")
-        return cls.owner.declarations
-            .filterIsInstance<org.jetbrains.kotlin.ir.declarations.IrSimpleFunction>()
-            .first { it.name == NamingStrategyMembers.toDatabase }
-            .symbol
-    }
+    get() = requiredClass(EntityNamingSymbols.contract, "KronosNamingStrategy not found")
+        .requiredFunction(NamingStrategyMembers.toDatabase.asString(), "KronosNamingStrategy.k2db not found")
 
 /**
  * KColumnType enum symbol

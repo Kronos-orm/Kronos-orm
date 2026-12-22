@@ -4,7 +4,7 @@
 
 数据库表名需要明确指定时，在 `KPojo` 类上使用 `@Table`。数据库列名需要和 Kotlin 属性名不同时，在属性上使用 `@Column`。这些注解的优先级高于 {{ $.keyword("configuration/naming-strategy", ["命名策略"]) }}。
 
-可以用 `@Naming(NamingStrategy.LINE_HUMP)` 为整个实体指定内置策略，也可以用 `@NamingWith(MyNames::class)` 指定自定义策略对象。显式指定的表名和列名仍然优先。
+用 `@Table(naming = NamingStrategy.LINE_HUMP)` 设置整个实体的命名策略。某一列需要保留原名时，在属性上使用 `@Column(naming = NamingStrategy.NONE)`。这两个注解都可以通过 `namingWith` 指定自定义 Kotlin 对象。
 
 ```kotlin group="TableColumn 1" name="model" icon="kotlin"
 import com.kotlinorm.annotations.Column

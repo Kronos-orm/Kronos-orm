@@ -18,8 +18,6 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Column
-import com.kotlinorm.annotations.Naming
-import com.kotlinorm.annotations.NamingWith
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.annotations.Version
 import com.kotlinorm.beans.config.NamingStrategy
@@ -30,16 +28,16 @@ import com.kotlinorm.orm.select.map
 import com.kotlinorm.utils.initializeKronosMetadata
 import kotlin.reflect.typeOf
 
-@Naming(NamingStrategy.NONE)
+@Table(naming = NamingStrategy.NONE)
 open class OriginalFields {
     @Version var rowVersion: Int = 1
     @Column("legacy_key") var userKey: Long = 0
 }
 
-@Naming(NamingStrategy.LINE_HUMP)
+@Table(naming = NamingStrategy.LINE_HUMP)
 class UserURLLog(var userName: String = "") : OriginalFields(), KPojo
 
-@Naming(NamingStrategy.NONE)
+@Table(naming = NamingStrategy.NONE)
 class ExactName(var rawValue: String = "") : KPojo
 
 object TenantNaming : KronosNamingStrategy {
@@ -48,13 +46,26 @@ object TenantNaming : KronosNamingStrategy {
     override fun db2k(name: String) = name.removePrefix(prefix)
 }
 
-@NamingWith(TenantNaming::class)
+@Table(namingWith = TenantNaming::class)
 class CustomRow(var userName: String = "") : KPojo
 
-@Table("pinned")
-@NamingWith(TenantNaming::class)
+@Table("pinned", namingWith = TenantNaming::class)
 class PinnedRow(@Column("stored") var userName: String = "", var otherName: String = "") : KPojo
 
+@Table(naming = NamingStrategy.LINE_HUMP)
+class MixedRow(
+    @Column("raw_KEY", namingWith = TenantNaming::class) var rawKey: Long = 0,
+    @Column(naming = NamingStrategy.NONE) var userName: String = "",
+    @Column(namingWith = TenantNaming::class) var tenantId: Long = 0,
+    @Column var otherValue: Int = 0,
+) : KPojo
+
+@Table("users", namingWith = TenantNaming::class)
+class FixedColumn(
+    @Column(naming = NamingStrategy.LINE_HUMP) var accountId: Long = 0
+) : KPojo
+
+@Table
 class DynamicRow(var rawValue: String = "") : KPojo
 
 /** Both the strategy field and its column use the concrete entity's convention, even on inherited properties. */
@@ -86,6 +97,22 @@ private fun checkProjectionLabels() {
         check(field.tableName == row.__tableName)
         check(field.columnName == "displayName")
     }
+}
+
+/**
+ * Each property makes its own choice. A literal skips even a custom object on
+ * the same property. A bare Column inherits the table rule, while NONE pins the
+ * Kotlin spelling. The reverse override also works on a custom-named entity.
+ */
+private fun checkColumnOverrides() {
+    val mixed = MixedRow()
+    check(mixed.__tableName == "mixed_row")
+    check(mixed.__columns.map { it.columnName } == listOf(
+        "raw_KEY", "userName", "tenant_tenantId", "other_value"
+    ))
+    val fixed = FixedColumn()
+    check(fixed.__tableName == "users")
+    check(fixed.__columns.single().columnName == "account_id")
 }
 
 /** Changing the singleton affects new instances only. Explicit names bypass the custom object. */
@@ -126,6 +153,7 @@ fun box(): String {
         check(initial.__columns.single().columnName == "raw_value")
         checkInheritedFields()
         checkProjectionLabels()
+        checkColumnOverrides()
         checkCustomStrategy()
         return "OK"
     } finally {

@@ -18,6 +18,7 @@ package com.kotlinorm.compiler.fir.resolvers
 
 import com.kotlinorm.compiler.fir.utils.argumentValue
 import com.kotlinorm.compiler.utils.EntityNamingSymbols
+import com.kotlinorm.compiler.utils.MappingAnnotations
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.FirClass
@@ -35,16 +36,30 @@ import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
 import org.jetbrains.kotlin.name.Name
 
-/** Only a resolved class with no naming annotation may consult Kronos at runtime. */
+/** Inherit delegates a column to its entity and a table to the corresponding Kronos default. */
 internal sealed interface EntityNaming {
-    data object Global : EntityNaming
+    data object Inherit : EntityNaming
     data class BuiltIn(val strategy: Name) : EntityNaming
     data class Custom(val strategy: FirRegularClassSymbol) : EntityNaming
 }
 
-/** Point diagnostics at the enum entry or class literal even for a named argument. */
+/** Preserve the source of the enum entry for diagnostics on named and positional arguments. */
+internal fun FirAnnotation.builtInNamingArgument(): FirExpression? =
+    findArgumentByName(EntityNamingSymbols.naming)?.argumentValue()
+
+/** An unresolved or foreign enum must never be mistaken for a built-in naming convention. */
+internal fun FirAnnotation.builtInNamingEntry(): Name? {
+    val entry = builtInNamingArgument()?.extractEnumValueArgumentInfo() ?: return null
+    if (entry.enumClassId != EntityNamingSymbols.builtIn) return null
+    return when (val name = entry.enumEntryName) {
+        EntityNamingSymbols.inherit, EntityNamingSymbols.none, EntityNamingSymbols.lineHump -> name
+        else -> null
+    }
+}
+
+/** Point diagnostics at the class literal even for a named argument. */
 internal fun FirAnnotation.namingStrategyArgument(): FirExpression? =
-    findArgumentByName(EntityNamingSymbols.strategy)?.argumentValue()
+    findArgumentByName(EntityNamingSymbols.namingWith)?.argumentValue()
 
 /** Expand type aliases before testing object identity. The checker also needs non-object symbols. */
 @OptIn(UnresolvedExpressionTypeAccess::class)
@@ -56,31 +71,46 @@ internal fun FirAnnotation.namingStrategyClass(session: FirSession): FirRegularC
 }
 
 /**
- * Resolve the strategy of the concrete entity once, including for inherited columns.
- * For example, a child annotated with `@Naming(NamingStrategy.NONE)` keeps its
- * parent's userId spelling unless the property declares its own column name.
- * An unresolved or invalid annotation defers generation and never selects Global.
+ * Missing and explicitly empty names both request convention-based naming. A null
+ * result instead means a supplied expression cannot yet be evaluated. Wait for
+ * positional arguments to acquire names before deciding anything was omitted.
+ */
+internal fun FirAnnotation.mappingName(session: FirSession): String? {
+    if (!hasResolvedArgumentMapping()) return null
+    if (findArgumentByName(MappingAnnotations.name) == null) return ""
+    return constantString(session, MappingAnnotations.name)
+}
+
+/**
+ * Resolve the concrete table's policy independently from its literal name. For
+ * example, @Table("users", naming = NONE) still controls inherited userId columns.
  */
 internal fun FirClass.resolveEntityNaming(session: FirSession): EntityNaming? {
     if (annotations.any { it.toAnnotationClassIdSafe(session) == null }) return null
-    val builtIn = getAnnotationByClassId(EntityNamingSymbols.naming, session)
-    val custom = getAnnotationByClassId(EntityNamingSymbols.namingWith, session)
-    if (builtIn != null && custom != null) return null
-    if (builtIn != null) return builtIn.builtInNaming()
-    if (custom == null) return EntityNaming.Global
+    val table = getAnnotationByClassId(EntityNamingSymbols.table, session) ?: return EntityNaming.Inherit
+    return table.resolveNaming(session)
+}
 
-    // A class literal identifies a receiver only for a singleton. Never invent a constructor call.
-    val symbol = custom.namingStrategyClass(session) ?: return null
-    if (symbol.classKind != ClassKind.OBJECT) return null
+/**
+ * Both @Table and @Column use the same pair of optional strategies. Treat explicit
+ * INHERIT and KronosNamingStrategy::class exactly like omitted arguments, while
+ * unresolved symbols and conflicting strategies must defer generation.
+ */
+internal fun FirAnnotation.resolveNaming(session: FirSession): EntityNaming? {
+    if (!hasResolvedArgumentMapping()) return null
+    val builtIn = resolveBuiltInNaming() ?: return null
+    if (namingStrategyArgument() == null) return builtIn
+
+    // The interface itself is the default sentinel, never a dispatch receiver.
+    val symbol = namingStrategyClass(session) ?: return null
+    if (symbol.classId == EntityNamingSymbols.contract) return builtIn
+    if (symbol.classKind != ClassKind.OBJECT || builtIn != EntityNaming.Inherit) return null
     return EntityNaming.Custom(symbol)
 }
 
-/** Validate the enum owner as well as the entry before constant folding the name. */
-private fun FirAnnotation.builtInNaming(): EntityNaming.BuiltIn? {
-    val entry = namingStrategyArgument()?.extractEnumValueArgumentInfo() ?: return null
-    if (entry.enumClassId != EntityNamingSymbols.builtIn) return null
-    return when (val name = entry.enumEntryName) {
-        EntityNamingSymbols.none, EntityNamingSymbols.lineHump -> EntityNaming.BuiltIn(name)
-        else -> null
-    }
+/** Keep a missing enum argument distinct from one whose owner or entry is unresolved. */
+private fun FirAnnotation.resolveBuiltInNaming(): EntityNaming? {
+    if (builtInNamingArgument() == null) return EntityNaming.Inherit
+    val entry = builtInNamingEntry() ?: return null
+    return if (entry == EntityNamingSymbols.inherit) EntityNaming.Inherit else EntityNaming.BuiltIn(entry)
 }

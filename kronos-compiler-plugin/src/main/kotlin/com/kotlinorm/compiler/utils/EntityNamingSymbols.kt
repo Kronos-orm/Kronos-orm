@@ -22,11 +22,13 @@ import org.jetbrains.kotlin.name.Name
 
 /** Shared entity naming contract for diagnostics and generated table and column initializers. */
 internal object EntityNamingSymbols {
-    val naming = ClassId.topLevel(FqName("com.kotlinorm.annotations.Naming"))
-    val namingWith = ClassId.topLevel(FqName("com.kotlinorm.annotations.NamingWith"))
+    val table = MappingAnnotations.table
+    val column = ClassId.topLevel(AnnotationFqNames.Column)
+    val naming = Name.identifier("naming")
+    val namingWith = Name.identifier("namingWith")
     val builtIn = ClassId.topLevel(FqName("com.kotlinorm.beans.config.NamingStrategy"))
     val contract = ClassId.topLevel(FqName("com.kotlinorm.interfaces.KronosNamingStrategy"))
-    val strategy = Name.identifier("strategy")
+    val inherit = Name.identifier("INHERIT")
     val none = Name.identifier("NONE")
     val lineHump = Name.identifier("LINE_HUMP")
 }

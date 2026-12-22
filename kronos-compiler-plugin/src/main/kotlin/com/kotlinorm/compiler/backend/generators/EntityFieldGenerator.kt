@@ -21,7 +21,6 @@ package com.kotlinorm.compiler.backend.generators
 import com.kotlinorm.compiler.backend.symbols.fieldConstructorSymbol
 import com.kotlinorm.compiler.backend.symbols.ignoreRulesCompanionSymbol
 import com.kotlinorm.compiler.backend.symbols.ignoreRulesFactorySymbol
-import com.kotlinorm.compiler.backend.symbols.fieldNamingStrategyGetterSymbol
 import com.kotlinorm.compiler.backend.symbols.kCascadeConstructorSymbol
 import com.kotlinorm.compiler.backend.symbols.kColumnTypeSymbol
 import com.kotlinorm.compiler.backend.symbols.typeOfFunctionSymbol
@@ -31,7 +30,6 @@ import com.kotlinorm.compiler.model.columnTypeForClassifier
 import com.kotlinorm.compiler.utils.MappingAnnotations
 import com.kotlinorm.compiler.utils.PrimaryKeyTypeClassId
 import com.kotlinorm.compiler.utils.CascadeAnnotationFqName
-import com.kotlinorm.compiler.utils.ColumnAnnotationFqName
 import com.kotlinorm.compiler.utils.ColumnTypeAnnotationFqName
 import com.kotlinorm.compiler.utils.DateTimeFormatAnnotationFqName
 import com.kotlinorm.compiler.utils.DefaultValueAnnotationFqName
@@ -108,10 +106,9 @@ fun buildFieldFromProperty(
     val propertyType = irProperty.backingField?.type ?: context.irBuiltIns.anyNType
     val key = irProperty.findAnnotation(PrimaryKeyAnnotationFqName)
     // SQL already aliases a mapped column to its Kotlin name or to the requested output label.
-    val column = if (isProjection) propertyName else irProperty.findAnnotation(ColumnAnnotationFqName).stringArg(0)
+    val column = if (isProjection) builder.irString(propertyName) else builder.getColumnNameExpr(metadataClass, irProperty)
     return builder.irCall(fieldConstructorSymbol).apply {
-        arguments[FieldParameter.COLUMN_NAME] = column?.let { builder.irString(it) }
-            ?: builder.entityDatabaseName(metadataClass, propertyName) { fieldNamingStrategyGetterSymbol }
+        arguments[FieldParameter.COLUMN_NAME] = column
         arguments[FieldParameter.NAME] = builder.irString(propertyName)
         arguments[FieldParameter.TABLE_NAME] = builder.getTableNameExpr(metadataClass)
         arguments[FieldParameter.PRIMARY_KEY] = buildPrimaryKeyType(key)

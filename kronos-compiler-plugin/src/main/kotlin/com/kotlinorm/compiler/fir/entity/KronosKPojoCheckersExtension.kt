@@ -18,13 +18,13 @@ package com.kotlinorm.compiler.fir.entity
 
 import com.kotlinorm.compiler.fir.generators.DirectQueryTaskDescriptorChecker
 import com.kotlinorm.compiler.fir.generators.generateEntityImplementations
+import com.kotlinorm.compiler.fir.resolvers.builtInNamingEntry
 import com.kotlinorm.compiler.fir.resolvers.captureEntityFactory
 import com.kotlinorm.compiler.fir.resolvers.captureEnumVisibility
 import com.kotlinorm.compiler.fir.resolvers.captureEntityMapping
 import com.kotlinorm.compiler.fir.resolvers.captureEntityTable
 import com.kotlinorm.compiler.fir.resolvers.captureTableComment
 import com.kotlinorm.compiler.fir.resolvers.entityMapping
-import com.kotlinorm.compiler.model.MappingAction
 import com.kotlinorm.compiler.fir.resolvers.isAccessibleFromGeneratedProvider
 import com.kotlinorm.compiler.fir.resolvers.isGeneratedProviderKPojoCandidate
 import com.kotlinorm.compiler.fir.resolvers.namingStrategyArgument
@@ -32,6 +32,7 @@ import com.kotlinorm.compiler.fir.resolvers.namingStrategyClass
 import com.kotlinorm.compiler.fir.resolvers.requiresGeneratedKPojoFactory
 import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.isKPojoClass
+import com.kotlinorm.compiler.model.MappingAction
 import com.kotlinorm.compiler.utils.CascadeAnnotationClassId
 import com.kotlinorm.compiler.utils.EntityNamingSymbols
 import com.kotlinorm.compiler.utils.isTypedResultCall
@@ -55,6 +56,7 @@ import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
 import org.jetbrains.kotlin.fir.declarations.hasAnnotation
+import org.jetbrains.kotlin.fir.expressions.FirAnnotation
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.resolve.toClassSymbol
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
@@ -63,10 +65,6 @@ import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.resolvedType
-
-
-
-
 
 /**
  * Registers declaration diagnostics for unsupported KPojo shapes.
@@ -79,7 +77,7 @@ class KronosKPojoCheckersExtension(session: FirSession) : FirAdditionalCheckersE
         )
         override val anonymousObjectCheckers: Set<FirDeclarationChecker<FirAnonymousObject>> =
             setOf(KronosAnonymousEntityChecker)
-        override val propertyCheckers: Set<FirPropertyChecker> = setOf(KronosScalarEnumMetadataChecker)
+        override val propertyCheckers: Set<FirPropertyChecker> = setOf(KronosEntityPropertyChecker)
     }
 
     override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {
@@ -95,7 +93,7 @@ private object KronosAnonymousEntityChecker : FirDeclarationChecker<FirAnonymous
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(declaration: FirAnonymousObject) {
         if (!declaration.isKPojoClass(context.session)) return
-        declaration.checkEntityNaming()
+        declaration.getAnnotationByClassId(EntityNamingSymbols.table, context.session)?.checkNamingArguments()
         declaration.captureTableComment(context.session, context.containingFileSymbol)
         declaration.captureEntityTable(context.session)
         declaration.generateEntityImplementations(context.session)
@@ -112,7 +110,7 @@ private object KronosEntityMetadataChecker : FirRegularClassChecker(MppCheckerKi
         // Enum declarations contribute a reader even when only another module queries them.
         if (declaration.classKind == ClassKind.ENUM_CLASS) declaration.captureEnumVisibility(context.session)
         if (!declaration.isKPojoClass(context.session)) return
-        declaration.checkEntityNaming()
+        declaration.getAnnotationByClassId(EntityNamingSymbols.table, context.session)?.checkNamingArguments()
         declaration.captureTableComment(context.session, context.containingFileSymbol)
         declaration.captureEntityTable(context.session)
         declaration.captureEntityFactory(context.session)
@@ -127,27 +125,27 @@ private object KronosEntityMetadataChecker : FirRegularClassChecker(MppCheckerKi
 }
 
 /**
- * Check the annotations written on this entity before generating its metadata.
- * For example, `@NamingWith(strategy = Prefix::class)` needs a singleton, even when
- * the class implements KronosNamingStrategy and has a no-argument constructor.
- * Keep the declaration and argument source ranges from the current FIR session so
- * IDE highlighting works for aliased imports and partially edited declarations.
+ * Validate one table or column independently. For example, a column can override
+ * an entity convention, but `@Column(naming = NamingStrategy.NONE, namingWith = Custom::class)`
+ * selects two strategies for the same name. Both explicit defaults mean "unspecified".
+ * Kotlin checks the KClass bound. This checker adds the singleton requirement and
+ * highlights the class literal without including its named argument label.
  */
 context(context: CheckerContext, reporter: DiagnosticReporter)
-private fun FirClass.checkEntityNaming() {
-    val custom = getAnnotationByClassId(EntityNamingSymbols.namingWith, context.session) ?: return
-    val builtIn = getAnnotationByClassId(EntityNamingSymbols.naming, context.session)
-    if (builtIn != null) {
-        // Point to the second annotation in source order regardless of which style came first.
-        val conflict = if (annotations.indexOf(custom) > annotations.indexOf(builtIn)) custom else builtIn
-        reporter.reportOn(conflict.source, KronosKPojoDiagnostics.CONFLICTING_NAMING_ANNOTATIONS)
+private fun FirAnnotation.checkNamingArguments() {
+    // Unresolved literals already have a Kotlin diagnostic while the user is typing.
+    val strategy = namingStrategyClass(context.session) ?: return
+    if (strategy.classId == EntityNamingSymbols.contract) return
+    val target = namingStrategyArgument()?.source ?: source
+    if (strategy.classKind != ClassKind.OBJECT) {
+        reporter.reportOn(target, KronosKPojoDiagnostics.NAMING_STRATEGY_MUST_BE_OBJECT)
+        return
     }
-
-    // An incomplete class literal already has a Kotlin diagnostic. Only reject resolved symbols.
-    val strategy = custom.namingStrategyClass(context.session) ?: return
-    if (strategy.classKind == ClassKind.OBJECT) return
-    val source = custom.namingStrategyArgument()?.source ?: custom.source
-    reporter.reportOn(source, KronosKPojoDiagnostics.NAMING_STRATEGY_MUST_BE_OBJECT)
+    // INHERIT lets the explicit custom object take precedence. NONE is a real choice.
+    val builtIn = builtInNamingEntry() ?: return
+    if (builtIn != EntityNamingSymbols.inherit) {
+        reporter.reportOn(target, KronosKPojoDiagnostics.CONFLICTING_NAMING_STRATEGIES)
+    }
 }
 
 /**
@@ -164,9 +162,9 @@ private object KronosInaccessibleKPojoFactoryChecker : FirRegularClassChecker(Mp
 }
 
 @OptIn(SymbolInternals::class)
-private object KronosScalarEnumMetadataChecker : FirPropertyChecker(MppCheckerKind.Common) {
+private object KronosEntityPropertyChecker : FirPropertyChecker(MppCheckerKind.Common) {
     /**
-     * Record a field's mapping policy and check whether an enum reader can be generated.
+     * Check the column naming arguments before deciding whether an enum reader can be generated.
      * Classify the owning KPojo first, then check the enum's visibility from the
      * module provider. Serialized, cascaded and fully ignored properties use other paths.
      */
@@ -174,9 +172,12 @@ private object KronosScalarEnumMetadataChecker : FirPropertyChecker(MppCheckerKi
     override fun check(declaration: FirProperty) {
         val owner = declaration.dispatchReceiverType
             ?.toClassSymbol(context.session)
-            ?.fir as? FirRegularClass
+            ?.fir as? FirClass
             ?: return
         if (!owner.isKPojoClass(context.session)) return
+        declaration.getAnnotationByClassId(EntityNamingSymbols.column, context.session)?.checkNamingArguments()
+        // Anonymous objects can own named columns but do not have a generated registration provider.
+        if (owner !is FirRegularClass) return
         // Other metadata consumers also need the resolved mapping for non-enum fields.
         declaration.captureEntityMapping(context.session)
         if (!declaration.requiresScalarEnumMetadata(context.session)) return

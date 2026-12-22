@@ -4,7 +4,7 @@
 
 Use `@Table` on the `KPojo` class when the database table name should be explicit. Use `@Column` on a property when the database column name should differ from the Kotlin property name. These annotations take priority over the naming strategies described in {{ $.keyword("configuration/naming-strategy", ["Naming Strategy"]) }}.
 
-Use `@Naming(NamingStrategy.LINE_HUMP)` for a whole entity or `@NamingWith(MyNames::class)` for a custom strategy object. Explicit names still win.
+Use `@Table(naming = NamingStrategy.LINE_HUMP)` to apply a convention across the entity. Override a single column with `@Column(naming = NamingStrategy.NONE)`. Both annotations also accept a custom Kotlin object through `namingWith`.
 
 ```kotlin group="TableColumn 1" name="model" icon="kotlin"
 import com.kotlinorm.annotations.Column

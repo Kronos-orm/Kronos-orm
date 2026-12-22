@@ -20,6 +20,7 @@ import com.kotlinorm.compiler.fir.utils.runtimeMetadataType
 import com.kotlinorm.compiler.model.EntityPropertyMapping
 import com.kotlinorm.compiler.model.columnTypeForClassifier
 import com.kotlinorm.compiler.utils.AnnotationFqNames
+import com.kotlinorm.compiler.utils.EntityNamingSymbols
 import com.kotlinorm.compiler.utils.MappingAnnotations
 import com.kotlinorm.compiler.utils.PrimaryKeyAnnotationClassId
 import com.kotlinorm.compiler.utils.entityMetadataNames
@@ -56,7 +57,8 @@ private fun FirProperty.resolveFieldMetadata(
     mapped: EntityPropertyMapping,
 ): EntityFieldMetadata? {
     if (name in entityMetadataNames) return null
-    val column = getAnnotationByClassId(FieldAnnotations.column, session)
+    val column = getAnnotationByClassId(EntityNamingSymbols.column, session)
+    val columnName = column?.let { it.mappingName(session) ?: return null }
     val columnType = getAnnotationByClassId(FieldAnnotations.columnType, session)
     val primary = getAnnotationByClassId(PrimaryKeyAnnotationClassId, session)
     val date = getAnnotationByClassId(FieldAnnotations.dateFormat, session)
@@ -69,7 +71,8 @@ private fun FirProperty.resolveFieldMetadata(
         property = this,
         valueType = storageType,
         isColumn = mapped.isColumn(publicType.representsKPojoRelation(session)),
-        columnName = column?.let { it.constantString(session, MappingAnnotations.name) ?: return null },
+        columnName = columnName?.takeIf { it.isNotEmpty() },
+        columnNaming = if (column == null) EntityNaming.Inherit else column.resolveNaming(session) ?: return null,
         columnType = sqlType.name,
         length = sqlType.length,
         scale = sqlType.scale,
@@ -123,7 +126,6 @@ private object FieldAnnotations {
     val value = Name.identifier("value")
     val length = Name.identifier("length")
     val scale = Name.identifier("scale")
-    val column = ClassId.topLevel(AnnotationFqNames.Column)
     val columnType = ClassId.topLevel(AnnotationFqNames.ColumnType)
     val dateFormat = ClassId.topLevel(AnnotationFqNames.DateTimeFormat)
     val default = ClassId.topLevel(AnnotationFqNames.Default)

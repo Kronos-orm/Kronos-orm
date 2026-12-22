@@ -766,6 +766,49 @@ class KronosResultMappingTest {
         }
     }
 
+    /** Layout reuse is local to one cursor. Each new result must resolve its own labels. */
+    @Test
+    fun `Map rows reuse labels while retaining independent row values and aliases`() {
+        val context = genericContext()
+        for (label in listOf("firstAlias", "otherAlias")) {
+            val result = singleColumnResultSet(listOf(null, "second"), label)
+            val metadata = result.metaData
+            val rows = KronosResultMappers.toList(result, typeOf<Map<String, Any?>>(), context)
+            assertEquals(listOf(mapOf(label to null), mapOf(label to "second")), rows)
+            verify(exactly = 1) { metadata.getColumnLabel(1) }
+            verify(exactly = 2) { result.getObject(1) }
+        }
+    }
+
+    @Test
+    fun `scalar layout reads metadata once and does not read ahead on an empty result`() {
+        val result = singleColumnResultSet(listOf("one", "two"), "label")
+        val metadata = result.metaData
+        val context = genericContext()
+        assertEquals(listOf("one", "two"), KronosResultMappers.toObjectList(result, typeOf<String>(), context))
+        verify(exactly = 1) { metadata.getColumnLabel(1) }
+        val empty = mockk<ResultSet>()
+        every { empty.next() } returns false
+        assertEquals(emptyList<Any?>(), KronosResultMappers.toObjectList(empty, typeOf<String>(), context))
+        verify(exactly = 0) { empty.metaData }
+    }
+
+    /** Register on both sides of a snapshot to catch accidental sharing of mutable reader arrays. */
+    @Test
+    fun `physical and vendor registrations stay local to their snapshots`() {
+        val original = KronosColumnMapperRegistry()
+        original.registerVendorReader(KronosVendorValueReader { _, _, _, _ -> "original" })
+        val snapshot = original.copy()
+        snapshot.registerVendorReader(KronosVendorValueReader { _, _, _, _ -> "copy" })
+        val row = singleRowResultSet("v" to "raw")
+        val context = genericContext()
+        assertEquals("original", original.readJdbcValue(row, 1, context))
+        original.register(KronosPhysicalValueReader { _, _, _ -> KronosPhysicalReadResult.Handled(null) })
+        assertEquals("copy", snapshot.readJdbcValue(row, 1, context))
+        assertEquals(null, original.readJdbcValue(row, 1, context))
+    }
+
+    /** Reusing the field layout must never reuse an entity or a previously decoded value. */
     @Test
     fun `KPojo rows receive one codec conversion each and fresh factory instances`() {
         var conversions = 0
@@ -775,12 +818,15 @@ class KronosResultMappingTest {
             KPojoFactory { JdbcMappedPojo() }
         )
         try {
+            val result = singleColumnResultSet(listOf("first", "second"), "marker")
+            val metadata = result.metaData
             val rows = KronosResultMappers.toList(
-                singleColumnResultSet(listOf("first", "second"), "marker"),
+                result,
                 typeOf<JdbcMappedPojo>(),
                 genericContext()
             ).map { it as JdbcMappedPojo }
 
+            verify(exactly = 1) { metadata.getColumnLabel(1) }
             assertEquals(
                 listOf(DatabaseMarker("first"), DatabaseMarker("second")),
                 rows.map { it.marker }

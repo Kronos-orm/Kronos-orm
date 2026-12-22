@@ -41,6 +41,10 @@ class KPojoFieldMetadataBoxTest : AbstractKronosJvmBoxSuite("kpojoFieldMetadata"
     @Test
     fun resolvedEntityMembers() = box("resolvedEntityMembers")
 
+    /** Empty read-only descriptor lists can be shared while columns and strategies stay local. */
+    @Test
+    fun constructionMetadata() = box("constructionMetadata")
+
     /** Java platform fields keep Kotlin nullability separate from SQL constraints. */
     @Test
     fun platformFieldMetadata() = box("platformFieldMetadata")

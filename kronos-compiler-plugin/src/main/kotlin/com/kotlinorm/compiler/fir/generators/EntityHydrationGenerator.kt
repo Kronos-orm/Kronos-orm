@@ -30,19 +30,15 @@ import org.jetbrains.kotlin.fir.expressions.FirBlock
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirOperation
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
-import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
 import org.jetbrains.kotlin.fir.expressions.builder.FirVariableAssignmentBuilder
-import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
 import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
 import org.jetbrains.kotlin.fir.expressions.builder.buildElseIfTrueCondition
-import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCall
 import org.jetbrains.kotlin.fir.expressions.builder.buildLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.builder.buildTypeOperatorCall
 import org.jetbrains.kotlin.fir.expressions.builder.buildUnitExpression
 import org.jetbrains.kotlin.fir.expressions.builder.buildVariableAssignment
 import org.jetbrains.kotlin.fir.expressions.builder.buildWhenBranch
 import org.jetbrains.kotlin.fir.expressions.builder.buildWhenExpression
-import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.scopes.FirScope
 import org.jetbrains.kotlin.fir.scopes.impl.declaredMemberScope
@@ -51,11 +47,9 @@ import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
-import org.jetbrains.kotlin.fir.types.builder.buildTypeProjectionWithVariance
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.name.StandardClassIds
 import org.jetbrains.kotlin.types.ConstantValueKind
-import org.jetbrains.kotlin.types.Variance
 import org.jetbrains.kotlin.util.OperatorNameConventions
 
 /**
@@ -194,35 +188,6 @@ private fun decodedValue(
             buildLiteralExpression(null, ConstantValueKind.Boolean, field.serialized, setType = true),
         )
     )
-}
-
-/**
- * Build a fully resolved call with the original parameter symbols. Calls to
- * generic Map members carry the substituted output type from the caller, and
- * typeOf receives the exact field type as its explicit type argument.
- */
-private fun FirNamedFunctionSymbol.call(
-    returnType: ConeKotlinType,
-    arguments: List<FirExpression>,
-    receiver: FirExpression? = null,
-    typeArgument: ConeKotlinType? = null,
-) = buildFunctionCall {
-    coneTypeOrNull = returnType
-    dispatchReceiver = receiver
-    explicitReceiver = receiver
-    if (typeArgument != null) typeArguments += buildTypeProjectionWithVariance {
-        variance = Variance.INVARIANT
-        typeRef = buildResolvedTypeRef { coneType = typeArgument }
-    }
-    // FIR2IR consumes the parameter mapping directly, so preserve declaration order.
-    argumentList = buildResolvedArgumentList(
-        buildArgumentList { this.arguments.addAll(arguments) },
-        arguments.zip(fir.valueParameters).toMap(linkedMapOf())
-    )
-    calleeReference = buildResolvedNamedReference {
-        name = this@call.name
-        resolvedSymbol = this@call
-    }
 }
 
 /** Represent the cast directly, preserving its nullable result in FIR2IR. */

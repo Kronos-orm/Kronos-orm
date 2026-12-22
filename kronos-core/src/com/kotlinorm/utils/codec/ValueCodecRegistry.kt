@@ -88,9 +88,14 @@ internal object ValueCodecRegistry {
         generatedTypes: GeneratedTypeMetadataSnapshot?
     ): Any? {
         val value = request.value
-        val context = request.context()
-
         if (value == null) return validateResult(null, request, enforceSerializedText = false)
+
+        // Only the platform can prove that a logical scalar is already in its database representation.
+        // A matching user codec must still see exact-type values, including primitive parameters.
+        if (request.storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
+            request.directDatabaseScalar(value)?.let { return it }
+        }
+        val context = request.context()
 
         if (request.direction == ValueCodecDirection.ENCODE) {
             val logicalInputType = request.targetType

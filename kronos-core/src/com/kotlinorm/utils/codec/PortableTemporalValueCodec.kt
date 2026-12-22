@@ -22,10 +22,16 @@ import kotlinx.datetime.toLocalDateTime
 internal object PortableTemporalValueCodec : RegistryCodec {
     override val description = "portable temporal ValueCodec"
 
+    private val scalarTargets = setOf(String::class, Long::class, Any::class)
+
+    /**
+     * A temporal conversion needs a portable source or target. Only text, epoch and untyped
+     * database parameters can receive a portable value without an explicit temporal declaration.
+     */
     override fun supports(value: Any, request: ValueConversionRequest, context: ValueCodecContext): Boolean {
         val target = request.effectiveTargetType()
         if (request.direction == ValueCodecDirection.ENCODE && request.targetType.classifier !in portableTemporalClasses &&
-            request.targetType.classifier !in setOf(String::class, Long::class, Any::class)) return false
+            request.targetType.classifier !in scalarTargets) return false
         val portableInput = value.isPortableTemporalRuntimeValue()
         val portableTarget = target.classifier in portableTemporalClasses
         if (request.direction == ValueCodecDirection.DECODE && request.strict && !target.accepts(value)) return false

@@ -155,7 +155,7 @@ internal fun ResolvedEntity.buildEntityColumnsExpression(): FirExpression? {
         val resolved = property.resolveEntityField(session, mapping) ?: return null
         fields += resolved.toFieldExpression(session, owner, tableName) ?: return null
     }
-    return metadataList(session, FieldClassId, fields)
+    return listExpression(session, FieldClassId.constructClassLikeType(emptyArray(), false), fields, mutable = true)
 }
 
 /**

@@ -93,31 +93,36 @@ object NamedParameterUtils {
         sql: String,
         paramMap: Map<String, Any?> = emptyMap(),
         listParameterOccurrences: Set<Int> = emptySet()
-    ): ParsedSql {
-        namedSqlCache[sql]?.let { cached ->
-            return ParsedSql(
-                sql, paramMap,
-                cached.parameterNames,
-                cached.parameterIndexes,
-                cached.namedParameterCount,
-                cached.unnamedParameterCount,
-                cached.totalParameterCount,
-                "",
-                listParameterOccurrences
-            ).apply {
-                jdbcSql = substituteNamedParameters(this, paramMap)
-            }
-        }
+    ): ParsedSql = statement(sql).bind(paramMap, listParameterOccurrences)
 
+    /** Raw occurrence names for renderers. A list parameter still occupies one lexical position. */
+    internal fun parameterNames(sql: String): SqlParameterNames = statement(sql).lexicalParameters
+
+    /** Resolve the SQL once for a batch but retain per-row list expansion and lazy value capture. */
+    internal fun parseBatch(sql: String, rows: Array<Map<String, Any?>>, lists: Set<Int>): List<ParsedSql> {
+        if (rows.isEmpty()) return emptyList()
+        val parsed = statement(sql)
+        return rows.map { parsed.bind(it, lists) }
+    }
+
+    /**
+     * Cache only the lexical structure and scalar placeholder text. Parsing is done outside
+     * the cache lock so a long SQL statement cannot delay unrelated lookups. Concurrent
+     * misses may produce equivalent layouts, each independent of the caller's parameter map.
+     */
+    private fun statement(sql: String): ParsedSql {
+        namedSqlCache[sql]?.let { return it.cacheSnapshot(sql) }
         val context = ParseContext(sql)
         parseStatementIterative(context)
 
-        return ParsedSql(context.sqlToUse.toString(), paramMap, listParameterOccurrences = listParameterOccurrences).apply {
+        // Keep the original string when no escape sequence changed the offsets.
+        val source = if (context.escapes == 0) sql else context.sqlToUse.toString()
+        return ParsedSql(source).apply {
             context.parameterList.forEach { addNamedParameter(it.name, it.startIndex, it.endIndex) }
             namedParameterCount = context.namedParameters.size
             unnamedParameterCount = context.unnamedParameterCount
             totalParameterCount = context.totalParameterCount
-            jdbcSql = substituteNamedParameters(this, paramMap)
+            prepareLayout(sql)
             namedSqlCache[sql] = this
         }
     }
@@ -428,14 +433,14 @@ object NamedParameterUtils {
      * ```
      */
     fun substituteNamedParameters(parsedSql: ParsedSql, paramSource: Map<String, Any?>? = null): String {
-        val paramNames = parsedSql.parameterNames
+        val paramNames = parsedSql.bindingNames
         if (paramNames.isEmpty()) return parsedSql.originalSql
 
         return buildString(parsedSql.originalSql.length) {
             var lastIndex = 0
             
             paramNames.forEachIndexed { i, paramName ->
-                val (startIndex, endIndex) = parsedSql.parameterIndexes[i]
+                val (startIndex, endIndex) = parsedSql.bindingIndexes[i]
                 append(parsedSql.originalSql, lastIndex, startIndex)
                 
                 val placeholders = generatePlaceholders(paramSource, paramName, i in parsedSql.listParameterOccurrences)
@@ -492,8 +497,14 @@ object NamedParameterUtils {
     fun buildValueArray(parsedSql: ParsedSql, paramSource: Map<String, Any?>): Array<Any?> {
         validatePlaceholders(parsedSql)
 
+        // The scalar shape has a known width. Fill the final JDBC array in occurrence order.
+        if (parsedSql.listParameterOccurrences.isEmpty()) {
+            val names = parsedSql.bindingNames
+            if (parsedSql.simpleNames) return Array(names.size) { paramSource[names[it]] }
+            return Array(names.size) { getValueFromMap(paramSource, names[it]) }
+        }
         return buildList {
-            parsedSql.parameterNames.forEachIndexed { index, paramName ->
+            parsedSql.bindingNames.forEachIndexed { index, paramName ->
                 val value = getValueFromMap(paramSource, paramName)
                 if (index in parsedSql.listParameterOccurrences) {
                     val list = value.asListValue()
@@ -506,11 +517,18 @@ object NamedParameterUtils {
         }.toTypedArray()
     }
 
-    /** Builds names aligned with the expanded JDBC value array for typed-null hints. */
+    /**
+     * Align typed-null hints with the JDBC value array. Scalar rows share a frozen name list.
+     * A manually constructed or edited statement needs its own snapshot at first access.
+     * For expanded lists, repeat the name exactly once per generated placeholder.
+     */
     fun buildParameterNameList(parsedSql: ParsedSql, paramSource: Map<String, Any?>): List<String> {
         validatePlaceholders(parsedSql)
+        if (parsedSql.listParameterOccurrences.isEmpty()) {
+            parsedSql.scalarNames?.let { return it }
+        }
         return buildList {
-            parsedSql.parameterNames.forEachIndexed { index, paramName ->
+            parsedSql.bindingNames.forEachIndexed { index, paramName ->
                 if (index in parsedSql.listParameterOccurrences) {
                     val list = getValueFromMap(paramSource, paramName).asListValue()
                     validateListParameterNotEmpty(paramName, list)

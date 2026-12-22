@@ -15,6 +15,16 @@ import kotlin.test.assertFailsWith
 
 class NativeValueCodecFacadeTest {
     @Test
+    fun exactLogicalPrimitivesStillUseNativePhysicalTypes() {
+        val request = ValueConversionRequest(true, ValueCodecDirection.ENCODE,
+            ValueCodecOrigin.PARAMETER, typeOf<Boolean>())
+        assertEquals(1L, ValueCodecRegistry.convert(request))
+        assertEquals(2L, ValueCodecRegistry.convert(request.copy(value = 2, targetType = typeOf<Int>())))
+        assertEquals(0.5, ValueCodecRegistry.convert(request.copy(value = 0.5f, targetType = typeOf<Float>())))
+        assertEquals("a", ValueCodecRegistry.convert(request.copy(value = 'a', targetType = typeOf<Char>())))
+    }
+
+    @Test
     fun strictModeStillAllowsExplicitUserCodecsAndNumericNormalization() {
         val registration = Kronos.registerValueCodec(valueCodec(
             supports = { value, context -> value == "one" && context.targetType == typeOf<Int>() },

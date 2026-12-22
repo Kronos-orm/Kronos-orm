@@ -23,7 +23,7 @@ import com.kotlinorm.utils.execute
 /**
  * Transactional execution facade for an ordered sequence of atomic mutation tasks.
  *
- * Adjacent tasks with identical named SQL are combined into a JDBC batch; non-adjacent tasks
+ * Adjacent tasks with compatible SQL and binding metadata are combined into a JDBC batch; non-adjacent tasks
  * retain their original execution order. The aggregate result sums affected rows and exposes
  * the final executed task's insert id and stash.
  */
@@ -50,6 +50,10 @@ class KronosActionTask {
         return this
     }
 
+    /**
+     * Prepare a child against its own task list before copying mutations into the parent.
+     * Completion hooks run in append order and receive the same final aggregate result.
+     */
     internal fun appendPrepared(
         task: KronosActionTask,
         wrapper: KronosDataSourceWrapper,
@@ -68,63 +72,43 @@ class KronosActionTask {
     }
 
     /**
-     * Groups only adjacent tasks with identical SQL, preserving global execution order.
-     *
-     * For example, `a, a, b, a` becomes `(a, a), (b), (a)` rather than merging both
-     * `a` runs across the intervening statement.
-     */
-    private fun groupBySql(listOfTask: List<KronosAtomicActionTask>): List<List<KronosAtomicActionTask>> {
-        return listOfTask.fold(mutableListOf<MutableList<KronosAtomicActionTask>>()) { acc, task ->
-            if (acc.isEmpty() || acc.last().last().sql != task.sql) {
-                acc.add(mutableListOf(task))
-            } else {
-                acc.last().add(task)
-            }
-            acc
-        }
-    }
-
-    /**
-     * Executes all atomic tasks in one transaction.
-     *
-     * @param wrapper wrapper to use, or `null` to resolve the configured default
-     * @return aggregate affected rows, final insert id, and final task stash
+     * Run hooks and mutations inside one transaction, including an empty action.
+     * Preparation may add, replace or remove statements, so only the prepared list
+     * determines whether SQL grouping is necessary.
      */
     fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult {
         val dataSource = wrapper.orDefault()
-        @Suppress("UNCHECKED_CAST")
         return dataSource.transact {
             beforeExecute?.invoke(this@KronosActionTask, dataSource)
-
-            val groupedTasks = groupBySql(atomicTasks).map {
-                val first = it.first()
-                if (it.size > 1) {
-                    KronosAtomicBatchTask(
-                        first.sql,
-                        it.map { task -> task.paramMap }.toTypedArray(),
-                        first.operationType,
-                        first.statement,
-                        stash = first.stash.toMutableMap(),
-                        generatedKeyField = first.generatedKeyField,
-                        listParameterOccurrences = first.listParameterOccurrences
-                    )
-                } else {
-                    first
-                }
+            val result = when (atomicTasks.size) {
+                0 -> KronosOperationResult()
+                1 -> atomicTasks.first().execute(dataSource).aggregate()
+                else -> executeGroups(dataSource)
             }
-
-            val results = groupedTasks.map {
-                it.execute(dataSource)
-            }
-            val affectRows = results.sumOf { it.affectedRows }
-            val lastResult = results.lastOrNull()
-            KronosOperationResult(affectRows, lastResult?.lastInsertId).apply {
-                if(results.isNotEmpty()) {
-                    stash.putAll(results.last().stash)
-                }
-                afterExecute?.invoke(this, dataSource)
-            }
+            afterExecute?.invoke(result, dataSource)
+            result
         } as KronosOperationResult
+    }
+
+    /** Keep the result exposed to atomic logging separate from mutable completion-hook output. */
+    private fun KronosOperationResult.aggregate(rows: Int = affectedRows): KronosOperationResult =
+        KronosOperationResult(rows, lastInsertId).also { it.stash.putAll(stash) }
+
+    /**
+     * Materialize every adjacent SQL group before execution so an action event cannot
+     * change the grouping or parameter selection of a later batch. Only the last
+     * result supplies the generated key and stash, while all groups contribute rows.
+     */
+    private fun executeGroups(dataSource: KronosDataSourceWrapper): KronosOperationResult {
+        val groups = atomicTasks.adjacentActions()
+        // Keep only the most recent result. At least one group exists on this path.
+        var last = groups.first().execute(dataSource)
+        var rows = last.affectedRows
+        for (index in 1 until groups.size) {
+            last = groups[index].execute(dataSource)
+            rows += last.affectedRows
+        }
+        return last.aggregate(rows)
     }
 
     companion object {
@@ -134,17 +118,9 @@ class KronosActionTask {
             }
         }
 
-        /**
-         * Wraps one atomic task and copies its stash into the wrapped task.
-         *
-         * @return a new action task containing this atomic task
-         */
-        fun KronosAtomicActionTask.toKronosActionTask(): KronosActionTask {
-            return KronosActionTask().also {
-                it.atomicTasks.add(this)
-                it.atomicTasks.forEach { task -> task.stash.putAll(stash) }
-            }
-        }
+        /** Keep the original task so generated keys and binding hints remain observable by its caller. */
+        fun KronosAtomicActionTask.toKronosActionTask(): KronosActionTask =
+            KronosActionTask().also { it.atomicTasks.add(this) }
 
         /**
          * Concatenates action tasks while preserving atomic-task order and hooks.

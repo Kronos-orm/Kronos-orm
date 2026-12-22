@@ -132,6 +132,92 @@ class KPojoFactoryRegistryTest {
         }
     }
 
+    /**
+     * One result traversal may encounter registrations between rows. A plan can reuse the generated
+     * constructor but must select the latest live override and return a fresh instance for each row.
+     */
+    @Test
+    fun `construction plan follows overrides across rows and restores the generated factory`() {
+        val plan = KPojoConstructionPlan(typeOf<GeneratedUser?>())
+        val first = plan.create()
+        val older = registerKPojo { GeneratedUser(1) }
+        try {
+            assertEquals(GeneratedUser(1), plan.create())
+            val newer = registerKPojo { GeneratedUser(2) }
+            try {
+                // Removing the shadowed factory must not restore the default until the newer one closes.
+                older.close()
+                assertEquals(GeneratedUser(2), plan.create())
+            } finally {
+                newer.close()
+            }
+        } finally {
+            older.close()
+        }
+        val last = plan.create()
+        assertEquals(GeneratedUser(), last)
+        assertNotSame(first, last)
+    }
+
+    /**
+     * A factory that succeeded once may return a different object on a later row. The traversal must
+     * revalidate both the classifier and generic arguments even after the requested type has been cached.
+     */
+    @Test
+    fun `construction plan checks every returned type and preserves failures`() {
+        val type = typeOf<ExpectedUser>()
+        val plan = KPojoConstructionPlan(type)
+        val mismatched = SyntheticKType(ExpectedUser::class, listOf(KTypeProjection.invariant(typeOf<Int>())))
+        val cancelled = CancellationException("cancelled")
+        val failure = IllegalStateException("factory")
+        var row = 0
+        val registration = Kronos.registerKPojoFactory(type, KPojoFactory {
+            when (++row) {
+                1 -> ExpectedUser()
+                2 -> WrongUser()
+                3 -> ExpectedUser().apply { __kType = mismatched }
+                4 -> throw cancelled
+                else -> throw failure
+            }
+        })
+        try {
+            assertEquals(ExpectedUser(), plan.create())
+            assertFailsWith<InvalidKPojoFactoryResult> { plan.create() }
+            val mismatch = assertFailsWith<InvalidKPojoFactoryResult> { plan.create() }
+            assertSame(mismatched, mismatch.actualType)
+            // Cancellation is a control flow signal. Ordinary application failures retain the original cause.
+            assertSame(cancelled, assertFailsWith<CancellationException> { plan.create() })
+            assertSame(failure, assertFailsWith<KPojoConstructionException> { plan.create() }.cause)
+        } finally {
+            registration.close()
+        }
+    }
+
+    /**
+     * A forwarding KType can change between calls. Reusing the first factory key would bypass the
+     * second declaration's non-KPojo rejection, even though the earlier row was constructed correctly.
+     */
+    @Test
+    fun `construction plan does not cache forwarding type decisions`() {
+        var current: KClassifier = GeneratedUser::class
+        val dynamic = object : KType by typeOf<GeneratedUser>() {
+            override val classifier: KClassifier get() = current
+        }
+        val plan = KPojoConstructionPlan(dynamic)
+        assertEquals(GeneratedUser(), plan.create())
+        // The next row must run the ordinary platform type check before consulting any cached factory.
+        current = String::class
+        assertFailsWith<UnsupportedType> { plan.create() }
+    }
+
+    @Test
+    fun `empty traversal defers validation and missing provider lookup`() {
+        val invalid = KPojoConstructionPlan(typeOf<String>())
+        val missing = KPojoConstructionPlan(typeOf<MissingUser>())
+        assertFailsWith<UnsupportedType> { invalid.create() }
+        assertFailsWith<MissingKPojoFactory> { missing.create() }
+    }
+
     @Test
     fun `user factory overrides generated default and close restores it`() {
         val type = typeOf<GeneratedUser>()

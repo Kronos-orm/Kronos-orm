@@ -124,21 +124,29 @@ object CascadeInsertClause {
         return identity
     }
 
+    /**
+     * Resolve allowed references in both ownership directions before reading entity values.
+     * If no relationship can insert a child, avoid materializing the entire row a second time.
+     */
     private fun KPojo.hasInsertCascadeValue(cascadeAllowed: Set<Field>?): Boolean {
-        val dataMap = toDataMap()
         val metadata = resolveRuntimeMetadata()
         val tableName = metadata.tableName
         val allowed = cascadeAllowed
             ?.filter { it.tableName == tableName }
             ?.map { it.name }
             ?.toSet()
-        return findValidRefs(
+        val references = findValidRefs(
             metadata.kType,
             metadata.allFields,
             KOperationType.INSERT,
             allowed,
             cascadeAllowed.isNullOrEmpty()
-        ).any { validRef -> dataMap[validRef.field.name].hasCascadeValue() }
+        )
+        if (references.isEmpty()) return false
+
+        // Read one snapshot for all references, including reverse mappings on the same field.
+        val dataMap = toDataMap()
+        return references.any { validRef -> dataMap[validRef.field.name].hasCascadeValue() }
     }
 
     private fun Any?.hasCascadeValue(): Boolean =

@@ -22,6 +22,9 @@ import kotlin.reflect.KClass
 internal actual val builtInCodecs: List<RegistryCodec> = listOf(PortableTemporalValueCodec, NativeValueCodec)
 internal actual val builtInEncodeCoercionCodecs: List<RegistryCodec> = listOf(PortableTemporalValueCodec, NativeEncodeCoercionCodec)
 
+/** Native encodes logical primitives as physical integer, real, text or blob values. Keep that shaping intact. */
+internal actual fun ValueConversionRequest.directDatabaseScalar(value: Any): Any? = null
+
 /** Native physical values use the shared scalar/temporal/enum codecs after common dispatch. */
 private object NativeValueCodec : RegistryCodec {
     override val description = "Native built-in ValueCodec"

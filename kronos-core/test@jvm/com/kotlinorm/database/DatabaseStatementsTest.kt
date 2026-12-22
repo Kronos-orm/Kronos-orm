@@ -23,6 +23,7 @@ import com.kotlinorm.orm.ddl.TableIndexDiff
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.expr.SqlType
 import com.kotlinorm.syntax.render.SqlDialect
 import com.kotlinorm.syntax.render.toSql
@@ -42,6 +43,24 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class DatabaseStatementsTest {
+
+    /**
+     * Render the same query twice with different values. Dialect placeholders may repeat,
+     * so names must remain in lexical order even when values are already prepared.
+     */
+    @Test
+    fun repeatedParameterRenderingKeepsOccurrenceOrder() {
+        val source = wrapper(DBType.H2, "jdbc:h2:mem:render")
+        val item = SqlSelectItem.Expr(SqlExpr.Parameter(SqlParameter.Named("id")), "first_id")
+        val duplicate = SqlSelectItem.Expr(SqlExpr.Parameter(SqlParameter.Named("id")), "second_id")
+        val query = SqlQuery.Select(select = listOf(item, duplicate))
+        val first = query.renderForCore(source, mapOf("id" to 1, "unused" to "abc"))
+        val second = query.renderPreparedForCore(source, mapOf("id" to 2))
+        assertEquals(listOf("id", "id"), first.parameterNames)
+        assertEquals(listOf<Any?>(1, 1), first.orderedParameters)
+        assertEquals(listOf<Any?>(2, 2), second.orderedParameters)
+        assertEquals(setOf("id"), first.parameters.keys)
+    }
 
     @Test
     fun `H2 registers its statements while reusing the standard dialect`() {

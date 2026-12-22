@@ -312,6 +312,29 @@ data class CascadeCustomKeyChild(
 class CascadeClauseBehaviorTest : MysqlTestBase() {
 
     @Test
+    fun `cascade planning leaves a standalone insert untouched`() {
+        val root = KronosAtomicActionTask("insert", operationType = KOperationType.INSERT)
+        val task = CascadeInsertClause.build(true, null, CascadeInsertChild(name = "leaf"), root)
+
+        assertEquals(null, task.afterExecute)
+        assertTrue(task.atomicTasks.single() === root)
+        assertEquals(null, root.generatedKeyField)
+    }
+
+    @Test
+    fun `empty child collection keeps the explicit root key without a cascade hook`() {
+        val parent = CascadeInsertParent(name = "root", children = emptyList())
+        val wrapper = CascadeRecordingWrapper(generatedKeys = mutableListOf(101L))
+        val task = parent.insert().withId().build(wrapper)
+
+        assertEquals(null, task.afterExecute)
+        assertEquals(101L, task.execute(wrapper).lastInsertId)
+        assertEquals("id", wrapper.actionGeneratedKeyFields.single()?.name)
+        assertEquals(1, wrapper.actionSql.size)
+    }
+
+    /** Child inserts consume the parent key but leave the root action's row count and key intact. */
+    @Test
     fun `cascade insert requests generated keys and patches child foreign keys`() {
         val child = CascadeInsertChild(name = "child")
         val parent = CascadeInsertParent(name = "root", children = listOf(child))
@@ -319,6 +342,7 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
 
         val result = parent.insert().execute(wrapper)
 
+        assertEquals(1, result.affectedRows)
         assertEquals(101L, result.lastInsertId)
         assertEquals(101, parent.id)
         assertEquals(201, child.id)

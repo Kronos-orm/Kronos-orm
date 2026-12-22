@@ -19,7 +19,11 @@ package com.kotlinorm.utils.codec
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.enums.ValueCodecDirection.DECODE
+import com.kotlinorm.enums.ValueCodecDirection.ENCODE
 import com.kotlinorm.enums.ValueCodecOrigin.DATABASE
+import com.kotlinorm.enums.ValueCodecOrigin.PARAMETER
+import com.kotlinorm.exceptions.ValueMappingException
+import com.kotlinorm.interfaces.valueCodec
 import com.kotlinorm.syntax.render.SqlDialect
 import java.math.BigDecimal
 import java.math.BigInteger
@@ -32,8 +36,75 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** Exercise the built-in adapter in isolation so registry pass-through cannot hide a lost conversion. */
+/** Check JDBC scalar results at the registry boundary and exercise individual coercions directly. */
 class DatabaseScalarBoundaryTest {
+    /**
+     * Factory-generated integer fields can be passed unchanged in both directions, but matching
+     * callbacks must still see later rows of the same batch when registered between iterations.
+     */
+    @Test
+    fun exactScalarsObserveCodecRegistrationBetweenRows() {
+        val type = typeOf<Int>()
+        val read = ValueConversionRequest(7, DECODE, DATABASE, type)
+        val write = ValueConversionRequest(7, ENCODE, PARAMETER, type, sourceType = type, batchIndex = 0)
+        assertEquals(7, ValueCodecRegistry.convert(read))
+        assertEquals(7, ValueCodecRegistry.convert(write))
+        val registration = ValueCodecRegistry.register(valueCodec(
+            supports = { value, context -> value == 7 && context.targetType == type },
+            convert = { _, context -> if (context.direction == DECODE) 8 else 9 }
+        ))
+        try {
+            assertEquals(8, ValueCodecRegistry.convert(read))
+            assertEquals(9, ValueCodecRegistry.convert(write.copy(batchIndex = 1)))
+        } finally {
+            registration.close()
+        }
+        // The unchanged requests must return to the ordinary scalar contract after closing the handle.
+        assertEquals(7, ValueCodecRegistry.convert(read))
+        assertEquals(7, ValueCodecRegistry.convert(write.copy(batchIndex = 2)))
+    }
+
+    /**
+     * JDBC integer widths can differ from the logical declaration. Normalization must accept the exact
+     * endpoints and preserve the original request context when the next larger value would truncate.
+     */
+    @Test
+    fun integerWidthNormalizationRetainsOverflowDiagnostics() {
+        val request = ValueConversionRequest(
+            Int.MIN_VALUE.toLong(), DECODE, DATABASE, typeOf<Int?>(),
+            field = Field("order_id", "orderId"), strict = true, valueName = "id_alias"
+        )
+        assertEquals(Int.MIN_VALUE, ValueCodecRegistry.convert(request))
+        assertEquals(Int.MAX_VALUE, ValueCodecRegistry.convert(request.copy(value = Int.MAX_VALUE.toLong())))
+        assertEquals(7L, ValueCodecRegistry.convert(request.copy(value = 7, targetType = typeOf<Long>())))
+        // Reject the first value outside either endpoint through the ordinary contextual failure path.
+        for (value in listOf(Int.MIN_VALUE.toLong() - 1, Int.MAX_VALUE.toLong() + 1)) {
+            val failure = assertFailsWith<ValueMappingException> { ValueCodecRegistry.convert(request.copy(value = value)) }
+            assertEquals("orderId", failure.fieldName)
+            assertEquals("order_id", failure.columnName)
+            assertEquals("id_alias", failure.valueName)
+        }
+    }
+
+    @Test
+    fun exactBooleanStillUsesTheRequestedPhysicalShape() {
+        val logical = ValueConversionRequest(true, ENCODE, PARAMETER, typeOf<Boolean>())
+        assertEquals(true, ValueCodecRegistry.convert(logical))
+        assertEquals(1, ValueCodecRegistry.convert(logical.copy(physicalTargetType = typeOf<Int>())))
+    }
+
+    /** A field subclass may change storage policy after request construction. Always recheck that policy. */
+    @Test
+    fun mutableFieldStorageIsValidatedEvenForAnExactScalar() {
+        var serialized = false
+        val field = object : Field("name", "name") {
+            override val serializable: Boolean get() = serialized
+        }
+        val request = ValueConversionRequest("value", DECODE, DATABASE, typeOf<String>(), field = field)
+        serialized = true
+        assertFailsWith<IllegalArgumentException> { ValueCodecRegistry.convert(request) }
+    }
+
     private fun read(value: Any, target: KType, strict: Boolean = true): Any {
         val request = ValueConversionRequest(value, DECODE, DATABASE, target, strict = strict)
         val context = request.context()

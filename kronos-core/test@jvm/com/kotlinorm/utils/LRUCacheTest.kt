@@ -9,6 +9,36 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class LRUCacheTest {
+    /** Verify that a shared key avoids the selector and preserves the original input to the loader. */
+    @Test
+    fun precomputedKeyUsesTheSameNodeAsOrdinaryLookups() {
+        var selections = 0
+        val cache = LRUCache<String, String>(
+            keySelector = {
+                selections++
+                it.lowercase()
+            },
+            defaultValue = { it }
+        )
+        assertEquals("Name", cache.getByCacheKey("Name", "name"))
+        assertEquals("Name", cache.getByCacheKey("NAME", "name"))
+        assertEquals(0, selections)
+        assertEquals("Name", cache["name"])
+        assertEquals(1, selections)
+    }
+
+    @Test
+    fun repeatedSelectedKeyHitsKeepEvictionOrder() {
+        val cache = LRUCache<String, Int>(2, keySelector = { it.lowercase() })
+        cache["first"] = 1
+        cache["second"] = 2
+        repeat(4) { assertEquals(1, cache["FIRST"]) }
+        cache["third"] = 3
+        assertNull(cache["second"])
+        assertEquals(1, cache["first"])
+        assertEquals(3, cache["third"])
+    }
+
 
     @Test
     fun testAddItem() {

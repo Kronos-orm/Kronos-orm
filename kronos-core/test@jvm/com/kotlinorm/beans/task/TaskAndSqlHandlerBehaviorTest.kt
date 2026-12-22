@@ -3,6 +3,7 @@
 package com.kotlinorm.beans.task
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
 import com.kotlinorm.database.SqlExecutor
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.KOperationType
@@ -27,6 +28,8 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 
 class TaskAndSqlExecutorBehaviorTest {
     private enum class RawStatus {
@@ -428,6 +431,101 @@ class TaskAndSqlExecutorBehaviorTest {
         }
     }
 
+    @Test
+    fun `clearing a prepared action still completes inside the transaction`() {
+        val wrapper = RecordingWrapper()
+        val task = KronosAtomicActionTask("discard").toKronosActionTask()
+            .doBeforeExecute { atomicTasks.clear() }
+            .doAfterExecute { wrapper.recordTransactionProbe("empty") }
+
+        assertEquals(KronosOperationResult(), task.execute(wrapper))
+        assertEquals(listOf(TransactionProbe("empty", true)), wrapper.transactionProbes)
+    }
+
+    /**
+     * The wrapper fills the original task while the logger retains its atomic result.
+     * Completion hooks can mutate the aggregate without leaking those changes into
+     * either object, even when preparation provides the only statement.
+     */
+    @Test
+    fun `single prepared insert isolates the hook result and preserves generated keys`() {
+        val wrapper = object : RecordingWrapper() {
+            override fun update(task: KAtomicActionTask): Int {
+                task.generatedKeys.add(42L)
+                task.lastInsertId = 42L
+                task.stash["driver"] = "key"
+                return super.update(task)
+            }
+        }
+        val insert = KronosAtomicActionTask("insert", operationType = KOperationType.INSERT)
+        val task = KronosActionTask().doBeforeExecute { atomicTasks.add(insert) }.doAfterExecute {
+            wrapper.recordTransactionProbe("complete")
+            stash["hook"] = lastInsertId
+        }
+
+        // Capture only this action. Restore the process-wide logger even if a hook throws.
+        val previous = handleLogResult
+        lateinit var logged: KronosOperationResult
+        handleLogResult = { action, result, query ->
+            if (action === insert) logged = result as KronosOperationResult else previous(action, result, query)
+        }
+        val result = try {
+            task.execute(wrapper)
+        } finally {
+            handleLogResult = previous
+        }
+
+        assertSame(insert, wrapper.actions.single())
+        assertEquals(42L, insert.generatedKeys.single())
+        assertEquals(KronosOperationResult(1, 42L), result)
+        assertNotSame(logged, result)
+        assertEquals(mapOf<String, Any?>("driver" to "key"), logged.stash)
+        assertEquals(logged.stash, insert.stash)
+        assertEquals(mapOf<String, Any?>("driver" to "key", "hook" to 42L), result.stash)
+        assertEquals(listOf(TransactionProbe("action:insert", true), TransactionProbe("complete", true)),
+            wrapper.transactionProbes)
+    }
+
+    /** Later typed nulls contribute their hints without overwriting the first row or conflicting hints. */
+    @Test
+    fun `adjacent writes merge later null hints and isolate incompatible types`() {
+        val sql = "update users set name = :name"
+        val first = KronosAtomicActionTask(sql, mapOf("name" to "Ana"))
+        val second = KronosAtomicActionTask(sql, mapOf("name" to null),
+            stash = JdbcParameterTypeHints.stashFor(mapOf("name" to java.sql.Types.VARCHAR)))
+        val third = second.copy(stash = JdbcParameterTypeHints.stashFor(mapOf("name" to java.sql.Types.DATE)))
+        val groups = listOf(first, second, third).adjacentActions()
+        assertEquals(2, groups.size)
+        assertEquals(java.sql.Types.VARCHAR, JdbcParameterTypeHints.from(groups.first().stash)["name"])
+        assertEquals(true, groups.last() === third)
+        assertEquals(true, first.stash.isEmpty())
+    }
+
+    /**
+     * A repeated statement after an intervening update must run separately.
+     * Its key and stash replace the batch output while all row counts accumulate.
+     */
+    @Test
+    fun `only adjacent statements batch and final action supplies output`() {
+        val wrapper = RecordingWrapper(batchResult = intArrayOf(2, 3))
+        val last = KronosAtomicActionTask("a", lastInsertId = 9L, stash = mutableMapOf("end" to true))
+        val result = listOf(
+            KronosAtomicActionTask("a", stash = mutableMapOf("start" to true)),
+            KronosAtomicActionTask("a"),
+            KronosAtomicActionTask("b"),
+            last
+        ).toKronosActionTask().execute(wrapper)
+
+        assertEquals(KronosOperationResult(7, 9L), result)
+        assertEquals(mapOf<String, Any?>("end" to true), result.stash)
+        assertEquals(listOf(TransactionProbe("batch:a:2", true), TransactionProbe("action:b", true),
+            TransactionProbe("action:a", true)), wrapper.transactionProbes)
+    }
+
+    /**
+     * Preparation turns one insert into a batch. Both the preparation query
+     * and the completion audit must share its transaction.
+     */
     @Test
     fun `action task executes before main and after hooks in one transaction boundary`() {
         val wrapper = RecordingWrapper(batchResult = intArrayOf(1, 1))

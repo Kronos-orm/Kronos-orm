@@ -1,6 +1,5 @@
 package com.kotlinorm.utils.codec
 
-import com.kotlinorm.interfaces.ValueCodec
 import com.kotlinorm.interfaces.ValueCodecContext
 import com.kotlinorm.utils.GeneratedTypeMetadataSnapshot
 import com.kotlinorm.utils.StaticTypeInfo
@@ -44,24 +43,8 @@ internal interface RegistryCodec {
     ): Any?
 }
 
-/**
- * Adapts the public [ValueCodec] contract without exposing internal request
- * fields such as physical target, date format or batch index.
- */
-internal class UserRegistryCodec(private val codec: ValueCodec) : RegistryCodec {
-    override val description: String =
-        "user ValueCodec ${codec::class.qualifiedName ?: codec::class.simpleName ?: "<anonymous>"}"
-
-    override fun supports(value: Any, request: ValueConversionRequest, context: ValueCodecContext): Boolean =
-        codec.supports(value, context)
-
-    override fun convert(
-        value: Any,
-        request: ValueConversionRequest,
-        context: ValueCodecContext,
-        generatedTypes: GeneratedTypeMetadataSnapshot?
-    ): Any? = codec.convert(value, context)
-}
+/** Return a fully validated non-null platform scalar, or null to run normal matching and diagnostics. */
+internal expect fun ValueConversionRequest.directDatabaseScalar(value: Any): Any?
 
 internal fun ValueConversionRequest.effectiveTargetType(): KType =
     if (direction == ValueCodecDirection.ENCODE) physicalTargetType ?: targetType else targetType
@@ -104,21 +87,26 @@ internal fun KType.accepts(
     }
 }
 
+/**
+ * Check the runtime classifier before inspecting nested values. Read only the projections each container
+ * uses, without allocating a temporary list for every scalar or every element of a nested result.
+ */
 private fun KType.acceptsRuntimeValue(value: Any?): Boolean {
     if (value == null) return isMarkedNullable
     if ((classifier as? KClass<*>)?.isInstance(value) != true) return false
-    val argumentTypes = arguments.map { it.type }
+    val projections = arguments
     return when (value) {
         is Map<*, *> -> {
-            val keyType = argumentTypes.getOrNull(0)
-            val valueType = argumentTypes.getOrNull(1)
+            // A star projection omits the corresponding constraint, independently for keys and values.
+            val keyType = projections.getOrNull(0)?.type
+            val valueType = projections.getOrNull(1)?.type
             value.all { (key, element) ->
                 (keyType == null || keyType.acceptsRuntimeValue(key)) &&
                     (valueType == null || valueType.acceptsRuntimeValue(element))
             }
         }
-        is Iterable<*> -> argumentTypes.firstOrNull()?.let { value.all(it::acceptsRuntimeValue) } ?: true
-        is Array<*> -> argumentTypes.firstOrNull()?.let { value.all(it::acceptsRuntimeValue) } ?: true
+        is Iterable<*> -> projections.firstOrNull()?.type?.let { value.all(it::acceptsRuntimeValue) } ?: true
+        is Array<*> -> projections.firstOrNull()?.type?.let { value.all(it::acceptsRuntimeValue) } ?: true
         else -> true
     }
 }

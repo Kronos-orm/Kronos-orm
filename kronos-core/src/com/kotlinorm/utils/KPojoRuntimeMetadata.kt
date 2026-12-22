@@ -19,10 +19,10 @@ import com.kotlinorm.cache.kPojoInstanceCache
 import com.kotlinorm.cache.kPojoLogicDeleteCache
 import com.kotlinorm.cache.kPojoOptimisticLockCache
 import com.kotlinorm.cache.kPojoUpdateTimeCache
+import com.kotlinorm.cache.metadataCacheKey
 import com.kotlinorm.enums.PrimaryKeyType
 import com.kotlinorm.interfaces.KPojo
 import kotlin.reflect.KType
-import kotlin.reflect.typeOf
 
 /**
  * Fully resolved runtime view consumed by ORM planners for one KPojo type.
@@ -60,6 +60,9 @@ internal data class KPojoRuntimeMetadata(
     val dynamic: Boolean
 )
 
+/** Check the instance metadata marker without allocating keys for either root nullability. */
+internal fun KType.isDynamicKPojoMarker(): Boolean = classifier == KPojo::class && arguments.isEmpty()
+
 /**
  * Resolves generated or dynamic metadata for this KPojo exactly once per call.
  *
@@ -75,21 +78,27 @@ internal data class KPojoRuntimeMetadata(
 internal fun KPojo.resolveRuntimeMetadata(): KPojoRuntimeMetadata {
     val resolvedType = __kType
     val tableName = __tableName
-    if (KTypeKey.from(resolvedType, ignoreTopLevelNullability = true) == KTypeKey.from(typeOf<KPojo>())) {
-        return resolveInstanceMetadata()
+    // The dynamic marker has no type arguments. Both KPojo and KPojo? identify live rows.
+    if (resolvedType.isDynamicKPojoMarker()) {
+        return resolveInstanceMetadata(resolvedType, tableName)
     }
+    // All caches below use metadataCacheKey. Keep the original type for a loader on a miss.
+    val key = resolvedType.metadataCacheKey()
+    val fields = kPojoAllFieldsCache.getByCacheKey(resolvedType, key)!!
+    val columns = kPojoAllColumnsCache.getByCacheKey(resolvedType, key)!!
+    // A global primary-key strategy may change between operations. Reuse only the column list.
     return KPojoRuntimeMetadata(
         kType = resolvedType,
         tableName = tableName,
-        allFields = kPojoAllFieldsCache[resolvedType]!!,
-        allColumns = kPojoAllColumnsCache[resolvedType]!!,
-        fieldMap = fieldsMapCache[resolvedType]!!,
-        primaryKey = resolvePrimaryKeyOrNull(kPojoAllColumnsCache[resolvedType]!!),
-        tableIndexes = kPojoInstanceCache[resolvedType]!!.runtimeTableIndexes(),
-        createTimeStrategy = kPojoCreateTimeCache[resolvedType],
-        updateTimeStrategy = kPojoUpdateTimeCache[resolvedType],
-        logicDeleteStrategy = kPojoLogicDeleteCache[resolvedType],
-        optimisticLockStrategy = kPojoOptimisticLockCache[resolvedType],
+        allFields = fields,
+        allColumns = columns,
+        fieldMap = fieldsMapCache.getByCacheKey(resolvedType, key)!!,
+        primaryKey = resolvePrimaryKeyOrNull(columns),
+        tableIndexes = kPojoInstanceCache.getByCacheKey(resolvedType, key)!!.runtimeTableIndexes(),
+        createTimeStrategy = kPojoCreateTimeCache.getByCacheKey(resolvedType, key),
+        updateTimeStrategy = kPojoUpdateTimeCache.getByCacheKey(resolvedType, key),
+        logicDeleteStrategy = kPojoLogicDeleteCache.getByCacheKey(resolvedType, key),
+        optimisticLockStrategy = kPojoOptimisticLockCache.getByCacheKey(resolvedType, key),
         dynamic = false
     )
 }
@@ -143,33 +152,45 @@ internal fun KPojo.runtimeOptimisticLockStrategy(): KronosCommonStrategy =
  * @param fields mapped fields to index
  * @return lookup map keyed by property and column aliases
  */
-internal fun buildRuntimeFieldMap(fields: Iterable<Field>): Map<String, Field> =
-    fields.flatMap { field ->
-        listOf(
-            field.name,
-            field.columnName,
-            field.name.uppercase(),
-            field.columnName.uppercase(),
-            field.name.lowercase(),
-            field.columnName.lowercase()
-        )
-            .distinct()
-            .map { it to field }
-    }.toMap()
+internal fun buildRuntimeFieldMap(fields: Iterable<Field>): Map<String, Field> {
+    val aliases = linkedMapOf<String, Field>()
+    for (field in fields) {
+        // Keep encounter order and last-field precedence even for case-folded collisions.
+        val name = field.name
+        val column = field.columnName
+        aliases[name] = field
+        aliases[column] = field
+        aliases[name.uppercase()] = field
+        if (name != column) aliases[column.uppercase()] = field
+        aliases[name.lowercase()] = field
+        if (name != column) aliases[column.lowercase()] = field
+    }
+    return aliases
+}
 
 /**
  * Resolve metadata from a live row. A joined source already supplies an instance, so its
  * fields and strategy configuration need no additional factory-created object.
  */
-internal fun KPojo.resolveInstanceMetadata(): KPojoRuntimeMetadata {
-    val tableName = __tableName
-    val allFields = runtimeColumns()
-        .map { it.bindDynamicTableName(tableName) }
-        .toLinkedSet()
-    val allColumns = allFields.filter { it.isColumn }
+internal fun KPojo.resolveInstanceMetadata(): KPojoRuntimeMetadata =
+    resolveInstanceMetadata(__kType, __tableName)
+
+/**
+ * Bind one live row to the type and table already read for this operation.
+ * Every field belongs to this snapshot, even when the row supplies an explicit table.
+ * Never retain these copies or a row's strategies in the static type caches.
+ */
+private fun KPojo.resolveInstanceMetadata(resolvedType: KType, tableName: String): KPojoRuntimeMetadata {
+    val allFields = LinkedHashSet<Field>()
+    val allColumns = mutableListOf<Field>()
+    for (field in runtimeColumns()) {
+        // Deduplicate before filtering so equal fields retain their first declaration.
+        val bound = field.bindDynamicTableName(tableName)
+        if (allFields.add(bound) && bound.isColumn) allColumns.add(bound)
+    }
     val fieldMap = buildRuntimeFieldMap(allFields)
     return KPojoRuntimeMetadata(
-        kType = __kType,
+        kType = resolvedType,
         tableName = tableName,
         allFields = allFields,
         allColumns = allColumns,

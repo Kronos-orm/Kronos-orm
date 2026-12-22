@@ -36,7 +36,6 @@ import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.utils.Extensions.patchTo
 import com.kotlinorm.utils.LinkedHashSet
 import com.kotlinorm.utils.resolveRuntimeMetadata
-import kotlin.reflect.KType
 
 /**
  * Used to build a cascade select clause.
@@ -78,112 +77,83 @@ object CascadeSelectClause {
         selectFields: LinkedHashSet<Field>,
         operationType: KOperationType,
         cascadeSelectedProps: Set<Field>
-    ) = if (cascade) {
-        val metadata = pojo.resolveRuntimeMetadata()
-        val tableName = metadata.tableName
-        val selectedFieldNames = selectFields.map { it.name }.toSet()
-        val allowedCascadeFieldNames = cascadeAllowed
-            ?.filter { it.tableName == tableName }
-            ?.map { it.name }
-            ?.toSet()
-            .orEmpty()
-        generateTask(
-            cascadeAllowed,
-            pojo,
-            metadata.kType,
-            metadata.allFields.filter {
-                it.name in selectedFieldNames || it.name in allowedCascadeFieldNames
-            },
-            operationType,
-            rootTask,
-            cascadeSelectedProps
-        )
+    ): KronosQueryTask = if (cascade) {
+        buildForSelection(cascadeAllowed, pojo, rootTask, selectFields, emptyList(), operationType, cascadeSelectedProps)
     } else rootTask.toKronosQueryTask()
 
     /**
-     * Generate a task for the cascade select operation.
-     *
-     * 为级联查询操作生成任务
-     *
-     * @param cascadeAllowed The properties that are allowed to cascade.
-     * @param pojo The POJO to select.
-     * @param columns The columns to select.
-     * @param operationType The operation type.
-     * @param prevTask The previous task.
-     * @param cascadeSelectedProps The properties that have been selected for cascading, preventing infinite recursion.
-     * @return A KronosQueryTask object representing the cascade select operation.
+     * Resolve the live source once for this task, including a dynamically routed table.
+     * Accept the projected and relation fields separately so a scalar query never copies
+     * both collections into a temporary set just to check whether it can load relations.
      */
-    @Suppress("UNCHECKED_CAST")
-    private fun generateTask(
+    internal fun buildForSelection(
         cascadeAllowed: Set<Field>?,
         pojo: KPojo,
-        sourceType: KType,
-        columns: List<Field>,
+        rootTask: KronosAtomicQueryTask,
+        selectFields: Collection<Field>,
+        cascadeFields: Collection<Field>,
         operationType: KOperationType,
-        prevTask: KronosAtomicQueryTask,
         cascadeSelectedProps: Set<Field>
     ): KronosQueryTask {
-        val tableName = pojo.resolveRuntimeMetadata().tableName
-        val selectedCascadeProps = cascadeSelectedProps.filter { it.tableName == tableName }
-        val validCascades = findValidRefs(
-            sourceType,
-            columns,
-            operationType,
-            cascadeAllowed?.filter { it.tableName == tableName }?.map { it.name }?.toSet(), // 获取当前Pojo内允许级联的属性
-            cascadeAllowed.isNullOrEmpty() // 是否允许所有属性级联
-        ).filter { operationType == KOperationType.SELECT || !it.mapperByThis } // 获取所有的非数据库列、有关联注解且用于删除/更新操作
-        return prevTask.toKronosQueryTask().apply {
-            // 若没有关联信息，返回空（在deleteClause的build中，有对null值的判断和默认值处理）
-            // 为何不直接返回deleteTask: 因为此处的deleteTask构建sql语句时带有表名，而普通的deleteTask不带表名，因此需要重新构建
-            if (validCascades.isEmpty()) return@apply
-            supportsKronosRowMapping = false
-            doAfterQuery { queryType, wrapper ->
-                validCascades.forEach { validRef ->
-                    when (queryType) {
-                        ToList -> { // 若是查询KPojo列表
-                            val lastStepResult = this as List<KPojo> // this为主表查询的结果
-                            if (lastStepResult.isEmpty()) return@forEach // 若该级联属性查询结果为空，不进行级联查询
-                            val prop = validRef.field // 获取级联字段的属性如：GroupClass.students
-                            if (selectedCascadeProps.isNotEmpty() && !selectedCascadeProps.containsField(prop)) return@forEach // 若该级联属性未被select，不进行级联查询
-                            if (!cascadeAllowed.isNullOrEmpty() && !cascadeAllowed.containsField(prop)) return@forEach // 若设置了级联忽略，且该属性不在白名单内，不进行级联查询
-                            setValues(
-                                lastStepResult,
-                                prop.name,
-                                validRef,
-                                cascadeAllowed,
-                                mutableSetOf(
-                                    *cascadeSelectedProps.toTypedArray(),
-                                    *validCascades.map { cascade -> cascade.field }.toTypedArray()
-                                ),
-                                operationType,
-                                wrapper
-                            )
-                        }
+        val task = rootTask.toKronosQueryTask()
+        val metadata = pojo.resolveRuntimeMetadata()
+        if (metadata.allFields.all { it.isColumn }) return task
 
-                        First -> {
-                            val lastStepResult = this as KPojo? // this为主表查询的结果
-                            if (lastStepResult == null) return@forEach // 若该级联属性查询结果为空，不进行级联查询
-                            val prop = validRef.field // 获取级联字段的属性如：GroupClass.students
-                            if (selectedCascadeProps.isNotEmpty() && !selectedCascadeProps.containsField(prop)) return@forEach // 若该级联属性未被select，不进行级联查询
-                            if (!cascadeAllowed.isNullOrEmpty() && !cascadeAllowed.containsField(prop)) return@forEach // 若设置了级联忽略，且该属性不在白名单内，不进行级联查询
-                            setValues(
-                                [lastStepResult],
-                                prop.name,
-                                validRef,
-                                cascadeAllowed,
-                                mutableSetOf(
-                                    *cascadeSelectedProps.toTypedArray(),
-                                    *validCascades.map { cascade -> cascade.field }.toTypedArray()
-                                ),
-                                operationType,
-                                wrapper
-                            )
-                        }
+        // Keep allowed names scoped to this table. An explicit allowlist may request
+        // a relation whose property does not otherwise appear in the SQL projection.
+        val allowed = cascadeAllowed?.let { fields ->
+            buildSet<String> { for (field in fields) if (field.tableName == metadata.tableName) add(field.name) }
+        }
+        val selected = selectFields.mapTo(hashSetOf()) { it.name }
+        cascadeFields.mapTo(selected) { it.name }
+        val relations = metadata.allFields.filter {
+            !it.isColumn && (it.name in selected || it.name in allowed.orEmpty())
+        }
+        if (relations.isEmpty()) return task
 
-                        else -> {}
-                    }
-                }
+        val references = findValidRefs(metadata.kType, relations, operationType, allowed, cascadeAllowed.isNullOrEmpty())
+        val valid = if (operationType == KOperationType.SELECT) references else references.filterNot { it.mapperByThis }
+        if (valid.isNotEmpty()) {
+            task.attachRelations(metadata.tableName, valid, cascadeAllowed, cascadeSelectedProps, operationType)
+        }
+        return task
+    }
+
+    /**
+     * Attach one loader for single-row and batch results. Collect the path shared by
+     * sibling relations once, without changing the caller's selection or allowing a
+     * nested query to mutate another query's path.
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun KronosQueryTask.attachRelations(
+        tableName: String,
+        references: List<ValidCascade>,
+        allowed: Set<Field>?,
+        inherited: Set<Field>,
+        operation: KOperationType
+    ) {
+        val selected = inherited.filter { it.tableName == tableName }
+        supportsKronosRowMapping = false
+        doAfterQuery { queryType, wrapper ->
+            // Only entity results participate. Empty batches and unmatched firstOrNull
+            // must not allocate a path or execute any secondary query.
+            val rows = when (queryType) {
+                ToList -> this as List<KPojo>
+                First -> listOf(this as KPojo? ?: return@doAfterQuery Unit)
+                else -> return@doAfterQuery Unit
             }
+            if (rows.isEmpty()) return@doAfterQuery Unit
+            val path = buildSet<Field> {
+                addAll(inherited)
+                references.mapTo(this) { it.field }
+            }
+            for (reference in references) {
+                val field = reference.field
+                if (selected.isNotEmpty() && !selected.containsField(field)) continue
+                if (!allowed.isNullOrEmpty() && !allowed.containsField(field)) continue
+                setValues(rows, field.name, reference, allowed, path, operation, wrapper)
+            }
+            Unit
         }
     }
 

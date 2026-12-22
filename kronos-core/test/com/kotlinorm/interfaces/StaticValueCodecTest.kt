@@ -37,6 +37,42 @@ class StaticValueCodecTest {
 
     private data class Payload(val value: String)
 
+    /**
+     * A closing registration must not change which remaining candidates an in-flight value sees.
+     * Register the replacement during matching and verify that only the next value observes it.
+     */
+    @Test
+    fun `reentrant codec replacement is visible on the next value`() {
+        val context = encodeContext("kotlin.String")
+        val older = KronosValueCodecs.register(staticValueCodec(
+            supports = { value, _ -> value == "token" },
+            convert = { _, _ -> "older" }
+        ))
+        var replacement: StaticValueCodecRegistration? = null
+        val newest = KronosValueCodecs.register(staticValueCodec(
+            supports = { value, _ ->
+                if (value == "token") {
+                    older.close()
+                    replacement = KronosValueCodecs.register(staticValueCodec(
+                        supports = { next, _ -> next == "token" },
+                        convert = { _, _ -> "replacement" }
+                    ))
+                }
+                false
+            },
+            convert = { _, _ -> error("The candidate declined this value") }
+        ))
+        try {
+            assertEquals(KronosPhysicalValue.Text("older"), KronosValueCodecs.encode("token", context))
+            // The new candidate takes precedence before the declining one can try to register again.
+            assertEquals(KronosPhysicalValue.Text("replacement"), KronosValueCodecs.encode("token", context))
+        } finally {
+            newest.close()
+            replacement?.close()
+            older.close()
+        }
+    }
+
     @Test
     fun `common scalar nullable blob and temporal conversions preserve physical values`() {
         assertEquals(

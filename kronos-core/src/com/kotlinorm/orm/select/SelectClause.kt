@@ -20,6 +20,7 @@ package com.kotlinorm.orm.select
 
 import kotlin.jvm.JvmName
 
+import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
@@ -29,6 +30,7 @@ import com.kotlinorm.beans.dsl.KTableForSort
 import com.kotlinorm.beans.dsl.KTableForSort.Companion.afterSort
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.beans.task.KronosQueryTask
+import com.kotlinorm.beans.task.KronosQueryTask.Companion.toKronosQueryTask
 import com.kotlinorm.database.SqlManager.renderStatement
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.exceptions.EmptyFieldsException
@@ -54,7 +56,6 @@ import com.kotlinorm.types.ToSelect
 import com.kotlinorm.types.ToSort
 import com.kotlinorm.utils.DataSourceUtil.orDefault
 import com.kotlinorm.utils.StaticTypeInfo
-import com.kotlinorm.utils.toLinkedSet
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
@@ -105,7 +106,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
             dataSource,
             plan.query,
             plan.parameters,
-            context.fieldMap + plan.parameterFields
+            plan.bindingFields()
         )
         return KronosQueryTask(
             KronosAtomicQueryTask(
@@ -365,41 +366,45 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         return this
     }
 
+    /** Explicit parameters take precedence, including aliases contributed by a nested query. */
+    private fun SqlQueryPlan.bindingFields(): Map<String, Field> = when {
+        parameterFields.isEmpty() -> context.fieldMap
+        context.fieldMap.isEmpty() -> parameterFields
+        else -> context.fieldMap + parameterFields
+    }
+
+    /**
+     * Render the current plan and snapshot its output metadata before attaching relation loaders.
+     * A query with cascading disabled must never inspect the relation graph or build its sets.
+     * The SQL and mapping metadata remain identical for both execution paths.
+     */
     override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask {
         val dataSource = wrapper.orDefault()
         val plan = toSqlQueryPlan(dataSource)
-        val renderedSql = renderStatement(
-            dataSource,
-            plan.query,
-            plan.parameters,
-            context.fieldMap + plan.parameterFields
+        val rendered = renderStatement(dataSource, plan.query, plan.parameters, plan.bindingFields())
+        val root = KronosAtomicQueryTask(
+            sql = rendered.sql,
+            paramMap = rendered.parameters,
+            operationType = KOperationType.SELECT,
+            statement = plan.query,
+            targetType = context.projectionType,
+            resultColumns = if (context.selectAll) {
+                resultColumns(defaultColumns = context.defaultSelectColumns)
+            } else {
+                resultColumns(context.selectedFieldsByOutputName)
+            },
+            listParameterOccurrences = rendered.listParameterOccurrences
         )
-        val finalSelectFields = if (context.selectAll) {
-            (context.defaultSelectFields + context.cascadeFields).toLinkedSet()
-        } else {
-            (context.selectedFields + context.cascadeFields).toLinkedSet()
-        }
-        val resultFieldsByLabel = if (context.selectAll) {
-            context.defaultSelectColumns.associateBy { it.name }
-        } else {
-            context.selectedFieldsByOutputName
-        }
-        return CascadeSelectClause.build(
-            context.cascadeEnabled,
+        // Keep the normal task wrapper and event hooks even without a relation loader.
+        if (!context.cascadeEnabled) return root.toKronosQueryTask()
+        return CascadeSelectClause.buildForSelection(
             context.cascadeAllowed,
             pojo,
-            KronosAtomicQueryTask(
-                sql = renderedSql.sql,
-                paramMap = renderedSql.parameters,
-                operationType = KOperationType.SELECT,
-                statement = plan.query,
-                targetType = context.projectionType,
-                resultColumns = resultColumns(resultFieldsByLabel),
-                listParameterOccurrences = renderedSql.listParameterOccurrences
-            ),
-            finalSelectFields,
+            root,
+            if (context.selectAll) context.defaultSelectFields else context.selectedFields,
+            context.cascadeFields,
             context.operationType,
-            context.cascadeSelectedProps ?: mutableSetOf()
+            context.cascadeSelectedProps.orEmpty()
         )
     }
 

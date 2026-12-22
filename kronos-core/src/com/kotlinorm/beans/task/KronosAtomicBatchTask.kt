@@ -17,7 +17,7 @@
 package com.kotlinorm.beans.task
 
 import com.kotlinorm.beans.dsl.Field
-import com.kotlinorm.beans.parser.NamedParameterUtils.parseSqlStatement
+import com.kotlinorm.beans.parser.NamedParameterUtils.parseBatch
 import com.kotlinorm.beans.parser.ParsedSql
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.interfaces.KAtomicActionTask
@@ -80,7 +80,7 @@ data class KronosAtomicBatchTask(
      * @return parsed statements in the same order as [paramMapArr], or an empty list
      */
     fun parsedSqlArr(): List<ParsedSql> =
-        (paramMapArr ?: arrayOf()).map { parseSqlStatement(sql, it, listParameterOccurrences) }
+        paramMapArr?.let { parseBatch(sql, it, listParameterOccurrences) } ?: emptyList()
 
     /**
      * Checks if this object is equal to another object.

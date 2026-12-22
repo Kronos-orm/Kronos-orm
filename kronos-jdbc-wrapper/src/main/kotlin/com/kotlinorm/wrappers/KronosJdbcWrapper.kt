@@ -163,16 +163,22 @@ class KronosJdbcWrapper private constructor(
      */
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray {
         val parsedSqls = task.parsedSqlArr()
-        val jdbcSql = parsedSqls.firstOrNull()?.jdbcSql
-        val paramLists = parsedSqls.map { it.jdbcParamList }
-        if (paramLists.isEmpty()) return IntArray(0)
-        val sql = jdbcSql ?: task.sql
+        val first = parsedSqls.firstOrNull() ?: return IntArray(0)
+        val sql = first.jdbcSql
+        // Validate before opening a statement. A shorter IN list must never inherit
+        // parameter values from the preceding row of the same prepared statement.
+        val paramLists = parsedSqls.mapIndexed { index, row ->
+            require(row.jdbcSql == sql && row.jdbcParameterNames == first.jdbcParameterNames) {
+                "Batch row $index has a different JDBC parameter layout"
+            }
+            row.jdbcParamList
+        }
         return withHandle { handle ->
             val context = handle.context(
                 originalSql = task.sql,
                 jdbcSql = sql,
                 params = emptyArray(),
-                parameterNames = parsedSqls.first().jdbcParameterNames,
+                parameterNames = first.jdbcParameterNames,
                 operationType = task.operationType,
                 stash = task.stash
             )

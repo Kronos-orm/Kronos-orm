@@ -1,0 +1,113 @@
+/*
+ * Copyright 2022-2026 kronos-orm
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ */
+
+package com.kotlinorm.orm.insert
+
+import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.parser.NamedParameterUtils
+import com.kotlinorm.beans.task.JdbcParameterTypeHints
+import com.kotlinorm.beans.task.KronosAtomicActionTask
+import com.kotlinorm.beans.task.jdbcNullParameterTypeHints
+import com.kotlinorm.enums.KOperationType
+import com.kotlinorm.interfaces.KronosDataSourceWrapper
+import com.kotlinorm.syntax.SqlIdentifier
+import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlParameter
+import com.kotlinorm.syntax.render.SqlDialect
+import com.kotlinorm.syntax.render.SqlRenderContext
+import com.kotlinorm.syntax.render.toRenderedSql
+import com.kotlinorm.syntax.statement.SqlDmlStatement
+import com.kotlinorm.syntax.statement.SqlInsertMode
+import com.kotlinorm.syntax.table.SqlTable
+import com.kotlinorm.utils.LRUCache
+import com.kotlinorm.utils.toDatabaseParameterValue
+
+/** Copy names, never mutable Field objects. Defaults and generated identities can change the column list per row. */
+private data class InsertShape(
+    val dialect: SqlDialect,
+    val table: String,
+    val columns: List<String>,
+    val properties: List<String>
+)
+
+private val insertTemplates = LRUCache<InsertShape, InsertTemplate>()
+
+/**
+ * Build the same scalar VALUES node for previews and execution. The task exposes this AST
+ * to interceptors, so the lists must reject mutations even after a JVM collection cast.
+ */
+internal fun singleRowStatement(
+    table: String,
+    columnNames: List<String>,
+    properties: List<String>
+): SqlDmlStatement.Insert {
+    val columns = buildList(columnNames.size) { for (name in columnNames) add(SqlIdentifier.of(name)) }
+    val row = buildList(properties.size) { for (name in properties) add(SqlExpr.Parameter(SqlParameter.Named(name))) }
+    return SqlDmlStatement.Insert(SqlTable.Ident(table), columns, SqlInsertMode.Values(listOf(row)))
+}
+
+/**
+ * Plain VALUES inserts contain only scalar placeholders. Compile that shape through the
+ * normal dialect renderer and parameter parser once. No row, wrapper or field is retained.
+ * INSERT SELECT uses a separate planner because its expressions can change between calls.
+ */
+internal fun insertTemplate(
+    wrapper: KronosDataSourceWrapper,
+    table: String,
+    fields: List<Field>
+): InsertTemplate {
+    val shape = InsertShape(wrapper.sqlDialect, table, fields.map { it.columnName }, fields.map { it.name })
+    insertTemplates[shape]?.let { return it }
+
+    // Compile outside the cache lock. A concurrent miss may safely produce the same immutable plan.
+    // Use only the key snapshot here, even if callers later rename their dynamic fields.
+    val statement = singleRowStatement(shape.table, shape.columns, shape.properties)
+    val rendered = statement.toRenderedSql(SqlRenderContext(dialect = shape.dialect))
+    // Match the core binder's lexical filter without reading the wrapper's dialect a second time.
+    val used = NamedParameterUtils.parameterNames(rendered.sql).used
+    val template = InsertTemplate(statement, rendered.sql, rendered.parameters.keys.filter { it in used })
+    insertTemplates[shape] = template
+    return template
+}
+
+/** Immutable SQL and binding order shared by inserts with identical physical and Kotlin names. */
+internal class InsertTemplate(
+    private val statement: SqlDmlStatement.Insert,
+    private val sql: String,
+    private val names: List<String>
+) {
+    /**
+     * Bind only placeholders present in the rendered SQL, in the same order as the ordinary
+     * renderer. Codecs, generated keys and JDBC null hints depend on this particular row.
+     * Every call returns its own mutable task state, even when the template is shared.
+     */
+    fun bind(
+        wrapper: KronosDataSourceWrapper,
+        values: Map<String, Any?>,
+        fieldMap: Map<String, Field>,
+        fields: List<Field>,
+        generatedKey: Field?
+    ): KronosAtomicActionTask {
+        val parameters = LinkedHashMap<String, Any?>(names.size)
+        var hasNull = false
+        for (name in names) {
+            val value = toDatabaseParameterValue(wrapper, fieldMap, name, values[name])
+            parameters[name] = value
+            if (value == null) hasNull = true
+        }
+        // A codec may itself return null. Inspect converted values before deciding whether hints are needed.
+        val hints = if (hasNull) fields.jdbcNullParameterTypeHints(parameters) else emptyMap()
+        return KronosAtomicActionTask(
+            sql,
+            parameters,
+            operationType = KOperationType.INSERT,
+            statement = statement,
+            stash = JdbcParameterTypeHints.stashFor(hints),
+            generatedKeyField = generatedKey
+        )
+    }
+}

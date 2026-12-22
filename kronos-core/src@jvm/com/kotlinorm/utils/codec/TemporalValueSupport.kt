@@ -91,6 +91,27 @@ private enum class TemporalRuntimeKind {
     KOTLIN_INSTANT
 }
 
+/** Cache both complete KTypes per target. Keep optional java.sql classes inside their own guarded holder. */
+private val temporalTargets by lazy {
+    buildMap<KType, TemporalTargetKind> {
+        registerTarget<LocalDateTime>(TemporalTargetKind.LOCAL_DATE_TIME)
+        registerTarget<LocalDate>(TemporalTargetKind.LOCAL_DATE)
+        registerTarget<LocalTime>(TemporalTargetKind.LOCAL_TIME)
+        registerTarget<Instant>(TemporalTargetKind.JAVA_INSTANT)
+        registerTarget<ZonedDateTime>(TemporalTargetKind.ZONED_DATE_TIME)
+        registerTarget<OffsetDateTime>(TemporalTargetKind.OFFSET_DATE_TIME)
+        registerTarget<kotlin.time.Instant>(TemporalTargetKind.KOTLIN_INSTANT)
+        registerTarget<java.util.Date>(TemporalTargetKind.UTIL_DATE)
+        registerTarget<Long>(TemporalTargetKind.LONG)
+        registerTarget<String>(TemporalTargetKind.STRING)
+    }
+}
+
+private inline fun <reified T> MutableMap<KType, TemporalTargetKind>.registerTarget(kind: TemporalTargetKind) {
+    put(typeOf<T>(), kind)
+    put(typeOf<T?>(), kind)
+}
+
 /**
  * Resolves the conversion target from the complete [KType].
  *
@@ -105,26 +126,15 @@ private enum class TemporalRuntimeKind {
  */
 internal fun KType.temporalTargetKind(): TemporalTargetKind? {
     val jdbcTypes = jdbcTemporalTypes
-    return when {
-        matchesType<LocalDateTime>() -> TemporalTargetKind.LOCAL_DATE_TIME
-        matchesType<LocalDate>() -> TemporalTargetKind.LOCAL_DATE
-        matchesType<LocalTime>() -> TemporalTargetKind.LOCAL_TIME
-        matchesType<Instant>() -> TemporalTargetKind.JAVA_INSTANT
-        matchesType<ZonedDateTime>() -> TemporalTargetKind.ZONED_DATE_TIME
-        matchesType<OffsetDateTime>() -> TemporalTargetKind.OFFSET_DATE_TIME
-        matchesType<kotlin.time.Instant>() -> TemporalTargetKind.KOTLIN_INSTANT
-        matchesType<java.util.Date>() -> TemporalTargetKind.UTIL_DATE
-        matchesType<Long>() -> TemporalTargetKind.LONG
-        matchesType<String>() -> TemporalTargetKind.STRING
+    // Synthetic KTypes may implement equality without a usable hash code. Preserve their ordered comparisons.
+    val standard = if (isRuntimeType()) temporalTargets[this] else temporalTargets.entries.firstOrNull { this == it.key }?.value
+    return standard ?: when {
         jdbcTypes?.date?.matches(this) == true -> TemporalTargetKind.SQL_DATE
         jdbcTypes?.time?.matches(this) == true -> TemporalTargetKind.SQL_TIME
         jdbcTypes?.timestamp?.matches(this) == true -> TemporalTargetKind.SQL_TIMESTAMP
         else -> null
     }
 }
-
-private inline fun <reified T> KType.matchesType(): Boolean =
-    this == typeOf<T>() || this == typeOf<T?>()
 
 private fun JdbcTemporalType.matches(type: KType): Boolean =
     type == nonNull || type == nullable

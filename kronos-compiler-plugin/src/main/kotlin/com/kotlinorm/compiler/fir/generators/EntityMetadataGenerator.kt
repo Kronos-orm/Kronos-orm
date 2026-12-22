@@ -102,5 +102,5 @@ private fun buildTableIndexes(session: FirSession, owner: FirClassSymbol<*>): Fi
             )
         ) ?: return null
     }
-    return listExpression(session, indexType, entries)
+    return listExpression(session, indexType, entries, mutable = true)
 }

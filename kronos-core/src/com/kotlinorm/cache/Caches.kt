@@ -38,8 +38,11 @@ import com.kotlinorm.utils.runtimeUpdateTimeStrategy
 import com.kotlinorm.utils.toLinkedSet
 import kotlin.reflect.KType
 
+/** Shared by the cache selectors and a single multi-cache metadata lookup. */
+internal fun KType.metadataCacheKey(): KTypeKey = KTypeKey.from(this, ignoreTopLevelNullability = true)
+
 private fun <R> kPojoMetadataCache(defaultValue: (KType) -> R?): LRUCache<KType, R> = LRUCache(
-    keySelector = { type -> KTypeKey.from(type, ignoreTopLevelNullability = true) },
+    keySelector = { type -> type.metadataCacheKey() },
     defaultValue = defaultValue
 )
 

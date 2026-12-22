@@ -23,6 +23,7 @@ import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
 import org.jetbrains.kotlin.fir.declarations.FirConstructor
 import org.jetbrains.kotlin.fir.declarations.FirEnumEntry
+import org.jetbrains.kotlin.fir.declarations.FirValueParameter
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
@@ -34,6 +35,7 @@ import org.jetbrains.kotlin.fir.expressions.builder.buildVarargArgumentsExpressi
 import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjectionOut
@@ -79,38 +81,65 @@ internal fun construct(
 }
 
 /**
- * Resolve mutableListOf<T>(vararg elements: T) for both populated and empty metadata lists.
- * Supplying the type explicitly keeps empty lists typed without running overload resolution again.
+ * Entity columns and indexes need independent mutable lists, even when empty.
+ * Descriptor lists are read-only. Use the empty and singleton overloads to avoid
+ * allocating a vararg array and a copied mutable collection for every scalar field.
  */
 internal fun listExpression(
     session: FirSession,
     elementType: ConeKotlinType,
     values: List<FirExpression>,
+    mutable: Boolean,
 ): FirExpression? {
-    val function = session.topLevelFunctions(KotlinStdlib.mutableListOf)
-        .singleOrNull { it.fir.valueParameters.singleOrNull()?.isVararg == true } ?: return null
-    // The vararg array is covariant even though the returned mutable list is invariant.
-    val array = buildVarargArgumentsExpression {
+    val factory = if (mutable) KotlinStdlib.mutableListOf else KotlinStdlib.listOfFunction
+    val listType = if (mutable) StandardClassIds.MutableList else StandardClassIds.List
+    // Only the read-only factory has a dedicated one-element overload.
+    val useVararg = values.isNotEmpty() && (mutable || values.size > 1)
+    val function = session.topLevelFunctions(factory).singleOrNull { candidate ->
+        val parameters = candidate.fir.valueParameters
+        if (values.isEmpty()) parameters.isEmpty() else parameters.singleOrNull()?.isVararg == useVararg
+    } ?: return null
+    val arguments = if (useVararg) listOf(listElements(elementType, values)) else values
+    return function.call(listType.constructClassLikeType(arrayOf(elementType), false), arguments, typeArgument = elementType)
+}
+
+/** The vararg array is covariant even when the returned mutable list is invariant. */
+private fun listElements(elementType: ConeKotlinType, values: List<FirExpression>) =
+    buildVarargArgumentsExpression {
         coneElementTypeOrNull = elementType
         coneTypeOrNull = KotlinStdlib.array.constructClassLikeType(
             arrayOf(ConeKotlinTypeProjectionOut(elementType)), false
         )
         arguments += values
     }
-    return buildFunctionCall {
-        coneTypeOrNull = StandardClassIds.MutableList.constructClassLikeType(arrayOf(elementType), false)
-        typeArguments += buildTypeProjectionWithVariance {
-            variance = Variance.INVARIANT
-            typeRef = buildResolvedTypeRef { coneType = elementType }
-        }
-        argumentList = buildResolvedArgumentList(
-            buildArgumentList { arguments += array },
-            linkedMapOf(array to function.fir.valueParameters.single()),
-        )
-        calleeReference = buildResolvedNamedReference {
-            name = function.name
-            resolvedSymbol = function
-        }
+
+/**
+ * Build a fully resolved call with the original parameter symbols. Calls to
+ * generic Map members carry the substituted output type from the caller, and
+ * typeOf receives the exact field type as its explicit type argument.
+ */
+internal fun FirNamedFunctionSymbol.call(
+    returnType: ConeKotlinType,
+    arguments: List<FirExpression>,
+    receiver: FirExpression? = null,
+    typeArgument: ConeKotlinType? = null,
+) = buildFunctionCall {
+    coneTypeOrNull = returnType
+    dispatchReceiver = receiver
+    explicitReceiver = receiver
+    if (typeArgument != null) typeArguments += buildTypeProjectionWithVariance {
+        variance = Variance.INVARIANT
+        typeRef = buildResolvedTypeRef { coneType = typeArgument }
+    }
+    // Every call here supplies all parameters (a vararg array occupies one slot).
+    // Bind directly to avoid a temporary list of pairs for each metadata node.
+    val parameters = this@call.fir.valueParameters
+    val bindings = linkedMapOf<FirExpression, FirValueParameter>()
+    for (index in arguments.indices) bindings[arguments[index]] = parameters[index]
+    argumentList = buildResolvedArgumentList(buildArgumentList { this.arguments.addAll(arguments) }, bindings)
+    calleeReference = buildResolvedNamedReference {
+        name = this@call.name
+        resolvedSymbol = this@call
     }
 }
 
@@ -140,16 +169,5 @@ internal fun typeOfExpression(session: FirSession, type: ConeKotlinType): FirExp
     // Bind the unique reified overload before emitting a resolved call without arguments.
     val function = session.topLevelFunctions(KotlinStdlib.typeOf)
         .singleOrNull { it.fir.valueParameters.isEmpty() && it.fir.typeParameters.size == 1 } ?: return null
-    return buildFunctionCall {
-        coneTypeOrNull = function.resolvedReturnType
-        typeArguments += buildTypeProjectionWithVariance {
-            variance = Variance.INVARIANT
-            typeRef = buildResolvedTypeRef { coneType = type }
-        }
-        argumentList = buildResolvedArgumentList(buildArgumentList {}, linkedMapOf())
-        calleeReference = buildResolvedNamedReference {
-            name = function.name
-            resolvedSymbol = function
-        }
-    }
+    return function.call(function.resolvedReturnType, emptyList(), typeArgument = type)
 }

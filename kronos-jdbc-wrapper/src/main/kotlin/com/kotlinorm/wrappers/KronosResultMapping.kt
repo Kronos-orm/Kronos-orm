@@ -18,9 +18,8 @@
 
 package com.kotlinorm.wrappers
 
-import com.kotlinorm.Kronos
+import com.kotlinorm.utils.KPojoConstructionPlan
 import com.kotlinorm.beans.UnsupportedTypeException
-import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.cache.fieldsMapCache
 import com.kotlinorm.database.SqlManager
@@ -44,7 +43,6 @@ import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
-import kotlin.reflect.typeOf
 
 /**
  * Result of a physical JDBC reader. [Handled] may intentionally carry `null`;
@@ -120,14 +118,14 @@ fun interface KronosVendorValueReader {
  * through [ValueCodec].
  */
 class KronosColumnMapperRegistry private constructor(
-    private val physicalReaders: MutableList<KronosPhysicalValueReader>,
-    private val vendorReaders: MutableList<KronosVendorValueReader>
+    @Volatile private var physicalReaders: Array<KronosPhysicalValueReader>,
+    @Volatile private var vendorReaders: Array<KronosVendorValueReader>
 ) {
     /**
      * Creates an empty physical reader registry; readers can then be registered
      * with explicit prepend/append priority.
      */
-    constructor() : this(mutableListOf(), mutableListOf())
+    constructor() : this(emptyArray(), emptyArray())
 
     /**
      * Registers a physical reader without changing existing reader instances.
@@ -135,8 +133,9 @@ class KronosColumnMapperRegistry private constructor(
      * @param reader reader to add
      * @param prepend true to give this reader priority over existing readers
      */
+    @Synchronized
     fun register(reader: KronosPhysicalValueReader, prepend: Boolean = true) {
-        if (prepend) physicalReaders.add(0, reader) else physicalReaders.add(reader)
+        physicalReaders = if (prepend) arrayOf(reader) + physicalReaders else physicalReaders + reader
     }
 
     /**
@@ -145,8 +144,9 @@ class KronosColumnMapperRegistry private constructor(
      * @param reader normalizer to add
      * @param prepend true to give this normalizer priority over existing readers
      */
+    @Synchronized
     fun registerVendorReader(reader: KronosVendorValueReader, prepend: Boolean = true) {
-        if (prepend) vendorReaders.add(0, reader) else vendorReaders.add(reader)
+        vendorReaders = if (prepend) arrayOf(reader) + vendorReaders else vendorReaders + reader
     }
 
     /**
@@ -182,10 +182,10 @@ class KronosColumnMapperRegistry private constructor(
 
     /**
      * Copies current physical and vendor reader order into an independently
-     * mutable registry without sharing registration lists.
+     * mutable registry. Registration replaces an array, so snapshots can share both arrays.
      */
     fun copy(): KronosColumnMapperRegistry =
-        KronosColumnMapperRegistry(physicalReaders.toMutableList(), vendorReaders.toMutableList())
+        KronosColumnMapperRegistry(physicalReaders, vendorReaders)
 
     companion object {
         /**
@@ -280,6 +280,7 @@ internal object KronosResultMappers {
         return if (rows.isEmpty()) KronosRowFirstResult.Empty else KronosRowFirstResult.Present(rows.single())
     }
 
+    /** Give a custom mapper exclusive access to this row until it returns or throws. */
     private inline fun <T> mapKronosRow(
         resultSet: ResultSet,
         rowNumber: Int,
@@ -310,6 +311,7 @@ internal object KronosResultMappers {
         context: KronosStatementContext
     ): List<Any?> = toList(resultSet, targetType, emptyMap(), context)
 
+    /** Resolve the top-level result once and pass the same row bound to all three paths. */
     private fun toList(
         resultSet: ResultSet,
         targetType: KType,
@@ -335,20 +337,25 @@ internal object KronosResultMappers {
         context: KronosStatementContext,
         resultColumns: Map<String, ResultColumnMetadata> = emptyMap(),
         maxRows: Int = Int.MAX_VALUE
-    ): List<Map<String, Any?>> =
-        mapRows(resultSet, context, maxRows) { row, _ ->
-            val metaData = resultSet.metaData
-            val values = linkedMapOf<String, Any?>()
-            for (position in 1..metaData.columnCount) {
-                val label = metaData.getColumnLabel(position)
-                val rawValue = row.readValue(resultSet, position, context)
-                val declaredColumn = resultColumns.columnMetadata(label)
-                require(label !in values) { "Ambiguous row column label '$label'; use a physical row mapper" }
-                val column = shape.column(label, declaredColumn)
-                values[label] = shape.value(if (column == null) rawValue else rawValue.convert(column, context), label)
+    ): List<Map<String, Any?>> {
+        var layout: Array<JdbcReadColumn>? = null
+        val validate = shape.valueType?.let { !it.isMarkedNullable || !it.isAnyType() } == true
+        return mapRows(resultSet, context, maxRows) { row, number ->
+            // Resolve labels only after next() succeeds. Ordered maps remain independent per row.
+            val columns = layout ?: resultSet.mapColumns(shape, resultColumns).also { layout = it }
+            val values = LinkedHashMap<String, Any?>(columns.size + columns.size / 3 + 1)
+            for (column in columns) {
+                val value = row.readColumn(resultSet, column, context)
+                if (number == 0) {
+                    require(column.label !in values) {
+                        "Ambiguous row column label '${column.label}'; use a physical row mapper"
+                    }
+                }
+                values[column.label] = if (validate) shape.value(value, column.label) else value
             }
             values
         }
+    }
 
     /**
      * Maps the first column of each row to one scalar target.
@@ -363,23 +370,13 @@ internal object KronosResultMappers {
         context: KronosStatementContext,
         resultColumns: Map<String, ResultColumnMetadata> = emptyMap(),
         maxRows: Int = Int.MAX_VALUE
-    ): List<Any?> =
-        mapRows(resultSet, context, maxRows) { row, _ ->
-            require(resultSet.metaData.columnCount > 0) { "Scalar result has no columns" }
-            val label = resultSet.metaData.getColumnLabel(1)
-            val declaredColumn = resultColumns.columnMetadata(label) ?: resultColumns.values.singleOrNull()
-            val rawValue = row.readValue(resultSet, 1, context)
-            if (declaredColumn == null && targetType.isAnyType()) {
-                return@mapRows requireResultValueType(rawValue, targetType, label)
-            }
-            val logicalType = if (targetType.isAnyType()) {
-                declaredColumn?.type ?: targetType
-            } else {
-                targetType
-            }
-            val column = resultColumnForType(logicalType, declaredColumn, label)
-            requireResultValueType(if (column == null) rawValue else rawValue.convert(column, context), targetType, label)
+    ): List<Any?> {
+        var first: JdbcReadColumn? = null
+        return mapRows(resultSet, context, maxRows) { row, _ ->
+            val column = first ?: resultSet.scalarColumn(targetType, resultColumns).also { first = it }
+            requireResultValueType(row.readColumn(resultSet, column, context), targetType, column.label)
         }
+    }
 
     /**
      * Maps one result operation to fresh KPojo instances.
@@ -401,45 +398,24 @@ internal object KronosResultMappers {
         val columns = fieldsMapCache[targetType]
             ?: throw UnsupportedTypeException("Cannot find fields in $targetType")
         val mappedInstances = Collections.newSetFromMap(IdentityHashMap<KPojo, Boolean>())
+        var construction: KPojoConstructionPlan? = null
+        var layout: Array<JdbcEntityColumn>? = null
         return mapRows(resultSet, context, maxRows) { row, _ ->
-            createKPojo(resultSet, targetType, columns, resultColumns, context, row, mappedInstances)
-        }
-    }
-
-    private fun createKPojo(
-        resultSet: ResultSet,
-        targetType: KType,
-        columns: Map<String, Field>,
-        resultColumns: Map<String, ResultColumnMetadata>,
-        context: KronosStatementContext,
-        row: RowReadState,
-        mappedInstances: MutableSet<KPojo>
-    ): KPojo {
-        val metaData = resultSet.metaData
-        val result = Kronos.createKPojo(targetType)
-        if (!mappedInstances.add(result)) {
-            throw InvalidKPojoFactoryResult(
-                targetType,
-                result.__kType,
-                "factory reused the same instance within one JDBC result mapping operation"
-            )
-        }
-        return result.apply {
-            for (position in 1..metaData.columnCount) {
-                val label = metaData.getColumnLabel(position)
-                val field = columns.columnField(label) ?: continue
-                val fieldType = field.kType
-                    ?: if (field.serializable) {
-                        error("Serializable field '${field.name}' requires KType metadata for deserialization")
-                    } else {
-                        typeOf<Any?>()
-                    }
-                val column = resultColumns.columnMetadata(label)
-                    ?.withTargetType(fieldType, field.typeInfo)?.copy(columnLabel = label)
-                    ?: ResultColumnMetadata(fieldType, field, columnLabel = label)
-                val value = row.readValue(resultSet, position, context).convert(column, context)
-                this[field.name] = value
+            // Factories are dynamic. Reuse type resolution, but validate each returned identity.
+            val plan = construction ?: KPojoConstructionPlan(targetType).also { construction = it }
+            val entity = plan.create()
+            if (!mappedInstances.add(entity)) {
+                throw InvalidKPojoFactoryResult(
+                    targetType, entity.__kType,
+                    "factory reused the same instance within one JDBC result mapping operation"
+                )
             }
+            val fields = layout ?: resultSet.entityColumns(columns, resultColumns).also { layout = it }
+            for (field in fields) {
+                val raw = row.readValue(resultSet, field.position, context)
+                entity[field.name] = raw.convert(field.metadata, context)
+            }
+            entity
         }
     }
 
@@ -464,18 +440,21 @@ internal object KronosResultMappers {
         return rows
     }
 
+    private val ordinaryRow = RowReadState()
+
     private fun rowState(
         resultSet: ResultSet,
         context: KronosStatementContext,
         longColumns: Set<Int>
     ): RowReadState {
-        if (longColumns.isEmpty()) return RowReadState()
+        if (longColumns.isEmpty()) return ordinaryRow
         val longValues = longColumns.associateWith {
             context.config.columnMappers.readJdbcValue(resultSet, it, context)
         }
         return RowReadState(overrideValues = longValues)
     }
 
+    /** Only Oracle-family drivers with the workaround enabled require a pre-read before other columns. */
     private fun oracleLongColumns(resultSet: ResultSet, context: KronosStatementContext): Set<Int> {
         if (context.config.oracleLongColumnStrategy != KronosOracleLongColumnStrategy.READ_FIRST ||
             (context.dbType != DBType.Oracle && context.dbType != DBType.DM8)
@@ -515,6 +494,7 @@ internal object KronosResultMappers {
             active = false
         }
 
+        /** Cache by position and requested type inside the current row. A decoded null is a cache hit. */
         override fun get(position: Int, targetType: KType): Any? {
             requireActive()
             require(position in 1..metaData.columnCount) {
@@ -526,13 +506,8 @@ internal object KronosResultMappers {
             val label = metaData.getColumnLabel(position)
             val rawValue = rawValue(position)
             val declaredColumn = resultColumns.columnMetadata(label)
-            val value = if (declaredColumn == null && targetType.isAnyType()) {
-                rawValue
-            } else {
-                val logicalType = if (targetType.isAnyType()) declaredColumn?.type ?: targetType else targetType
-                val column = resultColumnForType(logicalType, declaredColumn, label)
-                if (column == null) rawValue else rawValue.convert(column, context)
-            }
+            val column = resultColumnForType(targetType, declaredColumn, label)
+            val value = if (column == null) rawValue else rawValue.convert(column, context)
             decodedValues[key] = requireResultValueType(value, targetType, label)
             return decodedValues[key]
         }
@@ -574,8 +549,15 @@ internal object KronosResultMappers {
     private data class RowReadState(
         val overrideValues: Map<Int, Any?> = emptyMap()
     ) {
+        /** Read the current physical value even when the label and logical type are reused. */
+        fun readColumn(resultSet: ResultSet, column: JdbcReadColumn, context: KronosStatementContext): Any? {
+            val raw = readValue(resultSet, column.position, context)
+            val metadata = column.metadata ?: return raw
+            return raw.convert(metadata, context)
+        }
+
         fun readValue(resultSet: ResultSet, position: Int, context: KronosStatementContext): Any? =
-            if (position in overrideValues) {
+            if (overrideValues.isNotEmpty() && position in overrideValues) {
                 overrideValues[position]
             } else {
                 context.config.columnMappers.readJdbcValue(resultSet, position, context)
@@ -584,30 +566,6 @@ internal object KronosResultMappers {
 }
 
 private fun KType.classifierClass(): KClass<*>? = classifier as? KClass<*>
-
-private fun Map<String, ResultColumnMetadata>.columnMetadata(label: String): ResultColumnMetadata? =
-    this[label] ?: caseInsensitiveEntry(label)?.value
-
-/**
- * Finds an unambiguous case-insensitive label fallback.
- *
- * Multiple spellings are accepted when they map to the same value. Distinct values for the
- * same case-insensitive label are rejected rather than selecting by map iteration order.
- */
-private fun <T> Map<String, T>.caseInsensitiveEntry(label: String): Map.Entry<String, T>? {
-    val matches = entries.filter { it.key.equals(label, ignoreCase = true) }
-    val distinctValues = matches.map { it.value }.distinct()
-    return when (distinctValues.size) {
-        0 -> null
-        1 -> matches.first()
-        else -> error(
-            "Ambiguous result column metadata for label '$label': ${matches.map { it.key }.sorted()}"
-        )
-    }
-}
-
-private fun Map<String, Field>.columnField(label: String): Field? =
-    this[label] ?: caseInsensitiveEntry(label)?.value
 
 /**
  * Performs the single logical database-to-Kotlin conversion for one typed result value.

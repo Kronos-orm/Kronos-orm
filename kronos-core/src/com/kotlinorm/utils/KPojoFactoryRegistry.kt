@@ -19,10 +19,12 @@
 package com.kotlinorm.utils
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.exceptions.InvalidKPojoFactoryResult
 import com.kotlinorm.exceptions.KPojoConstructionException
 import com.kotlinorm.exceptions.MissingKPojoFactory
 import com.kotlinorm.interfaces.KPojo
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
@@ -59,20 +61,22 @@ interface KPojoFactoryRegistration : AutoCloseable {
     override fun close()
 }
 
-private data class UserFactoryEntry(
-    val id: Long,
-    val factory: KPojoFactory
-)
+/** Each registration has its own identity, even when a caller registers the same factory twice. */
+private class UserFactoryEntry(val factory: KPojoFactory)
 
 private object KPojoFactories {
     private val lock = StaticTypeMetadataLock()
-    private val userFactories = mutableMapOf<KTypeKey, MutableList<UserFactoryEntry>>()
-    private var nextId = 0L
 
+    // Only registration and close copy the affected stack. Readers never observe a partially updated map.
+    @Volatile
+    private var userFactories: Map<KTypeKey, List<UserFactoryEntry>> = emptyMap()
+
+    /** Publish a new stack under the writer lock. Closing an older handle leaves newer overrides intact. */
     fun register(type: KType, factory: KPojoFactory): KPojoFactoryRegistration {
         val key = factoryTypeKey(type)
-        val entry = lock.withLock {
-            UserFactoryEntry(++nextId, factory).also { userFactories.getOrPut(key, ::mutableListOf) += it }
+        val entry = UserFactoryEntry(factory)
+        lock.withLock {
+            userFactories = userFactories + (key to (userFactories[key].orEmpty() + entry))
         }
         return object : KPojoFactoryRegistration {
             private var closed = false
@@ -80,31 +84,27 @@ private object KPojoFactories {
             override fun close() {
                 lock.withLock {
                     if (closed) return@withLock
+                    // Read the current stack here since other handles may have changed it since registration.
+                    val remaining = userFactories[key].orEmpty() - entry
+                    userFactories = if (remaining.isEmpty()) userFactories - key else userFactories + (key to remaining)
                     closed = true
-                    userFactories[key]?.let { entries ->
-                        entries.removeAll { it.id == entry.id }
-                        if (entries.isEmpty()) userFactories.remove(key)
-                    }
                 }
             }
         }
     }
 
-    fun hasUserFactory(type: KType): Boolean = lock.withLock {
-        userFactories[KTypeKey.from(type, ignoreTopLevelNullability = true)]?.isNotEmpty() == true
+    fun hasUserFactory(type: KType): Boolean {
+        val key = KTypeKey.from(type, ignoreTopLevelNullability = true)
+        return key in userFactories
     }
 
-    fun create(type: KType): KPojo {
-        val key = factoryTypeKey(type)
-        val userFactory = lock.withLock { userFactories[key]?.lastOrNull()?.factory }
-        val result = if (userFactory != null) {
-            invokeFactory(type, userFactory)
-        } else {
-            val generatedFactory = generatedTypeMetadata().kPojoFactory(type)?.factory
-                ?: throw MissingKPojoFactory(type)
-            invokeFactory(type, generatedFactory)
-        }
-        return result.validateFactoryResult(type)
+    fun create(type: KType): KPojo = create(type, null) { generatedTypeMetadata().kPojoFactory(type)?.factory }
+
+    /** Select the latest override before resolving a generated constructor. Neither callback runs under a lock. */
+    inline fun create(type: KType, validatedKey: KTypeKey?, generated: () -> KPojoFactory?): KPojo {
+        val key = validatedKey ?: factoryTypeKey(type)
+        val factory = userFactories[key]?.lastOrNull()?.factory ?: generated() ?: throw MissingKPojoFactory(type)
+        return invokeFactory(type, factory).validateFactoryResult(type, validatedKey)
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -130,11 +130,23 @@ private fun factoryTypeKey(type: KType): KTypeKey {
     return KTypeKey.from(type, ignoreTopLevelNullability = true)
 }
 
-private fun KPojo.validateFactoryResult(requestedType: KType): KPojo {
+private val canonicalTypeClass by lazy { typeOf<Any>()::class }
+
+/**
+ * Validate every object, including those returned by the same factory on successive rows.
+ * A validated plan always describes a concrete non-generic type. Only canonical runtime
+ * types may omit building a recursive key, since custom KType accessors can change.
+ */
+private fun KPojo.validateFactoryResult(requestedType: KType, validatedKey: KTypeKey?): KPojo {
     val actualType = __kType
-    val requestedKey = KTypeKey.from(requestedType, ignoreTopLevelNullability = true)
-    val actualKey = KTypeKey.from(actualType, ignoreTopLevelNullability = true)
-    if (actualKey != requestedKey) {
+    val requestedKey = validatedKey ?: KTypeKey.from(requestedType, ignoreTopLevelNullability = true)
+    val matches = if (validatedKey != null && actualType::class == canonicalTypeClass) {
+        actualType.classifier == requestedKey.classifier && actualType.arguments.isEmpty()
+    } else {
+        // Include generic arguments even when a synthetic type reports the expected classifier.
+        KTypeKey.from(actualType, ignoreTopLevelNullability = true) == requestedKey
+    }
+    if (!matches) {
         throw InvalidKPojoFactoryResult(
             requestedType,
             actualType,
@@ -142,6 +154,25 @@ private fun KPojo.validateFactoryResult(requestedType: KType): KPojo {
         )
     }
     return this
+}
+
+/**
+ * Construction state for a single result traversal. Empty results never resolve a type or load providers.
+ * Only the verified key and immutable generated factory are reused. Every row selects the latest override,
+ * invokes the chosen factory and checks its result. The result mapper retains its duplicate-instance check.
+ */
+@InternalKronosApi
+class KPojoConstructionPlan(private val type: KType) {
+    private val validatedKey: KTypeKey? by lazy {
+        if (type::class == canonicalTypeClass) factoryTypeKey(type) else null
+    }
+    private val generated by lazy { generatedTypeMetadata().kPojoFactory(type)?.factory }
+
+    /** Forwarding KTypes may expose different classifiers between calls, so validate those on every row. */
+    fun create(): KPojo {
+        val key = validatedKey ?: return KPojoFactories.create(type)
+        return KPojoFactories.create(type, key) { generated }
+    }
 }
 
 /**

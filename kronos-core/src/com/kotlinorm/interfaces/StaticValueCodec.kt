@@ -26,8 +26,9 @@ import com.kotlinorm.utils.StaticTypeMetadataLock
 import com.kotlinorm.utils.StaticTypeRef
 import com.kotlinorm.utils.structuralSignature
 import com.kotlinorm.utils.withoutTopLevelNullability
-import kotlin.time.Instant
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Instant
 
 /** Storage representation used for enum values at the physical boundary. */
 enum class StaticEnumStorage {
@@ -141,14 +142,19 @@ object KronosValueCodecs {
 
     private val lock = StaticTypeMetadataLock()
     private var nextId = 0L
-    private val codecs = mutableListOf<CodecEntry>()
-    private val enumCodecs = mutableListOf<EnumEntry>()
+    // Writers publish complete immutable lists under the lock. Each lookup holds one list across callbacks.
+    @Volatile
+    private var codecs: List<CodecEntry> = emptyList()
+    @Volatile
+    private var enumCodecs: List<EnumEntry> = emptyList()
+
+    internal fun hasUserCodecs(): Boolean = codecs.isNotEmpty()
 
     /** Registers a user codec at the highest current priority. */
     fun register(codec: StaticValueCodec): StaticValueCodecRegistration = lock.withLock {
         val entry = CodecEntry(nextRegistrationId(), codec)
-        codecs.add(0, entry)
-        closingRegistration { codecs.removeAll { it.id == entry.id } }
+        codecs = listOf(entry) + codecs
+        closingRegistration { codecs = codecs.filterNot { it.id == entry.id } }
     }
 
     /**
@@ -162,8 +168,8 @@ object KronosValueCodecs {
             "Enum codec entries must be unique"
         }
         val entry = EnumEntry(nextRegistrationId(), codec)
-        enumCodecs.add(0, entry)
-        closingRegistration { enumCodecs.removeAll { it.id == entry.id } }
+        enumCodecs = listOf(entry) + enumCodecs
+        closingRegistration { enumCodecs = enumCodecs.filterNot { it.id == entry.id } }
     }
 
     /**
@@ -239,7 +245,8 @@ object KronosValueCodecs {
      */
     @Suppress("TooGenericExceptionCaught") // User callbacks may throw; preserve cancellation and fatal errors.
     internal fun findMatchingCodec(value: Any, context: StaticValueCodecContext): StaticValueCodec? {
-        val snapshot = lock.withLock { codecs.toList() }
+        // Capture once. A callback may replace the ledger, but this value keeps its original candidates.
+        val snapshot = codecs
         for (entry in snapshot) {
             val supported = try {
                 entry.codec.supports(value, context)
@@ -262,11 +269,9 @@ object KronosValueCodecs {
     private fun enumCodec(context: StaticValueCodecContext): StaticEnumValueCodec? {
         if (context.targetTypeInfo?.enumKey == null) return null
         val target = context.targetType.withoutTopLevelNullability()
-        return lock.withLock {
-            enumCodecs.firstOrNull {
-                it.codec.type.withoutTopLevelNullability() == target
-            }?.codec
-        }
+        return enumCodecs.firstOrNull {
+            it.codec.type.withoutTopLevelNullability() == target
+        }?.codec
     }
 
     private fun nextRegistrationId(): Long {

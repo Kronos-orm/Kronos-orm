@@ -72,22 +72,36 @@ open class Field(
     val kDoc: String? = null,
     override val typeInfo: StaticTypeInfo? = null
 ) : ValueCodecField {
-    val elementKType: KType? by lazy(LazyThreadSafetyMode.NONE) {
-        kType?.primitiveArrayElementType()
-            ?: kType?.arguments?.firstOrNull()?.type
-    }
+    // Keep deferred access without allocating two Lazy instances and two closures
+    // for every field. A resolved star projection has a legitimate null element.
+    private var elementResolved = false
+    private var cachedElement: KType? = null
+    private var cachedCollection: Boolean? = null
 
-    val cascadeIsCollectionOrArray: Boolean by lazy(LazyThreadSafetyMode.NONE) {
-        when (typeInfo?.containerKind) {
-            StaticContainerKind.ITERABLE,
-            StaticContainerKind.ARRAY,
-            StaticContainerKind.PRIMITIVE_ARRAY -> true
-
-            StaticContainerKind.NONE,
-            StaticContainerKind.MAP -> false
-
-            null -> kType?.isCollectionOrArrayType() == true
+    /** Read Kotlin reflection only on demand. A failed lookup remains retryable. */
+    val elementKType: KType?
+        get() {
+            if (!elementResolved) {
+                cachedElement = kType?.primitiveArrayElementType() ?: kType?.arguments?.firstOrNull()?.type
+                elementResolved = true
+            }
+            return cachedElement
         }
+
+    /** Preserve the first successful classification, including false and subclass-supplied metadata. */
+    val cascadeIsCollectionOrArray: Boolean
+        get() = cachedCollection ?: resolveCollectionKind().also { cachedCollection = it }
+
+    /** Static descriptors take precedence. Consult Kotlin reflection only for fields without one. */
+    private fun resolveCollectionKind(): Boolean = when (typeInfo?.containerKind) {
+        StaticContainerKind.ITERABLE,
+        StaticContainerKind.ARRAY,
+        StaticContainerKind.PRIMITIVE_ARRAY -> true
+
+        StaticContainerKind.NONE,
+        StaticContainerKind.MAP -> false
+
+        null -> kType?.isCollectionOrArrayType() == true
     }
 
     // Returns the name of the field as a string

@@ -48,6 +48,25 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 
 class SelectClauseBehaviorTest : MysqlTestBase() {
+    /**
+     * Each build must attach its own relation loader. Switching cascade on and off
+     * leaves the root SQL intact and an empty batch never needs a secondary query.
+     */
+    @Test
+    fun `cascade selection applies to one build and skips empty batches`() {
+        val wrapper = CapturingMysqlWrapper()
+        val query = CarDetails().map().cascade { [CarDetails::car] }
+        val enabled = query.build(wrapper)
+        val disabled = query.cascade(false).build(wrapper)
+        assertFalse(enabled.supportsKronosRowMapping)
+        assertEquals(true, disabled.supportsKronosRowMapping)
+        assertEquals(enabled.atomicTask.sql, disabled.atomicTask.sql)
+
+        // Re-enable the same selection and execute against a wrapper with no root rows.
+        assertEquals(emptyList(), query.cascade(true).toList(wrapper))
+        assertEquals(1, wrapper.calls.size)
+    }
+
     @Test
     fun `filter toList uses the entity type while projection keeps the same filter`() {
         val wrapper = CapturingMysqlWrapper(typedRows = listOf(TestUser(2, "typed")))

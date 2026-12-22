@@ -59,11 +59,7 @@ class InsertClause<T : KPojo>(val pojo: T) {
     private val metadata = pojo.resolveRuntimeMetadata()
     private val paramMap = pojo.toDataMap()
     private val tableName = metadata.tableName
-    private var createTimeStrategy = metadata.createTimeStrategy
-    private var updateTimeStrategy = metadata.updateTimeStrategy
-    private var logicDeleteStrategy = metadata.logicDeleteStrategy
-    private var optimisticStrategy = metadata.optimisticLockStrategy
-    private var primaryKey = metadata.primaryKey ?: resolvePrimaryKey(metadata.kType, metadata.allColumns)
+    private val primaryKey = metadata.primaryKey ?: resolvePrimaryKey(metadata.kType, metadata.allColumns)
     internal var allColumns = metadata.allColumns
     private var cascadeEnabled = true
     private var withGeneratedId = false
@@ -106,37 +102,29 @@ class InsertClause<T : KPojo>(val pojo: T) {
         paramMap[fieldName] = value
     }
 
+    /**
+     * Choose a single-row template only after defaults and key generation determine the
+     * insertable columns. Queries keep their own planner and each row owns its task state.
+     */
     fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask {
         val dataSource = wrapper.orDefault()
-        if (sourceQuery != null || sourceUnion != null) {
-            return buildSourceInsert(wrapper)
-        }
-        val toInsertFields = prepareInsertFields(includeUnsetDefaultValueFields = false)
-        val finalStatement = toSqlInsertStatement(toInsertFields)
-        val renderedSql = renderStatement(dataSource, finalStatement, paramMap, metadata.fieldMap)
-        val sql = renderedSql.sql
-        val paramMapNew = renderedSql.parameters
-        val jdbcTypeHints = toInsertFields.jdbcNullParameterTypeHints(paramMapNew)
+        if (sourceQuery != null || sourceUnion != null) return buildSourceInsert(dataSource)
 
-        return CascadeInsertClause.build(
-            cascadeEnabled,
-            cascadeAllowed,
-            pojo,
-            KronosAtomicActionTask(
-                sql,
-                paramMapNew,
-                operationType = KOperationType.INSERT,
-                statement = finalStatement,
-                stash = JdbcParameterTypeHints.stashFor(jdbcTypeHints),
-                generatedKeyField = identityGeneratedKeyField.takeIf { withGeneratedId },
-                listParameterOccurrences = renderedSql.listParameterOccurrences
-            )
+        val fields = prepareInsertFields(includeUnsetDefaultValueFields = false)
+        val task = insertTemplate(dataSource, tableName, fields).bind(
+            dataSource, paramMap, metadata.fieldMap, fields, identityGeneratedKeyField.takeIf { withGeneratedId }
         )
-
+        // Only non-column fields can reference related entities. Dynamic mappings may change
+        // between clause creation and execution, so let the cascade planner inspect them again.
+        val checkReferences = cascadeEnabled && (metadata.dynamic || metadata.allFields.any { !it.isColumn })
+        return CascadeInsertClause.build(checkReferences, cascadeAllowed, pojo, task)
     }
 
-    private fun buildSourceInsert(wrapper: KronosDataSourceWrapper?): KronosActionTask {
-        val dataSource = wrapper.orDefault()
+    /**
+     * A source projection may introduce new placeholders and fields. Resolve those together
+     * with the target mapping, preserving parameter expansion and generated-key metadata.
+     */
+    private fun buildSourceInsert(dataSource: KronosDataSourceWrapper): KronosActionTask {
         val toInsertFields = prepareInsertFields(includeUnsetDefaultValueFields = sourceValueProvider != null)
         val parameterValues = linkedMapOf<String, Any?>()
         val parameterFields = linkedMapOf<String, Field>()
@@ -164,6 +152,10 @@ class InsertClause<T : KPojo>(val pojo: T) {
         )
     }
 
+    /**
+     * Expose the same insertable columns as build while collecting raw values for the caller.
+     * Keep INSERT SELECT parameter allocation with the projection so names remain collision-free.
+     */
     fun toSqlStatement(
         parameterValues: MutableMap<String, Any?> = linkedMapOf(),
         wrapper: KronosDataSourceWrapper? = null
@@ -176,7 +168,7 @@ class InsertClause<T : KPojo>(val pojo: T) {
         toInsertFields.forEach { field ->
             parameterValues[field.name] = paramMap[field.name]
         }
-        return toSqlInsertStatement(toInsertFields)
+        return singleRowStatement(tableName, toInsertFields.map { it.columnName }, toInsertFields.map { it.name })
     }
 
     /**
@@ -263,63 +255,45 @@ class InsertClause<T : KPojo>(val pojo: T) {
         return this
     }
 
-    private fun toSqlInsertStatement(toInsertFields: List<Field>): SqlDmlStatement.Insert =
-        SqlDmlStatement.Insert(
-            table = SqlTable.Ident(tableName),
-            columns = toInsertFields.map { field -> SqlIdentifier.of(field.columnName) },
-            mode = SqlInsertMode.Values(
-                listOf(
-                    toInsertFields.map { field ->
-                        SqlExpr.Parameter(SqlParameter.Named(field.name))
-                    }
-                )
-            )
-        )
-
-    private fun prepareInsertFields(includeUnsetDefaultValueFields: Boolean): MutableList<Field> {
-        var databaseGeneratesIdentity = false
-        identityGeneratedKeyField = null
-        val toInsertFields = mutableListOf<Field>()
-        val primaryKeyField = primaryKey
-
-        val currentPrimaryKeyValue = paramMap[primaryKeyField.name]
-        val primaryKeyValue = primaryKeyField.resolveGeneratedPrimaryKeyValue(currentPrimaryKeyValue)
-        if (primaryKeyValue != null) {
-            paramMap[primaryKeyField.name] = primaryKeyValue
-            if (currentPrimaryKeyValue == null) {
-                pojo[primaryKeyField.name] = primaryKeyValue
+    /**
+     * Generate application keys once, writing them back to both the snapshot and entity.
+     * Existing and explicitly prepared keys must not request a generated key from the driver.
+     */
+    private fun preparePrimaryKey() {
+        val name = primaryKey.name
+        if (paramMap[name] == null) {
+            primaryKey.resolveGeneratedPrimaryKeyValue(null)?.let { generated ->
+                paramMap[name] = generated
+                pojo[name] = generated
             }
         }
-        if (primaryKeyField.primaryKey == PrimaryKeyType.IDENTITY) {
-            databaseGeneratesIdentity = true
+        // An explicit database default also owns key generation, independently of withId().
+        identityGeneratedKeyField = primaryKey.takeIf {
+            it.primaryKey == PrimaryKeyType.IDENTITY && it.defaultValue == null && paramMap[name] == null
         }
-        if (paramMap[primaryKeyField.name] != null || primaryKeyField.defaultValue != null) {
-            databaseGeneratesIdentity = false
-        }
-        if (databaseGeneratesIdentity) {
-            identityGeneratedKeyField = primaryKeyField
-        }
+    }
 
-        arrayOf(
-            createTimeStrategy to true,
-            updateTimeStrategy to true,
-            optimisticStrategy to false
-        ).forEach {
-            it.first?.execute(it.second) { field, value ->
-                paramMap[field.name] = value
-            }
-        }
-        logicDeleteStrategy?.execute(defaultValue = false) { field, _ ->
-            paramMap[field.name] = false
-        }
+    /**
+     * Run enabled strategies in assignment order before deciding which columns use defaults.
+     * An INSERT SELECT mapping can explicitly fill defaulted columns, while absent identity
+     * values are always delegated to the database.
+     */
+    private fun prepareInsertFields(includeUnsetDefaultValueFields: Boolean): List<Field> {
+        preparePrimaryKey()
+        metadata.createTimeStrategy?.execute(timeStrategy = true) { field, value -> paramMap[field.name] = value }
+        metadata.updateTimeStrategy?.execute(timeStrategy = true) { field, value -> paramMap[field.name] = value }
+        metadata.optimisticLockStrategy?.execute { field, value -> paramMap[field.name] = value }
+        metadata.logicDeleteStrategy?.execute(defaultValue = false) { field, value -> paramMap[field.name] = value }
 
-        allColumns.forEach {
-            if (!it.isColumn) return@forEach
-            if (it.primaryKey == PrimaryKeyType.IDENTITY && paramMap[it.name] == null) return@forEach
-            if (!includeUnsetDefaultValueFields && it.defaultValue != null && paramMap[it.name] == null) return@forEach
-            toInsertFields.add(it)
+        // Only identities and defaulted fields need a value lookup to determine inclusion.
+        val fields = ArrayList<Field>(allColumns.size)
+        for (field in allColumns) {
+            if (!field.isColumn) continue
+            val canOmit = field.primaryKey == PrimaryKeyType.IDENTITY ||
+                (!includeUnsetDefaultValueFields && field.defaultValue != null)
+            if (!canOmit || paramMap[field.name] != null) fields.add(field)
         }
-        return toInsertFields
+        return fields
     }
 
     private fun SqlQuery.rewriteProjection(values: List<SqlExpr>): SqlQuery =

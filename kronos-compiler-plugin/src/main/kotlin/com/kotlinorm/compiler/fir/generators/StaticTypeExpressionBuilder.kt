@@ -52,7 +52,6 @@ import org.jetbrains.kotlin.fir.types.ConeTypeProjection
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.coneType
 import org.jetbrains.kotlin.fir.types.constructClassLikeType
-import org.jetbrains.kotlin.fir.types.constructType
 import org.jetbrains.kotlin.fir.types.isMarkedNullable
 import org.jetbrains.kotlin.fir.types.isSubtypeOf
 import org.jetbrains.kotlin.fir.types.withArguments
@@ -139,11 +138,9 @@ private fun buildTypeInfo(
     return construct(session, StaticTypeInfoClassId, arguments)
 }
 
-/** Even an empty metadata list carries its Core element type for FIR2IR. */
-internal fun metadataList(session: FirSession, elementId: ClassId, values: List<FirExpression>): FirExpression? {
-    val element = session.symbolProvider.getClassLikeSymbolByClassId(elementId) as? FirRegularClassSymbol ?: return null
-    return listExpression(session, element.constructType(emptyArray(), false), values)
-}
+/** Descriptor lists have a fixed Core element type. Only columns and indexes require mutable storage. */
+private fun metadataList(session: FirSession, elementId: ClassId, values: List<FirExpression>): FirExpression? =
+    listExpression(session, elementId.constructClassLikeType(emptyArray(), false), values, mutable = false)
 
 /**
  * Keep declaration-site variance distinct from projections at the use site.
@@ -175,17 +172,17 @@ private fun staticTypeRef(session: FirSession, type: ConeKotlinType): FirExpress
         is ConeTypeParameterType -> (type.toSymbol(session) as? FirTypeParameterSymbol)?.staticKey()
         else -> null
     } ?: return null
-    val arguments = type.typeArguments.map { staticTypeArgument(session, it) ?: return null }
-    val args = metadataList(session, StaticTypeArgumentClassId, arguments) ?: return null
-    return construct(
-        session,
-        StaticTypeRefClassId,
-        mapOf(
-            "key" to stringLiteral(key),
-            "nullable" to booleanLiteral(type.isMarkedNullable),
-            "arguments" to args,
-        ),
+    val parameters = linkedMapOf<String, FirExpression>(
+        "key" to stringLiteral(key),
+        "nullable" to booleanLiteral(type.isMarkedNullable),
     )
+    // Leaves dominate both scalar fields and their parent references. Core already
+    // supplies an immutable empty list, so emit no list construction at these sites.
+    if (type.typeArguments.isNotEmpty()) {
+        val arguments = type.typeArguments.map { staticTypeArgument(session, it) ?: return null }
+        parameters["arguments"] = metadataList(session, StaticTypeArgumentClassId, arguments) ?: return null
+    }
+    return construct(session, StaticTypeRefClassId, parameters)
 }
 
 /**

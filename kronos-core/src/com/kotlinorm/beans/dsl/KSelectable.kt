@@ -29,11 +29,10 @@ import com.kotlinorm.orm.insert.InsertClause
 import com.kotlinorm.orm.sql.SqlQueryPlan
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.types.ToInsertSelect
-import com.kotlinorm.utils.KTypeKey
+import com.kotlinorm.utils.isDynamicKPojoMarker
 import com.kotlinorm.utils.StaticTypeInfo
 import com.kotlinorm.utils.createKPojo
 import kotlin.reflect.KType
-import kotlin.reflect.typeOf
 
 abstract class KSelectable<Selected : KPojo>(
     internal open val pojo: KPojo
@@ -116,31 +115,39 @@ abstract class KSelectable<Selected : KPojo>(
         return build(wrapper).firstOrNull(wrapper, mapper)
     }
 
+    /**
+     * Collect target types and source storage policies directly into the task's result map.
+     * Generated scalar and expression labels come from the selected type. Physical fields
+     * take precedence for aliases, but a missing source KType must not erase a typed result.
+     */
     @OptIn(InternalKronosApi::class)
-    internal fun resultColumns(fieldsByLabel: Map<String, Field> = emptyMap()): Map<String, ResultColumnMetadata> {
-        val projectionColumns = if (
-            KTypeKey.from(selectedType, ignoreTopLevelNullability = true) == KTypeKey.from(typeOf<KPojo>())
-        ) {
-            emptyMap()
-        } else {
-            kPojoAllFieldsCache[selectedType]
-                ?.mapNotNull { field ->
-                    val label = field.name.ifBlank { field.columnName }
-                    field.kType?.let { type ->
-                        label to ResultColumnMetadata(type, field, columnLabel = label)
-                    }
-                }
-                ?.toMap()
-                .orEmpty()
-        }
-        return buildMap {
-            putAll(projectionColumns)
-            fieldsByLabel.forEach { (label, field) ->
-                val targetType = field.kType ?: return@forEach
-                val metadata = ResultColumnMetadata(targetType, field, columnLabel = label)
-                put(label, metadata)
+    internal fun resultColumns(
+        fieldsByLabel: Map<String, Field> = emptyMap(),
+        defaultColumns: List<Field> = emptyList()
+    ): Map<String, ResultColumnMetadata> = buildMap {
+        // Preserve the projection's label order when replacing an entry with its source field.
+        val type = selectedType
+        if (!type.isDynamicKPojoMarker()) {
+            kPojoAllFieldsCache[type]?.forEach { field ->
+                val label = field.name.ifBlank { field.columnName }
+                putResultColumn(label, field)
             }
         }
+        // Untyped dynamic fields can share a label. Retain the last declaration before
+        // checking its type just as the explicit projection map does.
+        if (defaultColumns.any { it.kType == null }) {
+            defaultColumns.associateBy { it.name }.forEach { (label, field) -> putResultColumn(label, field) }
+        } else {
+            defaultColumns.forEach { field -> putResultColumn(field.name, field) }
+        }
+        fieldsByLabel.forEach { (label, field) -> putResultColumn(label, field) }
+    }
+
+    /** Most default fields already came from the same cached column instance. */
+    @OptIn(InternalKronosApi::class)
+    private fun MutableMap<String, ResultColumnMetadata>.putResultColumn(label: String, field: Field) {
+        val type = field.kType ?: return
+        if (get(label)?.field !== field) put(label, ResultColumnMetadata(type, field, columnLabel = label))
     }
 
     open fun toSqlQuery(wrapper: KronosDataSourceWrapper? = null): SqlQuery = toSqlQueryPlan(wrapper).query

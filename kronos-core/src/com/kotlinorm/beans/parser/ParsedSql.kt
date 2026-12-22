@@ -29,14 +29,83 @@ import com.kotlinorm.beans.parser.NamedParameterUtils.substituteNamedParameters
  */
 class ParsedSql(
     var originalSql: String = "", var paramMap: Map<String, Any?> = mapOf(),
-    var parameterNames: MutableList<String> = ArrayList(),
-    var parameterIndexes: MutableList<IntArray> = ArrayList(),
+    parameterNames: MutableList<String> = ArrayList(),
+    parameterIndexes: MutableList<IntArray> = ArrayList(),
     var namedParameterCount: Int = 0,
     var unnamedParameterCount: Int = 0,
     var totalParameterCount: Int = 0,
     var jdbcSql: String = "",
     var listParameterOccurrences: Set<Int> = emptySet()
 ) {
+    private var names = parameterNames
+    private var indexes = parameterIndexes
+    private var layout: ParameterLayout? = null
+    private var cacheKey: String? = null
+
+    /** Expose writable metadata only to callers who request it. The cache owns the originals. */
+    var parameterNames: MutableList<String>
+        get() {
+            if (names === layout?.names) names = names.toMutableList()
+            return names
+        }
+        set(value) { names = value }
+
+    /** Copy each range too, since editing an IntArray would otherwise change future executions. */
+    var parameterIndexes: MutableList<IntArray>
+        get() {
+            if (indexes === layout?.indexes) indexes = indexes.mapTo(ArrayList(indexes.size)) { it.copyOf() }
+            return indexes
+        }
+        set(value) { indexes = value }
+
+    internal val bindingNames: List<String> get() = names
+    internal val bindingIndexes: List<IntArray> get() = indexes
+    internal val scalarNames: List<String>?
+        get() = layout?.takeIf { it.names === names }?.parameters?.ordered
+    internal val simpleNames: Boolean
+        get() = layout?.let { it.names === names && it.simple } == true
+
+    /** Called only on a fresh parser-owned entry, before publishing it in the cache. */
+    internal fun prepareLayout(sql: String) {
+        cacheKey = sql
+        jdbcSql = substituteNamedParameters(this)
+        layout = ParameterLayout(this, names, indexes)
+    }
+
+    /**
+     * Only parser-owned entries have a private layout. Copy manually seeded cache entries
+     * once per execution or batch, including each mutable offset pair. Their owner can still
+     * edit them between executions without changing previously bound rows.
+     */
+    internal fun cacheSnapshot(sql: String): ParsedSql {
+        // A bound row reinserted under a key is a custom entry, even if its original layout survives.
+        if (cacheKey == sql) return this
+        return ParsedSql(
+            sql, emptyMap(), names.toMutableList(), indexes.mapTo(ArrayList(indexes.size)) { it.copyOf() },
+            namedParameterCount, unnamedParameterCount, totalParameterCount
+        ).apply { prepareLayout(sql) }
+    }
+
+    /** Rendering uses lexical names, independently of any edits to the public cache view. */
+    internal val lexicalParameters: SqlParameterNames get() = checkNotNull(layout).parameters
+
+    /**
+     * Use only the private layout, including its original counts and normalized offsets.
+     * This keeps public metadata edits out of other requests. Scalar placeholder SQL is
+     * independent of values, whereas a list's width must be evaluated for each row.
+     */
+    internal fun bind(parameters: Map<String, Any?>, lists: Set<Int>): ParsedSql {
+        val shared = checkNotNull(layout)
+        val row = ParsedSql(
+            shared.source, parameters, shared.names, shared.indexes, shared.namedCount, shared.unnamedCount,
+            shared.totalCount, shared.jdbcSql, lists
+        )
+        row.layout = shared
+        // Keep validation and list expansion eager while JDBC values remain lazy.
+        if (lists.isNotEmpty()) row.jdbcSql = substituteNamedParameters(row, parameters)
+        return row
+    }
+
     val jdbcParamList by lazy {
         buildValueArray(this, paramMap)
     }
@@ -71,4 +140,25 @@ class ParsedSql(
         return jdbcParamList
     }
 
+}
+
+/** The parser never hands the shared mutable storage to callers. Public access detaches it first. */
+private class ParameterLayout(
+    parsed: ParsedSql,
+    val names: MutableList<String>,
+    val indexes: MutableList<IntArray>
+) {
+    val source = parsed.originalSql
+    val jdbcSql = parsed.jdbcSql
+    val namedCount = parsed.namedParameterCount
+    val unnamedCount = parsed.unnamedParameterCount
+    val totalCount = parsed.totalParameterCount
+    val parameters = SqlParameterNames(names)
+    val simple = names.none { '.' in it || '[' in it }
+}
+
+/** Frozen views shared by renderers and scalar typed-null binding. Repeated occurrences keep their order. */
+internal class SqlParameterNames(names: List<String>) {
+    val ordered = buildList(names.size) { addAll(names) }
+    val used = buildSet { addAll(names) }
 }

@@ -343,6 +343,8 @@ internal object KronosResultMappers {
      *
      * Both execution adapters use [MapResultShape] to retain complete value bounds,
      * replace stale metadata and preserve raw Any/star values without running codecs.
+     * Each row owns a concrete LinkedHashMap, including all mutable collection views.
+     * Validate the first row's labels as values arrive, after decoding and before type checks.
      */
     private fun toMapList(
         resultSet: ResultSet,
@@ -352,19 +354,28 @@ internal object KronosResultMappers {
         maxRows: Int = Int.MAX_VALUE
     ): List<Map<String, Any?>> {
         var layout: Array<JdbcReadColumn>? = null
+        var capacity = 0
         val validate = shape.valueType?.let { !it.isMarkedNullable || !it.isAnyType() } == true
         return mapRows(resultSet, context, maxRows) { row, number ->
-            // Resolve labels only after next() succeeds. Ordered maps remain independent per row.
-            val columns = layout ?: resultSet.mapColumns(shape, resultColumns).also { layout = it }
-            val values = LinkedHashMap<String, Any?>(columns.size + columns.size / 3 + 1)
+            // Resolve labels only after next() succeeds. Round up for the 0.75 load factor
+            // without doubling the backing table at exact thresholds such as 12 or 24 columns.
+            val columns = layout ?: resultSet.mapColumns(shape, resultColumns).also {
+                layout = it
+                capacity = it.size + (it.size + 2) / 3
+            }
+            val values = LinkedHashMap<String, Any?>(capacity)
             for (column in columns) {
                 val value = row.readColumn(resultSet, column, context)
+                values[column.label] = value
+                // A new key increases the size even when its value is null. Unlike put's
+                // return value this detects a duplicate after a null without another lookup.
                 if (number == 0) {
-                    require(column.label !in values) {
+                    require(values.size == column.position) {
                         "Ambiguous row column label '${column.label}'; use a physical row mapper"
                     }
                 }
-                values[column.label] = if (validate) shape.value(value, column.label) else value
+                // MapResultShape.value checks assignability only. Decoding already happened above.
+                if (validate) shape.value(value, column.label)
             }
             values
         }

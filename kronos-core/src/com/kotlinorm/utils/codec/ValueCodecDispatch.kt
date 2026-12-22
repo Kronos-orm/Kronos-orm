@@ -57,6 +57,16 @@ internal fun interface DatabaseScalarReader {
     }
 }
 
+/**
+ * A column with a known JDBC representation can normalize it without allocating public codec contexts.
+ * [read] accepts exact matches even in strict mode. [normalize] handles only non-strict reads, returning
+ * null for unknown input classes so the normal registry can apply vendor or dialect-specific rules.
+ */
+internal interface DatabaseScalarConversion : DatabaseScalarReader {
+    val codec: RegistryCodec
+    fun normalize(value: Any, timeZone: String?): Any?
+}
+
 internal expect fun databaseScalarReader(
     type: KType,
     field: Field?,

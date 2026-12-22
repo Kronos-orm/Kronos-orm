@@ -26,7 +26,7 @@ import com.kotlinorm.compiler.backend.symbols.staticTypeInfoConstructorSymbol
 import com.kotlinorm.compiler.backend.symbols.staticTypeRefClassSymbol
 import com.kotlinorm.compiler.backend.symbols.staticTypeRefConstructorSymbol
 import com.kotlinorm.compiler.backend.symbols.staticTypeVarianceSymbol
-import com.kotlinorm.compiler.backend.utils.irListOf
+import com.kotlinorm.compiler.backend.utils.irGeneratedTypeList
 import com.kotlinorm.compiler.backend.utils.isKPojoType
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.descriptors.ClassKind
@@ -84,12 +84,12 @@ fun buildStaticTypeInfo(type: IrType): IrExpression? {
 
     return builder.irCall(staticTypeInfoConstructorSymbol).apply {
         arguments[0] = typeRef
-        arguments[1] = irListOf(staticTypeRefClassSymbol.defaultType, directSupertypes)
+        arguments[1] = irGeneratedTypeList(staticTypeRefClassSymbol.defaultType, directSupertypes)
         arguments[2] = builder.staticEnumValue(staticContainerKindSymbol, shape.entryName)
         arguments[TYPE_INFO_ELEMENT_TYPE_INDEX] = elementType ?: builder.irNull()
         arguments[TYPE_INFO_KPOJO_INDEX] = builder.irBoolean(simpleType.isKPojoType())
         arguments[TYPE_INFO_ENUM_KEY_INDEX] = enumKey?.let(builder::irString) ?: builder.irNull()
-        arguments[TYPE_INFO_VARIANCES_INDEX] = irListOf(staticTypeVarianceSymbol.defaultType, declarationVariances)
+        arguments[TYPE_INFO_VARIANCES_INDEX] = irGeneratedTypeList(staticTypeVarianceSymbol.defaultType, declarationVariances)
     }
 }
 
@@ -110,7 +110,7 @@ private fun buildStaticTypeRef(type: IrType): IrExpression? {
     return builder.irCall(staticTypeRefConstructorSymbol).apply {
         this.arguments[0] = builder.irString(key)
         this.arguments[1] = builder.irBoolean(simpleType.nullability == SimpleTypeNullability.MARKED_NULLABLE)
-        this.arguments[2] = irListOf(staticTypeArgumentClassSymbol.defaultType, typeArguments)
+        this.arguments[2] = irGeneratedTypeList(staticTypeArgumentClassSymbol.defaultType, typeArguments)
     }
 }
 

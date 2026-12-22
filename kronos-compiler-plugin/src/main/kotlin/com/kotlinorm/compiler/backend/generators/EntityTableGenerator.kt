@@ -19,7 +19,6 @@
 package com.kotlinorm.compiler.backend.generators
 
 import com.kotlinorm.compiler.backend.symbols.fieldClassSymbol
-import com.kotlinorm.compiler.backend.symbols.typeOfFunctionSymbol
 import com.kotlinorm.compiler.backend.utils.entityProperties
 import com.kotlinorm.compiler.backend.utils.isIgnoredForAll
 import com.kotlinorm.compiler.backend.utils.valueParameters
@@ -64,10 +63,14 @@ import org.jetbrains.kotlin.ir.util.isVararg
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
-fun DeclarationIrBuilder.createColumns(irClass: IrClass, metadataClass: IrClass = irClass): IrExpressionBody {
+internal fun DeclarationIrBuilder.createColumns(
+    irClass: IrClass,
+    metadataClass: IrClass,
+    projectionTypes: ProjectionColumnTypes?
+): IrExpressionBody {
     val fields = irClass.entityProperties
         .filter { !it.isIgnoredForAll() }
-        .map { buildFieldFromProperty(it, metadataClass, isProjection = irClass !== metadataClass) }
+        .map { buildFieldFromProperty(it, metadataClass, irClass !== metadataClass, projectionTypes) }
         .toList()
     return irExprBody(buildMutableListOf(fieldClassSymbol.defaultType, fields))
 }
@@ -144,8 +147,10 @@ private fun IrClass.readTableIndexes(): List<EntityIndex> =
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
-fun DeclarationIrBuilder.createKTypeProperty(irClass: IrClass): IrExpressionBody =
-    irExprBody(irCall(typeOfFunctionSymbol).apply { typeArguments[0] = irClass.defaultType })
+internal fun DeclarationIrBuilder.createKTypeProperty(
+    irClass: IrClass,
+    projectionTypes: ProjectionColumnTypes?
+): IrExpressionBody = irExprBody(projectionTypes.kotlinType(irClass.defaultType))
 
 /**
  * Build a typed mutable list for entity metadata. Select the vararg overload because the list elements

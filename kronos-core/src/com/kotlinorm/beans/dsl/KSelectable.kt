@@ -21,6 +21,7 @@ import kotlin.jvm.JvmName
 import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.beans.task.KronosQueryTask
+import com.kotlinorm.cache.DefaultSelectColumns
 import com.kotlinorm.cache.kPojoAllFieldsCache
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
@@ -124,23 +125,26 @@ abstract class KSelectable<Selected : KPojo>(
     internal fun resultColumns(
         fieldsByLabel: Map<String, Field> = emptyMap(),
         defaultColumns: List<Field> = emptyList()
-    ): Map<String, ResultColumnMetadata> = buildMap {
-        // Preserve the projection's label order when replacing an entry with its source field.
+    ): Map<String, ResultColumnMetadata> {
         val type = selectedType
-        if (!type.isDynamicKPojoMarker()) {
-            kPojoAllFieldsCache[type]?.forEach { field ->
+        val target = if (type.isDynamicKPojoMarker()) null else kPojoAllFieldsCache[type]
+        if (defaultColumns is DefaultSelectColumns && fieldsByLabel.isEmpty() && target != null) {
+            defaultColumns.resultColumns(target)?.let { return it }
+        }
+        // Preserve the projection's label order when replacing an entry with its source field.
+        return buildMap {
+            target?.forEach { field ->
                 val label = field.name.ifBlank { field.columnName }
                 putResultColumn(label, field)
             }
+            // Resolve duplicate dynamic labels before examining the final declaration's type.
+            if (defaultColumns.any { it.kType == null }) {
+                defaultColumns.associateBy { it.name }.forEach { (label, field) -> putResultColumn(label, field) }
+            } else {
+                defaultColumns.forEach { field -> putResultColumn(field.name, field) }
+            }
+            fieldsByLabel.forEach { (label, field) -> putResultColumn(label, field) }
         }
-        // Untyped dynamic fields can share a label. Retain the last declaration before
-        // checking its type just as the explicit projection map does.
-        if (defaultColumns.any { it.kType == null }) {
-            defaultColumns.associateBy { it.name }.forEach { (label, field) -> putResultColumn(label, field) }
-        } else {
-            defaultColumns.forEach { field -> putResultColumn(field.name, field) }
-        }
-        fieldsByLabel.forEach { (label, field) -> putResultColumn(label, field) }
     }
 
     /** Most default fields already came from the same cached column instance. */

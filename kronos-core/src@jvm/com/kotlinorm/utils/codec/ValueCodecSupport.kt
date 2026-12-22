@@ -20,6 +20,14 @@ import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.utils.StaticTypeInfo
 import com.kotlinorm.utils.isRuntimeType
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import java.time.ZonedDateTime
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 
@@ -85,11 +93,14 @@ internal actual fun Any.isBindableScalar(): Boolean = when (this) {
     else -> true
 }
 
+private val exactInt = exactScalar<Int>()
+private val exactLong = exactScalar<Long>()
+
 /** Each reader is shared across columns. No row, driver, codec or user metadata is captured. */
 private val exactScalars = mapOf<KClass<*>, DatabaseScalarReader>(
     String::class to exactScalar<String>(),
-    Int::class to exactScalar<Int>(),
-    Long::class to exactScalar<Long>(),
+    Int::class to exactInt,
+    Long::class to exactLong,
     Boolean::class to exactScalar<Boolean>(),
     Double::class to exactScalar<Double>(),
     Float::class to exactScalar<Float>(),
@@ -100,6 +111,39 @@ private val exactScalars = mapOf<KClass<*>, DatabaseScalarReader>(
 )
 
 private inline fun <reified T : Any> exactScalar() = DatabaseScalarReader { if (it is T) it else null }
+
+/** Strict mode and dialect-specific BIT validation are handled by the caller and the full registry. */
+private object JdbcBooleanReader : DatabaseScalarConversion {
+    override val codec: RegistryCodec get() = BasicValueCodec
+    override fun read(value: Any): Any? = value as? Boolean
+    override fun normalize(value: Any, timeZone: String?): Any? = when (value) {
+        is Int -> value != 0
+        is Long -> value != 0L
+        is Byte -> value.toInt() != 0
+        is Short -> value.toInt() != 0
+        else -> null
+    }
+}
+
+/** Decimal and temporal identity reads preserve scale, precision and the object's original zone. */
+private val jdbcScalars by lazy {
+    exactScalars + mapOf<KClass<*>, DatabaseScalarReader>(
+        Boolean::class to JdbcBooleanReader,
+        BigDecimal::class to exactDecimal<BigDecimal>(),
+        BigInteger::class to exactDecimal<BigInteger>(),
+        LocalDate::class to JdbcLocalReader.DATE,
+        LocalTime::class to JdbcLocalReader.TIME,
+        LocalDateTime::class to JdbcLocalReader.TIMESTAMP,
+        Instant::class to exactScalar<Instant>(),
+        OffsetDateTime::class to exactScalar<OffsetDateTime>(),
+        ZonedDateTime::class to exactScalar<ZonedDateTime>()
+    )
+}
+
+/** Vendor subclasses may override numeric conversions. Leave their selection to the full registry. */
+private inline fun <reified T : Any> exactDecimal() = DatabaseScalarReader { value ->
+    if (value is T && value.javaClass == T::class.java) value else null
+}
 
 private val jdbcInt = DatabaseScalarReader { value ->
     when (value) {
@@ -128,14 +172,13 @@ internal actual fun databaseScalarReader(
     normalizeIntegerWidth: Boolean
 ): DatabaseScalarReader {
     val classifier = type.plainClassifier(field, typeInfo) ?: return DatabaseScalarReader.NONE
-    val exact = exactScalars[classifier] ?: return DatabaseScalarReader.NONE
-    // Width conversion is a JDBC read policy. A declared static scalar key must agree with the Kotlin type.
-    if (!normalizeIntegerWidth || (typeInfo != null && typeInfo.type.key != classifier.qualifiedName)) return exact
-    return when (classifier) {
-        Int::class -> jdbcInt
-        Long::class -> jdbcLong
-        else -> exact
-    }
+    // Only the database-read variant may normalize driver-specific representations.
+    if (!normalizeIntegerWidth) return exactScalars[classifier] ?: DatabaseScalarReader.NONE
+    val exact = jdbcScalars[classifier] ?: return DatabaseScalarReader.NONE
+    // Width conversion uses a static scalar key. Other exact matches need no descriptor lookup.
+    if (exact !== exactInt && exact !== exactLong) return exact
+    if (typeInfo != null && typeInfo.type.key != classifier.qualifiedName) return exact
+    return if (exact === exactInt) jdbcInt else jdbcLong
 }
 
 /** Only ordinary fields and non-generic logical targets have stable scalar metadata. */

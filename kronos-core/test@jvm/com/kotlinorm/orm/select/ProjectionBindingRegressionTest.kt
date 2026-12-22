@@ -14,19 +14,25 @@ import com.kotlinorm.beans.dsl.SourceIdentityScope
 import com.kotlinorm.beans.dsl.toSourceColumn
 import com.kotlinorm.beans.subquery.SubqueryOrder
 import com.kotlinorm.beans.subquery.SubqueryUser
+import com.kotlinorm.cache.DefaultSelectColumns
+import com.kotlinorm.exceptions.ConflictingResultColumnLabels
 import com.kotlinorm.exceptions.EmptyFieldsException
 import com.kotlinorm.functions.compiledProjectValue
 import com.kotlinorm.syntax.expr.SqlCaseBranch
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlInRightOperand
 import com.kotlinorm.syntax.order.SqlOrdering
+import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.testfixtures.cascade.onetoone.CarDetails
 import com.kotlinorm.testutils.MysqlTestBase
+import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -69,6 +75,67 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
         context.mergeParameters(expr, mapOf("id" to 5, "other" to 3), emptyMap())
         val expected = mapOf<String, Any?>("id@4" to 4, "id" to 1, "other" to 2, "id@5" to 5, "other@1" to 3)
         assertEquals(expected, context.parameterValues)
+    }
+
+    /**
+     * Only the immutable physical items are shared. An alias belongs to the current
+     * scope and changing a returned list must never modify the next plan.
+     */
+    @Test
+    fun defaultProjectionKeepsQueryListsIndependent() {
+        val first = SubqueryUser().map().toSqlQuery() as SqlQuery.Select
+        val second = SubqueryUser().map().toSqlQuery() as SqlQuery.Select
+        assertNotSame(first.select, second.select)
+        assertSame(first.select.first(), second.select.first())
+        (first.select as MutableList).clear()
+        val clause = SubqueryUser().map()
+        clause.context.sourceTableAlias = "u"
+        val scoped = clause.toSqlQuery() as SqlQuery.Select
+        val column = (scoped.select.first() as SqlSelectItem.Expr).expr as SqlExpr.Column
+        assertEquals("u", column.tableName)
+        assertEquals(second.select, (SubqueryUser().map().toSqlQuery() as SqlQuery.Select).select)
+    }
+
+    /**
+     * A cache hit requires the same target fields in the same order. Renaming a
+     * field must update its label, recheck case collisions and preserve old keys.
+     */
+    @OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
+    @Test
+    fun defaultResultsRespectMetadataChanges() {
+        val id = Field("id", "id", kType = typeOf<Int>())
+        val name = Field("name", "name", kType = typeOf<String>())
+        val columns = DefaultSelectColumns(listOf(id, name))
+        val initial = checkNotNull(columns.resultColumns(linkedSetOf(id, name)))
+        assertSame(initial, columns.resultColumns(linkedSetOf(id, name)))
+        assertNull(columns.resultColumns(linkedSetOf(name, id)))
+        assertNull(columns.resultColumns(linkedSetOf(id, name.copy())))
+        name.name = "label"
+        val renamed = checkNotNull(columns.resultColumns(linkedSetOf(id, name)))
+        assertEquals(listOf("id", "label"), renamed.keys.toList())
+        assertEquals(listOf("id", "name"), initial.keys.toList())
+        name.name = "ID"
+        assertFailsWith<ConflictingResultColumnLabels> { columns.resultColumns(linkedSetOf(id, name)) }
+    }
+
+    /**
+     * Simulate a rename during a cold build. Each returned expression must describe
+     * its own snapshot, even after the original spelling becomes current again.
+     */
+    @Test
+    fun defaultProjectionBindsTheCapturedColumnName() {
+        val field = Field("old_id", "id")
+        val columns = DefaultSelectColumns(listOf(field))
+        fun build(name: String, physical: String): SqlSelectItem.Expr {
+            field.columnName = "next_id"
+            return SqlSelectItem.Expr(SqlExpr.Column(columnName = physical), alias = name)
+        }
+        val first = columns.selectItems(::build)
+        val second = columns.selectItems(::build)
+        assertEquals(SqlExpr.Column(columnName = "old_id"), (first.single() as SqlSelectItem.Expr).expr)
+        assertEquals(SqlExpr.Column(columnName = "next_id"), (second.single() as SqlSelectItem.Expr).expr)
+        field.columnName = "old_id"
+        assertEquals(first, columns.selectItems(::build))
     }
 
     private val foreignKey = Field("user_id", "userId", tableName = "orders")

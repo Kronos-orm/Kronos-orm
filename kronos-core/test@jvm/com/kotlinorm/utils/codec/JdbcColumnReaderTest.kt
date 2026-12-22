@@ -1,0 +1,167 @@
+/**
+ * Copyright 2022-2026 kronos-orm
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.kotlinorm.utils.codec
+
+import com.kotlinorm.Kronos
+import com.kotlinorm.annotations.InternalKronosApi
+import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.task.ResultColumnMetadata
+import com.kotlinorm.exceptions.ValueMappingException
+import com.kotlinorm.interfaces.valueCodec
+import com.kotlinorm.utils.StaticTypeInfo
+import com.kotlinorm.utils.StaticTypeRef
+import com.kotlinorm.utils.decodeDatabaseValue
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.sql.Date
+import java.sql.Time
+import java.sql.Timestamp
+import java.time.DateTimeException
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import kotlin.reflect.KType
+import kotlin.reflect.typeOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/** Column plans reuse declarations. Each read must still honor the current runtime policy. */
+@OptIn(InternalKronosApi::class)
+class JdbcColumnReaderTest {
+    private inline fun <reified T> direct(value: Any): Any? {
+        val reader = ResultColumnMetadata(typeOf<T>()).scalarReader()
+        return ValueCodecRegistry.readColumn(reader, value) { error("Unexpected diagnostic request") }
+    }
+
+    @Test
+    fun exactDecimalAndLocalValuesRetainIdentityAndPrecision() {
+        val decimal = BigDecimal("123456789.000000000100")
+        val integer = BigInteger("9223372036854775808")
+        val time = LocalDateTime.of(2026, 4, 17, 12, 31, 2, 123456789)
+        assertSame(decimal, direct<BigDecimal?>(decimal))
+        assertSame(integer, direct<BigInteger>(integer))
+        assertSame(time, direct<LocalDateTime>(time))
+    }
+
+    /**
+     * SQL values already express local date and time. Keep their wall-clock components and nanos
+     * regardless of the configured zone, and preserve strict rejection when policy changes mid-result.
+     */
+    @Test
+    fun localConversionsObserveChangesBetweenRows() = withReadPolicy {
+        val column = ResultColumnMetadata(typeOf<LocalDateTime?>())
+        val timestamp = Timestamp.valueOf("2025-04-17 12:30:55.123456789")
+        assertEquals(timestamp.toLocalDateTime(), direct<LocalDateTime?>(timestamp))
+        assertEquals(timestamp.toLocalDateTime(), decodeDatabaseValue(timestamp, column))
+        assertEquals(LocalDate.of(2024, 2, 29), direct<LocalDate>(Date.valueOf("2024-02-29")))
+        assertEquals(LocalTime.of(23, 59, 58), direct<LocalTime?>(Time.valueOf("23:59:58")))
+        assertEquals(true, direct<Boolean>(-2))
+        assertEquals(false, direct<Boolean?>(0L))
+
+        // Reuse the same metadata. Strict reads accept exact values but reject temporal coercion.
+        Kronos.strictSetValue = true
+        assertFailsWith<ValueMappingException> { decodeDatabaseValue(timestamp, column) }
+        val exact = timestamp.toLocalDateTime()
+        assertSame(exact, decodeDatabaseValue(exact, column))
+        val flag = ResultColumnMetadata(typeOf<Boolean>())
+        assertFailsWith<ValueMappingException> { decodeDatabaseValue(1, flag) }
+    }
+
+    /**
+     * A cached temporal reader must yield to a newly installed codec. After close an invalid zone
+     * must retain the codec cause, field details and the explicit result label.
+     */
+    @Test
+    fun dynamicRegistrationAndZoneFailuresUseTheCurrentColumn() = withReadPolicy {
+        val field = Field("event_date", "eventDate", kType = typeOf<LocalDate>())
+        val column = ResultColumnMetadata(typeOf<LocalDate>(), field, columnLabel = "source")
+        val day = Date.valueOf("2025-02-12")
+        assertEquals(day.toLocalDate(), decodeDatabaseValue(day, column))
+        val custom = LocalDate.of(2020, 1, 1)
+        val registration = ValueCodecRegistry.register(valueCodec(
+            supports = { _, context -> context.field === field },
+            convert = { _, _ -> custom }
+        ))
+        try {
+            Kronos.timeZone = "Unknown/Invalid"
+            assertSame(custom, decodeDatabaseValue(day, column))
+        } finally {
+            registration.close()
+        }
+        // A failed built-in conversion must not be retried as a second registry request.
+        val failure = assertFailsWith<ValueMappingException> { decodeDatabaseValue(day, column, valueName = "alias") }
+        assertTrue(failure.cause is DateTimeException)
+        assertEquals("event_date", failure.columnName)
+        assertEquals("eventDate", failure.fieldName)
+        assertEquals("alias", failure.valueName)
+    }
+
+    /**
+     * A forwarding type can alter registrations while its static descriptor is being built.
+     * An empty registry before that lookup must never suppress the callback for the current row.
+     */
+    @Test
+    fun forwardingTypeCanInstallACodecDuringResolution() {
+        var installed: AutoCloseable? = null
+        val type = object : KType by typeOf<String>() {
+            override val isMarkedNullable: Boolean
+                get() {
+                    if (installed == null) {
+                        installed = ValueCodecRegistry.register(valueCodec(
+                            supports = { value, _ -> value == "raw" },
+                            convert = { _, _ -> "custom" }
+                        ))
+                    }
+                    return false
+                }
+        }
+        try {
+            // Even a compiler-provided descriptor needs the forwarding type's current nullability.
+            val info = StaticTypeInfo(StaticTypeRef("kotlin.String", false))
+            assertEquals("custom", decodeDatabaseValue("raw", ResultColumnMetadata(type, typeInfo = info)))
+        } finally {
+            installed?.close()
+        }
+    }
+
+    @Test
+    fun driverSubclassInvokesItsConversionExactlyOnce() = withReadPolicy {
+        var calls = 0
+        val day = object : Date(0L) {
+            override fun toLocalDate(): LocalDate = LocalDate.of(2026, 1, ++calls)
+        }
+        assertEquals(LocalDate.of(2026, 1, 1), decodeDatabaseValue(day, ResultColumnMetadata(typeOf<LocalDate>())))
+        assertEquals(1, calls)
+    }
+
+    /** Keep test policy changes local even when an assertion fails. */
+    private fun withReadPolicy(block: () -> Unit) {
+        val strict = Kronos.strictSetValue
+        val zone = Kronos.timeZone
+        try {
+            Kronos.strictSetValue = false
+            Kronos.timeZone = "Asia/Tokyo"
+            block()
+        } finally {
+            Kronos.strictSetValue = strict
+            Kronos.timeZone = zone
+        }
+    }
+}

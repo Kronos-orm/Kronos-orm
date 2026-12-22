@@ -23,7 +23,6 @@ import com.kotlinorm.compiler.backend.symbols.ignoreRulesCompanionSymbol
 import com.kotlinorm.compiler.backend.symbols.ignoreRulesFactorySymbol
 import com.kotlinorm.compiler.backend.symbols.kCascadeConstructorSymbol
 import com.kotlinorm.compiler.backend.symbols.kColumnTypeSymbol
-import com.kotlinorm.compiler.backend.symbols.typeOfFunctionSymbol
 import com.kotlinorm.compiler.backend.utils.findAnnotation
 import com.kotlinorm.compiler.backend.utils.isColumnType
 import com.kotlinorm.compiler.model.columnTypeForClassifier
@@ -97,10 +96,11 @@ private object CascadeParameter {
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBuilderWithScope)
-fun buildFieldFromProperty(
+internal fun buildFieldFromProperty(
     irProperty: IrProperty,
     metadataClass: IrClass,
-    isProjection: Boolean = false
+    isProjection: Boolean = false,
+    projectionTypes: ProjectionColumnTypes? = null
 ): IrExpression {
     val propertyName = irProperty.name.asString()
     val propertyType = irProperty.backingField?.type ?: context.irBuiltIns.anyNType
@@ -116,7 +116,7 @@ fun buildFieldFromProperty(
             key == null && irProperty.findAnnotation(NonNullAnnotationFqName) == null
         )
         bindColumnDefinition(irProperty, propertyType)
-        bindPropertyStorage(irProperty, propertyType)
+        bindPropertyStorage(irProperty, propertyType, projectionTypes)
     }
 }
 
@@ -147,7 +147,11 @@ private fun IrFunctionAccessExpression.bindColumnDefinition(property: IrProperty
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBuilderWithScope)
-private fun IrFunctionAccessExpression.bindPropertyStorage(property: IrProperty, propertyType: IrType) {
+private fun IrFunctionAccessExpression.bindPropertyStorage(
+    property: IrProperty,
+    propertyType: IrType,
+    projectionTypes: ProjectionColumnTypes?
+) {
     arguments[FieldParameter.SERIALIZABLE] = builder.irBoolean(property.findAnnotation(SerializeAnnotationFqName) != null)
     arguments[FieldParameter.CASCADE] = buildCascade(property.findAnnotation(CascadeAnnotationFqName))
     // Unannotated properties share the immutable Core default.
@@ -161,8 +165,9 @@ private fun IrFunctionAccessExpression.bindPropertyStorage(property: IrProperty,
         arguments[FieldParameter.K_TYPE] = builder.irNull()
         return
     }
-    arguments[FieldParameter.K_TYPE] = builder.irCall(typeOfFunctionSymbol).apply { typeArguments[0] = propertyType }
-    arguments[FieldParameter.TYPE_INFO] = buildStaticTypeInfo(propertyType)
+    // Field instances, mapping hints and table conventions still belong to the row.
+    arguments[FieldParameter.K_TYPE] = projectionTypes.kotlinType(propertyType)
+    arguments[FieldParameter.TYPE_INFO] = projectionTypes.staticInfo(propertyType)
 }
 
 /**

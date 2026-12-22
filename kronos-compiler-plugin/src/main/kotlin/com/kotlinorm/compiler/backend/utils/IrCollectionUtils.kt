@@ -16,7 +16,7 @@
 
 package com.kotlinorm.compiler.backend.utils
 
-import com.kotlinorm.compiler.backend.symbols.listOfFunctionSymbol
+import com.kotlinorm.compiler.utils.GeneratedTypeListId
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
 import org.jetbrains.kotlin.ir.builders.irCall
@@ -26,21 +26,13 @@ import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.typeWith
 
 /**
- * Collection-related IR utility functions
- *
- * Provides helpers for creating IR expressions for collections.
- */
-
-/**
- * Creates an IR expression representing a call to `listOf` with the given elements
- *
- * @param elementType The type of the elements in the list
- * @param elements The elements to include in the list
- * @return An IR expression representing the list
+ * Snapshot each list in a generated type graph, including nested arguments and supertypes.
+ * A vararg listOf may allow indexed writes through Java, which would change every future row.
  */
 context(builder: IrBuilderWithScope, context: IrPluginContext)
-fun irListOf(elementType: IrType, elements: List<IrExpression>): IrExpression {
-    return builder.irCall(listOfFunctionSymbol).apply {
+internal fun irGeneratedTypeList(elementType: IrType, elements: List<IrExpression>): IrExpression {
+    val factory = context.referenceFunctions(GeneratedTypeListId).single()
+    return builder.irCall(factory).apply {
         type = context.irBuiltIns.listClass.typeWith(elementType)
         typeArguments[0] = elementType
         arguments[0] = builder.irVararg(elementType, elements)

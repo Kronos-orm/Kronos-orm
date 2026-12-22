@@ -16,6 +16,8 @@
 
 package com.kotlinorm.utils.codec
 
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueCodecOrigin
 import com.kotlinorm.enums.ValueStorage
@@ -33,6 +35,7 @@ import com.kotlinorm.interfaces.asStaticValueCodec
 import com.kotlinorm.interfaces.asValueCodecRegistration
 import com.kotlinorm.interfaces.toStaticTypeRef
 import com.kotlinorm.utils.GeneratedTypeMetadataSnapshot
+import com.kotlinorm.utils.isRuntimeType
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.reflect.KType
 
@@ -184,6 +187,21 @@ internal object ValueCodecRegistry {
     }
 
     /**
+     * Materialize a full request only on failure or when a reader declines the value. A non-strict
+     * adapter is still a built-in conversion and uses the same exception policy as ordinary dispatch.
+     */
+    internal inline fun readColumn(
+        reader: DatabaseScalarReader,
+        value: Any,
+        request: () -> ValueConversionRequest
+    ): Any? {
+        reader.read(value)?.let { return it }
+        if (reader !is DatabaseScalarConversion || Kronos.strictSetValue) return null
+        // A column can outlive a configuration change. Resolve the current zone for this row.
+        return invokeCodec(request, reader.codec, "convert") { reader.normalize(value, Kronos.timeZone) }
+    }
+
+    /**
      * Allows only the built-in scalar/temporal ENCODE coercions that preserve
      * established parameter semantics after declared-type validation fails.
      * Serialized values and user codecs never enter this exception path.
@@ -195,13 +213,21 @@ internal object ValueCodecRegistry {
     ): Boolean = request.storage == ValueStorage.NONE &&
         builtInEncodeCoercionCodecs.any { it.supports(value, request, context) }
 
+    /** Ordinary registry dispatch already owns the complete conversion request. */
+    private inline fun <T> invokeCodec(
+        request: ValueConversionRequest,
+        codec: RegistryCodec,
+        operation: String,
+        block: () -> T
+    ): T = invokeCodec({ request }, codec, operation, block)
+
     /**
      * Preserves contextual mapping failures and wraps arbitrary codec errors
      * with the selected codec and operation without attempting another codec.
      */
     @Suppress("TooGenericExceptionCaught")
-    private inline fun <T> invokeCodec(
-        request: ValueConversionRequest,
+    internal inline fun <T> invokeCodec(
+        request: () -> ValueConversionRequest,
         codec: RegistryCodec,
         operation: String,
         block: () -> T
@@ -214,7 +240,7 @@ internal object ValueCodecRegistry {
     } catch (cause: Error) {
         throw cause
     } catch (cause: Throwable) {
-        throw request.failure("${codec.description} failed in $operation", cause)
+        throw request().failure("${codec.description} failed in $operation", cause)
     }
 
     /**
@@ -289,6 +315,18 @@ internal fun ValueConversionRequest.context(): ValueCodecContext = ValueCodecCon
 )
 
 /**
+ * For a generated JDBC descriptor the static bridge only copies an existing validated type reference.
+ * Keep the bridge for synthetic KTypes, field subclasses and source declarations whose accessors may
+ * observe descriptor resolution, throw or even change registrations before candidate selection.
+ */
+private fun ValueConversionRequest.canSkipUserContext(): Boolean {
+    if (origin != ValueCodecOrigin.DATABASE || direction != ValueCodecDirection.DECODE) return false
+    if (storage != ValueStorage.NONE || sourceType != null || targetTypeInfo == null) return false
+    if (field != null && field::class != Field::class) return false
+    return targetType.isRuntimeType() && !KronosValueCodecs.hasUserCodecs()
+}
+
+/**
  * Resolves shared common codec registrations before JVM-only built-ins. The
  * compatibility context lets legacy KType codecs participate in the same
  * newest-registration-first ledger as descriptor-based common codecs.
@@ -298,6 +336,7 @@ private fun ValueConversionRequest.selectStaticUserCodec(
     value: Any,
     legacyContext: ValueCodecContext
 ): RegistryCodec? {
+    if (canSkipUserContext()) return null
     val staticContext = staticContext(legacyContext)
     val codec = try {
         KronosValueCodecs.findMatchingCodec(value, staticContext)

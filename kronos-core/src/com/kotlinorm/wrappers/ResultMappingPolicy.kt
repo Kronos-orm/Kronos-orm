@@ -3,6 +3,7 @@
 package com.kotlinorm.wrappers
 
 import com.kotlinorm.annotations.InternalKronosApi
+import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.utils.StaticContainerKind
 import com.kotlinorm.utils.StaticTypeInfo
@@ -36,13 +37,31 @@ fun KType.mapResultShapeOrNull(typeInfo: StaticTypeInfo? = null): MapResultShape
 /** Replacing a logical target also replaces its descriptor; source-field storage and format policies stay intact. */
 @InternalKronosApi
 fun ResultColumnMetadata.withTargetType(target: KType, targetTypeInfo: StaticTypeInfo? = null): ResultColumnMetadata =
-    copy(type = target, typeInfo = targetTypeInfo ?: typeInfo.takeIf { type == target })
+    forResultLabel(columnLabel, target, targetTypeInfo)
+
+/**
+ * Bind label and target in one operation. A cached scalar reader belongs to the
+ * exact target and descriptor. Keep it only for identical metadata and stable
+ * storage, since a Field subclass may expose a computed serialization policy.
+ */
+@InternalKronosApi
+fun ResultColumnMetadata.forResultLabel(
+    label: String?,
+    target: KType = type,
+    targetTypeInfo: StaticTypeInfo? = null
+): ResultColumnMetadata {
+    val info = targetTypeInfo ?: typeInfo.takeIf { type === target || type == target }
+    if (type === target && typeInfo === info && columnLabel == label &&
+        (field == null || field::class == Field::class)
+    ) return this
+    return copy(type = target, typeInfo = info, columnLabel = label)
+}
 
 /** Any/star preserves planned logical metadata; explicit types replace stale descriptors. */
 @InternalKronosApi
 fun resultColumnForType(target: KType?, declared: ResultColumnMetadata?, label: String, targetTypeInfo: StaticTypeInfo? = null): ResultColumnMetadata? {
-    if (target == null || target.isAnyResultType()) return declared?.copy(columnLabel = label)
-    return declared?.withTargetType(target, targetTypeInfo)?.copy(columnLabel = label)
+    if (target == null || target.isAnyResultType()) return declared?.forResultLabel(label)
+    return declared?.forResultLabel(label, target, targetTypeInfo)
         ?: ResultColumnMetadata(target, columnLabel = label, typeInfo = targetTypeInfo)
 }
 

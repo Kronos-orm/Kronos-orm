@@ -72,7 +72,7 @@ internal fun ResultSet.entityColumns(
             typeOf<Any?>()
         }
         // Preserve the field descriptor even for a raw Any property.
-        val metadata = declared.columnMetadata(label)?.withTargetType(type, field.typeInfo)?.copy(columnLabel = label)
+        val metadata = declared.columnMetadata(label)?.forResultLabel(label, type, field.typeInfo)
             ?: ResultColumnMetadata(type, field, columnLabel = label)
         columns.add(JdbcEntityColumn(position, field.name, metadata))
     }

@@ -12,6 +12,7 @@ import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.parser.NoneDataSourceWrapper
+import com.kotlinorm.cache.DefaultSelectColumns
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.sql.SqlQueryPlan
@@ -100,7 +101,11 @@ internal class SelectPlanner(
             return listOf(totalCountSelectItem())
         }
         val visibleItems = if (context.selectAll) {
-            context.defaultSelectColumns.map { it.toPlannerSelectItem() }
+            val columns = context.defaultSelectColumns
+            // Derived and correlated sources bind names within the current query scope.
+            if (columns is DefaultSelectColumns && context.sourceQuery == null && context.effectiveSourceAlias() == null) {
+                columns.selectItems(::physicalColumn)
+            } else columns.map { it.toPlannerSelectItem() }
         } else if (context.projectionItems.isNotEmpty()) {
             context.projectionItems.mapNotNull { projection ->
                 when (projection) {
@@ -143,6 +148,17 @@ internal class SelectPlanner(
         )
     }
 
+    /** An ordinary table uses the physical column as the source and the property as its label. */
+    private fun physicalColumn(name: String, column: String): SqlSelectItem.Expr {
+        val expr = SqlExpr.Column(columnName = column)
+        val alias = name.takeIf { it != column }
+        return columnItem(expr, alias, name, SqlSelectItemSource(null, column, identifier = expr.identifier))
+    }
+
+    /**
+     * Rebind explicit projections to the current query. A derived table exposes output
+     * labels instead of physical names. Explicit aliases take priority in either scope.
+     */
     private fun Field.toPlannerSelectItem(
         exprOverride: SqlExpr? = null,
         resolvedOutputName: String? = null
@@ -160,21 +176,27 @@ internal class SelectPlanner(
             name != columnName -> name
             else -> null
         }
-        return SqlSelectItem.Expr(
-            expr = expr,
-            alias = alias,
-            metadata = SqlSelectItemAliasMetadata(
-                outputName = alias ?: outputName,
-                expression = expr,
-                scope = if (alias == null) SqlSelectItemSourceScope.Source else SqlSelectItemSourceScope.Selected,
-                source = SqlSelectItemSource(
-                    tableName = context.effectiveSourceAlias(),
-                    columnName = context.sourceColumnName(this)
-                ),
-                userReferenceable = true
-            )
-        )
+        val source = SqlSelectItemSource(context.effectiveSourceAlias(), context.sourceColumnName(this))
+        return columnItem(expr, alias, alias ?: outputName, source)
     }
+
+    /** Keep alias resolution metadata identical for cached columns and explicitly bound items. */
+    private fun columnItem(
+        expr: SqlExpr,
+        alias: String?,
+        outputName: String,
+        source: SqlSelectItemSource
+    ) = SqlSelectItem.Expr(
+        expr = expr,
+        alias = alias,
+        metadata = SqlSelectItemAliasMetadata(
+            outputName = outputName,
+            expression = expr,
+            scope = if (alias == null) SqlSelectItemSourceScope.Source else SqlSelectItemSourceScope.Selected,
+            source = source,
+            userReferenceable = true
+        )
+    )
 
     private fun Field.toCursorOnlySelectItem(alias: String): SqlSelectItem.Expr {
         val expr = toPlannerExpr()

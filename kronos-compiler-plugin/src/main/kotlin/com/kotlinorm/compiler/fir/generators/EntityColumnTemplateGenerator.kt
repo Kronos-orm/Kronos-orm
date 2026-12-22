@@ -1,0 +1,116 @@
+/**
+ * Copyright 2022-2026 kronos-orm
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:OptIn(DirectDeclarationsAccess::class, SymbolInternals::class)
+
+package com.kotlinorm.compiler.fir.generators
+
+import com.kotlinorm.compiler.fir.resolvers.EntityFieldMetadata
+import com.kotlinorm.compiler.fir.resolvers.EntityNaming
+import com.kotlinorm.compiler.fir.resolvers.ResolvedEntity
+import com.kotlinorm.compiler.fir.resolvers.containsLocalEntityClassifier
+import com.kotlinorm.compiler.fir.utils.isConcreteRuntimeType
+import com.kotlinorm.compiler.utils.CascadeAnnotationClassId
+import com.kotlinorm.compiler.utils.FieldClassId
+import com.kotlinorm.compiler.utils.GeneratedColumnTemplateId
+import com.kotlinorm.compiler.utils.NewColumnsName
+import org.jetbrains.kotlin.fir.FirSession
+import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
+import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
+import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
+import org.jetbrains.kotlin.fir.expressions.FirExpression
+import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+import org.jetbrains.kotlin.fir.types.constructClassLikeType
+import org.jetbrains.kotlin.name.ClassIdBasedLocality
+
+/** Only these raw names are subject to the runtime naming strategies. */
+internal data class ColumnTemplateNames(val inheritedTable: Boolean, val inheritedColumns: Set<String>)
+
+/**
+ * Emit a private template once and initialize each row with template.newColumns().
+ * A single observable field requires the entire eager list: mixing the two paths
+ * could reorder custom naming calls across fields or defer a constructor failure.
+ */
+internal fun ResolvedEntity.generatedColumnList(
+    fields: List<EntityFieldMetadata>,
+    descriptors: EntityTypeDescriptors,
+): FirExpression? {
+    val names = templateNames(fields) ?: return null
+    val templateClass = session.symbolProvider.getClassLikeSymbolByClassId(GeneratedColumnTemplateId)
+        as? FirRegularClassSymbol ?: return null
+    val factory = templateClass.fir.declarations.filterIsInstance<FirNamedFunction>().singleOrNull {
+        it.name == NewColumnsName && it.valueParameters.isEmpty()
+    } ?: return null
+    // Resolve the runtime API before building any property references inside the singleton.
+    val initializer = templateInitializer(fields, descriptors, names) ?: return null
+    val receiver = descriptors.columnTemplate(initializer) ?: return null
+    return factory.symbol.call(factory.symbol.resolvedReturnType, emptyList(), receiver)
+}
+
+/**
+ * A fixed table name does not necessarily fix implicit column names. Explicit
+ * column names, even those equal to the property spelling, bypass global naming.
+ * The concrete entity determines the convention for inherited declarations.
+ */
+@OptIn(ClassIdBasedLocality::class)
+private fun ResolvedEntity.templateNames(fields: List<EntityFieldMetadata>): ColumnTemplateNames? {
+    if (owner.classId.isLocal || declaration.status.isInner || fields.isEmpty()) return null
+    val rule = naming ?: return null
+    if (rule is EntityNaming.Custom || fields.any { !it.canShareSeed(session) }) return null
+    val global = rule == EntityNaming.Inherit
+    val inherited = if (global) fields.inheritedNames() else emptySet()
+    return ColumnTemplateNames(global && table?.name == null, inherited)
+}
+
+/** A column inherits the runtime strategy only when both local overrides are absent. */
+private fun List<EntityFieldMetadata>.inheritedNames(): Set<String> = buildSet {
+    for (field in this@inheritedNames) {
+        if (field.columnName == null && field.columnNaming == EntityNaming.Inherit) {
+            add(field.property.name.asString())
+        }
+    }
+}
+
+/** Exclude mutable cascade policies, delegated storage and types outside the holder's lexical scope. */
+private fun EntityFieldMetadata.canShareSeed(session: FirSession): Boolean {
+    if (!isColumn || columnNaming is EntityNaming.Custom || property.delegate != null) return false
+    if (property.getAnnotationByClassId(CascadeAnnotationClassId, session) != null) return false
+    return valueType.hasShareableRuntimeType(session) && valueType.isConcreteRuntimeType(session) &&
+        !valueType.containsLocalEntityClassifier(session)
+}
+
+/**
+ * Reuse normal Field construction so primary keys, dimensions, defaults and
+ * ignore rules stay identical. Only global name inputs are left unconverted.
+ */
+private fun ResolvedEntity.templateInitializer(
+    fields: List<EntityFieldMetadata>,
+    descriptors: EntityTypeDescriptors,
+    names: ColumnTemplateNames,
+): FirExpression? {
+    val seeds = fields.map { it.toFieldExpression(this, descriptors, names) ?: return null }
+    val fieldType = FieldClassId.constructClassLikeType(emptyArray(), false)
+    // This temporary list is private to construction and is never shared with the caller.
+    val list = listExpression(session, fieldType, seeds, mutable = true) ?: return null
+    val arguments = mapOf(
+        "fields" to list,
+        "inheritedColumns" to stringArray(session, names.inheritedColumns.toList()),
+        "inheritedTable" to booleanLiteral(names.inheritedTable),
+    )
+    return construct(session, GeneratedColumnTemplateId, arguments)
+}

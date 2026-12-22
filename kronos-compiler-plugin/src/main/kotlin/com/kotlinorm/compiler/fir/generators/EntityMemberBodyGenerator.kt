@@ -21,7 +21,6 @@ package com.kotlinorm.compiler.fir.generators
 import com.kotlinorm.compiler.fir.resolvers.ResolvedEntity
 import com.kotlinorm.compiler.fir.resolvers.resolvedEntityStorageType
 import com.kotlinorm.compiler.utils.KPojoMembers
-import com.kotlinorm.compiler.utils.KotlinStdlib
 import org.jetbrains.kotlin.fir.FirFunctionTarget
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
@@ -31,19 +30,16 @@ import org.jetbrains.kotlin.fir.expressions.FirBlock
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirOperation
 import org.jetbrains.kotlin.fir.expressions.buildArgumentListForErrorCall
-import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
 import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
 import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
 import org.jetbrains.kotlin.fir.expressions.builder.buildElseIfTrueCondition
 import org.jetbrains.kotlin.fir.expressions.builder.buildEqualityOperatorCall
-import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCall
 import org.jetbrains.kotlin.fir.expressions.builder.buildLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.builder.buildReturnExpression
 import org.jetbrains.kotlin.fir.expressions.builder.buildThisReceiverExpression
 import org.jetbrains.kotlin.fir.expressions.builder.buildTypeOperatorCall
 import org.jetbrains.kotlin.fir.expressions.builder.buildUnitExpression
-import org.jetbrains.kotlin.fir.expressions.builder.buildVarargArgumentsExpression
 import org.jetbrains.kotlin.fir.expressions.builder.buildVariableAssignment
 import org.jetbrains.kotlin.fir.expressions.builder.buildWhenBranch
 import org.jetbrains.kotlin.fir.expressions.builder.buildWhenExpression
@@ -54,15 +50,11 @@ import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
-import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjectionOut
 import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
-import org.jetbrains.kotlin.fir.types.builder.buildTypeProjectionWithVariance
-import org.jetbrains.kotlin.fir.types.constructClassLikeType
 import org.jetbrains.kotlin.fir.types.typeContext
 import org.jetbrains.kotlin.fir.types.withNullability
 import org.jetbrains.kotlin.name.CallableId
 import org.jetbrains.kotlin.types.ConstantValueKind
-import org.jetbrains.kotlin.types.Variance
 
 /** Look up a Kotlin library helper within its declaring package and overload set. */
 internal fun FirSession.topLevelFunctions(id: CallableId) =
@@ -87,7 +79,7 @@ internal fun ResolvedEntity.entityMethodBody(method: FirNamedFunction): FirBlock
     return when (method.name) {
         KPojoMembers.get -> body.readByName(dynamicFields ?: return null)
         KPojoMembers.set -> body.writeByName(writableFields ?: return null)
-        KPojoMembers.toDataMap -> body.toMap(exportFields ?: return null)
+        KPojoMembers.toDataMap -> generateEntityMapExport(session, body, exportFields ?: return null)
         // Both methods write the same fields. Only the safe reader invokes codecs.
         KPojoMembers.fromMapData, KPojoMembers.safeFromMapData -> generateEntityHydration(
             session, body, hydrationFields ?: return null, decode = method.name == KPojoMembers.safeFromMapData
@@ -116,12 +108,6 @@ internal class EntityBodyBuilder(
     fun writeByName(fields: List<FirProperty>) = buildBlock {
         coneTypeOrNull = resultType
         statements += selectByName(fields, writing = true)
-    }
-
-    /** Return a mutable snapshot of the current stored values. */
-    fun toMap(fields: List<FirProperty>): FirBlock? {
-        val map = session.dataMap(resultType, fields, ::access) ?: return null
-        return returning(map)
     }
 
     /**
@@ -218,69 +204,6 @@ internal class EntityBodyBuilder(
         }
     }
 }
-
-/**
- * Build `mutableMapOf<String, Any?>("name" to storedName, ...)` with explicit
- * types on both the map and the pairs. This preserves declaration order and
- * makes FIR2IR see the nullable value type even when source fields are primitive.
- */
-@OptIn(SymbolInternals::class)
-private fun FirSession.dataMap(
-    resultType: ConeKotlinType,
-    fields: List<FirProperty>,
-    access: (FirProperty) -> FirExpression,
-): FirExpression? {
-    val pair = topLevelFunctions(KotlinStdlib.to)
-        .singleOrNull { it.fir.typeParameters.size == 2 && it.fir.valueParameters.size == 1 } ?: return null
-    val map = topLevelFunctions(KotlinStdlib.mutableMapOf)
-        .singleOrNull { it.fir.valueParameters.singleOrNull()?.isVararg == true } ?: return null
-    val types = listOf(builtinTypes.stringType.coneType, builtinTypes.nullableAnyType.coneType)
-    fun projections() = types.map { type ->
-        buildTypeProjectionWithVariance {
-            variance = Variance.INVARIANT
-            typeRef = buildResolvedTypeRef { coneType = type }
-        }
-    }
-    val pairType = KotlinStdlib.pair.constructClassLikeType(arrayOf(types.first(), types.last()), false)
-    // Bind each constructed pair to the map factory's single vararg parameter.
-    val entries = buildVarargArgumentsExpression {
-        coneElementTypeOrNull = pairType
-        coneTypeOrNull = KotlinStdlib.array.constructClassLikeType(
-            arrayOf(ConeKotlinTypeProjectionOut(pairType)), false
-        )
-        for (property in fields) {
-            val key = stringLiteral(property.name.asString())
-            val value = access(property)
-            arguments += buildFunctionCall {
-                coneTypeOrNull = pairType
-                explicitReceiver = key
-                extensionReceiver = key
-                typeArguments.addAll(projections())
-                argumentList = buildResolvedArgumentList(
-                    buildArgumentList { arguments += value },
-                    linkedMapOf(value to pair.fir.valueParameters.single())
-                )
-                calleeReference = buildResolvedNamedReference {
-                    name = pair.name
-                    resolvedSymbol = pair
-                }
-            }
-        }
-    }
-    return buildFunctionCall {
-        coneTypeOrNull = resultType
-        typeArguments.addAll(projections())
-        argumentList = buildResolvedArgumentList(
-            buildArgumentList { arguments += entries },
-            linkedMapOf(entries to map.fir.valueParameters.single())
-        )
-        calleeReference = buildResolvedNamedReference {
-            name = map.name
-            resolvedSymbol = map
-        }
-    }
-}
-
 
 /**
  * An intrinsic operator has operands but no callable parameters. Keep the operand order in

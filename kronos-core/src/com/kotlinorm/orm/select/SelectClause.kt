@@ -370,7 +370,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
     private fun SqlQueryPlan.bindingFields(): Map<String, Field> = when {
         parameterFields.isEmpty() -> context.fieldMap
         context.fieldMap.isEmpty() -> parameterFields
-        else -> context.fieldMap + parameterFields
+        else -> BindingFields(context.fieldMap, parameterFields)
     }
 
     /**
@@ -437,4 +437,17 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         return build(wrapper).toMapOrNull(wrapper)
     }
 
+}
+
+/**
+ * A range predicate can bind two parameters against a model with dozens of aliases.
+ * Resolve each spelling against both maps before fieldForParameter tries the next
+ * suffix. The renderer only calls get, so it never needs to copy the alias table.
+ */
+private class BindingFields(
+    private val source: Map<String, Field>,
+    private val parameters: Map<String, Field>
+) : AbstractMap<String, Field>() {
+    override fun get(key: String): Field? = parameters[key] ?: source[key]
+    override val entries get() = (source + parameters).entries
 }

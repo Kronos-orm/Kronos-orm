@@ -53,6 +53,10 @@ class KPojoFieldMetadataBoxTest : AbstractKronosJvmBoxSuite("kpojoFieldMetadata"
     @Test
     fun sharedTypeDescriptors() = box("sharedTypeDescriptors")
 
+    /** Delayed materialization captures configuration and retains complete, instance-local metadata. */
+    @Test
+    fun deferredColumns() = box("deferredColumns")
+
     /** Java platform fields keep Kotlin nullability separate from SQL constraints. */
     @Test
     fun platformFieldMetadata() = box("platformFieldMetadata")

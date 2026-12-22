@@ -73,6 +73,44 @@ private val jdbcTemporalTypes: JdbcTemporalTypes? by lazy {
 }
 
 /**
+ * Standard JDBC local values have a direct wall-clock conversion. Keep optional SQL classes behind the
+ * same guarded holder as ordinary temporal conversion. Vendor subclasses take the full registry route
+ * because their conversion methods can be observable and must never be invoked twice.
+ */
+internal enum class JdbcLocalReader(private val target: Class<*>) : DatabaseScalarConversion {
+    DATE(LocalDate::class.java),
+    TIME(LocalTime::class.java),
+    TIMESTAMP(LocalDateTime::class.java);
+
+    override val codec: RegistryCodec get() = TemporalValueCodec
+
+    override fun read(value: Any): Any? = if (value.javaClass == target) value else null
+
+    /**
+     * Accept only matching driver pairs. The configured zone is validated even for wall-clock values
+     * because TemporalValueCodec resolves it before conversion. A text formatter is never needed here.
+     */
+    override fun normalize(value: Any, timeZone: String?): Any? {
+        if (jdbcTemporalTypes == null) return null
+        val source: Class<*> = value.javaClass
+        val expected: Class<*> = when (this) {
+            DATE -> java.sql.Date::class.java
+            TIME -> java.sql.Time::class.java
+            TIMESTAMP -> java.sql.Timestamp::class.java
+        }
+        if (source != expected) return null
+
+        // Preserve timezone failures and Timestamp nanoseconds exactly as the general adapter does.
+        timeZone?.let(ZoneId::of) ?: ZoneId.systemDefault()
+        return when (this) {
+            DATE -> (value as java.sql.Date).toLocalDate()
+            TIME -> (value as java.sql.Time).toLocalTime()
+            TIMESTAMP -> (value as java.sql.Timestamp).toLocalDateTime()
+        }
+    }
+}
+
+/**
  * Source categories used while normalizing runtime temporal values.
  *
  * JDBC date/time classes precede [UTIL_DATE] during detection because all three

@@ -1,0 +1,191 @@
+/*
+ * Copyright 2022-2026 kronos-orm
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+ */
+
+package com.kotlinorm.database
+
+import com.kotlinorm.beans.parser.NamedParameterUtils
+import com.kotlinorm.beans.parser.NoneDataSourceWrapper
+import com.kotlinorm.enums.DBType
+import com.kotlinorm.interfaces.KronosDataSourceWrapper
+import com.kotlinorm.syntax.SqlIdentifier
+import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlInRightOperand
+import com.kotlinorm.syntax.expr.SqlParameter
+import com.kotlinorm.syntax.limit.SqlLimit
+import com.kotlinorm.syntax.order.SqlOrdering
+import com.kotlinorm.syntax.order.SqlOrderingItem
+import com.kotlinorm.syntax.render.SqlDialect
+import com.kotlinorm.syntax.render.SqlRenderContext
+import com.kotlinorm.syntax.render.toRenderedSql
+import com.kotlinorm.syntax.statement.SqlQuery
+import com.kotlinorm.syntax.statement.SqlSelectItem
+import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
+import com.kotlinorm.syntax.statement.SqlSelectItemSource
+import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
+import com.kotlinorm.syntax.table.SqlTable
+import com.kotlinorm.syntax.table.SqlTableAlias
+import java.util.concurrent.Executors
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertSame
+
+class SelectSqlTemplateTest {
+    private val source = object : KronosDataSourceWrapper by NoneDataSourceWrapper {
+        override val dbType = DBType.H2
+        override val sqlDialect = SqlDialect.H2
+    }
+    private val id = SqlExpr.Column("e", "id")
+    private val value = SqlExpr.Parameter(SqlParameter.Named("value"))
+    private val query = SqlQuery.Select(
+        select = listOf(SqlSelectItem.Expr(id)),
+        from = listOf(SqlTable.Ident("entry", SqlTableAlias("e"))),
+        where = SqlExpr.Binary(id, SqlBinaryOperator.Equal, value)
+    )
+
+    /**
+     * Use an isolated cache so concurrent renderers cannot displace the entry under test.
+     * A raw statement must not evict the last safe template. Equivalent fresh ASTs reuse
+     * its SQL string while rebinding both bounds in lexical order.
+     */
+    @Test
+    fun repeatedRangeUsesOnlyTheSqlAndRebindsCurrentValues() {
+        val cache = SelectSqlTemplates()
+        val range = query.copy(
+            where = SqlExpr.Between(id, value, SqlExpr.Parameter(SqlParameter.Named("high"))),
+            orderBy = listOf(SqlOrderingItem(id, SqlOrdering.Asc))
+        )
+        val first = cache.render(range, SqlDialect.MySql, mapOf("value" to 1, "high" to 10))
+        cache.render(query.copy(where = SqlExpr.UnsafeRaw("id = 5")), SqlDialect.MySql, emptyMap())
+        val second = cache.render(range.copy(), SqlDialect.MySql, mapOf("value" to 2, "high" to 11))
+        assertSame(first.sql, second.sql)
+        assertEquals(listOf<Any?>(1, 10), first.orderedParameters)
+        assertEquals(listOf<Any?>(2, 11), second.orderedParameters)
+    }
+
+    /** The Core lexer retains the full suffixed name even when syntax also sees its prefix. */
+    @Test
+    fun suffixedBoundsAreFilteredToLexicalPositionsAfterEachHit() {
+        val range = query.copy(where = SqlExpr.Between(id, value, SqlExpr.Parameter(SqlParameter.Named("value@1"))))
+        for (low in 1..2) {
+            val row = range.renderPreparedForCore(source, mapOf("value" to low, "value@1" to low + 10))
+            assertEquals(listOf("value", "value@1"), row.parameterNames)
+            assertEquals(listOf<Any?>(low, low + 10), row.orderedParameters)
+        }
+    }
+
+    /** An observable parameter map must be read once per distinct name, even on a template hit. */
+    @Test
+    fun repeatsLookupAndPropagatesErrors() {
+        val repeated = query.copy(where = SqlExpr.Between(id, value, value))
+        var reads = 0
+        val parameters = object : Map<String, Any?> by emptyMap() {
+            override fun get(key: String): Any {
+                assertEquals("value", key)
+                if (++reads == 3) error("lookup failed")
+                return reads
+            }
+        }
+        assertEquals(listOf<Any?>(1, 1), repeated.renderPreparedForCore(source, parameters).orderedParameters)
+        assertEquals(listOf<Any?>(2, 2), repeated.renderPreparedForCore(source, parameters).orderedParameters)
+        val error = assertFailsWith<IllegalStateException> { repeated.renderPreparedForCore(source, parameters) }
+        assertEquals("lookup failed", error.message)
+    }
+
+    /** The outer SELECT list and each identifier's parts may be mutable despite their List types. */
+    @Test
+    fun changedIdentifierAndProjectionCannotReuseStaleSql() {
+        val parts = mutableListOf("name")
+        val selected = SqlExpr.Column(columnName = "name", identifier = SqlIdentifier(parts))
+        val items = mutableListOf(SqlSelectItem.Expr(selected))
+        val dynamic = query.copy(select = items)
+        val original = dynamic.renderPreparedForCore(source, emptyMap())
+        parts[0] = "email"
+        val changed = dynamic.renderPreparedForCore(source, emptyMap())
+        assertNotEquals(original.sql, changed.sql)
+        items.add(SqlSelectItem.Expr(id))
+        val expanded = dynamic.renderPreparedForCore(source, emptyMap())
+        assertNotEquals(changed.sql, expanded.sql)
+        assertEquals(dynamic.toRenderedSql(SqlRenderContext(SqlDialect.H2)), expanded)
+    }
+
+    /**
+     * The alias scope changes dialect quoting even though the visible alias is identical.
+     * The table qualifier, ordering and predicate must also follow each request.
+     */
+    @Test
+    fun matchesCompleteDialectAndProjectionMetadata() {
+        val metadata = SqlSelectItemAliasMetadata(
+            "key", id, SqlSelectItemSourceScope.Selected, SqlSelectItemSource("e", "id")
+        )
+        val item = SqlSelectItem.Expr(id, "key", metadata)
+        val selected = query.copy(select = listOf(item), orderBy = listOf(SqlOrderingItem(id, SqlOrdering.Desc)))
+        val aggregate = selected.copy(select = listOf(item.copy(metadata = metadata.copy(scope = SqlSelectItemSourceScope.Aggregate))))
+        val variants = listOf(selected, aggregate, selected.copy(where = null), selected.copy(orderBy = emptyList()))
+        for (dialect in listOf(SqlDialect.MySql, SqlDialect.Standard, SqlDialect.Standard.copy(leftQuote = "[", rightQuote = "]"))) {
+            for (variant in variants) assertMatchesSyntax(variant, dialect)
+        }
+    }
+
+    /** Rebinding must respect per-occurrence list expansion and current cardinality. */
+    @Test
+    fun inListAndScalarShareSqlButNotExpansionMetadata() {
+        val first = renderMembership(listOf(1, 2), true)
+        val second = renderMembership(listOf(3), true)
+        val scalar = renderMembership(listOf(4, 5), false)
+        assertEquals(listOf<Any?>(1, 2), first.jdbcParamList.toList())
+        assertEquals(listOf<Any?>(3), second.jdbcParamList.toList())
+        assertEquals(listOf<Any?>(listOf(4, 5)), scalar.jdbcParamList.toList())
+    }
+
+    private fun renderMembership(values: List<Int>, expand: Boolean): com.kotlinorm.beans.parser.ParsedSql {
+        val items = SqlInRightOperand.Values(listOf(value.copy(expandAsList = expand)))
+        val membership = query.copy(where = SqlExpr.In(id, items))
+        val rendered = membership.renderPreparedForCore(source, mapOf("value" to values))
+        return NamedParameterUtils.parseSqlStatement(rendered.sql, rendered.parameters, rendered.listParameterOccurrences)
+    }
+
+    @Test
+    fun literalsRawSqlAndPagingRemainDynamic() {
+        for (number in 1..2) {
+            assertMatchesSyntax(query.copy(limit = SqlLimit.limit(number)), SqlDialect.MySql)
+            assertMatchesSyntax(query.copy(where = SqlExpr.UnsafeRaw("id = $number")), SqlDialect.Standard)
+            val literal = SqlExpr.Binary(id, SqlBinaryOperator.Equal, SqlExpr.StringLiteral("entry-$number"))
+            assertMatchesSyntax(query.copy(where = literal), SqlDialect.Standard)
+        }
+    }
+
+    /** Compare both the first and repeated render with a fresh syntax render for the current dialect. */
+    private fun assertMatchesSyntax(statement: SqlQuery.Select, dialect: SqlDialect) {
+        val values = mapOf("value" to 7)
+        val expected = statement.toRenderedSql(SqlRenderContext(dialect, values))
+        repeat(2) { assertEquals(expected, statement.renderWithDefaultContext(dialect, values)) }
+    }
+
+    /**
+     * Race two dialects and independent parameter maps. Replacing the single cached entry
+     * may cause a miss, but can never substitute another request's SQL or values.
+     */
+    @Test
+    fun concurrentRequestsBindIndependentValues() {
+        val executor = Executors.newFixedThreadPool(4)
+        try {
+            val tasks = (1..32).map { number ->
+                executor.submit {
+                    val dialect = if (number % 2 == 0) SqlDialect.H2 else SqlDialect.MySql
+                    val values = mapOf("value" to number)
+                    val expected = query.toRenderedSql(SqlRenderContext(dialect, values))
+                    assertEquals(expected, query.renderWithDefaultContext(dialect, values))
+                }
+            }
+            tasks.forEach { it.get() }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+}

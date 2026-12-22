@@ -119,23 +119,28 @@ fun decodeDatabaseValue(
 ): Any? {
     // The target is fixed for this column. Registration membership can change between any two rows.
     if (value != null && metadata.storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
-        metadata.scalarReader().read(value)?.let { return it }
+        ValueCodecRegistry.readColumn(metadata.scalarReader(), value) {
+            metadata.decodeRequest(value, dialect, valueName)
+        }?.let { return it }
     }
     // SQL null, unsupported shapes and overflow keep the full diagnostic context.
-    return ValueCodecRegistry.convertAfterScalarCheck(
-        ValueConversionRequest(
-            value = value,
-            direction = ValueCodecDirection.DECODE,
-            origin = ValueCodecOrigin.DATABASE,
-            targetType = metadata.type,
-            field = metadata.field,
-            storage = metadata.storage,
-            targetTypeInfo = metadata.typeInfo,
-            dialect = dialect,
-            valueName = valueName
-        )
-    )
+    return ValueCodecRegistry.convertAfterScalarCheck(metadata.decodeRequest(value, dialect, valueName))
 }
+
+/** The same column and alias identify failures from both a direct reader and a registered codec. */
+@OptIn(InternalKronosApi::class)
+private fun ResultColumnMetadata.decodeRequest(value: Any?, dialect: SqlDialect?, valueName: String?) =
+    ValueConversionRequest(
+        value = value,
+        direction = ValueCodecDirection.DECODE,
+        origin = ValueCodecOrigin.DATABASE,
+        targetType = type,
+        field = field,
+        storage = storage,
+        targetTypeInfo = typeInfo,
+        dialect = dialect,
+        valueName = valueName
+    )
 
 fun String.trimWhitespace(): String {
     return replace("\\s+".toRegex(), " ").trim()

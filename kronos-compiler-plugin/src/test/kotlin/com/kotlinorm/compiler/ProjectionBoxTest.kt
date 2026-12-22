@@ -51,6 +51,10 @@ class ProjectionBoxTest : AbstractKronosJvmBoxSuite("projection") {
     @Test
     fun generatedProjectionProviderMetadata() = box("generatedProjectionProviderMetadata")
 
+    /** Verify descriptor reuse and mutable field isolation on both result and context classes. */
+    @Test
+    fun sharedProjectionTypes() = box("sharedProjectionTypes")
+
     /**
      * Verifies toList/first/firstOrNull refine to generated projection row types.
      */

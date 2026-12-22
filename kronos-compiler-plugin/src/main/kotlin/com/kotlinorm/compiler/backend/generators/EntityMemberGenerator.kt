@@ -36,6 +36,7 @@ import org.jetbrains.kotlin.ir.expressions.IrExpressionBody
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.util.parentAsClass
+import org.jetbrains.kotlin.platform.jvm.isJvm
 
 /**
  * Fill KPojo members that have no executable declaration after FIR conversion.
@@ -50,6 +51,11 @@ internal class EntityMemberGenerator(
     private val irClass: IrClass,
     private val metadataClass: IrClass = irClass
 ) {
+    // Only generated result/context classes have a distinct metadata owner.
+    private val projectionTypes = if (irClass !== metadataClass && pluginContext.platform?.isJvm() == true) {
+        ProjectionColumnTypes(pluginContext, irClass)
+    } else null
+
     /**
      * FIR already owns complete entity implementations. Only inspect the direct
      * declarations here, leaving method bodies, initializers and nested classes
@@ -57,8 +63,7 @@ internal class EntityMemberGenerator(
      * its own storage and metadata source when the module reaches it.
      */
     fun generateMissingMembers() {
-        // No replacement changes the class's declaration list. Only missing
-        // bodies, accessors and backing fields are filled on existing members.
+        // Queue immutable projection fields separately until iteration is complete.
         for (member in irClass.declarations) {
             when (member) {
                 is IrSimpleFunction -> if (member.needsEntityBody()) member.completeBody()
@@ -66,6 +71,7 @@ internal class EntityMemberGenerator(
                 else -> Unit
             }
         }
+        projectionTypes?.publish()
     }
 
     /** A newly concrete override must bind its receiver to the class that owns the storage. */
@@ -143,8 +149,8 @@ internal class EntityMemberGenerator(
     private fun generateInitializer(property: IrProperty): IrExpressionBody = with(pluginContext) {
         with(DeclarationIrBuilder(pluginContext, property.symbol)) {
             when (property.name) {
-                KPojoMembers.type -> createKTypeProperty(irClass)
-                KPojoMembers.columns -> createColumns(irClass, metadataClass)
+                KPojoMembers.type -> createKTypeProperty(irClass, projectionTypes)
+                KPojoMembers.columns -> createColumns(irClass, metadataClass, projectionTypes)
                 KPojoMembers.tableName -> createTableName(metadataClass)
                 KPojoMembers.tableComment -> createTableComment(metadataClass)
                 KPojoMembers.tableIndexes -> createTableIndexes(irClass)

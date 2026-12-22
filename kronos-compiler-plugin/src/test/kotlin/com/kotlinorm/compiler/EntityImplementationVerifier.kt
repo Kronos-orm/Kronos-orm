@@ -19,6 +19,7 @@ package com.kotlinorm.compiler
 import com.kotlinorm.compiler.utils.KPojoFqName
 import com.kotlinorm.compiler.utils.KPojoMembers
 import com.kotlinorm.compiler.utils.NamingStrategyMembers
+import com.kotlinorm.compiler.utils.NewColumnsName
 import com.kotlinorm.compiler.utils.entityMetadataNames
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
@@ -46,6 +47,7 @@ internal class EntityImplementationVerifier private constructor(
         private val namingRows = setOf("ExactName", "CustomRow", "PinnedRow", "DynamicRow", "UserURLLog", "MixedRow", "FixedColumn")
         private val fixtures = mapOf(
             "kpojoFieldMetadata/entityNaming.kt" to namingRows,
+            "kpojoFieldMetadata/deferredColumns.kt" to setOf("DeferredRow"),
             "staticTypeMetadata/projectedContainerMetadata.kt" to setOf("ProjectedFields"),
             "kpojoFieldMetadata/resolvedEntityMembers.kt" to setOf(
                 "LateRow", "NestedRow", "LocalRow", "ExplicitRow", "SingleRow", "EnumRow", "IndexedRow"
@@ -134,7 +136,12 @@ private fun verifyNaming(row: IrClass) {
     val fixed = name in setOf("ExactName", "UserURLLog", "FixedColumn", "MixedRow")
     check((table is IrConst) == (fixed || name == "PinnedRow")) { "Unexpected table initializer on $name" }
 
-    // One k2db call for each implicit column and another if its table is dynamic.
+    // Simple fields capture globals through the template. Direct calls remain
+    // mandatory when an annotation supplies a custom singleton.
+    val template = name in setOf("DynamicRow", "ExactName", "UserURLLog")
+    check(((columns.expression as? IrCall)?.symbol?.owner?.name == NewColumnsName) == template) {
+        "Unexpected column factory on $name"
+    }
     var calls = 0
     columns.acceptChildrenVoid(object : IrVisitorVoid() {
         override fun visitElement(element: IrElement) {
@@ -144,7 +151,7 @@ private fun verifyNaming(row: IrClass) {
     })
     val expected = when {
         name == "PinnedRow" || name == "MixedRow" -> 1
-        fixed -> 0
+        fixed || template -> 0
         else -> 2
     }
     check(calls == expected) { "Expected $expected naming calls in $name columns, got $calls" }

@@ -12,8 +12,6 @@ import com.kotlinorm.beans.parser.NamedParameterUtils
 import com.kotlinorm.beans.parser.SqlParameterNames
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.syntax.render.RenderedSql
-import com.kotlinorm.syntax.render.SqlRenderContext
-import com.kotlinorm.syntax.render.toRenderedSql
 import com.kotlinorm.syntax.statement.SqlStatement
 import com.kotlinorm.utils.toDatabaseParameterValue
 
@@ -39,12 +37,7 @@ private fun SqlStatement.renderCore(
     fieldsMap: Map<String, Field>,
     parametersArePrepared: Boolean
 ): RenderedSql {
-    val rendered = toRenderedSql(
-        SqlRenderContext(
-            dialect = dataSource.sqlDialect,
-            parameterValues = parameterValues
-        )
-    )
+    val rendered = renderWithDefaultContext(dataSource.sqlDialect, parameterValues)
     val names = NamedParameterUtils.parameterNames(rendered.sql)
     // Syntax has already bound each distinct name. Reuse the result if Core agrees on lexical order.
     if (parametersArePrepared && names.ordered == rendered.parameterNames) return rendered

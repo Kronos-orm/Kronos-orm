@@ -780,6 +780,72 @@ class KronosResultMappingTest {
         }
     }
 
+    /**
+     * A repeated exact label is ambiguous even when its first value was SQL NULL.
+     * The second physical read precedes detection. Later columns must never be read.
+     */
+    @Test
+    fun `duplicate Map label after null fails at the second physical read`() {
+        val result = singleRowResultSet("id" to null, "id" to 2, "later" to 3)
+        val context = genericContext()
+        val error = assertFailsWith<IllegalArgumentException> {
+            KronosResultMappers.toList(result, typeOf<Map<String, Any?>>(), context)
+        }
+        assertEquals("Ambiguous row column label 'id'; use a physical row mapper", error.message)
+        verifyOrder {
+            result.getObject(1)
+            result.getObject(2)
+        }
+        verify(exactly = 0) { result.getObject(3) }
+        assertEquals(null, context.returnedRows)
+    }
+
+    @Test
+    fun `duplicate Map label precedes non-null value validation`() {
+        val result = singleRowResultSet("v" to "ok", "v" to null)
+        val error = assertFailsWith<IllegalArgumentException> {
+            KronosResultMappers.toList(result, typeOf<Map<String, Any>>(), genericContext())
+        }
+        assertEquals("Ambiguous row column label 'v'; use a physical row mapper", error.message)
+    }
+
+    /**
+     * Rows must retain LinkedHashMap iteration order and live mutable views. A change
+     * through one view must immediately affect its row but cannot affect a second row.
+     */
+    @Test
+    fun `Map results expose independent mutable LinkedHashMap views`() {
+        val result = singleColumnResultSet(listOf(null, "other"), "key")
+        val rows = KronosResultMappers.toList(result, typeOf<MutableMap<String, Any?>>(), genericContext())
+        val first = rows.first() as LinkedHashMap<*, *>
+        val keys = first.keys
+        val values = first.values
+        assertEquals(listOf("key"), keys.toList())
+        assertEquals(listOf<Any?>(null), values.toList())
+        values.clear()
+        assertEquals(true, keys.isEmpty())
+        assertEquals(0, first.size)
+        assertEquals(mapOf("key" to "other"), rows.last())
+    }
+
+    /**
+     * Twelve labels hit the default load threshold of a sixteen-slot hash table.
+     * Case-distinct labels must remain separate and preserve their physical order.
+     */
+    @Test
+    fun `Map row preserves physical order and case at a capacity boundary`() {
+        val labels = listOf("id", "ID") + List(10) { "field$it" }
+        val result = singleRowResultSet(*labels.mapIndexed { index, label -> label to index }.toTypedArray())
+        val row = KronosResultMappers.toList(result, typeOf<Map<String, Any?>>(), genericContext()).single()
+        val map = row as LinkedHashMap<*, *>
+        assertEquals(labels, map.keys.toList())
+        assertEquals(labels.indices.toList(), map.values.toList())
+        val entries = map.entries.iterator()
+        assertEquals("id", entries.next().key)
+        entries.remove()
+        assertEquals(labels.drop(1), map.keys.toList())
+    }
+
     @Test
     fun `scalar layout reads metadata once and does not read ahead on an empty result`() {
         val result = singleColumnResultSet(listOf("one", "two"), "label")

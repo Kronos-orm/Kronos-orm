@@ -43,6 +43,7 @@ internal object KotlinStdlib {
     val typeOf = CallableId(FqName("kotlin.reflect"), Name.identifier("typeOf"))
     val to = CallableId(root, Name.identifier("to"))
     val mapContainsKey = Name.identifier("containsKey")
+    val mapPut = Name.identifier("put")
     val listOfFunction = CallableId(collections, Name.identifier("listOf"))
     val mutableListOf = CallableId(collections, Name.identifier("mutableListOf"))
     val mutableMapOf = CallableId(collections, Name.identifier("mutableMapOf"))
@@ -57,5 +58,4 @@ internal object KotlinStdlib {
         "BooleanArray", "ByteArray", "CharArray", "DoubleArray", "FloatArray", "IntArray", "LongArray",
         "ShortArray", "UByteArray", "UIntArray", "ULongArray", "UShortArray"
     ).mapTo(mutableSetOf(array)) { ClassId.topLevel(root.child(Name.identifier(it))) }
-    val pair = PairClassId
 }

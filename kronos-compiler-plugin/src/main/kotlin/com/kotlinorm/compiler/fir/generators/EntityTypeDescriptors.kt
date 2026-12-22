@@ -23,6 +23,7 @@ import com.kotlinorm.compiler.fir.entity.KronosEntityDeclarationGenerationExtens
 import com.kotlinorm.compiler.fir.resolvers.containsLocalEntityClassifier
 import com.kotlinorm.compiler.fir.utils.isConcreteRuntimeType
 import com.kotlinorm.compiler.fir.utils.registerGenerator
+import com.kotlinorm.compiler.fir.utils.runtimeMetadataType
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.descriptors.Visibilities
@@ -35,16 +36,19 @@ import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
+import org.jetbrains.kotlin.fir.expressions.builder.buildThisReceiverExpression
 import org.jetbrains.kotlin.fir.extensions.declarationGenerators
 import org.jetbrains.kotlin.fir.extensions.extensionService
 import org.jetbrains.kotlin.fir.extensions.generatedNestedClassifiers
 import org.jetbrains.kotlin.fir.plugin.createMemberProperty
 import org.jetbrains.kotlin.fir.plugin.createNestedClass
+import org.jetbrains.kotlin.fir.references.builder.buildImplicitThisReference
 import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
 import org.jetbrains.kotlin.fir.resolve.bindSymbolToLookupTag
 import org.jetbrains.kotlin.fir.symbols.impl.ConeClassLikeLookupTagImpl
 import org.jetbrains.kotlin.fir.symbols.impl.LookupTagInternals
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
+import org.jetbrains.kotlin.fir.types.constructType
 import org.jetbrains.kotlin.name.ClassIdBasedLocality
 import org.jetbrains.kotlin.name.Name
 
@@ -55,22 +59,31 @@ import org.jetbrains.kotlin.name.Name
  *
  * Descriptor initializers contain literals, enum entries and structural type references.
  * They never instantiate another entity or consult its holder, even for recursive
- * cascades. KTypes are also immutable. Naming calls, strategies and mutable columns stay on the instance.
+ * cascades. Only scalar KTypes are shared. The private template stores fixed
+ * metadata and raw names. Runtime callbacks and mutable columns stay on the instance.
  */
 internal class EntityTypeDescriptors(private val owner: FirRegularClass, private val session: FirSession) {
     private val descriptors = linkedMapOf<ConeKotlinType, FirProperty>()
     private val runtimeTypes = linkedMapOf<ConeKotlinType, FirProperty>()
+    private var columns: FirProperty? = null
     private val generator = session.extensionService.declarationGenerators
         .filterIsInstance<KronosEntityDeclarationGenerationExtension>().single()
     private val holder by lazy(LazyThreadSafetyMode.NONE) { createHolder() }
 
-    /** A shared KType avoids materializing the same reflective type for every column of every row. */
-    fun runtimeType(type: ConeKotlinType): FirExpression? =
-        property(type, runtimeTypes, "kType") { typeOfExpression(session, type) }
+    /**
+     * JVM reflection can expose array-backed argument lists for parameterized types.
+     * Keep those KTypes local to each field, independent of the immutable static graph.
+     */
+    fun runtimeType(type: ConeKotlinType, insideHolder: Boolean = false): FirExpression? =
+        if (type.hasShareableRuntimeType(session)) {
+            property(type, runtimeTypes, "kType", insideHolder) { typeOfExpression(session, type) }
+        } else {
+            typeOfExpression(session, type)
+        }
 
     /** The descriptor retains structural information beyond the runtime KType. */
-    fun read(type: ConeKotlinType): FirExpression? =
-        property(type, descriptors, "type") { entityStaticTypeInfo(session, type) }
+    fun read(type: ConeKotlinType, insideHolder: Boolean = false): FirExpression? =
+        property(type, descriptors, "type", insideHolder) { entityStaticTypeInfo(session, type) }
 
     /**
      * Never move a local classifier or captured parameter outside its declaration.
@@ -82,6 +95,7 @@ internal class EntityTypeDescriptors(private val owner: FirRegularClass, private
         type: ConeKotlinType,
         slots: MutableMap<ConeKotlinType, FirProperty>,
         prefix: String,
+        insideHolder: Boolean,
         build: () -> FirExpression?
     ): FirExpression? {
         if (owner.symbol.classId.isLocal || owner.status.isInner ||
@@ -90,23 +104,47 @@ internal class EntityTypeDescriptors(private val owner: FirRegularClass, private
 
         val property = slots.getOrPut(type) {
             val initializer = build() ?: return null
-            // Only the enclosing object is private. Its owner can read the val directly.
+            holderProperty("$prefix${slots.size}", initializer) ?: return null
+        }
+        return access(property, insideHolder)
+    }
+
+    /** The template is initialized after every KType and descriptor it references. */
+    fun columnTemplate(initializer: FirExpression): FirExpression? {
+        val property = holderProperty("columns", initializer) ?: return null
+        columns = property
+        return access(property, insideHolder = false)
+    }
+
+    /** The enclosing object is private. Its owner can read the final property directly. */
+    private fun holderProperty(name: String, initializer: FirExpression): FirProperty? =
+        initializer.coneTypeOrNull?.let { type ->
             generator.createMemberProperty(
-                holder.symbol, EntityDescriptorKey, Name.identifier("$prefix${slots.size}"),
-                initializer.coneTypeOrNull ?: return null, isVal = true, hasBackingField = true
+                holder.symbol, EntityDescriptorKey, Name.identifier(name),
+                type, isVal = true, hasBackingField = true
             ) {
                 modality = Modality.FINAL
             }.also { it.replaceInitializer(initializer) }
         }
-        return access(property)
-    }
 
-    /** The ordinary object receiver lets JVM and Native choose their own singleton initialization. */
-    private fun access(property: FirProperty): FirExpression {
-        val receiver = objectQualifier(holder.symbol)
+    /**
+     * A template initializer runs while its singleton is being constructed.
+     * Use this for earlier properties to avoid recursively requesting the object
+     * from JVM or Native singleton initialization.
+     */
+    private fun access(property: FirProperty, insideHolder: Boolean): FirExpression {
+        val receiver = if (insideHolder) {
+            buildThisReceiverExpression {
+                isImplicit = true
+                coneTypeOrNull = holder.symbol.constructType(emptyArray(), false)
+                calleeReference = buildImplicitThisReference { boundSymbol = holder.symbol }
+            }
+        } else {
+            objectQualifier(holder.symbol)
+        }
         return buildPropertyAccessExpression {
             coneTypeOrNull = property.symbol.resolvedReturnType
-            explicitReceiver = receiver
+            if (!insideHolder) explicitReceiver = receiver
             dispatchReceiver = receiver
             calleeReference = buildResolvedNamedReference {
                 name = property.name
@@ -158,8 +196,12 @@ internal class EntityTypeDescriptors(private val owner: FirRegularClass, private
      * Attaching another constructor here would give the two FIR2IR phases different symbols.
      */
     fun publish() {
-        if (descriptors.isEmpty() && runtimeTypes.isEmpty()) return
-        holder.replaceDeclarations(runtimeTypes.values + descriptors.values)
+        if (descriptors.isEmpty() && runtimeTypes.isEmpty() && columns == null) return
+        holder.replaceDeclarations(runtimeTypes.values + descriptors.values + listOfNotNull(columns))
         owner.replaceDeclarations(owner.declarations + holder)
     }
 }
+
+/** Expand aliases before deciding whether a reflective argument list could be shared. */
+internal fun ConeKotlinType.hasShareableRuntimeType(session: FirSession): Boolean =
+    runtimeMetadataType(session).typeArguments.isEmpty()

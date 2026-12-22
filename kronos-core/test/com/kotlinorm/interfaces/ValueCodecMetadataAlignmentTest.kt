@@ -24,6 +24,17 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class ValueCodecMetadataAlignmentTest {
+    /** A physical alias must never overwrite a cached label on another query. */
+    @Test
+    fun identicalColumnPlansCanReuseTheReaderAcrossQueries() {
+        val declared = ResultColumnMetadata(typeOf<String>(), columnLabel = "name")
+        assertSame(declared, resultColumnForType(null, declared, "name"))
+        assertSame(declared, resultColumnForType(declared.type, declared, "name"))
+        val alias = resultColumnForType(declared.type, declared, "NAME")
+        assertEquals("NAME", alias?.columnLabel)
+        assertEquals("name", declared.columnLabel)
+    }
+
     @Test
     fun explicitScalarRetargetingReplacesExpressionUpperBoundHintsOnEveryFacadeOrigin() {
         val number = StaticTypeInfo(StaticTypeRef("kotlin.Number", true))

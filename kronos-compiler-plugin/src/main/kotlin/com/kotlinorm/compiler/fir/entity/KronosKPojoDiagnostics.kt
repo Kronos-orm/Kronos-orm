@@ -98,7 +98,7 @@ object KronosKPojoDiagnosticMessages : BaseDiagnosticRendererFactory() {
         )
         map.put(
             KronosKPojoDiagnostics.NAMING_STRATEGY_MUST_BE_OBJECT,
-            "namingWith requires a Kotlin object implementing KronosNamingStrategy"
+            "namingWith requires a Kotlin object implementing NamingStrategy"
         )
     }
 }

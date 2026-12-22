@@ -126,7 +126,7 @@ private object KronosEntityMetadataChecker : FirRegularClassChecker(MppCheckerKi
 
 /**
  * Validate one table or column independently. For example, a column can override
- * an entity convention, but `@Column(naming = NamingStrategy.NONE, namingWith = Custom::class)`
+ * an entity convention, but `@Column(naming = Naming.NONE, namingWith = Custom::class)`
  * selects two strategies for the same name. Both explicit defaults mean "unspecified".
  * Kotlin checks the KClass bound. This checker adds the singleton requirement and
  * highlights the class literal without including its named argument label.

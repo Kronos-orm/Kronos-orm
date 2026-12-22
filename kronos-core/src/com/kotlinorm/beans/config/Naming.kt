@@ -16,13 +16,13 @@
 
 package com.kotlinorm.beans.config
 
-import com.kotlinorm.interfaces.KronosNamingStrategy
+import com.kotlinorm.interfaces.NamingStrategy
 
 /**
- * Built-in naming strategies are stateless. Custom strategies implement [KronosNamingStrategy]
+ * Built-in naming strategies are stateless. Custom strategies implement [NamingStrategy]
  * directly, so they can use application configuration without modifying this enum.
  */
-enum class NamingStrategy : KronosNamingStrategy {
+enum class Naming : NamingStrategy {
     /** Preserve table and property names exactly as declared. */
     NONE {
         override fun k2db(name: String): String = name

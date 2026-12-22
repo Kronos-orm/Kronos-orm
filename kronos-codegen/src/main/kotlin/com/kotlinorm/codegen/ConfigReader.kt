@@ -19,7 +19,7 @@ import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.toml.TomlFactory
 import com.kotlinorm.Kronos
-import com.kotlinorm.beans.config.NamingStrategy
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.logging.log
@@ -32,9 +32,9 @@ var mapper = ObjectMapper(TomlFactory())
 var codeGenConfig: TemplateConfig? = null
 
 /** Table and column settings accept the same built-ins as the entity annotations. */
-private fun namingStrategy(value: Any?): NamingStrategy? = when (value) {
-    "lineHumpNamingStrategy", NamingStrategy.LINE_HUMP.name -> NamingStrategy.LINE_HUMP
-    "noneNamingStrategy", NamingStrategy.NONE.name -> NamingStrategy.NONE
+private fun namingStrategy(value: Any?): Naming? = when (value) {
+    "lineHumpNamingStrategy", Naming.LINE_HUMP.name -> Naming.LINE_HUMP
+    "noneNamingStrategy", Naming.NONE.name -> Naming.NONE
     else -> null
 }
 

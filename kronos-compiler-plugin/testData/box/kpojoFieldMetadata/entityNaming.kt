@@ -20,27 +20,27 @@ import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.annotations.Version
-import com.kotlinorm.beans.config.NamingStrategy
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.interfaces.KronosNamingStrategy
+import com.kotlinorm.interfaces.NamingStrategy
 import com.kotlinorm.orm.select.SelectClause
 import com.kotlinorm.orm.select.map
 import com.kotlinorm.utils.initializeKronosMetadata
 import kotlin.reflect.typeOf
 
-@Table(naming = NamingStrategy.NONE)
+@Table(naming = Naming.NONE)
 open class OriginalFields {
     @Version var rowVersion: Int = 1
     @Column("legacy_key") var userKey: Long = 0
 }
 
-@Table(naming = NamingStrategy.LINE_HUMP)
+@Table(naming = Naming.LINE_HUMP)
 class UserURLLog(var userName: String = "") : OriginalFields(), KPojo
 
-@Table(naming = NamingStrategy.NONE)
+@Table(naming = Naming.NONE)
 class ExactName(var rawValue: String = "") : KPojo
 
-object TenantNaming : KronosNamingStrategy {
+object TenantNaming : NamingStrategy {
     var prefix = "tenant_"
     override fun k2db(name: String) = prefix + name
     override fun db2k(name: String) = name.removePrefix(prefix)
@@ -52,17 +52,17 @@ class CustomRow(var userName: String = "") : KPojo
 @Table("pinned", namingWith = TenantNaming::class)
 class PinnedRow(@Column("stored") var userName: String = "", var otherName: String = "") : KPojo
 
-@Table(naming = NamingStrategy.LINE_HUMP)
+@Table(naming = Naming.LINE_HUMP)
 class MixedRow(
     @Column("raw_KEY", namingWith = TenantNaming::class) var rawKey: Long = 0,
-    @Column(naming = NamingStrategy.NONE) var userName: String = "",
+    @Column(naming = Naming.NONE) var userName: String = "",
     @Column(namingWith = TenantNaming::class) var tenantId: Long = 0,
     @Column var otherValue: Int = 0,
 ) : KPojo
 
 @Table("users", namingWith = TenantNaming::class)
 class FixedColumn(
-    @Column(naming = NamingStrategy.LINE_HUMP) var accountId: Long = 0
+    @Column(naming = Naming.LINE_HUMP) var accountId: Long = 0
 ) : KPojo
 
 @Table
@@ -136,7 +136,7 @@ fun box(): String {
     val field = Kronos.fieldNamingStrategy
     try {
         Kronos.tableNamingStrategy = TenantNaming
-        Kronos.fieldNamingStrategy = NamingStrategy.LINE_HUMP
+        Kronos.fieldNamingStrategy = Naming.LINE_HUMP
         initializeKronosMetadata()
         val initial = DynamicRow()
         check(initial.__tableName == "tenant_DynamicRow")
@@ -144,8 +144,8 @@ fun box(): String {
         check(ExactName().__tableName == "ExactName")
         check(ExactName().__columns.single().columnName == "rawValue")
         // Every entity rule below differs from both global defaults.
-        Kronos.tableNamingStrategy = NamingStrategy.NONE
-        Kronos.fieldNamingStrategy = NamingStrategy.NONE
+        Kronos.tableNamingStrategy = Naming.NONE
+        Kronos.fieldNamingStrategy = Naming.NONE
         val current = DynamicRow()
         check(current.__tableName == "DynamicRow")
         check(current.__columns.single().columnName == "rawValue")

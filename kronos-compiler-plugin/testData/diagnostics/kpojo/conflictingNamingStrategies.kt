@@ -16,17 +16,17 @@
 
 import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.Table
-import com.kotlinorm.beans.config.NamingStrategy
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.interfaces.KronosNamingStrategy
+import com.kotlinorm.interfaces.NamingStrategy
 
-object CustomNames : KronosNamingStrategy {
+object CustomNames : NamingStrategy {
     override fun db2k(name: String): String = name
     override fun k2db(name: String): String = name
 }
 
 @Table(
-    naming = NamingStrategy.LINE_HUMP,
+    naming = Naming.LINE_HUMP,
     namingWith = <!KRONOS_CONFLICTING_NAMING_STRATEGIES!>CustomNames::class<!>
 )
 class DuplicateTableNames(var userId: Int = 0) : KPojo
@@ -35,27 +35,27 @@ class DuplicateTableNames(var userId: Int = 0) : KPojo
 class DuplicateColumnNames(
     @Column(
         namingWith = <!KRONOS_CONFLICTING_NAMING_STRATEGIES!>CustomNames::class<!>,
-        naming = NamingStrategy.NONE
+        naming = Naming.NONE
     )
     var userId: Int = 0
 ) : KPojo
 
 // Positional arguments use the same parameter mapping, even with an explicit table name.
-@Table("users", NamingStrategy.NONE, <!KRONOS_CONFLICTING_NAMING_STRATEGIES!>CustomNames::class<!>)
+@Table("users", Naming.NONE, <!KRONOS_CONFLICTING_NAMING_STRATEGIES!>CustomNames::class<!>)
 class PositionalNames(var userId: Int = 0) : KPojo
 
 // A table and a column are separate scopes. Neither explicit sentinel selects a strategy.
-@Table(naming = NamingStrategy.NONE, namingWith = KronosNamingStrategy::class)
+@Table(naming = Naming.NONE, namingWith = NamingStrategy::class)
 class IndependentNames(
-    @Column(naming = NamingStrategy.INHERIT, namingWith = CustomNames::class)
+    @Column(naming = Naming.INHERIT, namingWith = CustomNames::class)
     var userId: Int = 0,
-    @Column(naming = NamingStrategy.INHERIT, namingWith = KronosNamingStrategy::class)
+    @Column(naming = Naming.INHERIT, namingWith = NamingStrategy::class)
     var loginCount: Int = 0,
     @Column
     var displayName: String = ""
 ) : KPojo
 
-@Table(namingWith = CustomNames::class, naming = NamingStrategy.INHERIT)
+@Table(namingWith = CustomNames::class, naming = Naming.INHERIT)
 class CustomTable(
-    @Column(naming = NamingStrategy.LINE_HUMP) var userId: Int = 0
+    @Column(naming = Naming.LINE_HUMP) var userId: Int = 0
 ) : KPojo

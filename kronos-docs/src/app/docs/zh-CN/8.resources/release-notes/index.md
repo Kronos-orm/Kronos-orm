@@ -9,7 +9,7 @@
 
 ### 0.5.0（开发中）
 
-- 在 `@Table` 和 `@Column` 上用 `naming` 或 `namingWith` 指定内置或自定义命名策略，显式名称优先。代码生成器的 TOML 配置新增 `"NONE"` 和 `"LINE_HUMP"`，原有策略名称仍可用。
+- 在 `@Table` 和 `@Column` 上用 `naming` 指定内置枚举 `Naming`，或用 `namingWith` 指定实现 `NamingStrategy` 接口的 Kotlin 单例。显式名称优先。代码生成器的 TOML 配置新增 `"NONE"` 和 `"LINE_HUMP"`，原有策略名称仍可用。
 - 查询分页用 `skip(m).take(n)` 替换 `limit(n, m)`，用 `take(n)` 替换 `limit(n)`。
 - 将项目升级到 Kotlin `2.5.0` 和 Kronos `0.5.0`。
 - **不兼容变更** 停止发布 `macosX64`、`tvosX64` 和 `watchosX64`。保留 `iosX64` 在内的 12 个 Native 目标。Kotlin/Native 2.5.0 不支持以 Intel Mac 为构建主机，请将 macOS 上的 Native 构建移至 Apple Silicon。JVM 构建和运行不受影响。

@@ -93,7 +93,7 @@ internal fun FirClass.resolveEntityNaming(session: FirSession): EntityNaming? {
 
 /**
  * Both @Table and @Column use the same pair of optional strategies. Treat explicit
- * INHERIT and KronosNamingStrategy::class exactly like omitted arguments, while
+ * INHERIT and NamingStrategy::class exactly like omitted arguments, while
  * unresolved symbols and conflicting strategies must defer generation.
  */
 internal fun FirAnnotation.resolveNaming(session: FirSession): EntityNaming? {

@@ -1,6 +1,6 @@
 package com.kotlinorm.compiler
 
-import com.kotlinorm.beans.config.NamingStrategy
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.compiler.utils.fixedDatabaseName
 import org.jetbrains.kotlin.name.Name
 import org.junit.jupiter.api.Test
@@ -11,7 +11,7 @@ class NamingStrategyParityTest {
     /** INHERIT carries no spelling of its own and cannot be folded independently. */
     @Test
     fun inheritedNamesRequireAParentConvention() {
-        val inherit = Name.identifier(NamingStrategy.INHERIT.name)
+        val inherit = Name.identifier(Naming.INHERIT.name)
         assertFailsWith<IllegalStateException> { fixedDatabaseName(inherit, "UserID") }
     }
 
@@ -19,8 +19,8 @@ class NamingStrategyParityTest {
     @Test
     fun fixedNamesMatchRuntimeConventions() {
         val samples = listOf("", "  ", "UserID", "URLValue", "Istanbul", "ÅName", "İd", "A_É", "ΣΟΣ", "  raw  ")
-        for (strategy in NamingStrategy.entries) {
-            if (strategy == NamingStrategy.INHERIT) continue
+        for (strategy in Naming.entries) {
+            if (strategy == Naming.INHERIT) continue
             val entry = Name.identifier(strategy.name)
             for (input in samples) {
                 assertEquals(strategy.k2db(input), fixedDatabaseName(entry, input), "$strategy on '$input'")

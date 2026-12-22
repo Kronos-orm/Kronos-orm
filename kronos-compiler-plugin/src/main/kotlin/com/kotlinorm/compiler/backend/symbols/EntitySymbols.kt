@@ -172,13 +172,13 @@ val tableNamingStrategyGetterSymbol: IrSimpleFunctionSymbol
         .getter!!.symbol
 
 /**
- * KronosNamingStrategy.k2db function symbol
+ * NamingStrategy.k2db function symbol
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
 val k2dbFunctionSymbol: IrSimpleFunctionSymbol
-    get() = requiredClass(EntityNamingSymbols.contract, "KronosNamingStrategy not found")
-        .requiredFunction(NamingStrategyMembers.toDatabase.asString(), "KronosNamingStrategy.k2db not found")
+    get() = requiredClass(EntityNamingSymbols.contract, "NamingStrategy not found")
+        .requiredFunction(NamingStrategyMembers.toDatabase.asString(), "NamingStrategy.k2db not found")
 
 /**
  * KColumnType enum symbol

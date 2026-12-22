@@ -17,7 +17,7 @@
 package com.kotlinorm
 
 import com.kotlinorm.beans.config.KronosCommonStrategy
-import com.kotlinorm.beans.config.NamingStrategy
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.logging.KronosLoggingConfig
 import com.kotlinorm.beans.parser.NoneDataSourceWrapper
@@ -25,7 +25,7 @@ import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.PrimaryKeyType
 import com.kotlinorm.enums.TransactionIsolation
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
-import com.kotlinorm.interfaces.KronosNamingStrategy
+import com.kotlinorm.interfaces.NamingStrategy
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.ValueCodec
 import com.kotlinorm.interfaces.ValueCodecRegistration
@@ -104,16 +104,16 @@ object Kronos {
     /** IANA time-zone id; `null` keeps the JVM system-default behavior. */
     var timeZone: String? = null
 
-    val lineHumpNamingStrategy: NamingStrategy = NamingStrategy.LINE_HUMP
+    val lineHumpNamingStrategy: Naming = Naming.LINE_HUMP
 
     @Suppress("MemberVisibilityCanBePrivate")
-    val noneNamingStrategy: NamingStrategy = NamingStrategy.NONE
+    val noneNamingStrategy: Naming = Naming.NONE
 
     // 列名策略
-    var fieldNamingStrategy: KronosNamingStrategy = noneNamingStrategy
+    var fieldNamingStrategy: NamingStrategy = noneNamingStrategy
 
     // 表名策略
-    var tableNamingStrategy: KronosNamingStrategy = noneNamingStrategy
+    var tableNamingStrategy: NamingStrategy = noneNamingStrategy
 
     // 主键策略
     var primaryKeyStrategy = KronosCommonStrategy(false, Field("id", "id", primaryKey = PrimaryKeyType.IDENTITY))

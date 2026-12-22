@@ -16,7 +16,12 @@
 
 package com.kotlinorm.interfaces
 
-interface KronosNamingStrategy {
+/**
+ * Converts names between Kotlin and the database. Global settings accept any
+ * implementation. A strategy referenced by Table or Column must be a Kotlin
+ * object so generated code can invoke it directly without reflection.
+ */
+interface NamingStrategy {
     /**
      * Converts a database name to a Kotlin name.
      *

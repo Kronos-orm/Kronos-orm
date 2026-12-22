@@ -16,25 +16,25 @@
 
 package com.kotlinorm.annotations
 
-import com.kotlinorm.beans.config.NamingStrategy
-import com.kotlinorm.interfaces.KronosNamingStrategy
+import com.kotlinorm.beans.config.Naming
+import com.kotlinorm.interfaces.NamingStrategy
 import kotlin.reflect.KClass
 
 /**
  * Maps an entity and sets the default convention for all its implicit column names.
- * For example, `@Table("people", naming = NamingStrategy.LINE_HUMP)` keeps the
+ * For example, `@Table("people", naming = Naming.LINE_HUMP)` keeps the
  * table name and maps a property named userId to user_id. [Column] can override it.
  * Without a convention the table and columns use their respective global settings.
  *
  * @property name A nonempty database name always takes precedence.
  * @property naming Built-in convention evaluated by the compiler.
- * @property namingWith Kotlin object implementing [KronosNamingStrategy], used instead of [naming].
+ * @property namingWith Kotlin object implementing [NamingStrategy], used instead of [naming].
  * The interface itself denotes an unspecified object.
  */
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)
 annotation class Table(
     val name: String = "",
-    val naming: NamingStrategy = NamingStrategy.INHERIT,
-    val namingWith: KClass<out KronosNamingStrategy> = KronosNamingStrategy::class,
+    val naming: Naming = Naming.INHERIT,
+    val namingWith: KClass<out NamingStrategy> = NamingStrategy::class,
 )

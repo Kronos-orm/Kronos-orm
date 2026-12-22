@@ -22,7 +22,7 @@ import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableIndex
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.interfaces.KronosNamingStrategy
+import com.kotlinorm.interfaces.NamingStrategy
 import kotlin.reflect.typeOf
 
 class ConstructionRow(@Version var revision: Int = 1) : KPojo
@@ -39,7 +39,7 @@ class RelationRow : RelationBase<Long>(), KPojo {
     val label: String by lazy { error("reading metadata must not invoke a property delegate") }
 }
 
-private class Naming : KronosNamingStrategy {
+private class CountingNames : NamingStrategy {
     var calls = 0
     override fun db2k(name: String) = name
     override fun k2db(name: String) = "${name}_${++calls}"
@@ -50,7 +50,7 @@ private class Naming : KronosNamingStrategy {
  * during construction and resolve the global strategy at the same point in time.
  */
 private fun configuredRow(): ConstructionRow {
-    val naming = Naming()
+    val naming = CountingNames()
     val original = Kronos.fieldNamingStrategy
     val previousDelete = Kronos.logicDeleteStrategy
     val replacement = KronosCommonStrategy(true, Field("hidden", "hidden"))

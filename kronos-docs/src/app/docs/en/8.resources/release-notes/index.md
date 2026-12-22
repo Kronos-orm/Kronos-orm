@@ -9,7 +9,7 @@
 
 ### 0.5.0 (in development)
 
-- Configure built-in or custom naming with `naming` or `namingWith` on `@Table` and `@Column`. Explicit names take priority. Codegen accepts `"NONE"` and `"LINE_HUMP"` in TOML alongside the existing strategy strings.
+- On `@Table` and `@Column`, use `naming` for a built-in `Naming` enum value or `namingWith` for a Kotlin object implementing `NamingStrategy`. Explicit names take priority. Codegen accepts `"NONE"` and `"LINE_HUMP"` in TOML alongside the existing strategy strings.
 - Replace `limit(n, m)` with `skip(m).take(n)` and `limit(n)` with `take(n)` in queries.
 - Upgrade the project to Kotlin `2.5.0` and Kronos `0.5.0`.
 - **Breaking change** Kronos no longer publishes `macosX64`, `tvosX64` or `watchosX64`. The 12 Native targets include `iosX64`. Kotlin/Native 2.5.0 cannot run on an Intel Mac as a build host. Move macOS Native builds to Apple Silicon. JVM builds and applications are unaffected.

@@ -56,9 +56,9 @@ Kronos.dataSource = {
 
 `Kronos.tableNamingStrategy` applies when `@Table` specifies neither a nonempty name nor a strategy. See {{ $.keyword("configuration/naming-strategy", ["Naming Strategy"]) }} for column overrides and custom strategies.
 
-{{$.params([['tableNamingStrategy', 'Global Table Naming Strategy', 'KronosNamingStrategy', 'NamingStrategy.NONE']])}}
+{{$.params([['tableNamingStrategy', 'Global Table Naming Strategy', 'NamingStrategy', 'Naming.NONE']])}}
 
-### {{ $.title("NamingStrategy.LINE_HUMP") }} table names
+### {{ $.title("Naming.LINE_HUMP") }} table names
 
 This strategy maps `ADataClass` to `a_data_class`. In the reverse direction, it maps `user_name` to `userName`.
 
@@ -72,9 +72,9 @@ Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
 UserProfile -> user_profile
 ```
 
-### {{ $.title("NamingStrategy.NONE") }} table names
+### {{ $.title("Naming.NONE") }} table names
 
-`NamingStrategy.NONE` leaves Kotlin class names and database names unchanged. Kronos uses this strategy by default.
+`Naming.NONE` leaves Kotlin class names and database names unchanged. Kronos uses this strategy by default.
 
 ```kotlin group="Naming 2" name="none" icon="kotlin"
 import com.kotlinorm.Kronos
@@ -90,7 +90,7 @@ UserProfile -> UserProfile
 
 When a column has no explicit name, Kronos checks the strategy on `@Column`, then `@Table`, then `Kronos.fieldNamingStrategy`. An explicit table name has no effect on column naming.
 
-{{$.params([['fieldNamingStrategy', 'Global Column Name Strategy', 'KronosNamingStrategy', 'NamingStrategy.NONE']])}}
+{{$.params([['fieldNamingStrategy', 'Global Column Name Strategy', 'NamingStrategy', 'Naming.NONE']])}}
 
 To convert `userName` to `user_name`, set the column strategy independently.
 

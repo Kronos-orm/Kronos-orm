@@ -16,17 +16,17 @@
 
 import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.Table
-import com.kotlinorm.beans.config.NamingStrategy
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.interfaces.KronosNamingStrategy
+import com.kotlinorm.interfaces.NamingStrategy
 
-class InstanceNames : KronosNamingStrategy {
+class InstanceNames : NamingStrategy {
     override fun db2k(name: String): String = name
     override fun k2db(name: String): String = name
 }
 
 typealias AliasNames = InstanceNames
-interface DerivedNames : KronosNamingStrategy
+interface DerivedNames : NamingStrategy
 
 @Table(namingWith = <!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>InstanceNames::class<!>)
 class ClassStrategy(var userId: Int = 0) : KPojo
@@ -34,7 +34,7 @@ class ClassStrategy(var userId: Int = 0) : KPojo
 class InvalidColumns(
     @Column(namingWith = <!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>DerivedNames::class<!>)
     var userId: Int = 0,
-    @Column(namingWith = <!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>NamingStrategy::class<!>)
+    @Column(namingWith = <!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>Naming::class<!>)
     var loginCount: Int = 0
 ) : KPojo {
     @Column(namingWith = <!KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT!>AliasNames::class<!>)
@@ -42,7 +42,7 @@ class InvalidColumns(
 }
 
 object Strategies {
-    object Nested : KronosNamingStrategy {
+    object Nested : NamingStrategy {
         override fun db2k(name: String): String = name
         override fun k2db(name: String): String = name
     }

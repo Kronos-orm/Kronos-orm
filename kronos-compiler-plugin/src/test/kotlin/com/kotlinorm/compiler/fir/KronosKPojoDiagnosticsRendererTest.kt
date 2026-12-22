@@ -46,6 +46,6 @@ class KronosKPojoDiagnosticsRendererTest {
     @Test
     fun `custom naming diagnostic identifies the singleton contract`() {
         val renderer = KronosKPojoDiagnosticMessages.MAP[KronosKPojoDiagnostics.NAMING_STRATEGY_MUST_BE_OBJECT]
-        assertEquals("namingWith requires a Kotlin object implementing KronosNamingStrategy", renderer?.message)
+        assertEquals("namingWith requires a Kotlin object implementing NamingStrategy", renderer?.message)
     }
 }

@@ -25,11 +25,21 @@ import org.jetbrains.kotlin.fir.types.ProjectionKind
 
 private const val PROJECTION_HASH_BYTE_COUNT = 8
 
-/** Generates a stable synthetic class suffix from the source row type and selected field signatures. */
-internal fun mangleProjectionName(sourceType: ConeKotlinType, fields: List<KronosProjectionField>): String {
+/**
+ * Generate a stable suffix from the source and projected fields. When the receiver
+ * of an alias is unresolved, include the callback in the digest so unrelated queries
+ * cannot replace one another's members while waiting for type refinement.
+ */
+internal fun mangleProjectionName(
+    sourceType: ConeKotlinType,
+    fields: List<KronosProjectionField>,
+    pendingAlias: CharSequence?,
+): String {
     val sourceClass = sourceType.renderForMangle()
     val raw = buildString {
         append(sourceClass)
+        // Resolved models keep the existing name, independent of source formatting.
+        if (pendingAlias != null) append("|pending:").append(pendingAlias.length).append(':').append(pendingAlias)
         fields.forEach { field ->
             append('|')
             // Include both names so an explicit alias differs from an automatically suffixed duplicate.

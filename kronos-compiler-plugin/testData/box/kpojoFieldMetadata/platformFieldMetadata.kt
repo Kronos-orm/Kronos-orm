@@ -45,7 +45,12 @@ private fun verifyColumns(row: PlatformRow) {
     val fields = row.__columns.associateBy { it.name }
     val day = fields.getValue("day")
     check(day.type == KColumnType.DATE && day.nullable)
-    check(day.kType == typeOf<LocalDate?>())
+    // LocalDate! retains both bounds in Kotlin reflection. A static reference
+    // has one nullability bit, so it records the nullable upper bound instead.
+    val token = checkNotNull(day.kType)
+    check(token == PlatformRow::day.returnType) { "Stored $token instead of ${PlatformRow::day.returnType}" }
+    check(token.classifier == LocalDate::class && !token.isMarkedNullable)
+    check(token != typeOf<LocalDate>() && token != typeOf<LocalDate?>())
     val descriptor = checkNotNull(day.typeInfo).type
     check(descriptor.key == "java.time.LocalDate" && descriptor.nullable)
 

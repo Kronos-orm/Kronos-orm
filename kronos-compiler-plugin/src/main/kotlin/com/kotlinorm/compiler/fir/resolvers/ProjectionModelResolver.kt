@@ -81,6 +81,7 @@ import org.jetbrains.kotlin.fir.types.constructClassType
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
+import org.jetbrains.kotlin.text
 
 /**
  * Infers the visible result fields and the row available to subsequent clauses.
@@ -144,6 +145,20 @@ internal class ProjectionModelResolver(private val session: FirSession) {
     }
 
     /**
+     * During lazy resolution both count().alias("n") and rowNumber().over { ... }.alias("n")
+     * can initially be represented by the literal "n" with type Any?. Their distinct symbols
+     * must exist before either receiver reports its real type. Use the callback text only for
+     * this incomplete shape. File locations and session-local scope IDs are not stable inputs.
+     */
+    private fun unresolvedAliasSource(
+        fields: List<KronosProjectionField>,
+        lambda: FirAnonymousFunctionExpression,
+    ): CharSequence? {
+        if (fields.none { it.aliasOccurrence != null && it.type == session.builtinTypes.nullableAnyType.coneType }) return null
+        return (lambda.source ?: lambda.anonymousFunction.source)?.text
+    }
+
+    /**
      * Create a result symbol for materialized rows and a separate context symbol for later clauses.
      * Name both from their visible fields before adding storage details such as cascade keys.
      * The query file owns the classes even when the entity is declared in a dependency.
@@ -157,11 +172,14 @@ internal class ProjectionModelResolver(private val session: FirSession) {
     ): KronosProjectionModel? {
         val anchor = callInfo.callSite.source ?: lambda.source ?: return null
         val sourceDeclaration = sourceType.toClassSymbol(session)?.fir?.source
-        val name = Name.identifier("$GeneratedProjectionClassPrefix${mangleProjectionName(sourceType, fields)}")
+        val pendingAlias = unresolvedAliasSource(fields, lambda)
+        val resultSuffix = mangleProjectionName(sourceType, fields, pendingAlias)
+        val name = Name.identifier("$GeneratedProjectionClassPrefix$resultSuffix")
         // Diagnose a shadowed source name only when it remains visible after exclusions.
         val shadowedSourceNames = shadowedSourceNames(sourceFields, fields)
         val contextFields = mergeContextFields(sourceFields, fields)
-        val contextName = Name.identifier("$GeneratedContextClassPrefix${mangleProjectionName(sourceType, contextFields)}")
+        val contextSuffix = mangleProjectionName(sourceType, contextFields, pendingAlias)
+        val contextName = Name.identifier("$GeneratedContextClassPrefix$contextSuffix")
         val classId = ClassId(GeneratedProjectionPackageFqName, FqName.topLevel(name), isLocal = false)
         val contextClassId = ClassId(GeneratedProjectionPackageFqName, FqName.topLevel(contextName), isLocal = false)
         val symbol = FirRegularClassSymbol(classId)

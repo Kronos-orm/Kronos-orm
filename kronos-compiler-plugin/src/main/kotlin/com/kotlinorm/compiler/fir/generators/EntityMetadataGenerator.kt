@@ -52,7 +52,7 @@ internal fun ResolvedEntity.entityInitializer(
         // classes need no second lookup through a package-level classifier index.
         KPojoMembers.tableComment -> stringLiteral(declaration.resolvedTableComment())
         // defaultType retains the owner's own type parameters, including outer class parameters.
-        KPojoMembers.type -> typeOfExpression(session, owner.defaultType())
+        KPojoMembers.type -> descriptors?.runtimeType(owner.defaultType()) ?: typeOfExpression(session, owner.defaultType())
         else -> EntityStrategy.byMember[property.name]?.let { entityStrategy(it, descriptors) }
     }
 }

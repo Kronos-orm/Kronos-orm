@@ -132,7 +132,7 @@ private fun EntityFieldMetadata.addStorageMetadata(
     descriptors: EntityTypeDescriptors?,
 ): Boolean {
     if (property.delegate != null) return true
-    arguments["kType"] = typeOfExpression(session, valueType) ?: return false
+    arguments["kType"] = descriptors?.runtimeType(valueType) ?: typeOfExpression(session, valueType) ?: return false
     // A local or anonymous entity cannot own a static nested classifier.
     val descriptor = if (descriptors == null) entityStaticTypeInfo(session, valueType) else descriptors.read(valueType)
     if (descriptor == null) return valueType.containsLocalEntityClassifier(session)

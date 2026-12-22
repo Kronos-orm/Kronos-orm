@@ -159,7 +159,7 @@ class RenderedSqlContextTest {
             identifier = SqlIdentifier.of("a]b", "value")
         )
         assertEquals("[a.b].[tbl].[a]]b].[value]", column.toSql(SqlDialect.SqlServer))
-        assertEquals(""a.b"."tbl"."a]b"."value"", column.toSql())
+        assertEquals("\"a.b\".\"tbl\".\"a]b\".\"value\"", column.toSql())
     }
 
     /**

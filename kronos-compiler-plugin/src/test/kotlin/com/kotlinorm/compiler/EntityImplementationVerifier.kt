@@ -18,6 +18,7 @@ package com.kotlinorm.compiler
 
 import com.kotlinorm.compiler.utils.KPojoFqName
 import com.kotlinorm.compiler.utils.KPojoMembers
+import com.kotlinorm.compiler.utils.NamingStrategyMembers
 import com.kotlinorm.compiler.utils.entityMetadataNames
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
@@ -27,6 +28,8 @@ import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+import org.jetbrains.kotlin.ir.expressions.IrCall
+import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
@@ -40,7 +43,9 @@ internal class EntityImplementationVerifier private constructor(
 ) : IrGenerationExtension {
     companion object {
         private const val ANONYMOUS_ROW = "<anonymous KPojo>"
+        private val namingRows = setOf("ExactName", "CustomRow", "PinnedRow", "DynamicRow", "UserURLLog")
         private val fixtures = mapOf(
+            "kpojoFieldMetadata/entityNaming.kt" to namingRows,
             "staticTypeMetadata/projectedContainerMetadata.kt" to setOf("ProjectedFields"),
             "kpojoFieldMetadata/resolvedEntityMembers.kt" to setOf(
                 "LateRow", "NestedRow", "LocalRow", "ExplicitRow", "SingleRow", "EnumRow", "IndexedRow"
@@ -83,6 +88,7 @@ internal class EntityImplementationVerifier private constructor(
                     // Check every matching object even when several share the anonymous name.
                     remaining.remove(element.fixtureName())
                     verifyContract(element)
+                    if (targets == namingRows) verifyNaming(element)
                 }
                 element.acceptChildrenVoid(this)
             }
@@ -112,4 +118,34 @@ internal class EntityImplementationVerifier private constructor(
             "Missing on ${row.name} before Kronos IR: methods=$missingMethods, properties=$missingProperties"
         }
     }
+}
+
+/**
+ * Check the actual lowering before the backend can repair a missing initializer.
+ * Explicit and fixed table names must be literals. A custom or global naming rule
+ * must dispatch at construction, except for the explicitly named column in PinnedRow.
+ */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun verifyNaming(row: IrClass) {
+    val properties = row.declarations.filterIsInstance<IrProperty>().associateBy { it.name }
+    val table = properties.getValue(KPojoMembers.tableName).backingField!!.initializer!!.expression
+    val columns = properties.getValue(KPojoMembers.columns).backingField!!.initializer!!
+    val name = row.name.asString()
+    val fixed = name == "ExactName" || name == "UserURLLog"
+    check((table is IrConst) == (fixed || name == "PinnedRow")) { "Unexpected table initializer on $name" }
+
+    // One k2db call for each implicit column and another if its table is dynamic.
+    var calls = 0
+    columns.acceptChildrenVoid(object : IrVisitorVoid() {
+        override fun visitElement(element: IrElement) {
+            if (element is IrCall && element.symbol.owner.name == NamingStrategyMembers.toDatabase) calls++
+            element.acceptChildrenVoid(this)
+        }
+    })
+    val expected = when {
+        fixed -> 0
+        name == "PinnedRow" -> 1
+        else -> 2
+    }
+    check(calls == expected) { "Expected $expected naming calls in $name columns, got $calls" }
 }

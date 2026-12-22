@@ -18,6 +18,7 @@
 
 package com.kotlinorm.compiler.fir.projection
 
+import com.kotlinorm.compiler.fir.utils.registerGenerator
 import com.kotlinorm.compiler.fir.generators.ProjectionDeclarationBuilder
 import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
 import org.jetbrains.kotlin.GeneratedDeclarationKey
@@ -29,7 +30,6 @@ import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.extensions.ExperimentalTopLevelDeclarationsGenerationApi
 import org.jetbrains.kotlin.fir.extensions.FirDeclarationGenerationExtension
 import org.jetbrains.kotlin.fir.extensions.MemberGenerationContext
-import org.jetbrains.kotlin.fir.ownerGenerator
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassLikeSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
@@ -134,7 +134,7 @@ class KronosProjectionDeclarationGenerationExtension(
             val owner = generator ?: KronosProjectionRegistry.declarationGenerator(session)
                 ?: error("Kronos projection declaration generator is not registered for this FIR session")
             val declaration = ProjectionDeclarationBuilder.buildProjectionClass(session, symbol, model, classId)
-            declaration.ownerGenerator = owner
+            declaration.registerGenerator(owner)
             symbol.bind(declaration)
             return symbol
         }

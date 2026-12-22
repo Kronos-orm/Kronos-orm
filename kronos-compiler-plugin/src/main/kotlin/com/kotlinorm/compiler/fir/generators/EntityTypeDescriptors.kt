@@ -18,6 +18,7 @@
 
 package com.kotlinorm.compiler.fir.generators
 
+import com.kotlinorm.compiler.fir.utils.registerGenerator
 import com.kotlinorm.compiler.fir.entity.KronosEntityDeclarationGenerationExtension
 import com.kotlinorm.compiler.fir.utils.isConcreteRuntimeType
 import com.kotlinorm.compiler.fir.resolvers.containsLocalEntityClassifier
@@ -37,7 +38,6 @@ import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpressio
 import org.jetbrains.kotlin.fir.extensions.declarationGenerators
 import org.jetbrains.kotlin.fir.extensions.extensionService
 import org.jetbrains.kotlin.fir.extensions.generatedNestedClassifiers
-import org.jetbrains.kotlin.fir.ownerGenerator
 import org.jetbrains.kotlin.fir.plugin.createDefaultPrivateConstructor
 import org.jetbrains.kotlin.fir.plugin.createMemberProperty
 import org.jetbrains.kotlin.fir.plugin.createNestedClass
@@ -131,7 +131,7 @@ internal class EntityTypeDescriptors(private val owner: FirRegularClass, private
         }
         // The checker attaches this object directly, bypassing the normal nested-class
         // lookup that records its generator. FIR consults it when opening static scopes.
-        declaration.ownerGenerator = generator
+        declaration.registerGenerator(generator)
         // Generated receiver types and the constructor use this exact class symbol.
         val tag = declaration.symbol.toLookupTag() as? ConeClassLikeLookupTagImpl
         tag?.bindSymbolToLookupTag(session, declaration.symbol)

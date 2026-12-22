@@ -19,6 +19,7 @@
 package com.kotlinorm.compiler.fir.generators
 
 import com.kotlinorm.compiler.fir.entity.KronosEntityKey
+import com.kotlinorm.compiler.utils.GeneratedEntityMapId
 import com.kotlinorm.compiler.utils.KotlinStdlib
 import org.jetbrains.kotlin.descriptors.EffectiveVisibility
 import org.jetbrains.kotlin.descriptors.Modality
@@ -32,10 +33,7 @@ import org.jetbrains.kotlin.fir.declarations.impl.FirResolvedDeclarationStatusIm
 import org.jetbrains.kotlin.fir.expressions.FirBlock
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
-import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
-import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
 import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
-import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCall
 import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
 import org.jetbrains.kotlin.fir.moduleData
 import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
@@ -47,10 +45,8 @@ import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
-import org.jetbrains.kotlin.fir.types.builder.buildTypeProjectionWithVariance
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.name.StandardClassIds
-import org.jetbrains.kotlin.types.Variance
 
 private val snapshotName = Name.identifier("snapshot")
 
@@ -65,7 +61,7 @@ internal fun generateEntityMapExport(
     body: EntityBodyBuilder,
     fields: List<FirProperty>,
 ): FirBlock? {
-    val initializer = session.newSnapshot(body.resultType) ?: return null
+    val initializer = session.newSnapshot(body.resultType, fields.size) ?: return null
     val put = session.mutableMapPut() ?: return null
     val snapshot = session.snapshotVariable(body.resultType, initializer)
     return buildBlock {
@@ -94,29 +90,18 @@ private fun FirSession.mutableMapPut(): FirNamedFunctionSymbol? {
 }
 
 /**
- * Use the zero-argument standard library overload. Its return type is ordered
- * and mutable on all supported platforms. Supply both type arguments because
- * an empty call has no argument from which FIR2IR could infer either type.
+ * Size the map from the fields actually exported, including nullable properties
+ * but excluding ignored storage. At the default JVM load factor of 3/4, a map
+ * holding 17 entries needs at least 23 buckets before rounding to a power of two.
+ * Compute the hint here so the generated method contains only an integer literal.
  */
-private fun FirSession.newSnapshot(type: ConeKotlinType): FirExpression? {
-    val factory = topLevelFunctions(KotlinStdlib.mutableMapOf).singleOrNull {
-        it.fir.typeParameters.size == 2 && it.fir.valueParameters.isEmpty()
+private fun FirSession.newSnapshot(type: ConeKotlinType, fieldCount: Int): FirExpression? {
+    val factory = topLevelFunctions(GeneratedEntityMapId).singleOrNull {
+        it.fir.valueParameters.size == 1 && it.fir.typeParameters.isEmpty()
     } ?: return null
-    val types = listOf(builtinTypes.stringType.coneType, builtinTypes.nullableAnyType.coneType)
-    return buildFunctionCall {
-        coneTypeOrNull = type
-        for (argument in types) {
-            typeArguments += buildTypeProjectionWithVariance {
-                variance = Variance.INVARIANT
-                typeRef = buildResolvedTypeRef { coneType = argument }
-            }
-        }
-        argumentList = buildResolvedArgumentList(buildArgumentList {}, linkedMapOf())
-        calleeReference = buildResolvedNamedReference {
-            name = factory.name
-            resolvedSymbol = factory
-        }
-    }
+    // Round up without oversizing exact thresholds such as 12 entries in 16 buckets.
+    val capacity = ((fieldCount * 4L + 2) / 3).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    return factory.call(type, listOf(intLiteral(capacity)))
 }
 
 /**

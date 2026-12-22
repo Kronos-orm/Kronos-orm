@@ -99,24 +99,24 @@ context(context: IrPluginContext, builder: IrBuilderWithScope)
 internal fun buildFieldFromProperty(
     irProperty: IrProperty,
     metadataClass: IrClass,
-    isProjection: Boolean = false,
-    projectionTypes: ProjectionColumnTypes? = null
+    projection: ProjectionColumns? = null
 ): IrExpression {
     val propertyName = irProperty.name.asString()
     val propertyType = irProperty.backingField?.type ?: context.irBuiltIns.anyNType
     val key = irProperty.findAnnotation(PrimaryKeyAnnotationFqName)
     // SQL already aliases a mapped column to its Kotlin name or to the requested output label.
-    val column = if (isProjection) builder.irString(propertyName) else builder.getColumnNameExpr(metadataClass, irProperty)
+    val column = if (projection != null) builder.irString(propertyName) else builder.getColumnNameExpr(metadataClass, irProperty)
     return builder.irCall(fieldConstructorSymbol).apply {
         arguments[FieldParameter.COLUMN_NAME] = column
         arguments[FieldParameter.NAME] = builder.irString(propertyName)
-        arguments[FieldParameter.TABLE_NAME] = builder.getTableNameExpr(metadataClass)
+        arguments[FieldParameter.TABLE_NAME] = projection?.template?.tableName?.let { builder.irString(it) }
+            ?: builder.getTableNameExpr(metadataClass)
         arguments[FieldParameter.PRIMARY_KEY] = buildPrimaryKeyType(key)
         arguments[FieldParameter.NULLABLE] = builder.irBoolean(
             key == null && irProperty.findAnnotation(NonNullAnnotationFqName) == null
         )
         bindColumnDefinition(irProperty, propertyType)
-        bindPropertyStorage(irProperty, propertyType, projectionTypes)
+        bindPropertyStorage(irProperty, propertyType, projection?.types)
     }
 }
 

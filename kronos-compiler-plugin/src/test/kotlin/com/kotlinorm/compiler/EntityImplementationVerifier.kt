@@ -16,6 +16,7 @@
 
 package com.kotlinorm.compiler
 
+import com.kotlinorm.compiler.utils.GeneratedEntityMapId
 import com.kotlinorm.compiler.utils.KPojoFqName
 import com.kotlinorm.compiler.utils.KPojoMembers
 import com.kotlinorm.compiler.utils.NamingStrategyMembers
@@ -45,7 +46,10 @@ internal class EntityImplementationVerifier private constructor(
     companion object {
         private const val ANONYMOUS_ROW = "<anonymous KPojo>"
         private val namingRows = setOf("ExactName", "CustomRow", "PinnedRow", "DynamicRow", "UserURLLog", "MixedRow", "FixedColumn")
+        // Counts after TO_MAP filtering: 4, 0, and 13, including explicitly null values.
+        private val snapshotCapacities = mapOf("MapUser" to 6, "EmptyExport" to 0, "WideExport" to 18)
         private val fixtures = mapOf(
+            "kpojoGeneratedBodies/toDataMap.kt" to snapshotCapacities.keys,
             "kpojoFieldMetadata/entityNaming.kt" to namingRows,
             "kpojoFieldMetadata/deferredColumns.kt" to setOf("DeferredRow"),
             "staticTypeMetadata/projectedContainerMetadata.kt" to setOf("ProjectedFields"),
@@ -91,6 +95,9 @@ internal class EntityImplementationVerifier private constructor(
                     remaining.remove(element.fixtureName())
                     verifyContract(element)
                     if (targets == namingRows) verifyNaming(element)
+                    if (targets == snapshotCapacities.keys) {
+                        verifySnapshotCapacity(element, snapshotCapacities.getValue(element.fixtureName()))
+                    }
                 }
                 element.acceptChildrenVoid(this)
             }
@@ -155,4 +162,26 @@ private fun verifyNaming(row: IrClass) {
         else -> 2
     }
     check(calls == expected) { "Expected $expected naming calls in $name columns, got $calls" }
+}
+
+/**
+ * Ordered map behavior alone cannot expose an accidental return to the unsized
+ * factory. Inspect the generated method before inlining and require one literal
+ * capacity computed from exported fields, excluding ignored storage.
+ */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun verifySnapshotCapacity(row: IrClass, expected: Int) {
+    val export = row.declarations.filterIsInstance<IrSimpleFunction>().single {
+        it.name == KPojoMembers.toDataMap && it.body != null
+    }
+    val capacities = mutableListOf<Any?>()
+    export.acceptChildrenVoid(object : IrVisitorVoid() {
+        override fun visitElement(element: IrElement) {
+            if (element is IrCall && element.symbol.owner.name == GeneratedEntityMapId.callableName) {
+                capacities += (element.arguments.singleOrNull() as? IrConst)?.value
+            }
+            element.acceptChildrenVoid(this)
+        }
+    })
+    check(capacities == listOf(expected)) { "Expected capacity $expected for ${row.name}, got $capacities" }
 }

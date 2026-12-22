@@ -21,14 +21,15 @@ import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.SqlIdentifier
+import com.kotlinorm.utils.firstColumnNamed
 
 /** Compiler entry points. The receiver is the actual source model, never its nullable field value. */
 fun compiledColumn(owner: KPojo, name: String): Field =
-    owner.__columns.first { it.name == name }.forSource(owner)
+    owner.__columns.firstColumnNamed(name).forSource(owner)
 
 /** INSERT SELECT resolves generated properties against each source branch by SQL output name. */
 fun compiledInsertOutput(owner: KPojo, name: String): Field =
-    owner.__columns.first { it.name == name }.copy(columnName = name, tableName = "")
+    owner.__columns.firstColumnNamed(name).copy(columnName = name, tableName = "")
 
 fun compiledCurrent(owner: KPojo, name: String): SqlExpr =
     SqlExpr.Column(tableName = owner.__tableName, columnName = compiledColumn(owner, name).columnName)

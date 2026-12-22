@@ -162,6 +162,10 @@ internal fun enumEntry(session: FirSession, classId: ClassId, name: String): Fir
     }
 }
 
+/** Preserve the expected Int type for dimensions and precomputed collection capacities. */
+internal fun intLiteral(value: Int) =
+    buildLiteralExpression(null, ConstantValueKind.Int, value, setType = true)
+
 internal fun booleanLiteral(value: Boolean) =
     buildLiteralExpression(null, ConstantValueKind.Boolean, value, setType = true)
 

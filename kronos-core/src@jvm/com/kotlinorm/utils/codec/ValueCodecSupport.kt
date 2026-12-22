@@ -28,8 +28,10 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZonedDateTime
+import kotlin.jvm.javaObjectType
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
+import kotlin.reflect.typeOf
 
 /**
  * Fixed built-in fallback order used only after all current user registrations.
@@ -186,4 +188,38 @@ private fun KType.plainClassifier(field: Field?, info: StaticTypeInfo?): KClass<
     if (!isRuntimeType() || (field != null && field::class != Field::class)) return null
     if (info?.enumKey != null || arguments.isNotEmpty()) return null
     return classifier as? KClass<*>
+}
+
+// JVM class identity avoids constructing reflection wrappers on every parameter. The accepted classes
+// are exactly the identity readers above, without any JDBC width or temporal normalization.
+private val runtimeTypeImplementation = typeOf<Any>().javaClass
+private val directParameterClasses: Map<Class<*>, KClass<*>> by lazy {
+    jdbcScalars.keys.associateBy { it.javaObjectType }
+}
+
+/** Only a stable, non-generic field declaration can prove an exact JVM scalar binding. */
+private fun Field.acceptsDirectParameter(value: Any): Boolean {
+    if (javaClass != Field::class.java || serializable || typeInfo?.enumKey != null) return false
+    val declared = kType ?: return false
+    if (declared.javaClass != runtimeTypeImplementation || declared.arguments.isNotEmpty()) return false
+    val expected = directParameterClasses[value.javaClass] ?: return false
+    return declared.classifier == expected
+}
+
+/**
+ * Resolve the actual physical target before this call. Text and temporal reshaping require the ordinary
+ * codec path. An exact Boolean is the one dialect-dependent primitive that binds as itself or as 0/1.
+ * A mismatched logical input must return to the registry for contextual source validation.
+ */
+internal actual fun Field.directDatabaseParameter(value: Any, physicalType: KType?): Any? {
+    if (!acceptsDirectParameter(value)) return null
+    if (physicalType == null) return value
+    if (value !is Boolean) return null
+
+    // Only the Boolean branch can reach this point. Other physical targets are never guessed.
+    return when (physicalType.classifier) {
+        Boolean::class -> value
+        Int::class -> if (value) 1 else 0
+        else -> null
+    }
 }

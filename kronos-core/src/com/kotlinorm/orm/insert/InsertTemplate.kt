@@ -94,6 +94,9 @@ internal class InsertTemplate(
     private val sql: String,
     private val names: List<String>
 ) {
+    // Renderer keys are already unique; repeated placeholders refer to the same name.
+    private val positions = names.indices.associateBy { names[it] }
+
     /**
      * Compare to the stored strings directly. Field identity is insufficient because a
      * dynamic model can rename or reorder its columns without replacing the field objects.
@@ -118,14 +121,14 @@ internal class InsertTemplate(
         fields: List<Field>,
         generatedKey: Field?
     ): KronosAtomicActionTask {
-        val parameters = LinkedHashMap<String, Any?>(names.size)
         var hasNull = false
-        for (index in names.indices) {
+        val row = Array<Any?>(names.size) { index ->
             val name = names[index]
             val value = toDatabaseParameterValue(wrapper, fieldMap, name, values[name])
-            parameters[name] = value
             if (value == null) hasNull = true
+            value
         }
+        val parameters = InsertParameters(positions, row)
         // A codec may itself return null. Inspect converted values before deciding whether hints are needed.
         val hints = if (hasNull) fields.jdbcNullParameterTypeHints(parameters) else emptyMap()
         return KronosAtomicActionTask(

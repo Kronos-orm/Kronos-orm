@@ -50,7 +50,6 @@ import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
 import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
 import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCall
-import org.jetbrains.kotlin.fir.expressions.builder.buildLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.builder.buildVarargArgumentsExpression
 import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
@@ -61,7 +60,6 @@ import org.jetbrains.kotlin.fir.types.coneType
 import org.jetbrains.kotlin.fir.types.constructClassLikeType
 import org.jetbrains.kotlin.fir.types.constructType
 import org.jetbrains.kotlin.name.ClassId
-import org.jetbrains.kotlin.types.ConstantValueKind
 
 /**
  * Construct a resolved Field call shared by the column list and field-specific strategies.
@@ -270,6 +268,3 @@ private fun buildIgnoreRules(session: FirSession, field: EntityFieldMetadata): F
         }
     }
 }
-
-private fun intLiteral(value: Int) =
-    buildLiteralExpression(null, ConstantValueKind.Int, value, setType = true)

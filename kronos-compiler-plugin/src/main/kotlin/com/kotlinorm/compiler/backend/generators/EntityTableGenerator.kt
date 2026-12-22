@@ -60,6 +60,8 @@ import org.jetbrains.kotlin.ir.util.isVararg
  *     val __columns = mutableListOf(Field("id", "id"))
  *
  * A projection owns its columns but takes the table identity from the source class.
+ * Build the same complete list for both paths. A simple JVM projection keeps it
+ * private as template input and allocates only a deferred list per new instance.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
@@ -68,11 +70,14 @@ internal fun DeclarationIrBuilder.createColumns(
     metadataClass: IrClass,
     projectionTypes: ProjectionColumnTypes?
 ): IrExpressionBody {
-    val fields = irClass.entityProperties
-        .filter { !it.isIgnoredForAll() }
-        .map { buildFieldFromProperty(it, metadataClass, irClass !== metadataClass, projectionTypes) }
-        .toList()
-    return irExprBody(buildMutableListOf(fieldClassSymbol.defaultType, fields))
+    // Inspect the complete storage list, including hidden hydration keys, before selecting a path.
+    val properties = irClass.entityProperties.filterNot { it.isIgnoredForAll() }.toList()
+    val projection = if (irClass === metadataClass) null else {
+        ProjectionColumns(projectionTypes, projectionTypes?.let { projectionTemplate(metadataClass, properties) })
+    }
+    val fields = properties.map { buildFieldFromProperty(it, metadataClass, projection) }
+    val columns = buildMutableListOf(fieldClassSymbol.defaultType, fields)
+    return irExprBody(projection?.newColumns(columns) ?: columns)
 }
 
 /**

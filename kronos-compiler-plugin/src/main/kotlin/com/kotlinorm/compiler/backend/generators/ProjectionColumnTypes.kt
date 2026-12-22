@@ -37,12 +37,14 @@ import org.jetbrains.kotlin.name.Name
 /**
  * For a JVM projection such as `[it.id, it.parentId]`, emit one private static final
  * descriptor for each distinct field type. The class initializer publishes the graph
- * safely to every constructor. No entity, mutable Field or configuration enters it.
+ * safely to every constructor. The optional column template owns private seeds
+ * and exposes only new lists, never a shared mutable Field or instance data.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 internal class ProjectionColumnTypes(private val context: IrPluginContext, private val owner: IrClass) {
     private val kotlinTypes = mutableMapOf<IrType, IrField>()
     private val descriptors = mutableMapOf<IrType, IrField>()
+    private var columnTemplate: IrField? = null
     private val names = owner.properties.mapTo(mutableSetOf()) { it.name }
     private var nextIndex = 0
 
@@ -56,10 +58,19 @@ internal class ProjectionColumnTypes(private val context: IrPluginContext, priva
     fun readDescriptor(type: IrType, value: IrExpression): IrExpression =
         builder.irGetField(null, descriptors.getOrPut(type) { newField(value) })
 
+    /** The seeds reference static type fields, so their initializer must follow those fields. */
+    context(builder: IrBuilderWithScope)
+    fun readTemplate(value: IrExpression): IrExpression {
+        check(columnTemplate == null)
+        val field = newField(value)
+        columnTemplate = field
+        return builder.irGetField(null, field)
+    }
+
     /**
      * Keep generated fields out of property enumeration and serialized Kotlin declarations.
-     * These initializers contain only type literals and immutable descriptor constructors,
-     * so they need neither a row receiver nor any constructor arguments.
+     * Only type literals, immutable descriptors and a private column template
+     * may enter this path. None require a row receiver or constructor arguments.
      */
     context(builder: IrBuilderWithScope)
     private fun newField(value: IrExpression): IrField {
@@ -84,6 +95,7 @@ internal class ProjectionColumnTypes(private val context: IrPluginContext, priva
     fun publish() {
         owner.declarations.addAll(kotlinTypes.values)
         owner.declarations.addAll(descriptors.values)
+        columnTemplate?.let { owner.declarations.add(it) }
     }
 }
 

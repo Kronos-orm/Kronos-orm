@@ -67,6 +67,9 @@ internal interface DatabaseScalarConversion : DatabaseScalarReader {
     fun normalize(value: Any, timeZone: String?): Any?
 }
 
+/** Return a final physical value only for a proven direct, non-serialized field binding. */
+internal expect fun Field.directDatabaseParameter(value: Any, physicalType: KType?): Any?
+
 internal expect fun databaseScalarReader(
     type: KType,
     field: Field?,

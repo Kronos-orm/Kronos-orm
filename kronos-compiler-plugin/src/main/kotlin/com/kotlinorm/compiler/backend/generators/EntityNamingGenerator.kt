@@ -47,14 +47,17 @@ import org.jetbrains.kotlin.name.Name
 /** A projection uses the source table, including a binary entity with no source FIR attributes. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(_: IrPluginContext)
-internal fun IrBuilderWithScope.getTableNameExpr(owner: IrClass): IrExpression {
+internal fun IrBuilderWithScope.getTableNameExpr(owner: IrClass): IrExpression =
+    configuredTableName(owner) ?: globalName(tableNamingStrategyGetterSymbol, owner.name.asString())
+
+/** A missing rule defers to the global strategy. Only literal expressions can enter static column seeds. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+context(_: IrPluginContext)
+internal fun IrBuilderWithScope.configuredTableName(owner: IrClass): IrExpression? {
     val resolved = (owner.metadata as? FirMetadataSource.Class)?.fir?.entityTableName?.name
     if (!resolved.isNullOrEmpty()) return irString(resolved)
     val table = owner.findAnnotation(EntityNamingSymbols.table.asSingleFqName())
-    val input = owner.name.asString()
-    return table.explicitName()?.let { irString(it) }
-        ?: configuredName(table, input)
-        ?: globalName(tableNamingStrategyGetterSymbol, input)
+    return table.explicitName()?.let { irString(it) } ?: configuredName(table, owner.name.asString())
 }
 
 /** An inherited column keeps its own override, then uses the concrete entity's table convention. */

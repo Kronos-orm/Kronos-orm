@@ -81,6 +81,7 @@ private class SelectSqlTemplate(
     private val names = buildList { addAll(rendered.parameterNames) }
     private val lists = buildSet { addAll(rendered.listParameterOccurrences) }
 
+    /** Compare from the frozen side so nested lists use indexed equality, even for caller-owned lists. */
     fun matches(candidate: SqlQuery.Select, current: SqlDialect): Boolean =
         dialect == current && query == candidate
 
@@ -88,6 +89,32 @@ private class SelectSqlTemplate(
     fun bind(values: Map<String, Any?>): RenderedSql =
         RenderedSql(sql, keys.associateWith { values[it] }, names, lists)
 }
+
+/**
+ * Ordinary list equality allocates iterators for both sides of every identifier, including
+ * single-part column and table names. Compare by position on the private snapshot instead.
+ * The surrounding data classes still check every property, including future additions.
+ * Only pass newly created, privately owned lists. No caller list is retained.
+ */
+private class IndexedSnapshot<T>(private val items: List<T>) : AbstractList<T>(), RandomAccess {
+    override val size: Int get() = items.size
+    override fun get(index: Int): T = items[index]
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is List<*> || size != other.size) return false
+        for (index in 0 until size) {
+            if (items[index] != other[index]) return false
+        }
+        return true
+    }
+
+    override fun hashCode(): Int = items.hashCode()
+}
+
+private fun String.snapshotIdentifier(): SqlIdentifier = SqlIdentifier(IndexedSnapshot(listOf(this)))
+
+private fun SqlIdentifier.snapshotIdentifier(): SqlIdentifier = SqlIdentifier(IndexedSnapshot(parts.toList()))
 
 /**
  * Copy all nested collections reachable from a supported query. Data-class equality then
@@ -106,7 +133,13 @@ private fun SqlQuery.Select.templateSnapshot(): SqlQuery.Select? {
     }
     // Reconstructed simple names may differ from explicit structured identifiers.
     // In that case the ordinary renderer remains authoritative.
-    val frozen = SqlQuery.Select(quantifier, columns, listOf(table), predicate, orderBy = ordering)
+    val frozen = SqlQuery.Select(
+        quantifier = quantifier,
+        select = IndexedSnapshot(columns),
+        from = IndexedSnapshot(listOf(table)),
+        where = predicate,
+        orderBy = IndexedSnapshot(ordering)
+    )
     return frozen.takeIf { it == this }
 }
 
@@ -121,9 +154,9 @@ private fun SqlTable.Ident.snapshot(): SqlTable.Ident? {
     if (!identifier.simpleParts()) return null
     val frozenAlias = alias?.let {
         if (!it.alias.isTemplateName()) return null
-        SqlTableAlias(it.alias)
+        SqlTableAlias(it.alias, identifier = it.alias.snapshotIdentifier(), columnIdentifiers = emptyList())
     }
-    val frozenName = SqlIdentifier.of(identifier.parts)
+    val frozenName = identifier.snapshotIdentifier()
     return SqlTable.Ident(frozenName.canonical, frozenAlias, identifier = frozenName)
 }
 
@@ -139,20 +172,34 @@ private fun SqlSelectItem.snapshotColumn(): SqlSelectItem.Expr? {
         if (!it.outputName.isTemplateName() || column != it.expression) return null
         val source = it.source?.let { origin ->
             if (!origin.columnName.isTemplateName() || origin.tableName?.isTemplateName() == false) return null
-            SqlSelectItemSource(origin.tableName, origin.columnName)
+            SqlSelectItemSource(
+                tableName = origin.tableName,
+                columnName = origin.columnName,
+                qualifier = origin.tableName?.snapshotIdentifier(),
+                identifier = origin.columnName.snapshotIdentifier()
+            )
         }
         it.copy(expression = column, source = source)
     }
     return item.copy(expr = column, metadata = metadata)
 }
 
-/** Reconstruct identifiers so even mutable part lists owned by the caller cannot escape. */
+/**
+ * Reconstruct identifiers so mutable part lists owned by the caller cannot escape.
+ * Ordinary columns must match their declared table and column spellings. Source references
+ * have no separate spellings, so copy their complete identifier parts instead.
+ */
 private fun SqlExpr.snapshotReference(): SqlExpr? = when (this) {
     is SqlExpr.Column -> if (columnName.isTemplateName() && tableName?.isTemplateName() != false) {
-        SqlExpr.Column(tableName, columnName)
+        SqlExpr.Column(
+            tableName = tableName,
+            columnName = columnName,
+            qualifier = tableName?.snapshotIdentifier(),
+            identifier = columnName.snapshotIdentifier()
+        )
     } else null
     is SqlExpr.SourceColumn -> if (identifier.simpleParts() && qualifier?.simpleParts() != false) {
-        SqlExpr.SourceColumn(SqlIdentifier.of(identifier.parts), qualifier?.let { SqlIdentifier.of(it.parts) })
+        SqlExpr.SourceColumn(identifier.snapshotIdentifier(), qualifier?.snapshotIdentifier())
     } else null
     else -> null
 }
@@ -195,6 +242,6 @@ private fun SqlExpr.In.snapshotMembership(): SqlExpr.In? {
     val parameter = values.items.singleOrNull()?.snapshotParameter() ?: return null
     return copy(
         expr = expr.snapshotReference() ?: return null,
-        `in` = SqlInRightOperand.Values(listOf(parameter))
+        `in` = SqlInRightOperand.Values(IndexedSnapshot(listOf(parameter)))
     )
 }

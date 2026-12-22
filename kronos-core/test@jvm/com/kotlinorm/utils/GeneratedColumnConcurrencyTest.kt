@@ -32,20 +32,26 @@ class GeneratedColumnConcurrencyTest {
     fun concurrentReadersAgreeOnFieldIdentity() {
         val readers = 4
         val executor = Executors.newFixedThreadPool(readers)
-        val template = GeneratedColumnTemplate(listOf(Field("id", "id")), emptyArray(), false)
+        val template = GeneratedColumnTemplate(listOf(Field("value", "value"), Field("id", "id")), emptyArray(), false)
         try {
             repeat(20) {
                 val columns = template.newColumns()
                 val barrier = CyclicBarrier(readers)
-                val tasks = List(readers) {
+                val tasks = List(readers) { reader ->
                     executor.submit<Field> {
                         barrier.await(10, TimeUnit.SECONDS)
-                        columns.first()
+                        // Race slot publication against both kinds of full-list reads.
+                        when (reader) {
+                            0 -> columns.firstColumnNamed("id")
+                            1 -> columns[1]
+                            2 -> columns.listIterator(1).next()
+                            else -> columns.iterator().asSequence().last()
+                        }
                     }
                 }
                 // Join all workers before reading the published list on the main thread.
                 val fields = tasks.map { it.get(15, TimeUnit.SECONDS) }
-                for (field in fields) assertSame(columns.first(), field)
+                for (field in fields) assertSame(columns.last(), field)
             }
         } finally {
             executor.shutdownNow()

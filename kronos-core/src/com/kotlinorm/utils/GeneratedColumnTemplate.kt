@@ -21,6 +21,7 @@ import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.atomicArrayOfNulls
 
 /**
  * A private object generated inside each eligible entity holds one template.
@@ -67,18 +68,27 @@ class GeneratedColumnTemplate(
      */
     internal fun materialize(columns: Naming?, table: Naming?): ArrayList<Field> {
         val result = ArrayList<Field>(seeds.size)
-        for (seed in seeds) {
-            // A stateful field callback must run before this column's table callback.
-            val columnName = seed.columnName(columns)
-            val tableName = when {
-                !inheritedTable -> seed.field.tableName
-                table == null -> Kronos.tableNamingStrategy.k2db(seed.field.tableName)
-                table == Naming.LINE_HUMP -> snakeTable
-                else -> seed.field.tableName
-            }
-            result.add(seed.field.copy(columnName = columnName, tableName = tableName))
-        }
+        for (index in seeds.indices) result.add(copyColumn(index, columns, table))
         return result
+    }
+
+    /** Look up the original name without publishing any shared Field to the caller. */
+    internal fun propertyName(index: Int): String = seeds[index].field.name
+
+    /**
+     * Materialize just the selected column. A stateful field callback must run
+     * before this column's table callback, even when a callback changes globals.
+     */
+    internal fun copyColumn(index: Int, columns: Naming?, table: Naming?): Field {
+        val seed = seeds[index]
+        val columnName = seed.columnName(columns)
+        val tableName = when {
+            !inheritedTable -> seed.field.tableName
+            table == null -> Kronos.tableNamingStrategy.k2db(seed.field.tableName)
+            table == Naming.LINE_HUMP -> snakeTable
+            else -> seed.field.tableName
+        }
+        return seed.field.copy(columnName = columnName, tableName = tableName)
     }
 
     // An inherited table has the same raw name for every field in the model.
@@ -98,6 +108,13 @@ class GeneratedColumnTemplate(
 }
 
 /**
+ * Compiled DSL expressions resolve a single property. Application-owned lists
+ * keep ordinary first-match iteration, including any custom iterator behavior.
+ */
+internal fun List<Field>.firstColumnNamed(name: String): Field =
+    if (this is DeferredColumns) firstNamed(name) else first { it.name == name }
+
+/**
  * A fresh per-instance list. The holder never exposes prototype fields to
  * iterators, sublists, equality checks or callers reading the same row concurrently.
  * Delegate to one real ArrayList so views and iterators share its mutation history.
@@ -109,18 +126,79 @@ private class DeferredColumns(
     private val columns: Naming,
     private val table: Naming,
 ) : MutableList<Field>, RandomAccess {
-    private val published = AtomicReference<ArrayList<Field>?>(null)
+    private sealed interface State
+    private class Complete(val fields: ArrayList<Field>) : State
 
-    /** Only built-ins reach this point, so a losing CAS cannot duplicate user callbacks. */
-    private fun storage(): ArrayList<Field> {
+    /**
+     * Allocate slots only when an expression requests a particular column.
+     * Each slot is published at most once. A reader building a complete list
+     * and a reader requesting one column must agree on the same Field identity.
+     */
+    private class Partial(size: Int) : State {
+        val fields = atomicArrayOfNulls<Field>(size)
+    }
+
+    private val published = AtomicReference<State?>(null)
+
+    /** A full-list read can skip allocating slots altogether. Never downgrade a completed list. */
+    private fun readState(): State {
         published.load()?.let { return it }
-        val candidate = template.materialize(columns, table)
+        val candidate = Partial(template.size)
         return if (published.compareAndSet(null, candidate)) candidate else checkNotNull(published.load())
     }
 
-    override val size: Int get() = published.load()?.size ?: template.size
+    /** Only built-in strategies can reach this method, so losing a race cannot repeat a callback. */
+    private fun Partial.column(index: Int): Field {
+        fields.loadAt(index)?.let { return it }
+        val candidate = template.copyColumn(index, columns, table)
+        return if (fields.compareAndSetAt(index, null, candidate)) candidate else checkNotNull(fields.loadAt(index))
+    }
+
+    /**
+     * Field.name is mutable. A previously returned field may have been renamed
+     * to shadow a later property. Inspect live names in list order and use the
+     * template only for fields which have never been exposed to application code.
+     */
+    fun firstNamed(name: String): Field {
+        return when (val state = readState()) {
+            is Complete -> state.fields.first { it.name == name }
+            is Partial -> {
+                for (index in 0 until template.size) {
+                    val field = state.fields.loadAt(index)
+                    if ((field?.name ?: template.propertyName(index)) == name) {
+                        return field ?: state.column(index)
+                    }
+                }
+                throw NoSuchElementException("Collection contains no element matching the predicate.")
+            }
+        }
+    }
+
+    /**
+     * Iteration, backed views and mutations need ordinary ArrayList semantics.
+     * Reuse every previously published slot. If a concurrent lookup publishes
+     * slots first, discard the speculative list and retry using those slots.
+     */
+    private fun storage(): ArrayList<Field> {
+        while (true) {
+            val state = published.load()
+            val fields = when (state) {
+                is Complete -> return state.fields
+                is Partial -> ArrayList<Field>(template.size).also { result ->
+                    for (index in 0 until template.size) result.add(state.column(index))
+                }
+                null -> template.materialize(columns, table)
+            }
+            if (published.compareAndSet(state, Complete(fields))) return fields
+        }
+    }
+
+    override val size: Int get() = (published.load() as? Complete)?.fields?.size ?: template.size
     override fun isEmpty(): Boolean = size == 0
-    override fun get(index: Int): Field = storage()[index]
+    override fun get(index: Int): Field = when (val state = readState()) {
+        is Complete -> state.fields[index]
+        is Partial -> state.column(index)
+    }
     override fun set(index: Int, element: Field): Field = storage().set(index, element)
     override fun add(element: Field): Boolean = storage().add(element)
     override fun add(index: Int, element: Field) = storage().add(index, element)

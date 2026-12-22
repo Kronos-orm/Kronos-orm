@@ -60,7 +60,27 @@ internal data class KTypeKey(
             val classifier = type.classifier
             val nullable = type.isMarkedNullable && !ignoreTopLevelNullability
             val arguments = type.arguments
-            // Ordinary entity and scalar types have no projections to materialize.
+            return structuralKey(classifier, nullable, arguments)
+        }
+
+        /**
+         * Entity metadata ignores root nullability. A bare class already carries its full
+         * identity, even when supplied by a forwarding KType. Read each component once
+         * and retain the recursive representation for every projected or unknown type.
+         */
+        fun metadataKey(type: KType): Any {
+            val classifier = type.classifier
+            val arguments = type.arguments
+            if (classifier is KClass<*> && arguments.isEmpty()) return classifier
+            return structuralKey(classifier, false, arguments)
+        }
+
+        /** Preserve variance, stars and nested nullability for both key policies. */
+        private fun structuralKey(
+            classifier: KClassifier?,
+            nullable: Boolean,
+            arguments: List<kotlin.reflect.KTypeProjection>
+        ): KTypeKey {
             if (arguments.isEmpty()) return KTypeKey(classifier, nullable, emptyList())
             return KTypeKey(classifier, nullable, arguments.map { argument ->
                 KTypeArgumentKey(argument.variance, argument.type?.let { from(it) })

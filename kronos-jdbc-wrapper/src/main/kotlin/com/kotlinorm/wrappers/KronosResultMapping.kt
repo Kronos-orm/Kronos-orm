@@ -163,10 +163,15 @@ class KronosColumnMapperRegistry private constructor(
      * @return raw or vendor-normalized JDBC value, including null
      */
     fun readJdbcValue(resultSet: ResultSet, position: Int, context: KronosStatementContext): Any? {
-        physicalReaders.forEach { reader ->
-            when (val result = reader.read(resultSet, position, context)) {
-                KronosPhysicalReadResult.NotHandled -> Unit
-                is KronosPhysicalReadResult.Handled -> return result.value
+        // Only Oracle and DM8 use the built-in numeric reader. A registration on
+        // either side of it replaces the array and always restores full dispatch.
+        val physical = physicalReaders
+        if (physical !== defaultPhysicalReaders || context.dbType == DBType.Oracle || context.dbType == DBType.DM8) {
+            physical.forEach { reader ->
+                when (val result = reader.read(resultSet, position, context)) {
+                    KronosPhysicalReadResult.NotHandled -> Unit
+                    is KronosPhysicalReadResult.Handled -> return result.value
+                }
             }
         }
         val value = resultSet.getObject(position) ?: return null

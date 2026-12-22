@@ -18,6 +18,9 @@ package com.kotlinorm.utils
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.functions.compiledColumn
+import com.kotlinorm.functions.compiledInsertOutput
+import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.NamingStrategy
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,6 +31,62 @@ import kotlin.test.assertTrue
 
 class GeneratedColumnTemplateTest {
     private fun field(name: String) = Field(name, name, tableName = "TestRow")
+
+    private class Row(override var __columns: MutableList<Field>) : KPojo
+
+    /**
+     * Read out of order, rename an early field to shadow the last one, then
+     * restore it. Both compiled entry points must observe live field names,
+     * including the field identity previously returned by indexed access.
+     */
+    @Test
+    fun compiledLookupRespectsInPlaceRenames() {
+        val template = GeneratedColumnTemplate(listOf(field("one"), field("two"), field("three")), emptyArray(), false)
+        val row = Row(template.newColumns())
+        val last = compiledColumn(row, "three")
+        val first = row.__columns[0]
+        first.name = "three"
+        first.columnName = "overridden"
+        assertSame(first, compiledColumn(row, "three"))
+        assertFailsWith<NoSuchElementException> { compiledColumn(row, "one") }
+        first.name = "one"
+        assertSame(last, compiledColumn(row, "three"))
+
+        // INSERT SELECT binds an output copy, never the instance field itself.
+        val output = compiledInsertOutput(row, "one")
+        assertNotSame(first, output)
+        assertEquals("one", output.columnName)
+        assertEquals("", output.tableName)
+        assertEquals("overridden", first.columnName)
+        assertEquals("TestRow", first.tableName)
+        assertEquals("one", template.newColumns()[0].columnName)
+    }
+
+    /**
+     * Once an iterator or a write requests full storage, all earlier references
+     * must survive. Subsequent lookups follow list order, including duplicates
+     * introduced through backed views and an application-supplied replacement.
+     */
+    @Test
+    fun compiledLookupTracksListEditsAndReplacement() {
+        val template = GeneratedColumnTemplate(listOf(field("one"), field("two")), emptyArray(), false)
+        val row = Row(template.newColumns())
+        val previous = compiledColumn(row, "two")
+        val columns = row.__columns
+        val inserted = field("two")
+        columns.add(0, inserted)
+        assertSame(inserted, compiledColumn(row, "two"))
+        assertSame(previous, columns[2])
+        columns.subList(0, 2).clear()
+        assertSame(previous, compiledColumn(row, "two"))
+        columns[0] = inserted
+        assertSame(inserted, compiledColumn(row, "two"))
+
+        // Replacing the list makes the original template irrelevant to this owner.
+        row.__columns = mutableListOf(previous)
+        assertSame(previous, compiledColumn(row, "two"))
+        assertFailsWith<NoSuchElementException> { compiledInsertOutput(row, "one") }
+    }
 
     /**
      * The input list, the caller's Field and every returned list have distinct ownership.

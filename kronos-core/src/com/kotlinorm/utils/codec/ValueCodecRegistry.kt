@@ -315,15 +315,19 @@ internal fun ValueConversionRequest.context(): ValueCodecContext = ValueCodecCon
 )
 
 /**
- * For a generated JDBC descriptor the static bridge only copies an existing validated type reference.
- * Keep the bridge for synthetic KTypes, field subclasses and source declarations whose accessors may
- * observe descriptor resolution, throw or even change registrations before candidate selection.
+ * Only skip constructing the static extension context when both descriptors are already validated.
+ * A normal field binding repeats its exact target as the source. Prepared and synthetic inputs may
+ * have independent metadata, so they still resolve their descriptors before candidate selection.
  */
 private fun ValueConversionRequest.canSkipUserContext(): Boolean {
-    if (origin != ValueCodecOrigin.DATABASE || direction != ValueCodecDirection.DECODE) return false
-    if (storage != ValueStorage.NONE || sourceType != null || targetTypeInfo == null) return false
+    if (storage != ValueStorage.NONE || targetTypeInfo == null) return false
     if (field != null && field::class != Field::class) return false
-    return targetType.isRuntimeType() && !KronosValueCodecs.hasUserCodecs()
+    val stable = when (direction) {
+        ValueCodecDirection.DECODE -> origin == ValueCodecOrigin.DATABASE && sourceType == null
+        ValueCodecDirection.ENCODE -> origin == ValueCodecOrigin.PARAMETER &&
+            sourceType === targetType && sourceTypeInfo === targetTypeInfo
+    }
+    return stable && targetType.isRuntimeType() && !KronosValueCodecs.hasUserCodecs()
 }
 
 /**

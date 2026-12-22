@@ -79,6 +79,55 @@ class SelectSqlTemplateTest {
         }
     }
 
+    /**
+     * An equivalent, independently rebuilt projection should match by index at every level.
+     * Reset counters after construction because SqlIdentifier itself validates all parts.
+     * The fresh values still belong exclusively to the second call.
+     */
+    @Test
+    fun warmProjectionAndIdentifierComparisonUsesIndexes() {
+        val cache = SelectSqlTemplates()
+        val cold = cache.render(query, SqlDialect.H2, mapOf("value" to 1))
+        val parts = TraversalProbe(listOf("id"))
+        val column = id.copy(identifier = SqlIdentifier(parts))
+        val columns = TraversalProbe(listOf(SqlSelectItem.Expr(column)))
+        val equivalent = query.copy(select = columns, where = SqlExpr.Binary(column, SqlBinaryOperator.Equal, value))
+        parts.iterators = 0
+        val warm = cache.render(equivalent, SqlDialect.H2, mapOf("value" to 2))
+        assertSame(cold.sql, warm.sql)
+        assertEquals(listOf<Any?>(2), warm.orderedParameters)
+        assertEquals(0, columns.iterators)
+        assertEquals(0, parts.iterators)
+    }
+
+    /**
+     * The JVM strings Aa and BB have identical hashes. Changing just the last identifier
+     * part must invalidate the SQL even though the list length and hash stay unchanged.
+     */
+    @Test
+    fun nestedIdentifierChangeWithEqualHashDoesNotReuseSql() {
+        val parts = mutableListOf("entry", "Aa")
+        val reference = SqlExpr.SourceColumn(SqlIdentifier(parts))
+        val projection = query.copy(select = listOf(SqlSelectItem.Expr(reference)))
+        val cache = SelectSqlTemplates()
+        val before = cache.render(projection, SqlDialect.MySql, emptyMap())
+        parts[1] = "BB"
+        val after = cache.render(projection, SqlDialect.MySql, emptyMap())
+        assertNotEquals(before.sql, after.sql)
+        assertEquals(projection.toRenderedSql(SqlRenderContext(SqlDialect.MySql)), after)
+    }
+
+    /** Count ordinary and bidirectional traversals while leaving indexed reads unchanged. */
+    private class TraversalProbe<T>(private val items: List<T>) : List<T> by items {
+        var iterators = 0
+
+        override fun equals(other: Any?): Boolean = this === other || items == other
+        override fun hashCode(): Int = items.hashCode()
+        override fun iterator(): Iterator<T> = items.iterator().also { iterators++ }
+        override fun listIterator(): ListIterator<T> = items.listIterator().also { iterators++ }
+        override fun listIterator(index: Int): ListIterator<T> = items.listIterator(index).also { iterators++ }
+    }
+
     /** An observable parameter map must be read once per distinct name, even on a template hit. */
     @Test
     fun repeatsLookupAndPropagatesErrors() {

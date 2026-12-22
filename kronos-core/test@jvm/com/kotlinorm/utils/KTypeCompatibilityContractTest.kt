@@ -18,6 +18,18 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class KTypeCompatibilityContractTest {
+    /** Only the outer nullable marker can be erased by the entity metadata cache. */
+    @Test
+    fun metadataKeysShareBareClassesAndRetainGenericIdentity() {
+        assertEquals<Any>(String::class, KTypeKey.metadataKey(typeOf<String?>()))
+        assertEquals<Any>(String::class, KTypeKey.metadataKey(ForeignType(String::class)))
+        val key = KTypeKey.metadataKey(typeOf<Array<String>>())
+        assertEquals(key, KTypeKey.metadataKey(typeOf<Array<String>?>()))
+        assertFalse(key == KTypeKey.metadataKey(typeOf<Array<String?>>()))
+        assertFalse(key == KTypeKey.metadataKey(typeOf<Array<out String>>()))
+        assertFalse(key == KTypeKey.metadataKey(typeOf<Array<*>>()))
+    }
+
     private enum class Status { OPEN }
 
     @Test

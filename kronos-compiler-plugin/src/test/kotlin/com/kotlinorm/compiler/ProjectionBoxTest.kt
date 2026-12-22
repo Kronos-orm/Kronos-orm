@@ -55,6 +55,10 @@ class ProjectionBoxTest : AbstractKronosJvmBoxSuite("projection") {
     @Test
     fun sharedProjectionTypes() = box("sharedProjectionTypes")
 
+    /** Simple projection templates preserve aliases, serialization, dynamic names and per-row mutations. */
+    @Test
+    fun projectionColumnTemplate() = box("projectionColumnTemplate")
+
     /**
      * Verifies toList/first/firstOrNull refine to generated projection row types.
      */

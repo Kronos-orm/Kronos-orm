@@ -34,7 +34,7 @@ import com.kotlinorm.utils.codec.PreparedValue
 import com.kotlinorm.utils.codec.PreparedValueKind
 import com.kotlinorm.utils.codec.ValueCodecRegistry
 import com.kotlinorm.utils.codec.ValueConversionRequest
-import com.kotlinorm.utils.codec.databaseScalarReader
+import com.kotlinorm.utils.codec.directDatabaseParameter
 import com.kotlinorm.utils.codec.isTemporalRuntimeValue
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
@@ -271,8 +271,8 @@ private fun prepareDatabaseValue(
     val dialect = wrapper.sqlDialect
 
     // Resolve the wrapper policy before sampling registrations. Custom wrappers may change that registry.
-    if (preparedValue == null && physicalTargetType == null) {
-        field.directParameter(actualValue, targetInfo)?.let { return it }
+    if (preparedValue == null && actualValue != null && !KronosValueCodecs.hasUserCodecs()) {
+        field.directDatabaseParameter(actualValue, physicalTargetType)?.let { return it }
     }
     val request = ValueConversionRequest(
         value = actualValue,
@@ -313,14 +313,6 @@ private fun Field.physicalParameterType(
     return databaseTargetKType(wrapper, value).takeUnless {
         kind == PreparedValueKind.STRATEGY_TEMPORAL && storesTextValue()
     }
-}
-
-/** A plain field supplies the same logical source and target. Never change integer widths on writes. */
-private fun Field.directParameter(value: Any?, info: StaticTypeInfo?): Any? {
-    if (value == null) return null
-    val target = kType ?: return null
-    if (this::class != Field::class || serializable || KronosValueCodecs.hasUserCodecs()) return null
-    return databaseScalarReader(target, this, info, normalizeIntegerWidth = false).read(value)
 }
 
 @PublishedApi
@@ -419,6 +411,10 @@ private fun Field.currentTemporalTargetKType(wrapper: KronosDataSourceWrapper): 
             else -> typeOf<String>()
         }
 
+/**
+ * Preserve the dialect's timestamp and Boolean binding policy before considering direct scalar binding.
+ * Resolve the current wrapper on each invocation because batch entries may use a dynamic dialect.
+ */
 private fun Field.databaseTargetKType(wrapper: KronosDataSourceWrapper, value: Any? = null): KType? {
     val dialect = wrapper.sqlDialect
     return when {
@@ -428,38 +424,48 @@ private fun Field.databaseTargetKType(wrapper: KronosDataSourceWrapper, value: A
         type == KColumnType.DATETIME && dialect.datetimeParametersAsSqlTimestamp ->
             platformTemporalTarget(KColumnType.TIMESTAMP)
 
-        value?.isTemporalRuntimeValue() == true && storesTextValue() ->
-            typeOf<String>()
+        // Only temporal inputs should consult text storage. Custom Field getters can be observable.
+        value.isTemporalParameter() && storesTextValue() ->
+            textParameterType
 
         value is Boolean && acceptsNativeBoolean(wrapper) ->
-            typeOf<Boolean>()
+            booleanParameterType
 
         value is Boolean && storesBooleanValue() ->
-            typeOf<Int>()
+            integerParameterType
 
         else -> null
     }
 }
 
-private fun Field.storesTextValue(): Boolean = type in setOf(
-    KColumnType.CHAR,
-    KColumnType.VARCHAR,
-    KColumnType.TEXT,
-    KColumnType.LONGTEXT,
-    KColumnType.CLOB,
-    KColumnType.NVARCHAR,
-    KColumnType.NCHAR,
-    KColumnType.NCLOB,
-    KColumnType.MEDIUMTEXT
-)
+private val textParameterType = typeOf<String>()
+private val booleanParameterType = typeOf<Boolean>()
+private val integerParameterType = typeOf<Int>()
+
+/** Common scalar parameters cannot be dates. Avoid the platform temporal hierarchy for these inputs. */
+private fun Any?.isTemporalParameter(): Boolean = when (this) {
+    null, is Number, is String, is Boolean, is ByteArray -> false
+    else -> isTemporalRuntimeValue()
+}
+
+/** Classify text storage without constructing a set for each temporal value. */
+private fun Field.storesTextValue(): Boolean = when (type) {
+    KColumnType.CHAR, KColumnType.VARCHAR, KColumnType.TEXT, KColumnType.LONGTEXT,
+    KColumnType.CLOB, KColumnType.NVARCHAR, KColumnType.NCHAR, KColumnType.NCLOB,
+    KColumnType.MEDIUMTEXT -> true
+    else -> false
+}
 
 private fun Field.acceptsNativeBoolean(wrapper: KronosDataSourceWrapper): Boolean =
     wrapper.sqlDialect.nativeBooleanValues && storesBooleanValue()
 
-private fun Field.storesBooleanValue(): Boolean =
-    type == KColumnType.BIT || kType?.let {
-        KTypeKey.from(it, ignoreTopLevelNullability = true) == KTypeKey.from(typeOf<Boolean>())
-    } == true
+/** Plain Boolean declarations ignore outer nullability. Forwarding types retain structural validation. */
+private fun Field.storesBooleanValue(): Boolean {
+    if (type == KColumnType.BIT) return true
+    val declared = kType ?: return false
+    if (declared.isRuntimeType()) return declared.classifier == Boolean::class && declared.arguments.isEmpty()
+    return KTypeKey.from(declared, ignoreTopLevelNullability = true) == KTypeKey.from(booleanParameterType)
+}
 
 fun toDatabaseBooleanValue(
     wrapper: KronosDataSourceWrapper,

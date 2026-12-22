@@ -1209,6 +1209,18 @@ class KronosResultMappingTest {
         assertEquals(listOf(mapOf("payload" to "physical")), rows)
     }
 
+    /** Appending a reader must disable the generic driver shortcut even on a copied registry. */
+    @Test
+    fun appendedPhysicalReaderCanHandleNullOnGenericDriver() {
+        val source = KronosColumnMapperRegistry.defaults()
+        val copy = source.copy()
+        val row = singleRowResultSet("value" to 42)
+        val context = genericContext()
+        copy.register(KronosPhysicalValueReader { _, _, _ -> KronosPhysicalReadResult.Handled(null) }, prepend = false)
+        assertEquals(42, source.readJdbcValue(row, 1, context))
+        assertEquals(null, copy.readJdbcValue(row, 1, context))
+    }
+
     /** A copied default registry can acquire custom scalar handling without affecting its source. */
     @Test
     fun `appended vendor readers can normalize plain values`() {

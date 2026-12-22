@@ -25,6 +25,9 @@ import kotlin.reflect.KType
 internal actual val builtInCodecs: List<RegistryCodec> = listOf(PortableTemporalValueCodec, NativeValueCodec)
 internal actual val builtInEncodeCoercionCodecs: List<RegistryCodec> = listOf(PortableTemporalValueCodec, NativeEncodeCoercionCodec)
 
+/** Native parameters must pass through the platform's physical integer, real, text and blob shaping. */
+internal actual fun Field.directDatabaseParameter(value: Any, physicalType: KType?): Any? = null
+
 /** Native encodes logical primitives as physical integer, real, text or blob values. Keep that shaping intact. */
 internal actual fun databaseScalarReader(
     type: KType,

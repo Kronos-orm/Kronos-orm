@@ -392,8 +392,8 @@ ds.table.dropTable(User())      // DROP TABLE IF EXISTS
 ```kotlin
 object Kronos {
     var dataSource: () -> KronosDataSourceWrapper    // default data source factory
-    var fieldNamingStrategy: KronosNamingStrategy     // property → column name
-    var tableNamingStrategy: KronosNamingStrategy     // class → table name
+    var fieldNamingStrategy: NamingStrategy     // property → column name
+    var tableNamingStrategy: NamingStrategy     // class → table name
     var primaryKeyStrategy: KronosCommonStrategy      // default PK strategy
     var createTimeStrategy: KronosCommonStrategy
     var updateTimeStrategy: KronosCommonStrategy
@@ -510,23 +510,36 @@ Used when raw SQL conditions reference parameters not derived from entity proper
 ## Naming Strategies
 
 ```kotlin
-interface KronosNamingStrategy {
+interface NamingStrategy {
     fun k2db(name: String): String   // Kotlin property name → DB column name
     fun db2k(name: String): String   // DB column name → Kotlin property name
 }
 ```
 
-Built-in:
-- `lineHumpNamingStrategy` — camelCase ↔ snake_case (`userName` ↔ `user_name`)
-- `noneNamingStrategy` — no conversion (name used as-is)
+Use `com.kotlinorm.beans.config.Naming` for built-ins and implement
+`com.kotlinorm.interfaces.NamingStrategy` for custom conventions.
 
-Custom:
+- `Naming.LINE_HUMP` converts `userName` to `user_name`.
+- `Naming.NONE` preserves the original name.
+- `Naming.INHERIT` delegates to the entity convention or the corresponding global setting.
+
+A nonempty explicit name wins. Otherwise the compiler checks the column rule,
+the table rule, then the global field or table strategy. It folds fixed rules
+to literals. An annotation can reference a Kotlin object via `namingWith`.
+
 ```kotlin
-Kronos.fieldNamingStrategy = object : KronosNamingStrategy {
-    override fun k2db(name: String) = name.uppercase()
-    override fun db2k(name: String) = name.lowercase()
+object TenantNaming : NamingStrategy {
+    override fun k2db(name: String) = "tenant_" + name
+    override fun db2k(name: String) = name.removePrefix("tenant_")
 }
+
+@Table(namingWith = TenantNaming::class)
+class Account(
+    @Column(naming = Naming.LINE_HUMP) var userName: String? = null
+) : KPojo
 ```
+
+Global settings such as `Kronos.fieldNamingStrategy` accept any implementation.
 
 ---
 

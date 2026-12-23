@@ -84,21 +84,14 @@ internal class SelectPlanner(
         val bindings = Bindings(context)
         val selectItems = selectItems(dataSource, bindings, totalCount)
         val fromTable = table(dataSource, bindings)
-        val orderByItems = if (totalCount) {
-            emptyList()
-        } else {
-            sqlServerPageOrderItems(dataSource) ?: context.orderByItems.map {
-                it.toOrderingItem(selectItems, dataSource, bindings)
-            }
-        }
+        // Ordering subqueries can reserve parameters before WHERE and GROUP BY are bound.
+        val orderByItems = if (totalCount) emptyList() else orderItems(selectItems, dataSource, bindings)
         val query = SqlQuery.Select(
             quantifier = if (context.distinct) SqlQuantifier.Distinct else null,
             select = selectItems,
             from = listOf(fromTable),
             where = where(dataSource, bindings.values, bindings.fields),
-            groupBy = context.groupByItems.takeIf { it.isNotEmpty() }?.let {
-                SqlGroup(items = it.map { expr -> SqlGroupingItem.Expr(context.bindExpr(expr)) })
-            },
+            groupBy = groupBy(),
             having = context.having?.let(context::bindExpr),
             orderBy = orderByItems,
             limit = context.limit.takeUnless { totalCount },
@@ -108,45 +101,87 @@ internal class SelectPlanner(
         return SqlQueryPlan(query, bindings.values, bindings.fields)
     }
 
+    /** Resolve grouping expressions only after WHERE has finished establishing source aliases. */
+    private fun groupBy(): SqlGroup? {
+        val groups = context.groupByItems
+        if (groups.isEmpty()) return null
+        return SqlGroup(items = groups.map { SqlGroupingItem.Expr(context.bindExpr(it)) })
+    }
+
     /**
-     * Build the visible projection in declaration order, keeping scalar subquery
-     * parameter names in the parent namespace. A plain count can skip field-only
-     * projections. Cursor-only labels are appended only for row fetching, so a
-     * regular query can return its freshly built list without another copy.
+     * Keep the main plan independent of the collection loops for wider ordering lists.
+     * SQL Server may supply its own deterministic ordering before any user items are mapped.
+     * Return a fresh list as before, including for a single key.
+     */
+    private fun orderItems(
+        selectItems: List<SqlSelectItem>,
+        dataSource: KronosDataSourceWrapper,
+        bindings: Bindings
+    ): List<SqlOrderingItem> {
+        sqlServerPageOrderItems(dataSource)?.let { return it }
+        val items = context.orderByItems
+        val result = ArrayList<SqlOrderingItem>(items.size)
+        // The common one-key ordering needs no iterator or intermediate collection.
+        if (items.size == 1) {
+            result.add(items[0].toOrderingItem(selectItems, dataSource, bindings))
+        } else {
+            for (item in items) result.add(item.toOrderingItem(selectItems, dataSource, bindings))
+        }
+        return result
+    }
+
+    /**
+     * One explicit projection only requires binding its item. Leave the loops for wider
+     * projections, count eligibility and pagination outside this path. A nested query
+     * may modify source bindings, so check the cursor fields after materialization.
      */
     private fun selectItems(
         dataSource: KronosDataSourceWrapper,
         bindings: Bindings,
         totalCount: Boolean
     ): List<SqlSelectItem> {
-        if (
-            totalCount && !context.distinct &&
-            (context.selectAll || context.projectionItems.all { it is KTableForSelect.ProjectionItem.FieldItem })
-        ) {
-            return listOf(totalCountSelectItem())
-        }
-        val visibleItems = if (context.selectAll) {
-            val columns = context.defaultSelectColumns
-            // Derived and correlated sources bind names within the current query scope.
-            if (columns is DefaultSelectColumns && context.sourceQuery == null && context.effectiveSourceAlias() == null) {
-                columns.selectItems(::physicalColumn)
-            } else columns.map { it.toPlannerSelectItem() }
-        } else if (context.projectionItems.isNotEmpty()) {
-            val items = context.projectionItems
-            if (items.size == 1) {
-                // A relation-only projection can still be filtered out of the SQL.
-                val item = items.first().materializeItem(dataSource, bindings)
-                if (item == null) emptyList() else listOf(item)
-            } else {
-                items.mapNotNullTo(ArrayList<SqlSelectItem>(items.size)) { it.materializeItem(dataSource, bindings) }
-            }
+        if (totalCount && canCountWithoutProjection()) return listOf(totalCountSelectItem())
+        val items = context.projectionItems
+        val visible = if (!context.selectAll && items.size == 1) {
+            // A relation selected solely for cascading has no SQL expression.
+            val item = items[0].materializeItem(dataSource, bindings)
+            if (item == null) emptyList() else listOf(item)
         } else {
-            context.selectedFields.map { it.toPlannerSelectItem() }
+            collectionProjection(dataSource, bindings)
         }
-        if (totalCount || context.cursorOnlySelectFields.isEmpty()) return visibleItems
-        return visibleItems + context.cursorOnlySelectFields.map { (field, alias) ->
-            field.toCursorOnlySelectItem(alias)
+        if (totalCount || context.cursorOnlySelectFields.isEmpty()) return visible
+        return appendCursorItems(visible)
+    }
+
+    /** Distinct rows and computed outputs can affect cardinality and must keep their projection. */
+    private fun canCountWithoutProjection(): Boolean =
+        !context.distinct && (context.selectAll || context.projectionItems.all { it is KTableForSelect.ProjectionItem.FieldItem })
+
+    /** Cursor-only labels are additional outputs of row fetching, never of the count query. */
+    private fun appendCursorItems(visible: List<SqlSelectItem>): List<SqlSelectItem> =
+        visible + context.cursorOnlySelectFields.map { (field, alias) -> field.toCursorOnlySelectItem(alias) }
+
+    /**
+     * Default columns and explicit lists both preserve declaration order. Cached physical
+     * columns are reusable only for an unqualified table. Derived and correlated sources
+     * must bind names against the current query, even when their fields are unchanged.
+     */
+    private fun collectionProjection(
+        dataSource: KronosDataSourceWrapper,
+        bindings: Bindings
+    ): List<SqlSelectItem> {
+        if (context.selectAll) {
+            val columns = context.defaultSelectColumns
+            if (columns is DefaultSelectColumns && context.sourceQuery == null && context.effectiveSourceAlias() == null) {
+                return columns.selectItems(::physicalColumn)
+            }
+            return columns.map { it.toPlannerSelectItem() }
         }
+
+        // Each explicit subquery shares the same parameter namespace with the enclosing plan.
+        val items = context.projectionItems
+        if (items.isEmpty()) return context.selectedFields.map { it.toPlannerSelectItem() }
+        return items.mapNotNullTo(ArrayList<SqlSelectItem>(items.size)) { it.materializeItem(dataSource, bindings) }
     }
 
     /**
@@ -405,8 +440,8 @@ internal class SelectPlanner(
      * pipeline and intermediate iterators for each ordering field.
      */
     private fun List<SqlSelectItem>.orderAliasExpr(outputName: String): SqlExpr? {
-        for (item in this) {
-            val metadata = (item as? SqlSelectItem.Expr)?.metadata ?: continue
+        for (index in indices) {
+            val metadata = (this[index] as? SqlSelectItem.Expr)?.metadata ?: continue
             if (metadata.outputName != outputName || !metadata.userReferenceable) continue
             return when (metadata.scope) {
                 SqlSelectItemSourceScope.Aggregate,

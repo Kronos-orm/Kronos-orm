@@ -265,21 +265,37 @@ class KronosJdbcWrapper private constructor(
                 operationType = task.operationType,
                 stash = task.stash
             )
+            // Keep preparation, mapping and both JDBC close operations inside translation.
             executeWithTranslation(context) {
                 handle.prepareStatement(context, returnGeneratedKeys = false).use { statement ->
                     context.config.arguments.bind(statement, parsed.jdbcParamList, context)
-                    val start = System.nanoTime()
-                    statement.executeQuery().use { resultSet ->
-                        val value = mapper(resultSet, context)
-                        handle.collectWarnings(context, resultSet.warnings)
-                        resultSet.clearWarnings()
-                        context.elapsedNanos = System.nanoTime() - start
-                        handle.collectWarnings(context, statement.warnings)
-                        statement.clearWarnings()
-                        value
-                    }
+                    handle.readRows(statement, context, mapper)
                 }
             }
+        }
+    }
+
+    /**
+     * Keep the cursor lifetime separate from connection and statement acquisition.
+     * Start timing only after binding and collect cursor warnings before statement
+     * warnings. Both must be sampled while the result set is open. A mapper failure
+     * closes the cursor before propagating through the statement translation boundary.
+     */
+    private fun <T> KronosJdbcHandle.readRows(
+        statement: PreparedStatement,
+        context: KronosStatementContext,
+        mapper: (ResultSet, KronosStatementContext) -> T
+    ): T {
+        val start = System.nanoTime()
+        return statement.executeQuery().use { resultSet ->
+            val value = mapper(resultSet, context)
+            collectWarnings(context, resultSet.warnings)
+            resultSet.clearWarnings()
+            // Preserve the existing elapsed time contract, excluding statement warnings.
+            context.elapsedNanos = System.nanoTime() - start
+            collectWarnings(context, statement.warnings)
+            statement.clearWarnings()
+            value
         }
     }
 

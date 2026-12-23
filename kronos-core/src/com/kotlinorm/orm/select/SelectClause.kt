@@ -23,11 +23,10 @@ import kotlin.jvm.JvmName
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.beans.dsl.KTableForSelect
-import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
+import com.kotlinorm.beans.dsl.KTableForCondition
 import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.beans.dsl.KTableForSort
-import com.kotlinorm.beans.dsl.KTableForSort.Companion.afterSort
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.beans.task.KronosQueryTask
 import com.kotlinorm.beans.task.KronosQueryTask.Companion.toKronosQueryTask
@@ -84,14 +83,13 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         }
         if (setSelectFields != null) {
             context.withSourceScope {
-                pojo.afterSelect(context.sourceBinding) {
-                    bindAggregateFilter = context::mergeParameters
-                    setSelectFields(it)
-                    if (fields.isEmpty() && selectItems.isEmpty()) {
-                        throw EmptyFieldsException()
-                    }
-                    context.setProjectionItems(projectionItems, fields)
-                }
+                // Invoke the user callback directly on its bound table. Keep source identity
+                // active until projection capture so nested aliases are visible to the planner.
+                val table = KTableForSelect<Source>(context.sourceBinding)
+                table.bindAggregateFilter = context::mergeParameters
+                setSelectFields.invoke(table, pojo)
+                if (table.fields.isEmpty() && table.selectItems.isEmpty()) throw EmptyFieldsException()
+                context.setProjectionItems(table.projectionItems, table.fields)
             }
         }
     }
@@ -174,31 +172,38 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
     ): SelectClause<Source, Selected, Context> {
         someFields ?: throw EmptyFieldsException()
         context.withSourceScope {
-            context.receiverPojo.afterSort(context.sourceBinding, defaultOrdering) {
-                bindAggregateFilter = context::mergeParameters
-                someFields(it)
-                context.orderByItems = if (sortedItems.isNotEmpty()) {
-                    sortedItems.map { item ->
-                        when (item) {
-                            is KTableForSort.SortItem.FieldItem -> SelectOrderItem.FieldItem(
-                                context.sourceBinding.bindField(item.field),
-                                item.ordering,
-                                item.expr
-                            )
-                            is KTableForSort.SortItem.ExpressionItem -> SelectOrderItem.ExprItem(
-                                context.bindExpr(item.expression.qualifySourceAliasIfPresent(context.sourceTableAlias)),
-                                item.ordering
-                            )
-                            is KTableForSort.SortItem.SelectableItem -> SelectOrderItem.SelectableItem(item.query, item.ordering)
-                        }
-                    }
-                } else {
-                    emptyList()
-                }
+            val table = KTableForSort<Context>(context.sourceBinding, defaultOrdering)
+            table.bindAggregateFilter = context::mergeParameters
+            someFields.invoke(table, context.receiverPojo)
+
+            // Copy out the items after the callback, even for a single sort key. A retained
+            // callback receiver can be mutated without changing a previously captured order.
+            val items = table.sortedItems
+            context.orderByItems = when (items.size) {
+                0 -> emptyList()
+                1 -> listOf(bindSortItem(items[0]))
+                else -> items.map { bindSortItem(it) }
             }
         }
         return this
     }
+
+    /**
+     * Resolve each item against the binding in effect after the sort callback.
+     * A correlated expression can introduce a new alias while the callback runs.
+     * Leave selectable expressions intact for the planner's shared parameter namespace.
+     */
+    private fun bindSortItem(item: KTableForSort.SortItem): SelectOrderItem =
+        when (item) {
+            is KTableForSort.SortItem.FieldItem -> SelectOrderItem.FieldItem(
+                context.sourceBinding.bindField(item.field), item.ordering, item.expr
+            )
+            is KTableForSort.SortItem.ExpressionItem -> SelectOrderItem.ExprItem(
+                context.bindExpr(item.expression.qualifySourceAliasIfPresent(context.sourceTableAlias)),
+                item.ordering
+            )
+            is KTableForSort.SortItem.SelectableItem -> SelectOrderItem.SelectableItem(item.query, item.ordering)
+        }
 
     /** @deprecated Use [sortedBy] to name the operation as a Kotlin query transform. */
     @Deprecated("Use sortedBy", ReplaceWith("sortedBy(someFields)"))
@@ -284,40 +289,32 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
             context.addSourceValueConditions()
             return this
         }
-        context.withSourceScope {
-            pojo.afterFilter(context.sourceBinding) filter@ { filterTable ->
-                with(context) {
-                    this@filter.sourceValues = sourceValues
-                    this@filter.operationType = operationType
-                    selectCondition(filterTable)
-                    andWhere(
-                        this@filter.sqlExpr?.qualifySourceAliasIfPresent(sourceTableAlias),
-                        this@filter.parameterValues,
-                        this@filter.parameterFields
-                    )
-                }
-            }
-        }
+        applyPredicate(selectCondition, having = false)
         return this
     }
 
     fun having(selectCondition: ToFilter<Source, Boolean?>? = null): SelectClause<Source, Selected, Context> {
-        selectCondition ?: throw EmptyFieldsException()
-        context.withSourceScope {
-            pojo.afterFilter(context.sourceBinding) filter@ { filterTable ->
-                with(context) {
-                    this@filter.sourceValues = sourceValues
-                    this@filter.operationType = operationType
-                    selectCondition(filterTable)
-                    andHaving(
-                        this@filter.sqlExpr?.qualifySourceAliasIfPresent(sourceTableAlias),
-                        this@filter.parameterValues,
-                        this@filter.parameterFields
-                    )
-                }
-            }
-        }
+        applyPredicate(selectCondition ?: throw EmptyFieldsException(), having = true)
         return this
+    }
+
+    /**
+     * Bind WHERE and HAVING callbacks in the same source frame as their merged parameters.
+     * Each callback receives fresh condition state and the original query value snapshot.
+     * Invoke it directly to avoid wrapping every predicate in another capturing callback.
+     */
+    private fun applyPredicate(condition: ToFilter<Source, Boolean?>, having: Boolean) {
+        context.withSourceScope {
+            val table = KTableForCondition<Source>(context.sourceBinding)
+            table.sourceValues = context.sourceValues
+            table.operationType = context.operationType
+            condition.invoke(table, pojo)
+
+            // Only qualify after the callback has finished resolving nested references.
+            val expression = table.sqlExpr?.qualifySourceAliasIfPresent(context.sourceTableAlias)
+            if (having) context.andHaving(expression, table.parameterValues, table.parameterFields)
+            else context.andWhere(expression, table.parameterValues, table.parameterFields)
+        }
     }
 
     fun page(pageIndex: Int, pageSize: Int): OffsetPageQuery<Selected> {

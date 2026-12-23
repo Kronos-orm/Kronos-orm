@@ -1279,6 +1279,43 @@ class KronosResultMappingTest {
         assertEquals(listOf(mapOf("payload" to "physical")), rows)
     }
 
+    /**
+     * A driver callback can register a vendor reader for the current value and
+     * a physical reader for later values. Neither registry can be frozen for
+     * the cursor. A handled SQL NULL must not fall through to the driver.
+     */
+    @Test
+    fun readerRegistrationDuringScalarFetchUsesTheRightSnapshot() {
+        val context = genericContext()
+        val readers = context.config.columnMappers
+        val result = singleColumnResultSet(listOf("a", "b", "c"), "value")
+        var fetched = 0
+        every { result.getObject(1) } answers {
+            if (++fetched == 2) {
+                // The second value has passed physical dispatch but not vendor normalization.
+                readers.registerVendorReader({ _, _, value, _ -> "vendor:$value" }, prepend = false)
+                readers.register(KronosPhysicalValueReader { _, _, _ ->
+                    KronosPhysicalReadResult.Handled(null)
+                }, prepend = false)
+            }
+            "raw$fetched"
+        }
+        val values = KronosResultMappers.toList(result, typeOf<String?>(), context)
+        assertEquals(listOf<Any?>("raw1", "vendor:raw2", null), values)
+        assertEquals(2, fetched)
+        assertEquals(3, context.returnedRows)
+    }
+
+    /** Driver-specific date subclasses can expose a LOB. Only exact date classes are plain values. */
+    @Test
+    fun timestampSubclassCanStillProvideXml() {
+        val xml = mockk<SQLXML>()
+        every { xml.string } returns "<payload/>"
+        val timestamp = object : java.sql.Timestamp(0L), SQLXML by xml {}
+        val result = singleRowResultSet("payload" to timestamp)
+        assertEquals("<payload/>", KronosColumnMapperRegistry.defaults().readJdbcValue(result, 1, genericContext()))
+    }
+
     /** Appending a reader must disable the generic driver shortcut even on a copied registry. */
     @Test
     fun appendedPhysicalReaderCanHandleNullOnGenericDriver() {

@@ -136,8 +136,21 @@ abstract class KSelectable<Selected : KPojo>(
         if (defaultColumns.isEmpty() && target?.size == 1 && fieldsByLabel.size <= 1) {
             singleResultColumn(target.first(), fieldsByLabel)?.let { return it }
         }
-        // Preserve the projection's label order when replacing an entry with its source field.
-        return buildMap {
+        return mergeResultColumns(target, defaultColumns, fieldsByLabel)
+    }
+
+    /**
+     * Merge potentially overlapping declarations only when a cached or single descriptor
+     * cannot represent the result. The first declaration establishes order, and a typed
+     * source field supplies the final conversion policy without moving the label.
+     */
+    @OptIn(InternalKronosApi::class)
+    private fun mergeResultColumns(
+        target: Iterable<Field>?,
+        defaultColumns: List<Field>,
+        fieldsByLabel: Map<String, Field>
+    ): Map<String, ResultColumnMetadata> =
+        buildMap {
             target?.forEach { field ->
                 val label = field.name.ifBlank { field.columnName }
                 putResultColumn(label, field)
@@ -150,7 +163,6 @@ abstract class KSelectable<Selected : KPojo>(
             }
             fieldsByLabel.forEach { (label, field) -> putResultColumn(label, field) }
         }
-    }
 
     /**
      * For a one-column projection the source may replace the generated field's

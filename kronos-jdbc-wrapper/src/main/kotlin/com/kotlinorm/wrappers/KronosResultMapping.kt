@@ -166,20 +166,46 @@ class KronosColumnMapperRegistry private constructor(
         // either side of it replaces the array and always restores full dispatch.
         val physical = physicalReaders
         if (physical !== defaultPhysicalReaders || context.dbType == DBType.Oracle || context.dbType == DBType.DM8) {
-            physical.forEach { reader ->
-                when (val result = reader.read(resultSet, position, context)) {
-                    KronosPhysicalReadResult.NotHandled -> Unit
-                    is KronosPhysicalReadResult.Handled -> return result.value
-                }
-            }
+            val result = readPhysical(physical, resultSet, position, context)
+            if (result is KronosPhysicalReadResult.Handled) return result.value
         }
         val value = resultSet.getObject(position) ?: return null
-        // These final JVM types cannot be a driver wrapper, LOB or XML. A user reader,
-        // even one appended after the built-in, still gets the chance to handle them.
+        // A driver callback may register a vendor reader. Sample that array after getObject.
         val readers = vendorReaders
         if (readers === defaultVendorReaders && value.isPlainJdbcValue()) return value
-        val vendorValue = readers.firstNotNullOfOrNull { it.read(resultSet, position, value, context) }
-        if (vendorValue != null) return vendorValue
+        return normalizeVendorValue(readers, resultSet, position, value, context)
+    }
+
+    /** Keep the ordered extension loop off the ordinary scalar path. A handled null ends dispatch. */
+    private fun readPhysical(
+        readers: Array<KronosPhysicalValueReader>,
+        resultSet: ResultSet,
+        position: Int,
+        context: KronosStatementContext
+    ): KronosPhysicalReadResult {
+        for (reader in readers) {
+            val result = reader.read(resultSet, position, context)
+            if (result is KronosPhysicalReadResult.Handled) return result
+        }
+        return KronosPhysicalReadResult.NotHandled
+    }
+
+    /**
+     * Only non-plain values or custom registrations need this path. Run the captured
+     * reader chain before materializing LOBs, so a reader can consume a stream itself.
+     * Stream lifetime and exception handling remain local to the physical read.
+     */
+    private fun normalizeVendorValue(
+        readers: Array<KronosVendorValueReader>,
+        resultSet: ResultSet,
+        position: Int,
+        value: Any,
+        context: KronosStatementContext
+    ): Any? {
+        for (reader in readers) {
+            reader.read(resultSet, position, value, context)?.let { return it }
+        }
+        // Only unhandled values reach built-in LOB and XML normalization.
         return when (value) {
             is Clob -> value.characterStream.use(Reader::readText)
             is Blob -> value.binaryStream.use(InputStream::readBytes)
@@ -226,10 +252,12 @@ class KronosColumnMapperRegistry private constructor(
     }
 }
 
-/** Restrict the shortcut to final classes. A custom Number or Date can implement a JDBC interface. */
+/** Check extensible driver types by exact class. Subclasses can also implement LOB interfaces. */
 private fun Any.isPlainJdbcValue(): Boolean = when (this) {
     is String, is Int, is Long, is Boolean, is ByteArray, is Double, is Float, is Short, is Byte -> true
-    else -> false
+    is java.time.LocalDateTime, is java.time.LocalDate, is java.time.LocalTime -> true
+    else -> javaClass === java.math.BigDecimal::class.java || javaClass === java.sql.Timestamp::class.java ||
+        javaClass === java.sql.Date::class.java || javaClass === java.sql.Time::class.java
 }
 
 private fun KronosStatementContext.isOracleNumberColumn(resultSet: ResultSet, position: Int): Boolean {
@@ -612,8 +640,9 @@ internal object KronosResultMappers {
         private data class DecodedColumnKey(val position: Int, val targetType: KType)
     }
 
-    private data class RowReadState(
-        val overrideValues: Map<Int, Any?> = emptyMap()
+    /** Null denotes an ordinary row. A present LONG entry can itself contain SQL NULL. */
+    private class RowReadState(
+        private val overrideValues: Map<Int, Any?>? = null
     ) {
         /** Read the current physical value even when the label and logical type are reused. */
         fun readColumn(resultSet: ResultSet, column: JdbcReadColumn, context: KronosStatementContext): Any? {
@@ -623,7 +652,7 @@ internal object KronosResultMappers {
         }
 
         fun readValue(resultSet: ResultSet, position: Int, context: KronosStatementContext): Any? =
-            if (overrideValues.isNotEmpty() && position in overrideValues) {
+            if (overrideValues != null && position in overrideValues) {
                 overrideValues[position]
             } else {
                 context.config.columnMappers.readJdbcValue(resultSet, position, context)

@@ -703,6 +703,7 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
      * the ordinary projection-based selection.
      */
     @Test
+    @OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
     fun cascadeAllowlistRemainsScopedToTheOwningTable() {
         val parent = CascadeSelectBehaviorParent()
         val relation = parent.__columns.single { it.name == "children" }

@@ -398,31 +398,75 @@ internal object KronosResultMappers {
         resultColumns: Map<String, ResultColumnMetadata> = emptyMap(),
         maxRows: Int = Int.MAX_VALUE
     ): List<Map<String, Any?>> {
-        var layout: Array<JdbcReadColumn>? = null
-        var capacity = 0
         val validate = shape.valueType?.let { !it.isMarkedNullable || !it.isAnyType() } == true
-        return mapRows(resultSet, context, maxRows) { row, number ->
-            // Resolve labels only after next() succeeds. Round up for the 0.75 load factor
-            // without doubling the backing table at exact thresholds such as 12 or 24 columns.
-            val columns = layout ?: resultSet.mapColumns(shape, resultColumns).also {
-                layout = it
-                capacity = it.size + (it.size + 2) / 3
+        require(maxRows >= 0) { "maxRows must not be negative" }
+        val longColumns = oracleLongColumns(resultSet, context)
+        val rows = ArrayList<Map<String, Any?>>()
+        if (maxRows > 0 && resultSet.next()) {
+            // Preserve LONG prefetch before label lookup, including for the first row.
+            val first = rowState(resultSet, context, longColumns)
+            val columns = resultSet.mapColumns(shape, resultColumns)
+            val capacity = columns.size + (columns.size + 2) / 3
+            val bound = if (validate) shape else null
+            val initial = LinkedHashMap<String, Any?>(capacity)
+            first.readInitialMap(resultSet, context, columns, initial, bound)
+            rows.add(initial)
+
+            // The first successful row proves uniqueness for this cursor only.
+            while (rows.size < maxRows && resultSet.next()) {
+                val row = rowState(resultSet, context, longColumns)
+                val values = LinkedHashMap<String, Any?>(capacity)
+                row.readNextMap(resultSet, context, columns, values, bound)
+                rows.add(values)
             }
-            val values = LinkedHashMap<String, Any?>(capacity)
+        }
+        context.returnedRows = rows.size
+        return rows
+    }
+
+    /**
+     * A duplicate label must fail after its own physical read but before its type
+     * check or the next column. Checking the map size also detects SQL NULL as
+     * the previous value without a second key lookup.
+     */
+    private fun RowReadState.readInitialMap(
+        resultSet: ResultSet,
+        context: KronosStatementContext,
+        columns: Array<JdbcReadColumn>,
+        values: LinkedHashMap<String, Any?>,
+        bound: MapResultShape?
+    ) {
+        for (column in columns) {
+            val value = readColumn(resultSet, column, context)
+            values[column.label] = value
+            require(values.size == column.position) {
+                "Ambiguous row column label '${column.label}'; use a physical row mapper"
+            }
+            bound?.value(value, column.label)
+        }
+    }
+
+    /**
+     * Any? and star declarations require no extra assignability test. Keep the
+     * typed path separate so the inner loop does not branch on the declaration.
+     * Both paths still dispatch physical readers and planned conversions per cell.
+     */
+    private fun RowReadState.readNextMap(
+        resultSet: ResultSet,
+        context: KronosStatementContext,
+        columns: Array<JdbcReadColumn>,
+        values: LinkedHashMap<String, Any?>,
+        bound: MapResultShape?
+    ) {
+        if (bound == null) {
+            for (column in columns) values[column.label] = readColumn(resultSet, column, context)
+        } else {
+            // Check even raw Any bounds: a later row can introduce a SQL NULL.
             for (column in columns) {
-                val value = row.readColumn(resultSet, column, context)
+                val value = readColumn(resultSet, column, context)
                 values[column.label] = value
-                // A new key increases the size even when its value is null. Unlike put's
-                // return value this detects a duplicate after a null without another lookup.
-                if (number == 0) {
-                    require(values.size == column.position) {
-                        "Ambiguous row column label '${column.label}'; use a physical row mapper"
-                    }
-                }
-                // MapResultShape.value checks assignability only. Decoding already happened above.
-                if (validate) shape.value(value, column.label)
+                bound.value(value, column.label)
             }
-            values
         }
     }
 
@@ -454,15 +498,25 @@ internal object KronosResultMappers {
         maxRows: Int,
         exactClass: Class<*>?
     ): List<Any?> {
-        var first: JdbcReadColumn? = null
-        return mapRows(resultSet, context, maxRows) { row, _ ->
-            val column = first ?: resultSet.scalarColumn(targetType, resultColumns).also { first = it }
-            // Always decode first. An exact non-generic match proves assignability, while
-            // nulls, subtypes, generic bounds and dynamic declarations use full validation.
-            val decoded = row.readColumn(resultSet, column, context)
-            if (decoded != null && decoded.javaClass === exactClass) decoded
-            else requireResultValueType(decoded, targetType, column.label)
+        require(maxRows >= 0) { "maxRows must not be negative" }
+        val longColumns = oracleLongColumns(resultSet, context)
+        val rows = ArrayList<Any?>()
+        if (maxRows > 0 && resultSet.next()) {
+            // Resolve only the label and logical descriptor once. An Oracle LONG
+            // pre-read belongs to its current row and never survives next().
+            var row = rowState(resultSet, context, longColumns)
+            val column = resultSet.scalarColumn(targetType, resultColumns)
+            while (true) {
+                val decoded = row.readColumn(resultSet, column, context)
+                // Nulls, subtypes, generic bounds and dynamic types require full validation.
+                if (decoded != null && decoded.javaClass === exactClass) rows.add(decoded)
+                else rows.add(requireResultValueType(decoded, targetType, column.label))
+                if (rows.size >= maxRows || !resultSet.next()) break
+                row = rowState(resultSet, context, longColumns)
+            }
         }
+        context.returnedRows = rows.size
+        return rows
     }
 
     /**

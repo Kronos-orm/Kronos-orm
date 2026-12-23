@@ -769,6 +769,86 @@ class KronosResultMappingTest {
         }
     }
 
+    /**
+     * Model a five-column join with four children for each of 100 parents.
+     * Driver labels are cursor-local. All 2,000 values must be fetched even
+     * when a parent repeats, and editing row one cannot affect row two.
+     */
+    @Test
+    fun wideJoinReadsEveryCellOnceAndKeepsIndependentRows() {
+        val labels = listOf("id", "name", "childId", "parentId", "childName")
+        val result = singleRowResultSet(*labels.map { it to 0 }.toTypedArray())
+        val metadata = result.metaData
+        val context = genericContext()
+        var row = 0
+        var calls = 0
+        every { result.next() } answers {
+            row++
+            row <= 400
+        }
+        // Preserve encounter order and repeat the parent identifier on four consecutive rows.
+        for (position in 1..5) {
+            every { result.getObject(position) } answers {
+                assertEquals(calls++ % 5 + 1, position)
+                if (position == 1 || position == 4) (row - 1) / 4 + 1 else row
+            }
+        }
+        val rows = KronosResultMappers.toList(result, typeOf<MutableMap<String, Any?>>(), context)
+        assertEquals(400, context.returnedRows)
+        assertEquals(401, row)
+        assertEquals(2000, calls)
+        for (position in 1..5) verify(exactly = 1) { metadata.getColumnLabel(position) }
+        val first = rows.first() as LinkedHashMap<*, *>
+        assertEquals(labels, first.keys.toList())
+        first.clear()
+        assertEquals(1, (rows[1] as Map<*, *>)["id"])
+        assertEquals(400, (rows.last() as Map<*, *>)["childId"])
+    }
+
+    /** A registration between rows must apply immediately, including handled SQL NULL. */
+    @Test
+    fun mapReaderCanChangeAfterTheFirstRow() {
+        val result = singleColumnResultSet(listOf("first", "unused"), "name")
+        val context = genericContext()
+        every { result.getObject(1) } answers {
+            context.config.columnMappers.register(KronosPhysicalValueReader { _, _, _ ->
+                KronosPhysicalReadResult.Handled(null)
+            })
+            "first"
+        }
+        val rows = KronosResultMappers.toList(result, typeOf<Map<String, *>>(), context)
+        assertEquals(listOf(mapOf("name" to "first"), mapOf("name" to null)), rows)
+        verify(exactly = 1) { result.getObject(1) }
+    }
+
+    /** A later row must still respect the non-null bound even after the layout was validated. */
+    @Test
+    fun laterMapNullFailsNonNullableAny() {
+        val result = singleColumnResultSet(listOf("first", null), "name")
+        val context = genericContext()
+        assertFailsWith<IllegalArgumentException> {
+            KronosResultMappers.toList(result, typeOf<Map<String, Any>>(), context)
+        }
+        assertEquals(null, context.returnedRows)
+        verify(exactly = 2) { result.getObject(1) }
+    }
+
+    /** Neither a zero limit nor first() may advance to an unrequested row or inspect its metadata. */
+    @Test
+    fun boundedMapAndScalarRespectCursorLimits() {
+        val result = singleColumnResultSet(listOf(1, 2), "id")
+        val context = genericContext()
+        assertEquals(emptyList<Any?>(), KronosResultMappers.toObjectList(result, typeOf<Int>(), context, maxRows = 0))
+        verify(exactly = 0) { result.next() }
+        verify(exactly = 0) { result.metaData }
+        val task = KronosAtomicQueryTask("SELECT id", targetType = typeOf<Map<String, Any?>>())
+        assertEquals(mapOf("id" to 1), KronosResultMappers.first(result, task, context))
+        verify(exactly = 1) { result.next() }
+        // The second row is untouched and can still be mapped by the bounded scalar path.
+        assertEquals(listOf<Any?>(2), KronosResultMappers.toObjectList(result, typeOf<Int>(), context, maxRows = 1))
+        verify(exactly = 2) { result.next() }
+    }
+
     /** Layout reuse is local to one cursor. Each new result must resolve its own labels. */
     @Test
     fun `Map rows reuse labels while retaining independent row values and aliases`() {

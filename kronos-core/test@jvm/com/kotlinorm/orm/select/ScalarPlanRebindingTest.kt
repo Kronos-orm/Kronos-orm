@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 class ScalarPlanRebindingTest : MysqlTestBase() {
     /**
      * A reusable scalar plan can acquire hidden cursor labels after the first build.
-     * A count omits hidden labels and ordering. A later distinct count keeps the visible field.
+     * A count omits hidden labels and ordering. A separate distinct count keeps the visible field.
      */
     @Test
     fun cursorFieldsAreOnlyAddedToRowPlans() {
@@ -32,20 +32,20 @@ class ScalarPlanRebindingTest : MysqlTestBase() {
         val original = planner.plan(NoneDataSourceWrapper).query as SqlQuery.Select
 
         // Keep the original plan and rebuild the same context for both terminal operations.
-        context.cursorOnlySelectFields = listOf(id to "cursor_id")
+        context.prepareCursorOrder()
         val fetch = planner.plan(NoneDataSourceWrapper).query as SqlQuery.Select
         val count = planner.planTotalCount(NoneDataSourceWrapper).query as SqlQuery.Select
         assertEquals(1, original.select.size)
         assertEquals(1, count.select.size)
         assertEquals(2, fetch.select.size)
-        assertEquals("cursor_id", (fetch.select.last() as SqlSelectItem.Expr).alias)
+        assertEquals(context.cursorValueLabel(id), (fetch.select.last() as SqlSelectItem.Expr).alias)
         assertEquals(SqlOrdering.Desc, fetch.orderBy.single().ordering)
         assertTrue(count.orderBy.isEmpty())
 
         // DISTINCT and cursor pagination are mutually exclusive.
-        context.cursorOnlySelectFields = emptyList()
-        context.distinct = true
-        val distinctCount = planner.planTotalCount(NoneDataSourceWrapper).query as SqlQuery.Select
+        val distinct = SubqueryUser().map { it.name }.context
+        distinct.distinct = true
+        val distinctCount = SelectPlanner(distinct).planTotalCount(NoneDataSourceWrapper).query as SqlQuery.Select
         assertEquals(original.select, distinctCount.select)
     }
 

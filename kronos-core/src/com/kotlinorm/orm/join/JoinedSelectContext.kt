@@ -45,25 +45,48 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
 ) {
     val root: Source = state.root
     private val rootMetadata = root.resolveRuntimeMetadata()
-    private val metadataBySource = IdentityHashMap<KPojo, KPojoRuntimeMetadata>().apply {
-        state.sources.forEach { source ->
-            // The JOIN already owns each secondary row, including models with required constructors.
-            put(source, if (source === root) rootMetadata else source.resolveInstanceMetadata())
+    private val metadataBySource = resolveSourceMetadata()
+    private val derivedAliases = assignDerivedAliases()
+
+    /** Secondary sources already exist and may have required constructor arguments. */
+    private fun resolveSourceMetadata(): IdentityHashMap<KPojo, KPojoRuntimeMetadata> {
+        val result = IdentityHashMap<KPojo, KPojoRuntimeMetadata>()
+        for (source in state.sources) {
+            result[source] = if (source === root) rootMetadata else source.resolveInstanceMetadata()
         }
+        return result
     }
-    private val derivedAliases = IdentityHashMap<KPojo, String>().apply {
-        state.leaves.filter { it.query != null }.forEachIndexed { index, leaf ->
-            put(leaf.pojo, if (index == 0) "q" else "q_${index + 1}")
+
+    /**
+     * Only derived tables use generated q, q_2, ... aliases. Number them by
+     * occurrence, including repeated references to the same derived row.
+     * A physical JOIN has no derived namespace to allocate or search.
+     */
+    private fun assignDerivedAliases(): IdentityHashMap<KPojo, String>? {
+        var aliases: IdentityHashMap<KPojo, String>? = null
+        var count = 0
+        for (leaf in state.leaves) {
+            if (leaf.query == null) continue
+            if (aliases == null) aliases = IdentityHashMap()
+            count++
+            aliases[leaf.pojo] = if (count == 1) "q" else "q_$count"
         }
+        return aliases
     }
+
     /**
      * Qualifiers emitted while this query's DSL blocks are captured. A nested
      * correlated query can allocate an alias for an outer source later, so the
      * qualifier in an already captured projection/condition/order expression
      * must remain available as the replacement key.
      */
-    private val capturedQualifiers = IdentityHashMap<KPojo, String>().apply {
-        state.leaves.forEach { leaf -> put(leaf.pojo, state.qualifierFor(leaf.pojo)) }
+    private val capturedQualifiers = captureQualifiers()
+
+    /** Snapshot after resolving all metadata and before any source value callbacks. */
+    private fun captureQualifiers(): IdentityHashMap<KPojo, String> {
+        val result = IdentityHashMap<KPojo, String>()
+        for (leaf in state.leaves) result[leaf.pojo] = state.qualifierFor(leaf.pojo)
+        return result
     }
 
     val tableName: String = rootMetadata.tableName
@@ -84,8 +107,13 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         state.current.rootLeaf().query == null
     }
 
-    val sourceValues: MutableMap<String, Any?> = linkedMapOf<String, Any?>().also { values ->
-        state.sources.forEach { values.putAll(it.toDataMap()) }
+    val sourceValues: MutableMap<String, Any?> = captureSourceValues()
+
+    /** Capture each source in FROM order. Later values replace earlier ones under the same property name. */
+    private fun captureSourceValues(): MutableMap<String, Any?> {
+        val values = linkedMapOf<String, Any?>()
+        for (source in state.sources) values.putAll(source.toDataMap())
+        return values
     }
     val patchValues: MutableMap<String, Any?> = linkedMapOf()
     val parameterValues: MutableMap<String, Any?> = linkedMapOf()
@@ -123,11 +151,12 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
 
     fun metadataFor(source: KPojo): KPojoRuntimeMetadata = metadataBySource.getValue(source)
 
-    fun derivedAliasFor(source: KPojo): String? = derivedAliases[source]
+    fun derivedAliasFor(source: KPojo): String? = derivedAliases?.get(source)
 
     /** Map a physical column only after its owner has been resolved to a derived source. */
     fun derivedOutputName(alias: String, columnName: String): String {
-        val source = state.sources.firstOrNull { derivedAliases[it] == alias } ?: return columnName
+        val aliases = derivedAliases ?: return columnName
+        val source = state.sources.firstOrNull { aliases[it] == alias } ?: return columnName
         val fields = metadataFor(source).allColumns
         if (fields.any { it.name == columnName }) return columnName
         return fields.firstOrNull { it.columnName == columnName }?.name?.ifBlank { columnName } ?: columnName
@@ -172,28 +201,62 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         }
     }
 
+    /** An ON condition was captured at join time, before subsequent source aliases were available. */
     fun conditionExpression(snapshot: JoinConditionSnapshot): SqlExpr {
-        val replacements = snapshot.qualifiers
-            .map { captured -> captured.qualifier to qualifierFor(captured.source) }
-            .filter { (captured, resolved) -> captured != resolved }
-            .groupBy({ it.first }, { it.second })
-            .mapNotNull { (captured, resolved) ->
-                resolved.distinct().singleOrNull()?.let { captured to it }
-            }
-            .toMap()
-        return snapshot.expression.rewriteJoinQualifiers(replacements, ::qualifierIdentifierFor)
+        val changes = QualifierChanges()
+        for (captured in snapshot.qualifiers) {
+            changes.record(captured.qualifier, qualifierFor(captured.source))
+        }
+        return snapshot.expression.rewriteJoinQualifiers(changes.resolved(), ::qualifierIdentifierFor)
     }
 
-    fun runtimeQualifierReplacements(): Map<String, String> =
-        (state.leaves.mapNotNull { leaf ->
-            val captured = capturedQualifiers[leaf.pojo] ?: return@mapNotNull null
-            val resolved = qualifierFor(leaf.pojo)
-            (captured to resolved).takeIf { captured != resolved }
-        } + declaredQualifierReplacements()).groupBy({ it.first }, { it.second })
-            .mapNotNull { (captured, resolved) ->
-                resolved.distinct().singleOrNull()?.let { captured to it }
+    /**
+     * Re-evaluate the live aliases for each rewrite. Nested queries, shard names and
+     * mutable fields can change them after earlier expressions have been planned.
+     * Stream captured names first and physical declarations second, preserving
+     * access order without building pair lists, groups or per-source sequences.
+     */
+    fun runtimeQualifierReplacements(): Map<String, String> {
+        val changes = QualifierChanges()
+        for (leaf in state.leaves) {
+            val captured = capturedQualifiers[leaf.pojo] ?: continue
+            changes.record(captured, qualifierFor(leaf.pojo))
+        }
+        // A self-join can have two destinations for the same physical table name.
+        for (source in state.sources) {
+            val resolved = qualifierFor(source)
+            for (field in metadataFor(source).allFields) {
+                val name = field.tableName
+                if (name != resolved && name.isNotBlank()) changes.record(name, resolved)
             }
-            .toMap()
+        }
+        return changes.resolved()
+    }
+
+    /**
+     * Omit a name permanently once two distinct destinations claim it. Later
+     * fields of the same table must not reintroduce that ambiguous mapping.
+     * Most queries keep their original qualifiers and allocate neither collection.
+     */
+    private class QualifierChanges {
+        private var names: MutableMap<String, String>? = null
+        private var ambiguous: MutableSet<String>? = null
+
+        /** Unchanged qualifiers are not candidates. Repeated identical replacements are harmless. */
+        fun record(captured: String, resolved: String) {
+            if (captured == resolved || ambiguous?.contains(captured) == true) return
+            val replacements = names ?: linkedMapOf<String, String>().also { names = it }
+            val previous = replacements[captured]
+            if (previous == null) replacements[captured] = resolved
+            else if (previous != resolved) {
+                replacements.remove(captured)
+                val conflicts = ambiguous ?: mutableSetOf<String>().also { ambiguous = it }
+                conflicts.add(captured)
+            }
+        }
+
+        fun resolved(): Map<String, String> = names.orEmpty()
+    }
 
     private fun sourcesMatchingQualifier(tableNameOrAlias: String): List<KPojo> =
         state.sources.filter { source ->
@@ -204,45 +267,46 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         }
 
     /**
-     * Rewrite qualifiers emitted from generated Fields (which use the
-     * declaration table name) to the qualifier of the actual source leaf.
-     * Ambiguous self-joins are deliberately omitted; their identity aliases
-     * are captured by SourceIdentityScope and remain authoritative.
+     * Preserve encounter order for both visible fields and hidden cascade keys.
+     * A plain column list requires no additional key collection. Allocate output
+     * labels against all visible and hidden items before indexing the source fields.
      */
-    private fun declaredQualifierReplacements(): List<Pair<String, String>> =
-        state.sources.flatMap { source ->
-            val resolved = qualifierFor(source)
-            metadataFor(source).allFields
-                .asSequence()
-                .map { it.tableName }
-                .filter { it.isNotBlank() && it != resolved }
-                .distinct()
-                .map { it to resolved }
-                .toList()
-        }
-
     fun registerProjectionItems(
         items: List<KTableForSelect.ProjectionItem>,
         fields: Iterable<Field>
     ) {
         val projectedFields = fields.toList().toLinkedSet()
-        val cascadeLocalFields = projectedFields
-            .asSequence()
-            .filterNot(Field::isColumn)
-            .flatMap(::cascadeLocalFieldsFor)
-            .filterNot { local -> projectedFields.any { it.name == local.name && it.tableName == local.tableName } }
-            .toList()
-        selectedFields = (projectedFields + cascadeLocalFields).toLinkedSet()
-        val hiddenLocalItems = cascadeLocalFields.map { field ->
-            KTableForSelect.ProjectionItem.FieldItem(field)
+        val locals = missingCascadeKeys(projectedFields)
+        // Delay merging until all relations have inspected the original projection.
+        selectedFields = if (locals.isEmpty()) projectedFields else (projectedFields + locals).toLinkedSet()
+        val combined = if (locals.isEmpty()) items else items + locals.map {
+            KTableForSelect.ProjectionItem.FieldItem(it)
         }
-        projectionItems = (items + hiddenLocalItems).withUniqueOutputNames()
-        selectedFieldsByOutputName = projectionItems.mapNotNull { item ->
-            val fieldItem = item as? KTableForSelect.ProjectionItem.FieldItem ?: return@mapNotNull null
-            val outputName = fieldItem.outputName ?: fieldItem.field.name.ifBlank { fieldItem.field.columnName }
-            outputName to fieldItem.field
-        }.toMap(linkedMapOf())
+        projectionItems = combined.withUniqueOutputNames()
+        val byName = linkedMapOf<String, Field>()
+        for (item in projectionItems) {
+            if (item !is KTableForSelect.ProjectionItem.FieldItem) continue
+            byName[item.outputName ?: item.field.name.ifBlank { item.field.columnName }] = item.field
+        }
+        selectedFieldsByOutputName = byName
         selectAll = false
+    }
+
+    /**
+     * Check the physical owner as well as the name. Different relations can
+     * require the same missing key, so retain each occurrence for label allocation.
+     */
+    private fun missingCascadeKeys(fields: LinkedHashSet<Field>): List<Field> {
+        var missing: MutableList<Field>? = null
+        for (field in fields) {
+            if (field.isColumn) continue
+            for (local in cascadeLocalFieldsFor(field)) {
+                if (fields.any { it.name == local.name && it.tableName == local.tableName }) continue
+                if (missing == null) missing = mutableListOf()
+                missing.add(local)
+            }
+        }
+        return missing.orEmpty()
     }
 
     /**

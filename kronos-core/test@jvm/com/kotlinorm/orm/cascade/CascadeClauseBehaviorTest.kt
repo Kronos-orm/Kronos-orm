@@ -667,6 +667,35 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
         )
     }
 
+    /**
+     * A scalar batch deduplicates only the SQL keys. Every matching parent still
+     * receives the same child group, and a missing key must not clear its old value.
+     */
+    @Test
+    fun scalarBatchesKeepDuplicatesAndSkipNullKeys() {
+        val first = CascadeSelectBehaviorParent(id = 7)
+        val duplicate = CascadeSelectBehaviorParent(id = 7)
+        val unmatched = CascadeSelectBehaviorParent(id = 4)
+        val old = listOf(CascadeSelectBehaviorChild(id = 30, parentId = 5))
+        val missing = CascadeSelectBehaviorParent(children = old)
+        val child = CascadeSelectBehaviorChild(id = 12, parentId = 7)
+        val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(listOf(child)))
+        val field = first.__columns.single { it.name == "children" }
+        val reference = ValidCascade(field, field.cascade!!, CascadeSelectBehaviorChild(), first.__tableName)
+
+        CascadeSelectClause.setValues(
+            listOf(first, missing, duplicate, unmatched), "children", reference,
+            null, emptySet(), KOperationType.SELECT, wrapper
+        )
+
+        // The query follows first occurrence order, while assignment covers both parents with id 7.
+        assertEquals(listOf<Any?>(7, 4), wrapper.queryParams.single().values.toList())
+        assertEquals(listOf(child), first.children)
+        assertTrue(first.children === duplicate.children)
+        assertTrue(missing.children === old)
+        assertTrue(unmatched.children?.isEmpty() == true)
+    }
+
     @Test
     fun `setValues assigns composite key children with one or-of-and query`() {
         val first = CascadeCompositeParent(id1 = 1, id2 = 10)

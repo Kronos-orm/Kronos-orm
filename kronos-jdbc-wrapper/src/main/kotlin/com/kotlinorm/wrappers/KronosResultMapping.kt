@@ -484,33 +484,35 @@ internal object KronosResultMappers {
     ): List<KPojo> {
         val columns = fieldsMapCache[targetType]
             ?: throw UnsupportedTypeException("Cannot find fields in $targetType")
-        var firstEntity: KPojo? = null
-        var identities: IdentityHashMap<KPojo, Boolean>? = null
-        var construction: KPojoConstructionPlan? = null
-        var layout: Array<JdbcEntityColumn>? = null
-        return mapRows(resultSet, context, maxRows) { row, _ ->
-            // Factories are dynamic. Reuse type resolution, but validate each returned identity.
-            val plan = construction ?: KPojoConstructionPlan(targetType).also { construction = it }
-            val entity = plan.create()
-            // Empty and single-row results need no identity table. Seed it with the
-            // first instance before checking row two, before any assignment takes place.
-            val first = firstEntity
-            if (first == null) {
-                firstEntity = entity
-            } else {
-                val seen = identities ?: IdentityHashMap<KPojo, Boolean>().also {
-                    it[first] = true
-                    identities = it
-                }
-                if (seen.put(entity, true) != null) reusedEntity(targetType, entity)
+        require(maxRows >= 0) { "maxRows must not be negative" }
+        val longColumns = oracleLongColumns(resultSet, context)
+        val rows = ArrayList<KPojo>()
+        if (maxRows > 0 && resultSet.next()) {
+            // LONG prefetch precedes even the first factory callback. Only a real
+            // first row can trigger construction and physical label resolution.
+            val row = rowState(resultSet, context, longColumns)
+            val plan = KPojoConstructionPlan(targetType)
+            val first = plan.create()
+            val fields = resultSet.entityColumns(columns, resultColumns)
+            row.assignFields(first, resultSet, fields, context)
+            rows.add(first)
+
+            // Keep the multi-row loop free of nullable plan, layout and identity state.
+            // A bounded first() must not advance the cursor to detect a second row.
+            if (maxRows > 1 && resultSet.next()) {
+                val seen = IdentityHashMap<KPojo, Boolean>()
+                seen[first] = true
+                do {
+                    val next = rowState(resultSet, context, longColumns)
+                    val entity = plan.create()
+                    if (seen.put(entity, true) != null) reusedEntity(targetType, entity)
+                    next.assignFields(entity, resultSet, fields, context)
+                    rows.add(entity)
+                } while (rows.size < maxRows && resultSet.next())
             }
-            val fields = layout ?: resultSet.entityColumns(columns, resultColumns).also { layout = it }
-            for (field in fields) {
-                val raw = row.readValue(resultSet, field.position, context)
-                entity[field.name] = raw.convert(field.metadata, context)
-            }
-            entity
         }
+        context.returnedRows = rows.size
+        return rows
     }
 
     /**
@@ -644,6 +646,23 @@ internal object KronosResultMappers {
     private class RowReadState(
         private val overrideValues: Map<Int, Any?>? = null
     ) {
+        /**
+         * Share the same tight column loop across the first and remaining rows.
+         * Only the layout is stable. Re-read the physical value, codec policy and
+         * actual setter on every assignment, in driver order, including projections.
+         */
+        fun assignFields(
+            entity: KPojo,
+            resultSet: ResultSet,
+            fields: Array<JdbcEntityColumn>,
+            context: KronosStatementContext
+        ) {
+            for (field in fields) {
+                val raw = readValue(resultSet, field.position, context)
+                entity[field.name] = raw.convert(field.metadata, context)
+            }
+        }
+
         /** Read the current physical value even when the label and logical type are reused. */
         fun readColumn(resultSet: ResultSet, column: JdbcReadColumn, context: KronosStatementContext): Any? {
             val raw = readValue(resultSet, column.position, context)

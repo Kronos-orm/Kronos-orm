@@ -975,6 +975,62 @@ class KronosResultMappingTest {
         }
     }
 
+    /**
+     * A bounded read must not probe the driver for another row. This covers both
+     * entry into the first-row path and termination after the repeated loop.
+     */
+    @Test
+    fun entityCursorHonorsRowLimitsWithoutReadAhead() {
+        val type = typeOf<JdbcMappedPojo>()
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory { JdbcMappedPojo() })
+        try {
+            for (limit in 0..3) {
+                val result = singleColumnResultSet(listOf(1, 2, 3, 4), "id")
+                val context = genericContext()
+                val rows = KronosResultMappers.toKPojoList(result, type, context, maxRows = limit)
+                assertEquals((1..limit).toList(), rows.map { (it as JdbcMappedPojo).id })
+                assertEquals(limit, context.returnedRows)
+                // Both metadata lookup and the next cursor advance are observable.
+                verify(exactly = limit) { result.next() }
+                verify(exactly = limit) { result.getObject(1) }
+                if (limit == 0) verify(exactly = 0) { result.metaData }
+            }
+        } finally {
+            factory.close()
+        }
+    }
+
+    /**
+     * Row three reuses row one's instance after an intervening different object.
+     * Rejection must happen before a third ordinary JDBC read could overwrite it.
+     */
+    @Test
+    fun reusedFirstEntityIsRejectedBeforeLaterAssignment() {
+        val type = typeOf<JdbcMappedPojo>()
+        val result = singleColumnResultSet(listOf(11, 22, 33), "id")
+        val first = JdbcMappedPojo()
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory { JdbcMappedPojo() })
+        try {
+            // Resolve metadata independently of the temporary alternating factory.
+            KronosResultMappers.toKPojoList(result, type, genericContext(), maxRows = 0)
+            var count = 0
+            val alternating = Kronos.registerKPojoFactory(type, KPojoFactory {
+                if (++count == 2) JdbcMappedPojo() else first
+            })
+            try {
+                assertFailsWith<InvalidKPojoFactoryResult> {
+                    KronosResultMappers.toKPojoList(result, type, genericContext())
+                }
+                assertEquals(11, first.id)
+                verify(exactly = 2) { result.getObject(1) }
+            } finally {
+                alternating.close()
+            }
+        } finally {
+            factory.close()
+        }
+    }
+
     @Test
     fun `indirect KPojo result type follows its declared KType supertypes`() {
         val factory = Kronos.registerKPojoFactory(

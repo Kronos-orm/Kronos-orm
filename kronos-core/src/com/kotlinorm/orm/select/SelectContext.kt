@@ -58,8 +58,8 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         when {
             metadata.dynamic -> {
                 // A dynamic row owns its fields, even when another row shares its table name.
-                defaultSelectFields = allFields.filterNot { IgnoreAction.SELECT in it.ignoreRules }
-                defaultSelectColumns = defaultSelectFields.filter(Field::isColumn)
+                defaultSelectFields = dynamicFields()
+                defaultSelectColumns = dynamicColumns(defaultSelectFields)
             }
             kType.isRuntimeType() -> {
                 // Both caches use the same selector. Resolve the stable type only once.
@@ -75,6 +75,13 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         }
     }
 
+    /** Read dynamic ignore rules before inspecting any column flags, preserving getter order. */
+    private fun dynamicFields(): List<Field> =
+        allFields.filterNot { IgnoreAction.SELECT in it.ignoreRules }
+
+    /** Keep this second scan off the generated entity constructor path. */
+    private fun dynamicColumns(fields: List<Field>): List<Field> = fields.filter(Field::isColumn)
+
     val fieldMap = metadata.fieldMap
     val primaryKey = metadata.primaryKey
     private val tableIndexes = metadata.tableIndexes
@@ -85,9 +92,11 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
      * binding works for both dynamic objects and ordinary KPojo instances.
      */
     private val dynamicSourceTableNames = declaredTableAliases()
-    private val sourceColumnNames = if (dynamicSourceTableNames.isEmpty()) emptySet() else {
-        allColumns.mapTo(hashSetOf()) { it.columnName }
-    }
+    private val sourceColumnNames = if (dynamicSourceTableNames.isEmpty()) emptySet() else routedColumnNames()
+
+    /** Only routed sources need the column ownership index. Capture it before opening the source frame. */
+    private fun routedColumnNames(): Set<String> = allColumns.mapTo(hashSetOf()) { it.columnName }
+
     private val sourceIdentityFrame = SourceIdentityScope.frame(pojo)
     private var currentBinding: SourceBinding? = null
 
@@ -156,9 +165,13 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     var cascadeSelectedProps: Set<Field>? = null
     var operationType = KOperationType.SELECT
 
-    var selectedFields: LinkedHashSet<Field> = []
+    // Builders replace the whole partition. An implicit projection has no explicit fields
+    // and should not allocate either ordered set before the projection callback runs.
+    var selectedFields: Set<Field> = emptySet()
+        private set
     var selectedFieldsByOutputName: Map<String, Field> = emptyMap()
-    var cascadeFields: LinkedHashSet<Field> = []
+    var cascadeFields: Set<Field> = emptySet()
+        private set
     var projectionItems: List<KTableForSelect.ProjectionItem> = emptyList()
     var selectAll = true
     var distinct = false
@@ -206,9 +219,9 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         cascadeAllowed = source.cascadeAllowed?.toSet()
         cascadeSelectedProps = source.cascadeSelectedProps?.toSet()
         operationType = source.operationType
-        selectedFields = source.selectedFields.toLinkedSet()
+        selectedFields = source.selectedFields.snapshotFields()
         selectedFieldsByOutputName = source.selectedFieldsByOutputName.toMap(linkedMapOf())
-        cascadeFields = source.cascadeFields.toLinkedSet()
+        cascadeFields = source.cascadeFields.snapshotFields()
         projectionItems = source.projectionItems.toList()
         selectAll = source.selectAll
         distinct = source.distinct
@@ -221,6 +234,9 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         cursorSpec = source.cursorSpec?.copy(values = source.cursorSpec?.values.orEmpty().toMap())
         cursorOnlySelectFields = source.cursorOnlySelectFields.toList()
     }
+
+    /** Rehash live field descriptors when copying a nonempty selection into a pagination builder. */
+    private fun Set<Field>.snapshotFields(): Set<Field> = if (isEmpty()) emptySet() else toLinkedSet()
 
     fun setSelectedFields(fields: Iterable<Field>) {
         partitionFields(fields, sourceBinding, deduplicateAcrossKinds = false)
@@ -416,6 +432,22 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     ): SqlExpr? {
         if (expr == null) return null
         if (parameters.isEmpty()) return expr
+        // A single local parameter is common for cursor comparisons. Consume its
+        // entry once; no rename table is needed unless its name already exists.
+        if (parameters.size == 1) {
+            val (name, value) = parameters.entries.first()
+            val bound = bindParameter(name, value, fields[name])
+            return if (name == bound) expr else expr.renameNamedParameters(mapOf(name to bound))
+        }
+        return mergeParameterGroup(expr, parameters, fields)
+    }
+
+    /** Resolve all conflicts in encounter order, then rename the expression in a single traversal. */
+    private fun mergeParameterGroup(
+        expr: SqlExpr,
+        parameters: Map<String, Any?>,
+        fields: Map<String, Field>
+    ): SqlExpr {
         var renames: MutableMap<String, String>? = null
         for ((name, value) in parameters) {
             val uniqueName = bindParameter(name, value, fields[name])
@@ -441,6 +473,14 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
      */
     private fun uniqueParameterName(name: String): String {
         if ('@' !in name && name !in parameterValues) return name
+        return reserveParameterSuffix(name)
+    }
+
+    /**
+     * Honor explicit suffixes supplied by nested predicates. Even an unused
+     * numbered name must advance the sequence for later references to its base.
+     */
+    private fun reserveParameterSuffix(name: String): String {
         // A collision or an explicit suffix is the first point at which history matters.
         val counters = parameterNameCounter ?: mutableMapOf<String, Int>().also { parameterNameCounter = it }
         val (baseName, existingSuffix) = splitParameterSuffix(name)

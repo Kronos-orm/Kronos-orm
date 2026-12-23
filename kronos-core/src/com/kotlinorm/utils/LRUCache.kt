@@ -16,6 +16,7 @@
 
 package com.kotlinorm.utils
 
+import kotlin.concurrent.Volatile
 import kotlin.reflect.KClass
 
 class LRUCache<T, R>(
@@ -36,19 +37,32 @@ class LRUCache<T, R>(
 
     operator fun get(key: T): R? = lock.withLock { lookup(key, keySelector(key)) }
 
+    // Publish only metadata hits. Readers may inspect the immutable key/value pair,
+    // never the links. An absent entry and a cached null must stay distinguishable.
+    @Volatile private var recentClass: Node<R>? = null
+
     /**
-     * Reuse a key computed once for several caches with the same selector.
-     * Keep the original input for loading. The caller must supply exactly keySelector(key).
-     *
-     * Consecutive operations on one entity typically pass the same KClass reference.
-     * Under the lock the final node is already current, including a cached null strategy.
-     * Its key cannot match the null sentinel. Other references and structural keys still
-     * use map equality and normal promotion, even for equivalent class wrappers.
+     * An entity lookup consults several independent caches with the same computed key.
+     * The most recent node is already at the tail, so reading it changes no LRU state.
+     * A volatile read orders this hit before any concurrent invalidation. All mutations
+     * invalidate the reference before relinking, including promotions by ordinary get().
+     * Misses, loaders and structurally equal but distinct keys retain normal locking.
      */
-    internal fun getByCacheKey(key: T, cacheKey: Any?): R? = lock.withLock {
-        val recent = tail.prev!!
-        if (cacheKey === recent.cacheKey && cacheKey is KClass<*>) recent.value
-        else lookup(key, cacheKey)
+    internal fun getByCacheKey(key: T, cacheKey: Any?): R? {
+        val recent = recentClass
+        if (recent != null && recent.cacheKey === cacheKey) return recent.value
+        return lock.withLock {
+            val value = lookup(key, cacheKey)
+            // Check the actual tail after a potentially reentrant loader or zero-capacity eviction.
+            val last = tail.prev!!
+            if (last.cacheKey === cacheKey && cacheKey is KClass<*>) recentClass = last
+            value
+        }
+    }
+
+    /** Keep ordinary statement caches free of volatile writes when no class has been published. */
+    private fun invalidateRecentClass() {
+        if (recentClass != null) recentClass = null
     }
 
     /**
@@ -112,6 +126,7 @@ class LRUCache<T, R>(
     }
 
     private fun remove(node: Node<R>) {
+        invalidateRecentClass()
         val next = node.next!!
         val prev = node.prev!!
         prev.next = next
@@ -119,6 +134,7 @@ class LRUCache<T, R>(
     }
 
     private fun addAtEnd(node: Node<R>) {
+        invalidateRecentClass()
         val prev = tail.prev!!
         prev.next = node
         node.prev = prev

@@ -155,7 +155,7 @@ internal class JoinedSelectPlanner(
                 }
             }
         }
-        if (totalCount) return visible
+        if (totalCount || context.cursorOnlySelectFields.isEmpty()) return visible
         return visible + context.cursorOnlySelectFields.map { (field, alias) ->
             field.toCursorSelectItem(alias)
         }

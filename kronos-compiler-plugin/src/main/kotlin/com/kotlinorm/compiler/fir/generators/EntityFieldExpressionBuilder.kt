@@ -144,7 +144,12 @@ private fun EntityFieldMetadata.addStorageMetadata(
     insideHolder: Boolean,
 ): Boolean {
     if (property.delegate != null) return true
-    arguments["kType"] = descriptors?.runtimeType(valueType, insideHolder) ?: typeOfExpression(session, valueType) ?: return false
+    // Relationship KTypes belong to each row, not its template. The holder
+    // keeps the immutable structural descriptor even for recursive relationships.
+    if (!insideHolder || isColumn) {
+        arguments["kType"] = descriptors?.runtimeType(valueType, insideHolder)
+            ?: typeOfExpression(session, valueType) ?: return false
+    }
     // A local or anonymous entity cannot own a static nested classifier.
     val descriptor = if (descriptors == null) entityStaticTypeInfo(session, valueType) else descriptors.read(valueType, insideHolder)
     if (descriptor == null) return valueType.containsLocalEntityClassifier(session)

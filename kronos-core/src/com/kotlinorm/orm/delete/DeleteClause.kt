@@ -16,11 +16,10 @@
 
 package com.kotlinorm.orm.delete
 
-import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
 import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.beans.task.KronosActionTask
-import com.kotlinorm.beans.task.KronosAtomicActionTask
+import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
 import com.kotlinorm.beans.task.KronosOperationResult
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.exceptions.EmptyFieldsException
@@ -31,8 +30,6 @@ import com.kotlinorm.orm.sql.toSqlParameterEq
 import com.kotlinorm.orm.statement.OrmContext
 import com.kotlinorm.orm.statement.OrmDmlRenderer
 import com.kotlinorm.orm.statement.ParameterSource
-import com.kotlinorm.syntax.expr.SqlExpr
-import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.statement.SqlDmlStatement
 import com.kotlinorm.types.ToFilter
 import com.kotlinorm.types.ToReference
@@ -119,21 +116,7 @@ class DeleteClause<T : KPojo>(pojo: T, private val targetType: KType) {
      * @return [DeleteClause] 类型的实例，用于链式调用其它删除操作。
      */
     fun where(deleteCondition: ToFilter<T, Boolean?>? = null): DeleteClause<T> {
-        if (deleteCondition == null) return this
-        context.pojo.afterFilter(context.sourceBinding) filter@ { filterTable ->
-            with(context) {
-                this@filter.sourceValues = sourceValues.toMutableMap()
-                this@filter.operationType = operationType
-                deleteCondition(filterTable)
-                this@filter.requireMutationCondition()
-                this@filter.sqlExpr?.let { expr ->
-                    context.andWhere(expr)
-                    this@filter.parameterValues.forEach { (name, value) ->
-                        bind(name, value, this@filter.parameterFields[name], ParameterSource.Condition)
-                    }
-                }
-            }
-        }
+        if (deleteCondition != null) context.captureCondition(deleteCondition)
         return this
     }
 
@@ -146,38 +129,30 @@ class DeleteClause<T : KPojo>(pojo: T, private val targetType: KType) {
     }
 
     /**
-     * 构建并返回一个KronosAtomicTask对象，用于执行数据库的原子操作。
-     * 该方法根据设定的条件构建对应的UPDATE或DELETE SQL语句，并封装必要的参数与操作类型。
-     *
-     * @return [KronosAtomicActionTask] 一个包含SQL语句、参数映射以及操作类型的原子任务对象。
+     * Render the physical or logical delete once. A standalone action still needs
+     * the ordinary task wrapper for transaction handling, logging and execution hooks.
+     * Cascade discovery additionally needs the final predicate, including logic guards.
      */
     fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask {
-        val dataSource = wrapper.orDefault()
-        val sqlStatement = planner.plan(dataSource)
+        val sqlStatement = planner.plan(wrapper.orDefault())
+        val rootTask = OrmDmlRenderer.render(context, wrapper, sqlStatement)
+        if (!context.cascadeEnabled) return rootTask.toKronosActionTask()
+
+        // A logical delete adds its own predicate during planning.
         val where = when (sqlStatement) {
             is SqlDmlStatement.Delete -> sqlStatement.where
             is SqlDmlStatement.Update -> sqlStatement.where
             else -> null
         }
-        val logic = sqlStatement is SqlDmlStatement.Update
-        val rendered = OrmDmlRenderer.render(context, wrapper, sqlStatement)
-        val (sql, paramMap) = rendered
-        
         return CascadeDeleteClause.build(
             context.cascadeEnabled,
             context.cascadeAllowed,
             targetType,
             context.pojo,
             where,
-            paramMap,
-            logic,
-            KronosAtomicActionTask(
-                sql,
-                paramMap,
-                operationType = KOperationType.DELETE,
-                statement = sqlStatement,
-                listParameterOccurrences = rendered.listParameterOccurrences
-            )
+            rootTask.paramMap,
+            sqlStatement is SqlDmlStatement.Update,
+            rootTask
         )
     }
 

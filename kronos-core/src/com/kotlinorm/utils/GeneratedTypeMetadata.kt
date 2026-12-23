@@ -22,6 +22,7 @@ import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.exceptions.ConflictingEnumMetadata
 import com.kotlinorm.exceptions.ConflictingGeneratedKPojoFactory
 import com.kotlinorm.exceptions.ConflictingGeneratedProvider
+import kotlin.concurrent.Volatile
 import kotlin.reflect.KType
 
 /**
@@ -199,6 +200,7 @@ private data class ProviderContribution(
 class GeneratedTypeMetadataRegistry {
     private val lock = StaticTypeMetadataLock()
     private val providers = mutableListOf<GeneratedTypeProvider>()
+    @Volatile
     private var frozen: GeneratedTypeMetadataSnapshot? = null
     private var freezing = false
 
@@ -234,7 +236,15 @@ class GeneratedTypeMetadataRegistry {
     /** Validates the complete graph and permanently closes registration. */
     fun freeze() { snapshot() }
 
-    internal fun snapshot(): GeneratedTypeMetadataSnapshot = lock.withLock {
+    /**
+     * Publish only a complete, validated graph. The frozen value is never replaced,
+     * so concurrent JDBC readers need no registry lock after the first lookup.
+     * Failed construction publishes nothing and leaves registration open for retry.
+     */
+    internal fun snapshot(): GeneratedTypeMetadataSnapshot = frozen ?: freezeUnderLock()
+
+    /** Recheck publication after acquiring the lock because another reader may have won. */
+    private fun freezeUnderLock(): GeneratedTypeMetadataSnapshot = lock.withLock {
         frozen ?: run {
             check(!freezing) { "Generated type metadata registry is already building its first snapshot." }
             freezing = true

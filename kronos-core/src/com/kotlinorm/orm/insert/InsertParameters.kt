@@ -7,6 +7,7 @@
 
 package com.kotlinorm.orm.insert
 
+import com.kotlinorm.beans.parser.OrderedSqlParameters
 import kotlin.concurrent.Volatile
 
 /**
@@ -19,10 +20,19 @@ import kotlin.concurrent.Volatile
  */
 internal class InsertParameters(
     private val positions: Map<String, Int>,
-    row: Array<Any?>
-) : AbstractMutableMap<String, Any?>() {
+    row: Array<Any?>,
+    private val orderedNames: List<String>
+) : AbstractMutableMap<String, Any?>(), OrderedSqlParameters {
     @Volatile
     private var indexed: Array<Any?>? = row
+
+    /**
+     * The template retains the parser's frozen names only for a one-to-one layout.
+     * Identity rejects SQL edits and cache replacements without scanning the column list.
+     * An editable view retires the original array, so later binds read the live map.
+     */
+    override fun copyValuesInOrder(names: List<String>): Array<Any?>? =
+        if (names === orderedNames) indexed?.copyOf() else null
 
     // Synchronize only the first request for an editable view. Dropping the array also
     // releases the original references when a hook removes or replaces a large value.

@@ -103,12 +103,12 @@ internal fun listExpression(
         val parameters = candidate.fir.valueParameters
         if (values.isEmpty()) parameters.isEmpty() else parameters.singleOrNull()?.isVararg == true
     } ?: return null
-    val arguments = if (values.isEmpty()) emptyList() else listOf(listElements(elementType, values))
+    val arguments = if (values.isEmpty()) emptyList() else listOf(metadataVararg(elementType, values))
     return function.call(listType.constructClassLikeType(arrayOf(elementType), false), arguments, typeArgument = elementType)
 }
 
 /** The vararg array is covariant even when the returned mutable list is invariant. */
-private fun listElements(elementType: ConeKotlinType, values: List<FirExpression>) =
+internal fun metadataVararg(elementType: ConeKotlinType, values: List<FirExpression>) =
     buildVarargArgumentsExpression {
         coneElementTypeOrNull = elementType
         coneTypeOrNull = KotlinStdlib.array.constructClassLikeType(

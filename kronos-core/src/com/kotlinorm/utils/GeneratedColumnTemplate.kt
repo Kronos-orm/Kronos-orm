@@ -19,9 +19,11 @@ package com.kotlinorm.utils
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.KCascade
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.atomicArrayOfNulls
+import kotlin.reflect.KType
 
 /**
  * A private object generated inside each eligible entity holds one template.
@@ -30,7 +32,8 @@ import kotlin.concurrent.atomics.atomicArrayOfNulls
  *
  * This class is public so generated code in another module can construct it.
  * Never return a seed, even for a read-only operation: every Field has setters.
- * Cascades contain mutable arrays, so their owners use ordinary field generation.
+ * Cascade policies are copied both on entry and when the instance first reads
+ * its field. No array belonging to the template escapes into the entity.
  */
 class GeneratedColumnTemplate(
     fields: List<Field>,
@@ -38,26 +41,42 @@ class GeneratedColumnTemplate(
     private val inheritedTable: Boolean,
 ) {
     private val seeds = inheritedColumns.toHashSet().let { inherited ->
+        var nextRelation = 0
         fields.map { field ->
-            require(field.cascade == null) { "Cascade fields require instance-owned metadata." }
-            ColumnSeed(field.copy(), field.name in inherited)
+            // FIR emits the same order for the instance's relationship type arguments.
+            val index = if (field.isColumn) -1 else nextRelation++
+            ColumnSeed(field.copy(cascade = field.cascade?.detached()), field.name in inherited, index)
         }
     }
+    private val relationCount = seeds.count { it.relationIndex >= 0 }
     private val inheritsColumns = inheritedColumns.isNotEmpty()
     internal val size: Int get() = seeds.size
+
+    /** Scalar entities and projection classes have no instance-local relationship types. */
+    fun newColumns(): MutableList<Field> = columnsForRow(null)
+
+    /**
+     * Keep reflective arguments such as List<Child?> on the entity. A JVM KType
+     * may expose mutable argument storage, even when its descriptor is immutable.
+     * The vararg is constructed by the generated caller and belongs to this row.
+     */
+    fun newColumnsWithRelations(vararg relationTypes: KType): MutableList<Field> {
+        require(relationTypes.size == relationCount) { "Expected $relationCount relationship types" }
+        return columnsForRow(relationTypes)
+    }
 
     /**
      * Capture built-in strategies before the entity escapes. Custom strategies
      * can throw or even replace either strategy during a callback. In that case
      * evaluate every dynamic name immediately, in constructor argument order.
      */
-    fun newColumns(): MutableList<Field> {
+    private fun columnsForRow(relationTypes: Array<out KType>?): MutableList<Field> {
         val columns = if (inheritsColumns) Kronos.fieldNamingStrategy else Naming.NONE
         val table = if (inheritedTable) Kronos.tableNamingStrategy else Naming.NONE
         return if (columns is Naming && table is Naming) {
-            DeferredColumns(this, columns, table)
+            DeferredColumns(this, columns, table, relationTypes)
         } else {
-            materialize(null, null)
+            materialize(null, null, relationTypes)
         }
     }
 
@@ -66,9 +85,9 @@ class GeneratedColumnTemplate(
      * eager custom path for both names, since one callback can replace the other.
      * Field.copy retains annotations, KTypes, primary keys and immutable descriptors.
      */
-    internal fun materialize(columns: Naming?, table: Naming?): ArrayList<Field> {
+    internal fun materialize(columns: Naming?, table: Naming?, relationTypes: Array<out KType>?): ArrayList<Field> {
         val result = ArrayList<Field>(seeds.size)
-        for (index in seeds.indices) result.add(copyColumn(index, columns, table))
+        for (index in seeds.indices) result.add(copyColumn(index, columns, table, relationTypes))
         return result
     }
 
@@ -79,7 +98,12 @@ class GeneratedColumnTemplate(
      * Materialize just the selected column. A stateful field callback must run
      * before this column's table callback, even when a callback changes globals.
      */
-    internal fun copyColumn(index: Int, columns: Naming?, table: Naming?): Field {
+    internal fun copyColumn(
+        index: Int,
+        columns: Naming?,
+        table: Naming?,
+        relationTypes: Array<out KType>?
+    ): Field {
         val seed = seeds[index]
         val columnName = seed.columnName(columns)
         val tableName = when {
@@ -88,13 +112,24 @@ class GeneratedColumnTemplate(
             table == Naming.LINE_HUMP -> snakeTable
             else -> seed.field.tableName
         }
-        return seed.field.copy(columnName = columnName, tableName = tableName)
+        // Never retain a mutable policy or a parameterized relation type from another row.
+        val type = if (seed.relationIndex >= 0 && relationTypes != null) {
+            relationTypes[seed.relationIndex]
+        } else {
+            seed.field.kType
+        }
+        return seed.field.copy(
+            columnName = columnName,
+            tableName = tableName,
+            cascade = seed.field.cascade?.detached(),
+            kType = type
+        )
     }
 
     // An inherited table has the same raw name for every field in the model.
     private val snakeTable = if (inheritedTable && seeds.isNotEmpty()) Naming.LINE_HUMP.k2db(seeds.first().field.tableName) else ""
 
-    private class ColumnSeed(val field: Field, val inherited: Boolean) {
+    private class ColumnSeed(val field: Field, val inherited: Boolean, val relationIndex: Int) {
         private val snakeName = if (inherited) Naming.LINE_HUMP.k2db(field.name) else field.columnName
 
         /** Literal names bypass both global strategies, even when the spelling matches the Kotlin property. */
@@ -106,6 +141,11 @@ class GeneratedColumnTemplate(
         }
     }
 }
+
+/** The enum and strings are immutable. Each of the four arrays is independently writable. */
+private fun KCascade.detached(): KCascade = KCascade(
+    properties.copyOf(), targetProperties.copyOf(), onDelete, defaultValue.copyOf(), usage.copyOf()
+)
 
 /**
  * Compiled DSL expressions resolve a single property. Application-owned lists
@@ -125,6 +165,7 @@ private class DeferredColumns(
     private val template: GeneratedColumnTemplate,
     private val columns: Naming,
     private val table: Naming,
+    private val relationTypes: Array<out KType>?,
 ) : MutableList<Field>, RandomAccess {
     private sealed interface State
     private class Complete(val fields: ArrayList<Field>) : State
@@ -150,7 +191,7 @@ private class DeferredColumns(
     /** Only built-in strategies can reach this method, so losing a race cannot repeat a callback. */
     private fun Partial.column(index: Int): Field {
         fields.loadAt(index)?.let { return it }
-        val candidate = template.copyColumn(index, columns, table)
+        val candidate = template.copyColumn(index, columns, table, relationTypes)
         return if (fields.compareAndSetAt(index, null, candidate)) candidate else checkNotNull(fields.loadAt(index))
     }
 
@@ -187,7 +228,7 @@ private class DeferredColumns(
                 is Partial -> ArrayList<Field>(template.size).also { result ->
                     for (index in 0 until template.size) result.add(state.column(index))
                 }
-                null -> template.materialize(columns, table)
+                null -> template.materialize(columns, table, relationTypes)
             }
             if (published.compareAndSet(state, Complete(fields))) return fields
         }

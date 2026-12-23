@@ -23,15 +23,15 @@ import com.kotlinorm.compiler.fir.resolvers.EntityNaming
 import com.kotlinorm.compiler.fir.resolvers.ResolvedEntity
 import com.kotlinorm.compiler.fir.resolvers.containsLocalEntityClassifier
 import com.kotlinorm.compiler.fir.utils.isConcreteRuntimeType
-import com.kotlinorm.compiler.utils.CascadeAnnotationClassId
 import com.kotlinorm.compiler.utils.FieldClassId
 import com.kotlinorm.compiler.utils.GeneratedColumnTemplateId
 import com.kotlinorm.compiler.utils.NewColumnsName
+import com.kotlinorm.compiler.utils.NewColumnsWithRelationsName
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
-import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
 import org.jetbrains.kotlin.fir.expressions.FirExpression
+import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
@@ -53,13 +53,28 @@ internal fun ResolvedEntity.generatedColumnList(
     val names = templateNames(fields) ?: return null
     val templateClass = session.symbolProvider.getClassLikeSymbolByClassId(GeneratedColumnTemplateId)
         as? FirRegularClassSymbol ?: return null
+    val args = relationArguments(fields) ?: return null
+    val factoryName = if (args.isEmpty()) NewColumnsName else NewColumnsWithRelationsName
     val factory = templateClass.fir.declarations.filterIsInstance<FirNamedFunction>().singleOrNull {
-        it.name == NewColumnsName && it.valueParameters.isEmpty()
+        it.name == factoryName && it.valueParameters.size == args.size
     } ?: return null
     // Resolve the runtime API before building any property references inside the singleton.
     val initializer = templateInitializer(fields, descriptors, names) ?: return null
     val receiver = descriptors.columnTemplate(initializer) ?: return null
-    return factory.symbol.call(factory.symbol.resolvedReturnType, emptyList(), receiver)
+    return factory.symbol.call(factory.symbol.resolvedReturnType, args, receiver)
+}
+
+/**
+ * For a row with children: List<Child?>?, pass typeOf<List<Child?>?>() when
+ * the row is constructed. Each relation retains its own reflective arguments.
+ * The type list follows field declaration order, skipping physical columns.
+ */
+@OptIn(UnresolvedExpressionTypeAccess::class)
+private fun ResolvedEntity.relationArguments(fields: List<EntityFieldMetadata>): List<FirExpression>? {
+    val types = fields.filterNot { it.isColumn }.map { typeOfExpression(session, it.valueType) ?: return null }
+    if (types.isEmpty()) return emptyList()
+    val elementType = types.first().coneTypeOrNull ?: return null
+    return listOf(metadataVararg(elementType, types))
 }
 
 /**
@@ -86,11 +101,14 @@ private fun List<EntityFieldMetadata>.inheritedNames(): Set<String> = buildSet {
     }
 }
 
-/** Exclude mutable cascade policies, delegated storage and types outside the holder's lexical scope. */
+/**
+ * Only ordinary columns store a reflective type in the shared seed. Relations
+ * receive fresh KTypes in the caller and Core copies every cascade array.
+ */
 private fun EntityFieldMetadata.canShareSeed(session: FirSession): Boolean {
-    if (!isColumn || columnNaming is EntityNaming.Custom || property.delegate != null) return false
-    if (property.getAnnotationByClassId(CascadeAnnotationClassId, session) != null) return false
-    return valueType.hasShareableRuntimeType(session) && valueType.isConcreteRuntimeType(session) &&
+    if (columnNaming is EntityNaming.Custom || property.delegate != null) return false
+    if (isColumn && !valueType.hasShareableRuntimeType(session)) return false
+    return valueType.isConcreteRuntimeType(session) &&
         !valueType.containsLocalEntityClassifier(session)
 }
 

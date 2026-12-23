@@ -397,6 +397,31 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         where = and(where, mergeParameters(bindNullableExpr(expr), parameters, fields))
     }
 
+    /**
+     * Build the scalar cascade predicate directly in the child query's namespace.
+     * A fresh query binds parent keys in encounter order (id, id@1, ...). Reserve
+     * the final suffix once so later predicates cannot overwrite those keys.
+     *
+     * Keep field resolution on the existing source map, just as for andWhere with
+     * no explicit parameter descriptors. Routed and derived sources are bound there.
+     */
+    internal fun andWhereIn(columnName: String, baseName: String, values: Collection<Any>) {
+        val column = SqlExpr.Column(columnName = columnName)
+        val fresh = parameterValues.isEmpty() && parameterNameCounter == null &&
+            baseName.isNotEmpty() && baseName.all { it in ' '..'~' && it != '@' }
+        val items = values.mapIndexed { index, value ->
+            val name = if (index == 0) baseName else "$baseName@$index"
+            // Existing or explicitly suffixed names must obey ordinary collision rules.
+            val bound = if (fresh) {
+                parameterValues[name] = value
+                name
+            } else bindParameter(name, value)
+            SqlExpr.Parameter(SqlParameter.Named(bound))
+        }
+        if (fresh && items.size > 1) parameterNameCounter = mutableMapOf(baseName to items.lastIndex)
+        andWhere(SqlExpr.In(column, SqlInRightOperand.Values(items)))
+    }
+
     fun andHaving(
         expr: SqlExpr?,
         parameters: Map<String, Any?> = emptyMap(),

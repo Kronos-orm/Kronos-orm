@@ -11,7 +11,10 @@ import com.kotlinorm.beans.subquery.SubqueryUser
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlParameter
+import com.kotlinorm.syntax.expr.SqlInRightOperand
 import com.kotlinorm.testutils.MysqlTestBase
+import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
+import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
@@ -52,5 +55,74 @@ class SelectParameterSnapshotTest : MysqlTestBase() {
         assertTrue(copy.cascadeFields.isEmpty())
         assertTrue(copy.selectAll)
         assertEquals(listOf("name"), source.selectedFields.map { it.name })
+    }
+
+    /**
+     * Concurrent keyset readers may reuse a query shape but never a previous
+     * worker's cursor or page size. Exercise first, sparse and end-of-range
+     * keys against the real MySQL renderer without assuming a dense sequence.
+     */
+    @Test
+    fun fourSeekReadersKeepTheirOwnBoundAndLimit() {
+        val workers = Executors.newFixedThreadPool(4)
+        try {
+            val requests = (0..3).map { worker ->
+                workers.submit {
+                    val wrapper = SampleMysqlJdbcWrapper()
+                    // Consecutive requests alternate equal and different page sizes.
+                    for (start in listOf(0, 19, 9000, 99999)) {
+                        val after = start + worker
+                        val count = if (start == 9000) 100 else worker + 1
+                        val task = SubqueryUser().map().where { it.id > after }
+                            .sortedBy { it.id }.take(count).cascade(false).build(wrapper).atomicTask
+                        assertEquals(listOf<Any?>(after), task.paramMap.values.toList())
+                        assertTrue(task.sql.contains(" > :"))
+                        assertTrue(task.sql.contains("ORDER BY"))
+                        assertTrue(task.sql.endsWith("LIMIT $count"))
+                        assertTrue("OFFSET" !in task.sql)
+                    }
+                }
+            }
+            requests.forEach { it.get() }
+        } finally {
+            workers.shutdownNow()
+        }
+    }
+
+    /** A fresh cascade query must reserve the entire IN block before the next predicate. */
+    @Test
+    fun membershipKeepsParentOrderAndReservesItsLastSuffix() {
+        val context = SubqueryUser().map().context
+        context.andWhereIn("owner_id", "ownerId", listOf(90, 3, 26))
+        val membership = context.where as SqlExpr.In
+        assertEquals(SqlExpr.Column(columnName = "owner_id"), membership.expr)
+        assertEquals(listOf("ownerId", "ownerId@1", "ownerId@2"), membership.names())
+        val ref = SqlExpr.Parameter(SqlParameter.Named("ownerId"))
+        val next = context.mergeParameters(ref, mapOf("ownerId" to 5), emptyMap())
+        assertEquals(SqlExpr.Parameter(SqlParameter.Named("ownerId@3")), next)
+        assertEquals(listOf<Any?>(90, 3, 26, 5), context.parameterValues.values.toList())
+    }
+
+    /**
+     * Repeated filters and names that already end in a suffix must bind just
+     * like an ordinary imported predicate, including holes in the suffix sequence.
+     */
+    @Test
+    fun membershipRenamesExistingAndExplicitlyNumberedKeys() {
+        val context = SubqueryUser().map().context
+        val ref = SqlExpr.Parameter(SqlParameter.Named("id"))
+        context.mergeParameters(ref, mapOf("id" to 1, "id@8" to 8), emptyMap())
+        context.andWhereIn("id", "id", listOf(91, 92))
+        // The first collision advances the high-water mark. The explicit @1 remains free.
+        assertEquals(listOf("id@9", "id@1"), (context.where as SqlExpr.In).names())
+        context.andWhereIn("id", "id@8", listOf(93, 94))
+        val right = (context.where as SqlExpr.Binary).right as SqlExpr.In
+        assertEquals(listOf("id@10", "id@8@1"), right.names())
+        assertEquals(listOf<Any?>(1, 8, 91, 92, 93, 94), context.parameterValues.values.toList())
+    }
+
+    /** Extract the ordered placeholders to verify that expression and bindings agree. */
+    private fun SqlExpr.In.names(): List<String> = (`in` as SqlInRightOperand.Values).items.map {
+        ((it as SqlExpr.Parameter).parameter as SqlParameter.Named).name
     }
 }

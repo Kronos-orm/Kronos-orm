@@ -11,6 +11,9 @@ import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlInRightOperand
 import com.kotlinorm.syntax.expr.SqlParameter
+import com.kotlinorm.syntax.limit.SqlFetchMode
+import com.kotlinorm.syntax.limit.SqlFetchUnit
+import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.quantifier.SqlQuantifier
 import com.kotlinorm.syntax.render.RenderedSql
 import com.kotlinorm.syntax.render.SqlDialect
@@ -123,7 +126,8 @@ private fun SqlIdentifier.snapshotIdentifier(): SqlIdentifier = SqlIdentifier(In
  */
 private fun SqlQuery.Select.templateSnapshot(): SqlQuery.Select? {
     if (groupBy != null || having != null || window.isNotEmpty() || qualify != null) return null
-    if (lock != null || limit != null || quantifier is SqlQuantifier.UnsafeCustom) return null
+    if (lock != null || quantifier is SqlQuantifier.UnsafeCustom) return null
+    if (limit?.isFixedRowWindow() == false) return null
     if (select.size > MAX_COLUMNS || orderBy.size > MAX_ORDERINGS) return null
     val table = (from.singleOrNull() as? SqlTable.Ident)?.snapshot() ?: return null
     val predicate = where?.let { it.snapshotPredicate(MAX_PREDICATE_DEPTH) ?: return null }
@@ -138,10 +142,27 @@ private fun SqlQuery.Select.templateSnapshot(): SqlQuery.Select? {
         select = IndexedSnapshot(columns),
         from = IndexedSnapshot(listOf(table)),
         where = predicate,
-        orderBy = IndexedSnapshot(ordering)
+        orderBy = IndexedSnapshot(ordering),
+        // Retain both bounds in the key. A different page size or offset forces a fresh render.
+        limit = limit
     )
     return frozen.takeIf { it == this }
 }
+
+/**
+ * take() and skip() use immutable numeric literals. A bounded digit string can be
+ * shared as part of the query shape, while an arbitrary expression may carry user
+ * data or mutable syntax and must be rendered normally on each call.
+ */
+private fun SqlLimit.isFixedRowWindow(): Boolean {
+    val rows = fetch ?: return false
+    return rows.mode == SqlFetchMode.Only && rows.unit == SqlFetchUnit.RowCount &&
+        rows.limit.isRowCount() && (offset?.isRowCount() != false)
+}
+
+/** Restrict numeric literals to the decimal width produced by the pagination API. */
+private fun SqlExpr.isRowCount(): Boolean =
+    this is SqlExpr.NumberLiteral && number.length in 1..19 && number.all { it in '0'..'9' }
 
 private fun String.isTemplateName(): Boolean =
     length in 1..MAX_NAME_LENGTH && all { it.isLetterOrDigit() || it == '_' || it == '@' }

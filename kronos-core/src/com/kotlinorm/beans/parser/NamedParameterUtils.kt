@@ -111,7 +111,7 @@ object NamedParameterUtils {
      * misses may produce equivalent layouts, each independent of the caller's parameter map.
      */
     private fun statement(sql: String): ParsedSql {
-        namedSqlCache[sql]?.let { return it.cacheSnapshot(sql) }
+        namedSqlCache.getByCacheKey(sql, sql)?.let { return it.cacheSnapshot(sql) }
         val context = ParseContext(sql)
         parseStatementIterative(context)
 
@@ -500,7 +500,15 @@ object NamedParameterUtils {
         // The scalar shape has a known width. Fill the final JDBC array in occurrence order.
         if (parsedSql.listParameterOccurrences.isEmpty()) {
             val names = parsedSql.bindingNames
-            if (parsedSql.simpleNames) return Array(names.size) { paramSource[names[it]] }
+            if (parsedSql.simpleNames) {
+                // Only a parser-owned scalar layout can prove that the source already has JDBC order.
+                // Hooks may have replaced either the parameters or the SQL after template creation.
+                if (paramSource is OrderedSqlParameters) {
+                    val order = parsedSql.scalarNames
+                    if (order != null) paramSource.copyValuesInOrder(order)?.let { return it }
+                }
+                return Array(names.size) { paramSource[names[it]] }
+            }
             return Array(names.size) { getValueFromMap(paramSource, names[it]) }
         }
         return buildList {

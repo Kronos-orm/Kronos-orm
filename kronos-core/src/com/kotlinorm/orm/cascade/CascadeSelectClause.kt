@@ -31,7 +31,6 @@ import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.select.selectWithType
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
-import com.kotlinorm.syntax.expr.SqlInRightOperand
 import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.utils.Extensions.patchTo
 import com.kotlinorm.utils.LinkedHashSet
@@ -105,19 +104,22 @@ object CascadeSelectClause {
         val allFields = pojo.resolveRuntimeFields(type, tableName)
         if (allFields.all { it.isColumn }) return task
 
-        // Keep allowed names scoped to this table. An explicit allowlist may request
-        // a relation whose property does not otherwise appear in the SQL projection.
-        val allowed = cascadeAllowed?.let { fields ->
-            buildSet<String> { for (field in fields) if (field.tableName == tableName) add(field.name) }
+        // findValidRefs rejects every unlisted relation for a nonempty allowlist.
+        // Use it directly, even when every allowed property belongs to a different
+        // table. Falling back to the projection then would load unintended relations.
+        val allowAll = cascadeAllowed.isNullOrEmpty()
+        val selected = if (allowAll) {
+            val names = selectFields.mapTo(hashSetOf()) { it.name }
+            cascadeFields.mapTo(names) { it.name }
+        } else {
+            val names = hashSetOf<String>()
+            for (field in cascadeAllowed.orEmpty()) if (field.tableName == tableName) names.add(field.name)
+            names
         }
-        val selected = selectFields.mapTo(hashSetOf()) { it.name }
-        cascadeFields.mapTo(selected) { it.name }
-        val relations = allFields.filter {
-            !it.isColumn && (it.name in selected || it.name in allowed.orEmpty())
-        }
+        val relations = allFields.filter { !it.isColumn && it.name in selected }
         if (relations.isEmpty()) return task
 
-        val references = findValidRefs(type, relations, operationType, allowed, cascadeAllowed.isNullOrEmpty())
+        val references = findValidRefs(type, relations, operationType, selected, allowAll)
         val valid = if (operationType == KOperationType.SELECT) references else references.filterNot { it.mapperByThis }
         if (valid.isNotEmpty()) {
             task.attachRelations(tableName, valid, cascadeAllowed, cascadeSelectedProps, operationType)
@@ -266,32 +268,48 @@ object CascadeSelectClause {
         }
 
         /**
-         * Preserve encounter order and duplicate parents. Export each parent exactly
-         * once before creating the child model, including rows whose key is null.
-         * A typical relation fits in one statement, so pass its key set directly.
+         * Index parents once in first-key order. The same entry receives the matching
+         * children and later drives assignment, avoiding a second groupBy map and a
+         * list of parents for every unique key. All mutable state belongs to this call.
          */
         private fun loadScalar(rows: List<KPojo>) {
             val localName = local[0]
             val remoteName = remote[0]
-            val parents = linkedMapOf<Any, MutableList<KPojo>>()
+            val groups = linkedMapOf<Any, ScalarGroup>()
             for (row in rows) {
                 val key = row.toDataMap()[localName] ?: continue
-                parents.getOrPut(key) { ArrayList(1) }.add(row)
+                val group = groups[key]
+                if (group == null) groups[key] = ScalarGroup(row) else group.addParent(row)
             }
-            if (parents.isEmpty()) return
+            if (groups.isEmpty()) return
 
             val child = reference.refPojo.patchTo(reference.refPojo.__kType)
             val field = child.cascadeFields(operation).first { it.name == remoteName }
-            val children = ArrayList<KPojo>()
-            if (parents.size <= MAX_CASCADE_SELECT_PARAMETERS) {
-                children.addAll(fetch(child, singleFkCondition(field, parents.keys)))
-            } else {
-                for (keys in parents.keys.chunked(MAX_CASCADE_SELECT_PARAMETERS)) {
-                    children.addAll(fetch(child, singleFkCondition(field, keys)))
-                }
+            // Finish all queries before exporting any child, then finish all exports
+            // before mutating parents. A failed later chunk must not leak partial results.
+            val children = fetchScalarChildren(child, field, groups.keys)
+            for (row in children) {
+                val key = row.toDataMap()[remoteName] ?: continue
+                groups[key]?.addChild(row, collection)
             }
-            // Finish all queries before invoking child exports or parent setters.
-            assign(parents, children.groupBy { it.toDataMap()[remoteName] })
+            for (group in groups.values) group.assign(prop, collection)
+        }
+
+        /** Reuse the driver's result list for a single query. Only multiple chunks require concatenation. */
+        private fun fetchScalarChildren(child: KPojo, field: Field, keys: Set<Any>): List<KPojo> {
+            if (keys.size <= MAX_CASCADE_SELECT_PARAMETERS) return fetchScalarChunk(child, field, keys)
+            val children = ArrayList<KPojo>()
+            for (chunk in keys.chunked(MAX_CASCADE_SELECT_PARAMETERS)) {
+                children.addAll(fetchScalarChunk(child, field, chunk))
+            }
+            return children
+        }
+
+        /** Bind directly in the child query so each chunk starts with its own parameter names. */
+        private fun fetchScalarChunk(child: KPojo, field: Field, keys: Collection<Any>): List<KPojo> {
+            val query = select(child)
+            query.context.andWhereIn(field.columnName, field.name, keys)
+            return query.toList(wrapper)
         }
 
         /**
@@ -343,21 +361,35 @@ object CascadeSelectClause {
         val parameters: Map<String, Any?>
     )
 
-    /** Bind unique keys in parent order and retain the mapped physical column. */
-    private fun singleFkCondition(field: Field, values: Collection<Any>): CascadeCondition {
-        val parameters = linkedMapOf<String, Any?>()
-        val parameterExprs = values.mapIndexed { index, value ->
-            val parameterName = suffixedParameterName(field.name, index)
-            parameters[parameterName] = value
-            SqlExpr.Parameter(SqlParameter.Named(parameterName))
+    /**
+     * One scalar foreign key normally has one parent. Allocate a duplicate list only
+     * on a repeated key, and retain only the first match for a to-one relation.
+     * Collections retain the exact encounter order and list identity for duplicate parents.
+     */
+    private class ScalarGroup(private val firstParent: KPojo) {
+        private var duplicates: MutableList<KPojo>? = null
+        private var firstChild: KPojo? = null
+        private var children: MutableList<KPojo>? = null
+
+        fun addParent(row: KPojo) {
+            val others = duplicates ?: ArrayList<KPojo>(1).also { duplicates = it }
+            others.add(row)
         }
-        return CascadeCondition(
-            SqlExpr.In(
-                expr = SqlExpr.Column(columnName = field.columnName),
-                `in` = SqlInRightOperand.Values(parameterExprs)
-            ),
-            parameters
-        )
+
+        fun addChild(row: KPojo, collection: Boolean) {
+            if (collection) {
+                val matches = children ?: ArrayList<KPojo>().also { children = it }
+                matches.add(row)
+            } else if (firstChild == null) {
+                firstChild = row
+            }
+        }
+
+        fun assign(prop: String, collection: Boolean) {
+            val value: Any? = if (collection) children.orEmpty() else firstChild
+            firstParent[prop] = value
+            duplicates?.forEach { it[prop] = value }
+        }
     }
 
     /** Preserve tuple boundaries by OR-ing complete AND expressions, one per key. */

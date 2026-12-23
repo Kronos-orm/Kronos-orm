@@ -7,10 +7,12 @@
 
 package com.kotlinorm.orm.join
 
+import com.kotlinorm.beans.dsl.SourceIdentityScope
 import com.kotlinorm.beans.subquery.SubqueryOrder
 import com.kotlinorm.beans.subquery.SubqueryUser
 import com.kotlinorm.orm.select.map
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.table.SqlJoinType
 import com.kotlinorm.testutils.MysqlTestBase
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -67,5 +69,52 @@ class JoinQualifierResolutionTest : MysqlTestBase() {
             innerJoin { a.id == b.userId }.map { [a.name, b.status] }
         }.context
         assertEquals(listOf("q", "q_2"), context.state.sources.map { context.derivedAliasFor(it) })
+    }
+
+    /**
+     * Both sources declare id and name, but the right name has a different physical
+     * label. Preserve the last-source, column-over-property and explicit-parameter
+     * precedence rules independently, including when the query is rendered again.
+     */
+    @Test
+    fun physicalLabelsAndExplicitBindingsTakePrecedence() {
+        val root = SourceIdentityCustomer()
+        val label = RequiredJoinedLabel(1, "example")
+        val context = root.join(label) { a, b ->
+            innerJoin { a.id == b.id }.map { [a.name] }
+        }.context
+        val leftName = context.metadataFor(root).allColumns.single { it.name == "name" }
+        val rightName = context.metadataFor(label).allColumns.single { it.name == "name" }
+        val rightId = context.metadataFor(label).allColumns.single { it.name == "id" }
+        val plain = context.bindingFields(emptyMap())
+        // The right property named "name" must not shadow an existing physical name.
+        assertSame(leftName, plain["name"])
+        assertSame(rightName, plain["required_label"])
+        assertSame(rightId, plain["id"])
+        val overridden = context.bindingFields(mapOf("name" to rightName, "name@1" to leftName))
+        assertSame(rightName, overridden["name"])
+        assertSame(leftName, overridden["name@1"])
+        assertSame(leftName, plain["name"])
+    }
+
+    /**
+     * A nested query may assign an alias after two branches have been built from
+     * the same source rows. Sharing leaf order must not share mutable frame state.
+     */
+    @Test
+    fun lateAliasStaysLocalToTheBranchThatCapturedIt() {
+        val user = SubqueryUser()
+        val state = tableJoinState(user, SubqueryOrder())
+        val first = state.append(SqlJoinType.Cross, null)
+        val second = state.append(SqlJoinType.Cross, null)
+        // Only the first branch observes the correlation with the inner user.
+        first.withSourceScope {
+            SourceIdentityScope.withFrame(SourceIdentityScope.frame(listOf(SubqueryUser()))) {
+                SourceIdentityScope.resolveTableName(user, user.__tableName)
+            }
+        }
+        assertNotEquals(user.__tableName, first.qualifierFor(user))
+        assertEquals(user.__tableName, second.qualifierFor(user))
+        assertEquals(user.__tableName, state.qualifierFor(user))
     }
 }

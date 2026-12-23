@@ -9,6 +9,7 @@ package com.kotlinorm.orm.statement
 
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KSelectable
+import com.kotlinorm.beans.dsl.KTableForCondition
 import com.kotlinorm.beans.dsl.KronosFunctionExpr
 import com.kotlinorm.beans.dsl.SourceBinding
 import com.kotlinorm.beans.config.KronosCommonStrategy
@@ -22,6 +23,7 @@ import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.statement.SqlAssignmentTarget
 import com.kotlinorm.syntax.statement.SqlUpdateSetPair
+import com.kotlinorm.types.ToFilter
 import com.kotlinorm.utils.fieldForParameter
 import kotlin.reflect.KType
 
@@ -43,10 +45,13 @@ internal class OrmContext<T : KPojo>(
 ) {
     val sourceBinding = SourceBinding(
         tableName = tableName,
-        dynamicTableNames = setOf(declaredTableName).filterTo(linkedSetOf()) {
-            it.isNotBlank() && it != tableName
-        },
-        sourceColumnNames = fields.asSequence().filter { it.isColumn }.map { it.columnName }.toSet()
+        dynamicTableNames = if (declaredTableName.isNotBlank() && declaredTableName != tableName) {
+            setOf(declaredTableName)
+        } else emptySet(),
+        // Callbacks can inspect the complete snapshot even when the physical table is unchanged.
+        sourceColumnNames = buildSet(fields.size) {
+            for (field in fields) if (field.isColumn) add(field.columnName)
+        }
     )
     var cascadeEnabled: Boolean = true
     var cascadeAllowed: Set<Field>? = null
@@ -59,17 +64,37 @@ internal class OrmContext<T : KPojo>(
         parameterBindings[name] = ParameterBinding(name, value, field, source)
     }
 
-    fun parameterValues(vararg sources: ParameterSource): Map<String, Any?> {
-        val allowed = sources.takeIf { it.isNotEmpty() }?.toSet()
-        return parameterBindings.values
-            .asSequence()
-            .filter { allowed == null || it.source in allowed }
-            .associate { it.name to it.value }
+    /**
+     * Capture one write filter on a fresh receiver, independent of earlier by/where calls.
+     * The callback can change its own source values without mutating the entity snapshot.
+     * Only a successfully captured predicate contributes parameters to this operation.
+     */
+    fun captureCondition(condition: ToFilter<T, Boolean?>) {
+        val filter = KTableForCondition<T>(sourceBinding)
+        filter.sourceValues = sourceValues.toMutableMap()
+        filter.operationType = operationType
+        condition(filter, pojo)
+
+        // Distinguish an invalid callback from a compiled, deliberately omitted predicate.
+        filter.requireMutationCondition()
+        andWhere(filter.sqlExpr ?: return)
+        for ((name, value) in filter.parameterValues) {
+            bind(name, value, filter.parameterFields[name], ParameterSource.Condition)
+        }
     }
 
-    fun parameterFields(): Map<String, Field> = buildMap {
+    /** Snapshot bindings in declaration order without allocating a Pair per SQL parameter. */
+    fun parameterValues(vararg sources: ParameterSource): Map<String, Any?> =
+        buildMap(parameterBindings.size) {
+            for (binding in parameterBindings.values) {
+                if (sources.isEmpty() || binding.source in sources) put(binding.name, binding.value)
+            }
+        }
+
+    /** Preserve aliases from metadata while giving explicit assignment and range fields precedence. */
+    fun parameterFields(): Map<String, Field> = buildMap(fieldMap.size + parameterBindings.size) {
         putAll(fieldMap)
-        parameterBindings.values.forEach { binding ->
+        for (binding in parameterBindings.values) {
             binding.field?.let { put(binding.name, it) }
         }
     }
@@ -132,14 +157,21 @@ internal class OrmContext<T : KPojo>(
         }
     }
 
-    fun jdbcNullParameterTypeHints(parameterNames: Set<String>): Map<String, Int> =
-        parameterBindings.values.mapNotNull { binding ->
-            if (binding.name !in parameterNames || binding.value != null) {
-                return@mapNotNull null
-            }
+    /**
+     * Allocate type hints only when a rendered null binding has a known JDBC type.
+     * Parameters dropped by dialect rendering must not trigger type lookup or leak hints.
+     */
+    fun jdbcNullParameterTypeHints(parameterNames: Set<String>): Map<String, Int> {
+        var hints: MutableMap<String, Int>? = null
+        for (binding in parameterBindings.values) {
+            if (binding.value != null || binding.name !in parameterNames) continue
             val field = binding.field ?: fieldMap.fieldForParameter(binding.name)
-            field?.jdbcNullType()?.let { binding.name to it }
-        }.toMap()
+            val type = field?.jdbcNullType() ?: continue
+            if (hints == null) hints = linkedMapOf()
+            hints[binding.name] = type
+        }
+        return hints ?: emptyMap()
+    }
 }
 
 internal data class ParameterBinding(

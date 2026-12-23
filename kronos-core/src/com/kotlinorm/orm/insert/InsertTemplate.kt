@@ -31,8 +31,8 @@ import kotlin.concurrent.Volatile
 internal data class InsertShape(
     val dialect: SqlDialect,
     val table: String,
-    val columns: List<String>,
-    val properties: List<String>
+    val columns: ArrayList<String>,
+    val properties: ArrayList<String>
 )
 
 private val insertTemplates = LRUCache<InsertShape, InsertTemplate>()
@@ -72,7 +72,10 @@ internal fun insertTemplate(
 
     // Allocate name snapshots only when the previous shape differs. The LRU still handles
     // alternating tables, default values and identity columns without recompiling their SQL.
-    val shape = InsertShape(dialect, table, fields.map { it.columnName }, fields.map { it.name })
+    // Keep concrete, random-access snapshots for the two comparisons per column on repeated inserts.
+    val columns = fields.mapTo(ArrayList(fields.size)) { it.columnName }
+    val properties = fields.mapTo(ArrayList(fields.size)) { it.name }
+    val shape = InsertShape(dialect, table, columns, properties)
     val template = insertTemplates[shape] ?: shape.compile().also { insertTemplates[shape] = it }
     lastInsertTemplate = template
     return template
@@ -83,8 +86,11 @@ private fun InsertShape.compile(): InsertTemplate {
     val statement = singleRowStatement(table, columns, properties)
     val rendered = statement.toRenderedSql(SqlRenderContext(dialect = dialect))
     // Keep the core binder's lexical filter without reading the wrapper's dialect a second time.
-    val used = NamedParameterUtils.parameterNames(rendered.sql).used
-    return InsertTemplate(this, statement, rendered.sql, rendered.parameters.keys.filter { it in used })
+    val parameters = NamedParameterUtils.parameterNames(rendered.sql)
+    val keys = rendered.parameters.keys.filter { it in parameters.used }
+    // Compare once per template. Repeated placeholders cannot use the unique-key order.
+    val names = if (keys == parameters.ordered) parameters.ordered else keys
+    return InsertTemplate(this, statement, rendered.sql, names)
 }
 
 /** Immutable SQL and binding order shared by inserts with identical physical and Kotlin names. */
@@ -128,7 +134,7 @@ internal class InsertTemplate(
             if (value == null) hasNull = true
             value
         }
-        val parameters = InsertParameters(positions, row)
+        val parameters = InsertParameters(positions, row, names)
         // A codec may itself return null. Inspect converted values before deciding whether hints are needed.
         val hints = if (hasNull) fields.jdbcNullParameterTypeHints(parameters) else emptyMap()
         return KronosAtomicActionTask(

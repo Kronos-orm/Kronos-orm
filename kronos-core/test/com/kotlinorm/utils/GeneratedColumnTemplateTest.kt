@@ -18,10 +18,13 @@ package com.kotlinorm.utils
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.KCascade
+import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.functions.compiledColumn
 import com.kotlinorm.functions.compiledInsertOutput
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.NamingStrategy
+import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -157,6 +160,40 @@ class GeneratedColumnTemplateTest {
             Kronos.fieldNamingStrategy = field
             Kronos.tableNamingStrategy = table
         }
+    }
+
+    /**
+     * A caller can mutate the seed arrays after template construction. A row can
+     * also edit the published policy before another row resolves its first field.
+     * Exercise both ownership boundaries and the partial-to-full publication path.
+     */
+    @Test
+    fun relationPoliciesBelongToExactlyOneRow() {
+        val policy = KCascade(
+            properties = arrayOf("id"), targetProperties = arrayOf("ownerId"),
+            defaultValue = arrayOf("0"), usage = arrayOf(KOperationType.SELECT)
+        )
+        val relation = field("children").copy(isColumn = false, cascade = policy)
+        val template = GeneratedColumnTemplate(listOf(field("id"), relation), emptyArray(), false)
+        policy.properties[0] = "seed"
+        val first = template.newColumnsWithRelations(typeOf<List<Row?>?>())
+        val second = template.newColumnsWithRelations(typeOf<List<Row?>?>())
+        val published = checkNotNull(first[1].cascade)
+        assertEquals("id", published.properties.single())
+        published.properties[0] = "other"
+        published.targetProperties[0] = "other"
+        published.defaultValue[0] = "1"
+        published.usage[0] = KOperationType.DELETE
+
+        // Iterating must retain the exact instance returned before list materialization.
+        assertSame(published, first.iterator().asSequence().last().cascade)
+        val untouched = checkNotNull(second[1].cascade)
+        assertEquals("id", untouched.properties.single())
+        assertEquals("ownerId", untouched.targetProperties.single())
+        assertEquals("0", untouched.defaultValue.single())
+        assertEquals(KOperationType.SELECT, untouched.usage.single())
+        assertEquals(typeOf<Row?>(), second[1].elementKType)
+        assertFailsWith<IllegalArgumentException> { template.newColumnsWithRelations() }
     }
 
     private fun strategy(convert: (String) -> String) = object : NamingStrategy {

@@ -9,6 +9,28 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class LRUCacheTest {
+    /**
+     * Independently rendered statements have different object identities. A hit must
+     * respect normal promotions and never return a replaced or evicted layout.
+     */
+    @Test
+    fun repeatedSqlTextSeesReplacementAndEviction() {
+        val cache = LRUCache<String, Int>(2)
+        val sql = "select :id"
+        val copy = sql.toCharArray().concatToString()
+        cache[sql] = 1
+        repeat(3) { assertEquals(1, cache.getByCacheKey(copy, copy)) }
+        cache[sql] = 2
+        assertEquals(2, cache.getByCacheKey(copy, copy))
+
+        // Ordinary lookups change the recency order used by precomputed lookups.
+        cache["second"] = 3
+        assertEquals(2, cache.getByCacheKey(copy, copy))
+        assertEquals(3, cache["second"])
+        cache["third"] = 4
+        assertNull(cache.getByCacheKey(sql, sql))
+    }
+
     /** Verify that a shared key avoids the selector and preserves the original input to the loader. */
     @Test
     fun precomputedKeyUsesTheSameNodeAsOrdinaryLookups() {

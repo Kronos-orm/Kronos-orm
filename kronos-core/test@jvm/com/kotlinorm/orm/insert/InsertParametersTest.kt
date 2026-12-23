@@ -8,6 +8,7 @@
 package com.kotlinorm.orm.insert
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.parser.NamedParameterUtils
 import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.testfixtures.entities.TestUser
 import com.kotlinorm.testutils.MysqlTestBase
@@ -15,6 +16,7 @@ import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class InsertParametersTest : MysqlTestBase() {
@@ -27,13 +29,67 @@ class InsertParametersTest : MysqlTestBase() {
         val slots = object : Map<String, Int> by mapOf("id" to 0, "amount" to 1) {
             override val entries: Set<Map.Entry<String, Int>> get() = error("Unexpected parameter expansion")
         }
-        val params = InsertParameters(slots, arrayOf(4, null))
-        val task = KronosAtomicActionTask("INSERT INTO ledger VALUES (:id, :amount)", params)
+        val sql = "INSERT INTO ledger VALUES (:id, :amount)"
+        val params = InsertParameters(slots, arrayOf(4, null), NamedParameterUtils.parameterNames(sql).ordered)
+        val task = KronosAtomicActionTask(sql, params)
         assertTrue("amount" in params)
         assertEquals(null, params["amount"])
         val parsed = task.parsed()
         assertEquals(listOf("id", "amount"), parsed.jdbcParameterNames)
         assertEquals(listOf<Any?>(4, null), parsed.jdbcParamList.toList())
+    }
+
+    /**
+     * A cold template can share its frozen order across rows, including a nullable column.
+     * Mutable JDBC arrays must remain private to each parse and must not edit the task.
+     */
+    @Test
+    fun alignedJdbcOrderSkipsNamedLookupsAndCopiesValues() {
+        val sql = "INSERT INTO ledger VALUES (:id, :amount)"
+        val positions = object : Map<String, Int> by mapOf("id" to 0, "amount" to 1) {
+            override fun get(key: String): Int? = error("Unnecessary lookup of $key")
+        }
+        val params = InsertParameters(positions, arrayOf(4, null), NamedParameterUtils.parameterNames(sql).ordered)
+        val task = KronosAtomicActionTask(sql, params)
+        // A driver adapter can replace a slot in its private binding array.
+        val first = task.parsed().jdbcParamList
+        assertEquals(listOf<Any?>(4, null), first.toList())
+        first[0] = 42
+        assertEquals(listOf<Any?>(4, null), task.parsed().jdbcParamList.toList())
+    }
+
+    /**
+     * A hook can replace the SQL without changing its placeholder count. The map must
+     * then supply values in the new order, including repeated names and SQL NULL.
+     */
+    @Test
+    fun alteredSqlAndEditableViewsInvalidateOrderedBindings() {
+        val wrapper = SampleMysqlJdbcWrapper()
+        val fields = listOf(Field("id", "id"), Field("amount", "amount"))
+        val task = insertTemplate(wrapper, "editable_ledger", fields)
+            .bind(wrapper, mapOf("id" to 4, "amount" to null), emptyMap(), fields, null)
+        val parameters = task.paramMap as InsertParameters
+        val original = task.sql
+        val names = NamedParameterUtils.parameterNames(original).ordered
+        assertEquals(listOf<Any?>(4, null), parameters.copyValuesInOrder(names)?.toList())
+
+        // Changing only the public parser metadata must not preserve the frozen order.
+        val reversed = task.parsed()
+        reversed.parameterNames.reverse()
+        assertEquals(listOf<Any?>(null, 4), reversed.jdbcParamList.toList())
+
+        // A same-width repeated parameter must still be expanded at both positions.
+        task.sql = "INSERT INTO editable_ledger VALUES (:amount, :id)"
+        assertEquals(listOf<Any?>(null, 4), task.parsed().jdbcParamList.toList())
+        task.sql = "INSERT INTO editable_ledger VALUES (:id, :id)"
+        assertEquals(listOf<Any?>(4, 4), task.parsed().jdbcParamList.toList())
+
+        // Restoring the original layout cannot revive stale values after an edit.
+        task.sql = original
+        val parsed = task.parsed()
+        parameters["amount"] = 29
+        assertNull(parameters.copyValuesInOrder(names))
+        assertEquals(listOf<Any?>(4, 29), parsed.jdbcParamList.toList())
     }
 
     /** SQL NULL remains distinguishable from an absent name before and after inspecting entries. */

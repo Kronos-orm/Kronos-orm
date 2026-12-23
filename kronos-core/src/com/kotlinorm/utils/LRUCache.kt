@@ -37,32 +37,32 @@ class LRUCache<T, R>(
 
     operator fun get(key: T): R? = lock.withLock { lookup(key, keySelector(key)) }
 
-    // Publish only metadata hits. Readers may inspect the immutable key/value pair,
+    // Publish only immutable class and SQL keys. Readers may inspect the immutable key/value pair,
     // never the links. An absent entry and a cached null must stay distinguishable.
-    @Volatile private var recentClass: Node<R>? = null
+    @Volatile private var recentNode: Node<R>? = null
 
     /**
-     * An entity lookup consults several independent caches with the same computed key.
+     * SQL text uses value equality. Class metadata requires the same class identity.
      * The most recent node is already at the tail, so reading it changes no LRU state.
      * A volatile read orders this hit before any concurrent invalidation. All mutations
      * invalidate the reference before relinking, including promotions by ordinary get().
-     * Misses, loaders and structurally equal but distinct keys retain normal locking.
+     * Misses, loaders and any key that could run custom equality retain normal locking.
      */
     internal fun getByCacheKey(key: T, cacheKey: Any?): R? {
-        val recent = recentClass
-        if (recent != null && recent.cacheKey === cacheKey) return recent.value
+        val recent = recentNode
+        if (recent != null && recent.matches(cacheKey)) return recent.value
         return lock.withLock {
             val value = lookup(key, cacheKey)
             // Check the actual tail after a potentially reentrant loader or zero-capacity eviction.
             val last = tail.prev!!
-            if (last.cacheKey === cacheKey && cacheKey is KClass<*>) recentClass = last
+            if (last.matches(cacheKey)) recentNode = last
             value
         }
     }
 
-    /** Keep ordinary statement caches free of volatile writes when no class has been published. */
-    private fun invalidateRecentClass() {
-        if (recentClass != null) recentClass = null
+    /** Avoid a volatile write on every mutation in caches that never publish nodes. */
+    private fun invalidateRecentNode() {
+        if (recentNode != null) recentNode = null
     }
 
     /**
@@ -126,7 +126,7 @@ class LRUCache<T, R>(
     }
 
     private fun remove(node: Node<R>) {
-        invalidateRecentClass()
+        invalidateRecentNode()
         val next = node.next!!
         val prev = node.prev!!
         prev.next = next
@@ -134,7 +134,7 @@ class LRUCache<T, R>(
     }
 
     private fun addAtEnd(node: Node<R>) {
-        invalidateRecentClass()
+        invalidateRecentNode()
         val prev = tail.prev!!
         prev.next = node
         node.prev = prev
@@ -146,6 +146,13 @@ class LRUCache<T, R>(
         val cacheKey: Any? = null,
         val value: R? = null
     ) {
+        /** Only final String equality is safe here. A custom key may mutate or re-enter the cache. */
+        fun matches(key: Any?): Boolean = when (key) {
+            is String -> key == cacheKey
+            is KClass<*> -> key === cacheKey
+            else -> false
+        }
+
         var next: Node<R>? = null
         var prev: Node<R>? = null
     }

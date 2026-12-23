@@ -11,6 +11,8 @@ package com.kotlinorm.orm.join
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.dsl.KSelectable
+import com.kotlinorm.beans.subquery.SubqueryOrder
+import com.kotlinorm.beans.subquery.SubqueryUser
 import com.kotlinorm.beans.task.KronosQueryTask
 import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KPojo
@@ -24,6 +26,7 @@ import com.kotlinorm.testutils.MysqlTestBase
 import com.kotlinorm.utils.KPojoFactory
 import com.kotlinorm.utils.createKPojo
 import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
+import com.kotlinorm.wrappers.SamplePostgresJdbcWrapper
 import kotlin.reflect.KType
 import kotlin.reflect.full.withNullability
 import kotlin.reflect.typeOf
@@ -60,6 +63,33 @@ class SelectFromBehaviorTest : MysqlTestBase() {
         assertEquals(query.toSqlQuery(), task.statement)
         assertEquals(typeOf<String?>(), task.resultColumns["username"]?.type)
         assertEquals(typeOf<Int?>(), task.resultColumns["id2"]?.type)
+    }
+
+    /**
+     * Reuse the same five-column projection with both dialects. The second id
+     * needs a distinct, case-sensitive output label. Task creation must preserve
+     * this label and the converted parameters when switching cascade modes.
+     */
+    @Test
+    fun disablingCascadeKeepsJoinProjectionMetadata() {
+        val query = SubqueryUser().join(SubqueryOrder()) { user, order ->
+            innerJoin { user.id == order.userId }
+                .map { [user.id, user.name, order.id.alias("childId"), order.userId, order.status.alias("childStatus")] }
+                .where { user.id >= 9001 && user.id < 9101 }
+                .sortedBy { [user.id, order.id] }
+        }
+        for (wrapper in listOf(SampleMysqlJdbcWrapper(), SamplePostgresJdbcWrapper())) {
+            val direct = query.cascade(false).build(wrapper).atomicTask
+            val withCascade = query.cascade(true).build(wrapper).atomicTask
+            // Mixed-case output labels must not fold to lower case in PostgreSQL.
+            val identifier = if (wrapper is SamplePostgresJdbcWrapper) "\"childId\"" else "`childId`"
+            assertTrue(identifier in direct.sql, direct.sql)
+            assertEquals(typeOf<Int?>(), direct.resultColumns["childId"]?.type)
+            assertEquals("childStatus", direct.resultColumns["childStatus"]?.columnLabel)
+            assertEquals(withCascade.sql, direct.sql)
+            assertEquals(withCascade.paramMap, direct.paramMap)
+            assertEquals(withCascade.resultColumns, direct.resultColumns)
+        }
     }
 
     @Test

@@ -19,6 +19,7 @@ import com.kotlinorm.beans.dsl.KTableForSort
 import com.kotlinorm.beans.dsl.KTableForSort.Companion.afterSort
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.beans.task.KronosQueryTask
+import com.kotlinorm.beans.task.KronosQueryTask.Companion.toKronosQueryTask
 import com.kotlinorm.database.SqlManager.renderStatement
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.exceptions.EmptyFieldsException
@@ -65,7 +66,8 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
         state,
         contextPojo,
         projectionType,
-        nullableProjectionType
+        nullableProjectionType,
+        implicitProjection = fields == null
     )
     private val planner = JoinedSelectPlanner(context)
 
@@ -85,6 +87,10 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
     override fun toSqlQueryPlan(wrapper: KronosDataSourceWrapper?): SqlQueryPlan =
         planner.plan(wrapper.orDefault())
 
+    /**
+     * Reuse normal JOIN field precedence for count parameters. Only the count
+     * projection changes, and its task never requires a relation loader.
+     */
     internal override fun buildTotalCountTask(wrapper: KronosDataSourceWrapper?): KronosQueryTask {
         val dataSource = wrapper.orDefault()
         val plan = planner.planTotalCount(dataSource)
@@ -92,7 +98,7 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
             dataSource,
             plan.query,
             plan.parameters,
-            context.fieldsMap() + plan.parameterFields
+            context.bindingFields(plan.parameterFields)
         )
         return KronosQueryTask(
             KronosAtomicQueryTask(
@@ -292,6 +298,11 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
         return this
     }
 
+    /**
+     * Render and snapshot the projection before deciding whether to attach cascade
+     * loaders. Plain joins still get all column descriptors and normal task hooks,
+     * without creating a mutable field copy and a source list just to discard them.
+     */
     override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask {
         val dataSource = wrapper.orDefault()
         val plan = toSqlQueryPlan(dataSource)
@@ -299,26 +310,29 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
             dataSource,
             plan.query,
             plan.parameters,
-            context.fieldsMap() + plan.parameterFields
+            context.bindingFields(plan.parameterFields)
         )
         val resultFieldsByLabel = if (context.selectAll) {
             context.defaultSelectFields.associateBy { it.name }
         } else {
             context.selectedFieldsByOutputName
         }
+        val root = KronosAtomicQueryTask(
+            sql = rendered.sql,
+            paramMap = rendered.parameters,
+            operationType = KOperationType.SELECT,
+            statement = plan.query,
+            targetType = selectedType,
+            resultColumns = resultColumns(resultFieldsByLabel),
+            listParameterOccurrences = rendered.listParameterOccurrences
+        )
+        // The returned wrapper is the same one used by CascadeJoinClause when disabled.
+        if (!context.cascadeEnabled) return root.toKronosQueryTask()
         return CascadeJoinClause.build(
-            context.cascadeEnabled,
+            true,
             context.cascadeAllowed,
-            context.listOfPojo,
-            KronosAtomicQueryTask(
-                sql = rendered.sql,
-                paramMap = rendered.parameters,
-                operationType = KOperationType.SELECT,
-                statement = plan.query,
-                targetType = selectedType,
-                resultColumns = resultColumns(resultFieldsByLabel),
-                listParameterOccurrences = rendered.listParameterOccurrences
-            ),
+            context.cascadeSources(),
+            root,
             context.operationType,
             resultFieldsByLabel.toMutableMap(),
             context.cascadeSelectedProps ?: emptySet()

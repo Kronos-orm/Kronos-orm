@@ -199,6 +199,47 @@ class SelectSqlTemplateTest {
         return NamedParameterUtils.parseSqlStatement(rendered.sql, rendered.parameters, rendered.listParameterOccurrences)
     }
 
+    /**
+     * A seek page keeps its SQL text across cursor values. Its bounds are part
+     * of the cached shape, so changing the page size or adding an offset must
+     * have exactly the same effect as a fresh dialect render.
+     */
+    @Test
+    fun seekPageRebindsEachCursorWithoutReusingDifferentLimits() {
+        val cache = SelectSqlTemplates()
+        val seek = query.copy(
+            where = SqlExpr.Binary(id, SqlBinaryOperator.GreaterThan, value),
+            orderBy = listOf(SqlOrderingItem(id, SqlOrdering.Asc)),
+            limit = SqlLimit.limit(100)
+        )
+        for (dialect in listOf(SqlDialect.MySql, SqlDialect.PostgreSql)) {
+            val first = cache.render(seek, dialect, mapOf("value" to 9000))
+            val second = cache.render(seek.copy(limit = SqlLimit.limit(100)), dialect, mapOf("value" to 9100))
+            assertSame(first.sql, second.sql)
+            assertEquals(listOf<Any?>(9000), first.orderedParameters)
+            assertEquals(listOf<Any?>(9100), second.orderedParameters)
+
+            // Include a zero limit and a page with the original fetch size but a nonzero offset.
+            for (bound in listOf(SqlLimit.limit(0), SqlLimit.limit(100), SqlLimit.limit(100, 3), null)) {
+                val changed = seek.copy(limit = bound)
+                val values = mapOf("value" to 9200)
+                assertEquals(changed.toRenderedSql(SqlRenderContext(dialect, values)), cache.render(changed, dialect, values))
+            }
+        }
+    }
+
+    /** User expressions in a LIMIT must not displace a reusable fixed row count. */
+    @Test
+    fun arbitraryLimitExpressionsRemainOutsideTheTemplate() {
+        val cache = SelectSqlTemplates()
+        val fixed = query.copy(limit = SqlLimit.limit(10))
+        val cold = cache.render(fixed, SqlDialect.MySql, mapOf("value" to 1))
+        val bound = query.copy(limit = SqlLimit.limit(5).copy(offset = value))
+        val values = mapOf("value" to 3)
+        assertEquals(bound.toRenderedSql(SqlRenderContext(SqlDialect.MySql, values)), cache.render(bound, SqlDialect.MySql, values))
+        assertSame(cold.sql, cache.render(fixed, SqlDialect.MySql, values).sql)
+    }
+
     @Test
     fun literalsRawSqlAndPagingRemainDynamic() {
         for (number in 1..2) {

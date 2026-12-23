@@ -41,7 +41,8 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
     val state: JoinSourceState<Source>,
     val receiverPojo: Context,
     val projectionType: KType,
-    val nullableProjectionType: KType
+    val nullableProjectionType: KType,
+    implicitProjection: Boolean
 ) {
     val root: Source = state.root
     private val rootMetadata = root.resolveRuntimeMetadata()
@@ -90,19 +91,31 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
     }
 
     val tableName: String = rootMetadata.tableName
-    val listOfPojo: List<Pair<KType, KPojo>> = state.sources.map { source ->
+
+    /** Only a cascade loader consumes these pairs. Never retain a joined row in shared caches. */
+    fun cascadeSources(): List<Pair<KType, KPojo>> = state.sources.map { source ->
         metadataBySource.getValue(source).kType to source
     }
+
     val allFields: List<Field> = rootMetadata.allColumns
-    /** Columns selected implicitly, after applying operation-specific exclusions. */
-    val defaultSelectFields: List<Field> = if (rootMetadata.dynamic) {
-        allFields.filterNot { IgnoreAction.SELECT in it.ignoreRules }
-    } else {
-        kPojoDefaultSelectColumnsCache[rootMetadata.kType]!!
+
+    /**
+     * An explicit projection already supplies every visible field and hidden cascade key.
+     * Do not acquire the default-column cache lock for those queries. Implicit projections
+     * keep the original construction-time snapshot, including dynamic table exclusions.
+     */
+    val defaultSelectFields: List<Field> = when {
+        !implicitProjection -> emptyList()
+        rootMetadata.dynamic -> allFields.filterNot { IgnoreAction.SELECT in it.ignoreRules }
+        else -> kPojoDefaultSelectColumnsCache[rootMetadata.kType]!!
     }
-    val allSourceFields: List<Field> = state.sources.flatMap { source ->
-        metadataBySource.getValue(source).allFields
+    private val allSourceFields: List<Field> = captureSourceFields()
+
+    /** Preserve source and field order before any user-supplied data callbacks run. */
+    private fun captureSourceFields(): List<Field> = buildList {
+        for (source in state.sources) addAll(metadataFor(source).allFields)
     }
+
     val rootLogicDeleteStrategy = rootMetadata.logicDeleteStrategy.takeIf {
         state.current.rootLeaf().query == null
     }
@@ -273,9 +286,9 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
      */
     fun registerProjectionItems(
         items: List<KTableForSelect.ProjectionItem>,
-        fields: Iterable<Field>
+        fields: Collection<Field>
     ) {
-        val projectedFields = fields.toList().toLinkedSet()
+        val projectedFields = fields.toLinkedSet()
         val locals = missingCascadeKeys(projectedFields)
         // Delay merging until all relations have inspected the original projection.
         selectedFields = if (locals.isEmpty()) projectedFields else (projectedFields + locals).toLinkedSet()
@@ -346,8 +359,18 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         KTypeKey.from(this, ignoreTopLevelNullability = true) ==
             KTypeKey.from(other, ignoreTopLevelNullability = true)
 
-    fun fieldsMap(): Map<String, Field> =
-        allSourceFields.associateBy { it.name } + allSourceFields.associateBy { it.columnName }
+    /**
+     * Build a single binding index for this render. Re-read mutable names each time.
+     * Later sources win under the same key, physical labels outrank property names,
+     * and an explicitly bound field always wins, including renamed parameters.
+     */
+    fun bindingFields(parameters: Map<String, Field>): Map<String, Field> {
+        val fields = LinkedHashMap<String, Field>(allSourceFields.size + parameters.size)
+        for (field in allSourceFields) fields[field.name] = field
+        for (field in allSourceFields) fields[field.columnName] = field
+        fields.putAll(parameters)
+        return fields
+    }
 
     fun sourceValue(field: Field): Any? {
         val source = state.sources.firstOrNull { source -> qualifierFor(source) == field.tableName }

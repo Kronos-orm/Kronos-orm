@@ -17,13 +17,10 @@
 package com.kotlinorm.utils
 
 /**
- * Allocate one fresh, insertion-ordered snapshot for a generated KPojo.toDataMap().
- * The compiler provides a capacity hint based on the exported properties. The map
- * remains mutable and can grow when a caller adds values after the export.
- *
- * Keep this helper accessible to generated code in other modules. Inlining lets
- * each platform select its own LinkedHashMap implementation without the compiler
- * plugin resolving JVM type aliases or platform-specific constructors.
+ * Allocate an independent, insertion-ordered mutable snapshot for generated toDataMap().
+ * The hint is the initial map capacity, not a limit on later additions. Platform
+ * implementations keep small key lookups independent of iteration and mutation.
  */
-@Suppress("NOTHING_TO_INLINE")
-inline fun generatedEntityMap(capacity: Int): MutableMap<String, Any?> = LinkedHashMap(capacity)
+fun generatedEntityMap(capacity: Int): MutableMap<String, Any?> = newEntitySnapshot(capacity)
+
+internal expect fun newEntitySnapshot(capacity: Int): MutableMap<String, Any?>

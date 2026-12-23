@@ -161,6 +161,11 @@ internal class JoinedSelectPlanner(
         }
     }
 
+    /**
+     * Traverse the join tree in declaration order. Bind the current ON clause before
+     * descending so nested parameters receive their original suffixes. A CROSS JOIN
+     * has no ON clause and forwards its logical-delete predicate to WHERE instead.
+     */
     private fun fromSource(
         node: FromSourceNode,
         dataSource: KronosDataSourceWrapper,
@@ -204,6 +209,11 @@ internal class JoinedSelectPlanner(
         }
     }
 
+    /**
+     * Derived tables materialize their own query and alias. For physical tables, keep
+     * the optional database and table as distinct identifier parts, even if either
+     * spelling contains dots. The common unqualified path needs no joined string.
+     */
     private fun leafTable(
         leaf: FromSourceLeaf,
         dataSource: KronosDataSourceWrapper,
@@ -217,13 +227,14 @@ internal class JoinedSelectPlanner(
                 alias = SqlTableAlias(requireNotNull(context.derivedAliasFor(leaf.pojo)))
             )
         }
-        val metadata = context.metadataFor(leaf.pojo)
-        val parts = listOfNotNull(context.databaseFor(leaf.pojo), metadata.tableName)
-        return SqlTable.Ident(
-            name = parts.joinToString("."),
-            alias = context.sourceAliasFor(leaf.pojo)?.let(::SqlTableAlias),
-            identifier = SqlIdentifier.of(parts)
-        )
+        val table = context.metadataFor(leaf.pojo).tableName
+        val database = context.databaseFor(leaf.pojo)
+        val alias = context.sourceAliasFor(leaf.pojo)?.let(::SqlTableAlias)
+        return if (database == null) {
+            SqlTable.Ident(name = table, alias = alias, identifier = SqlIdentifier.of(table))
+        } else {
+            SqlTable.Ident(name = "$database.$table", alias = alias, identifier = SqlIdentifier.of(database, table))
+        }
     }
 
     private fun where(
@@ -275,11 +286,17 @@ internal class JoinedSelectPlanner(
         return expression
     }
 
+    /**
+     * A column-to-column ON predicate cannot introduce a parameter collision.
+     * Always apply the captured alias and derived-column rules, even in that case.
+     * For value predicates, reserve names against earlier clauses before rewriting.
+     */
     private fun bindJoinCondition(
         snapshot: JoinConditionSnapshot,
         parameters: MutableMap<String, Any?>,
         parameterFields: MutableMap<String, Field>
     ): SqlExpr {
+        if (snapshot.parameters.isEmpty()) return context.conditionExpression(snapshot).bindDerivedConditionColumns()
         val renames = linkedMapOf<String, String>()
         snapshot.parameters.forEach { (name, value) ->
             val uniqueName = uniqueParameterName(name, parameters)
@@ -490,12 +507,17 @@ internal class JoinedSelectPlanner(
             override fun rewriteExpr(expr: SqlExpr): SqlExpr = when (expr) {
                 is SqlExpr.Column -> {
                     val alias = expr.tableName ?: context.derivedAliasForUnqualifiedColumn(expr.columnName)
-                    if (alias == null) expr else expr.copy(
-                        tableName = alias,
-                        qualifier = expr.qualifier ?: context.qualifierIdentifierFor(alias),
-                        columnName = context.derivedOutputName(alias, expr.columnName),
-                        identifier = com.kotlinorm.syntax.SqlIdentifier.of(context.derivedOutputName(alias, expr.columnName))
-                    )
+                    if (alias == null) expr else {
+                        // Resolve the exported spelling once for both the label and identifier.
+                        val qualifier = expr.qualifier ?: context.qualifierIdentifierFor(alias)
+                        val column = context.derivedOutputName(alias, expr.columnName)
+                        expr.copy(
+                            tableName = alias,
+                            qualifier = qualifier,
+                            columnName = column,
+                            identifier = SqlIdentifier.of(column)
+                        )
+                    }
                 }
                 is SqlExpr.Subquery,
                 is SqlExpr.ExistsPredicate -> expr

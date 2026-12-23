@@ -23,6 +23,7 @@ import com.kotlinorm.beans.dsl.KTableIndex
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.NamingStrategy
+import com.kotlinorm.utils.GeneratedColumnTemplate
 import kotlin.reflect.typeOf
 
 class ConstructionRow(@Version var revision: Int = 1) : KPojo
@@ -37,6 +38,40 @@ class RelationRow : RelationBase<Long>(), KPojo {
     var children: List<ConstructionRow> = emptyList()
 
     val label: String by lazy { error("reading metadata must not invoke a property delegate") }
+}
+
+class TreeRow : KPojo {
+    @Cascade(["parentId"], ["id"])
+    var parent: TreeRow? = null
+    var id: Long = 0
+    var parentId: Long? = null
+    @Cascade(["id"], ["parentId"], defaultValue = ["0"], usage = [KOperationType.SELECT])
+    var children: List<TreeRow?>? = null
+}
+
+/**
+ * Confirm that the FIR-generated holder actually owns a template even for a
+ * recursive entity. Intervening scalar fields must not consume relation slots.
+ * Reading one policy before iterating the other row must preserve isolation.
+ */
+private fun verifyRelationTemplate() {
+    val first = TreeRow()
+    val second = TreeRow()
+    check(TreeRow::class.java.declaredClasses.any { holder ->
+        holder.declaredFields.any { it.type == GeneratedColumnTemplate::class.java }
+    })
+    // Do not instantiate a second TreeRow to discover the recursive element type.
+    val children = first.__columns.single { it.name == "children" }
+    check(children.kType == typeOf<List<TreeRow?>?>())
+    check(children.elementKType == typeOf<TreeRow?>())
+    check(first.__columns.single { it.name == "parent" }.kType == typeOf<TreeRow?>())
+    val policy = checkNotNull(children.cascade)
+    policy.properties[0] = "changed"
+    policy.usage[0] = KOperationType.DELETE
+    val sibling = second.__columns.single { it.name == "children" }
+    check(sibling !== children && sibling.typeInfo === children.typeInfo)
+    check(checkNotNull(sibling.cascade).properties.single() == "id")
+    check(checkNotNull(sibling.cascade).usage.single() == KOperationType.SELECT)
 }
 
 private class CountingNames : NamingStrategy {
@@ -137,6 +172,7 @@ private fun verifyRelation(field: Field) {
 fun box(): String {
     verifyRows()
     verifyCascadeIsolation()
+    verifyRelationTemplate()
     val first = EmptyRow()
     val second = EmptyRow()
     first.__columns.add(Field("added", "added"))

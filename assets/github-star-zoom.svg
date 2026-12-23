@@ -115,7 +115,7 @@
     </g>
 
     <g transform="translate(612 102)">
-      <rect x="0" y="0" width="124" height="34" rx="7" fill="#21262d" stroke="url(#accent)" stroke-width="1.2"/>
+      <rect x="0" y="0" width="160" height="34" rx="7" fill="#21262d" stroke="url(#accent)" stroke-width="1.2"/>
       <g transform="translate(0 -3)">
         <path d="M18 10.5l3.1 6.3 7 1-5 4.9 1.2 6.9-6.3-3.3-6.3 3.3 1.2-6.9-5-4.9 7-1z"
               fill="none" stroke="#dfff67" stroke-width="1.6" stroke-linejoin="round"/>
@@ -123,8 +123,8 @@
               fill="#dfff67"/>
       </g>
       <text x="46" y="22" fill="#f0f6fc" font-size="14" font-weight="700">Star</text>
-      <text class="star-count-before" x="96" y="22" fill="#8b949e" font-size="13">42</text>
-      <text class="star-count-after" x="96" y="22" fill="#8b949e" font-size="13">43</text>
+      <text class="star-count-before" x="96" y="22" fill="#8b949e" font-size="13">45</text>
+      <text class="star-count-after" x="96" y="22" fill="#8b949e" font-size="13">46</text>
       <circle class="click-dot" cx="18" cy="17" r="6" fill="#dfff67" fill-opacity="0.62"/>
     </g>
 

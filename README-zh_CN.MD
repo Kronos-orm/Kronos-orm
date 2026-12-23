@@ -29,7 +29,7 @@ Kronos 是基于编译器插件的 Kotlin ORM 框架。零反射、强类型、�
 [![Coverage](https://github.com/Kronos-orm/Kronos-orm/raw/coverage/coverage-syntax.svg)](https://coverage.kotlinorm.com/kronos-syntax)
 [![Coverage](https://github.com/Kronos-orm/Kronos-orm/raw/coverage/coverage-codegen.svg)](https://coverage.kotlinorm.com/kronos-codegen)
 
-[![CI](https://github.com/Kronos-orm/Kronos-orm/actions/workflows/kronos-kmp-testing.yml/badge.svg)](https://github.com/Kronos-orm/Kronos-orm/actions/workflows/kronos-kmp-testing.yml)
+[![main KMP](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FKronos-orm%2FKronos-orm%2Fcodex%2Fhomepage-assets%2Fmain-kmp.json)](https://github.com/Kronos-orm/Kronos-orm/actions/workflows/publish.yml?query=branch%3Amain)
 
 [![Maven Central](https://img.shields.io/maven-central/v/com.kotlinorm/kronos-core.svg?label=Maven%20Central)](https://search.maven.org/search?q=g:com.kotlinorm)
 [![Maven Central Snapshots](https://img.shields.io/badge/Maven%20Central%20Snapshots-v0.4.1--SNAPSHOT-blue?link=https%3A%2F%2Fcentral.sonatype.com%2Fservice%2Frest%2Frepository%2Fbrowse%2Fmaven-snapshots%2Fcom%2Fkotlinorm%2F)](https://central.sonatype.com/service/rest/repository/browse/maven-snapshots/com/kotlinorm/)
@@ -39,7 +39,7 @@ Kronos 是基于编译器插件的 Kotlin ORM 框架。零反射、强类型、�
 
 <p align="center">
   <a href="https://github.com/Kronos-orm/Kronos-orm/stargazers">
-    <img src="assets/github-star-zoom.svg" alt="在 GitHub 上 Star Kronos ORM" width="820">
+    <img src="https://raw.githubusercontent.com/Kronos-orm/Kronos-orm/codex/homepage-assets/github-star-zoom.svg" alt="在 GitHub 上 Star Kronos ORM" width="820">
   </a>
 </p>
 

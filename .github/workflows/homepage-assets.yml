@@ -1,0 +1,32 @@
+name: Refresh README assets
+on:
+  watch:
+    types: [started]
+  schedule:
+    - cron: '17 * * * *'
+  workflow_run:
+    workflows: [Publish Kronos]
+    branches: [main]
+    types: [in_progress, completed]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: homepage-assets
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.repository == 'Kronos-orm/Kronos-orm' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+      - run: node --test .github/scripts/homepage-assets.test.cjs
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            await require('./.github/scripts/homepage-assets.cjs').refresh({ github, context })

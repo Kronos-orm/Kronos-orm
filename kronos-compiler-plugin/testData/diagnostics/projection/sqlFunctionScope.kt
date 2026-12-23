@@ -24,7 +24,7 @@ import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.find
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.union.union
 import com.kotlinorm.orm.union.unionAll
 import com.kotlinorm.functions.bundled.exts.PostgresFunctions.any
@@ -33,34 +33,34 @@ import com.kotlinorm.functions.bundled.exts.PostgresFunctions.any
 data class Sale(var id: Int? = null, var name: String? = null) : KPojo
 
 fun invalidCalls() {
-    Sale().map { <!KRONOS_INVALID_MODIFIER!>count().withinGroup(it.id)<!>.alias("x") }
-    Sale().map { <!KRONOS_INVALID_MODIFIER!>rowNumber().filter { it.id == 1 }.over { }<!>.alias("x") }
-    Sale().map { <!KRONOS_MODIFIER_ORDER!>count().filter { it.id == 1 }.filter { it.id == 2 }<!>.alias("x") }
-    Sale().map { <!KRONOS_MODIFIER_ORDER!>count().over { }.filter { it.id == 1 }<!>.alias("x") }
-    Sale().map { <!KRONOS_MISSING_WITHIN!>percentileCont(0.5)<!>.alias("x") }
-    Sale().map { <!KRONOS_INVALID_OVER!>groupConcat(it.name).over { }<!>.alias("x") }
-    val two = Sale().map { [it.id, it.name] }
-    val one = Sale().map { [it.id] }
+    Sale().select { <!KRONOS_INVALID_MODIFIER!>count().withinGroup(it.id)<!>.alias("x") }
+    Sale().select { <!KRONOS_INVALID_MODIFIER!>rowNumber().filter { it.id == 1 }.over { }<!>.alias("x") }
+    Sale().select { <!KRONOS_MODIFIER_ORDER!>count().filter { it.id == 1 }.filter { it.id == 2 }<!>.alias("x") }
+    Sale().select { <!KRONOS_MODIFIER_ORDER!>count().over { }.filter { it.id == 1 }<!>.alias("x") }
+    Sale().select { <!KRONOS_MISSING_WITHIN!>percentileCont(0.5)<!>.alias("x") }
+    Sale().select { <!KRONOS_INVALID_OVER!>groupConcat(it.name).over { }<!>.alias("x") }
+    val two = Sale().select { [it.id, it.name] }
+    val one = Sale().select { [it.id] }
     union(two, <!KRONOS_UNION_ARITY!>one<!>)
-    union(two, <!KRONOS_UNION_TYPE!>Sale().map { [it.name, it.id] }<!>)
-    Sale().map().where { <!KRONOS_AGGREGATE_POSITION!>count()<!> == 1L }
-    Sale().map().find { <!KRONOS_AGGREGATE_POSITION!>count()<!> == 1L }
-    Sale().map().groupBy { <!KRONOS_AGGREGATE_POSITION!>sum(it.id)<!> }
-    Sale().map { sum(<!KRONOS_NESTED_AGGREGATE!>count()<!>).alias("total") }
-    Sale().map { count(<!KRONOS_NESTED_AGGREGATE!>count()<!>).alias("total") }
-    Sale().map { <!KRONOS_WINDOW_REQUIRES_OVER!>rowNumber()<!>.alias("rn") }
-    Sale().map { <!KRONOS_INVALID_OVER!>abs(it.id).over { }<!>.alias("bad") }
-    Sale().map { sum(<!KRONOS_NESTED_WINDOW!>rowNumber().over { }<!>).alias("bad") }
+    union(two, <!KRONOS_UNION_TYPE!>Sale().select { [it.name, it.id] }<!>)
+    Sale().select().where { <!KRONOS_AGGREGATE_POSITION!>count()<!> == 1L }
+    Sale().select().find { <!KRONOS_AGGREGATE_POSITION!>count()<!> == 1L }
+    Sale().select().groupBy { <!KRONOS_AGGREGATE_POSITION!>sum(it.id)<!> }
+    Sale().select { sum(<!KRONOS_NESTED_AGGREGATE!>count()<!>).alias("total") }
+    Sale().select { count(<!KRONOS_NESTED_AGGREGATE!>count()<!>).alias("total") }
+    Sale().select { <!KRONOS_WINDOW_REQUIRES_OVER!>rowNumber()<!>.alias("rn") }
+    Sale().select { <!KRONOS_INVALID_OVER!>abs(it.id).over { }<!>.alias("bad") }
+    Sale().select { sum(<!KRONOS_NESTED_WINDOW!>rowNumber().over { }<!>).alias("bad") }
 }
 
 fun validCalls() {
-    Sale().map { count().filter { it.id == 1 }.over { sortedBy(it.id) }.alias("n") }
-    Sale().map { groupConcat(it.name).sortedBy(it.id.desc()).filter { it.id == 1 }.alias("names") }
-    Sale().map { percentileCont(0.5).withinGroup(it.id).alias("median") }
-    Sale().map { sum(count()).over { }.alias("total") }.groupBy { it.id }
+    Sale().select { count().filter { it.id == 1 }.over { orderBy(it.id) }.alias("n") }
+    Sale().select { groupConcat(it.name).orderBy(it.id.desc()).filter { it.id == 1 }.alias("names") }
+    Sale().select { percentileCont(0.5).withinGroup(it.id).alias("median") }
+    Sale().select { sum(count()).over { }.alias("total") }.groupBy { it.id }
         .having { count() == 1L }
-    Sale().map { abs(sum(it.id)).alias("total") }
-    Sale().map { count().alias("n") }.map { sum(it.n).alias("total") }
+    Sale().select { abs(sum(it.id)).alias("total") }
+    Sale().select { count().alias("n") }.select { sum(it.n).alias("total") }
 }
 
 @Table("metrics")
@@ -73,44 +73,44 @@ data class Metric(
 ) : KPojo
 
 fun unionFamilies() {
-    val number = Sale().map { [it.id] }
-    val text = Sale().map { [it.name] }
-    val flag = Metric().map { [it.enabled] }
-    val unknown = Metric().map { [it.stamp] }
-    union(number, Metric().map { [it.tiny] }, Metric().map { [it.small] },
-        Metric().map { [it.quantity] }, Metric().map { [it.ratio] },
-        Metric().map { [it.score] }, Metric().map { [it.price] }, Metric().map { [it.total] })
-    text unionAll Metric().map { [it.letter] }
+    val number = Sale().select { [it.id] }
+    val text = Sale().select { [it.name] }
+    val flag = Metric().select { [it.enabled] }
+    val unknown = Metric().select { [it.stamp] }
+    union(number, Metric().select { [it.tiny] }, Metric().select { [it.small] },
+        Metric().select { [it.quantity] }, Metric().select { [it.ratio] },
+        Metric().select { [it.score] }, Metric().select { [it.price] }, Metric().select { [it.total] })
+    text unionAll Metric().select { [it.letter] }
     flag union flag
     com.kotlinorm.orm.union.union(number, <!KRONOS_UNION_TYPE!>text<!>)
     union(number, unknown)
     union(unknown, number)
     union(flag, <!KRONOS_UNION_TYPE!>number<!>, <!KRONOS_UNION_TYPE!>text<!>)
-    union(Sale().map(), number)
-    union(number, Sale().map())
+    union(Sale().select(), number)
+    union(number, Sale().select())
 }
 
 fun groupingAtConsumption() {
-    Sale().map { [<!KRONOS_UNGROUPED_COLUMN!>it.name<!>, count().alias("n")] }.build()
-    Sale().map { [it.name, count().alias("n")] }.groupBy { it.name }.build()
-    Sale().map { [it.name] }.groupBy { it.name }.having { <!KRONOS_UNGROUPED_COLUMN!>it.id<!> == 1 }.build()
-    Sale().map { [<!KRONOS_UNGROUPED_COLUMN!>it.name<!>] }.having { count(it.id) == 1L }.build()
-    Sale().map { [it.name] }.having { it.id == 1 }.build()
-    Sale().map { [it.name] }.distinct().<!DEPRECATION!>orderBy<!> { <!KRONOS_DISTINCT_ORDER!>it.id<!>.desc() }.build()
-    Sale().map { [it.name] }.distinct().<!DEPRECATION!>orderBy<!> { it.name }.build()
-    Sale().map { [it.id] }.distinct().build()
-    Sale().map { [it.name, rowNumber().over { sortedBy(it.id) }.alias("rn")] }.build()
-    Metric().map { count(it.key).alias("n") }.build()
-    Sale().map { <!KRONOS_NULLABLE_COUNT!>count(it.id)<!>.alias("n") }.build()
-    Sale().map().where { it.id == <!KRONOS_POSTGRES_FUNCTION!>any(intArrayOf(1, 2))<!> }.build()
+    Sale().select { [<!KRONOS_UNGROUPED_COLUMN!>it.name<!>, count().alias("n")] }.build()
+    Sale().select { [it.name, count().alias("n")] }.groupBy { it.name }.build()
+    Sale().select { [it.name] }.groupBy { it.name }.having { <!KRONOS_UNGROUPED_COLUMN!>it.id<!> == 1 }.build()
+    Sale().select { [<!KRONOS_UNGROUPED_COLUMN!>it.name<!>] }.having { count(it.id) == 1L }.build()
+    Sale().select { [it.name] }.having { it.id == 1 }.build()
+    Sale().select { [it.name] }.distinct().orderBy { <!KRONOS_DISTINCT_ORDER!>it.id<!>.desc() }.build()
+    Sale().select { [it.name] }.distinct().orderBy { it.name }.build()
+    Sale().select { [it.id] }.distinct().build()
+    Sale().select { [it.name, rowNumber().over { orderBy(it.id) }.alias("rn")] }.build()
+    Metric().select { count(it.key).alias("n") }.build()
+    Sale().select { <!KRONOS_NULLABLE_COUNT!>count(it.id)<!>.alias("n") }.build()
+    Sale().select().where { it.id == <!KRONOS_POSTGRES_FUNCTION!>any(intArrayOf(1, 2))<!> }.build()
 }
 
 // Ordinary Kotlin functions and nested queries do not inherit the enclosing aggregate.
 fun localCalls() {
     val ids = listOf(1, 2)
-    Sale().map { count(ids.map { it + 1 }.count()).alias("n") }
-    Sale().map { count(Sale().map { count().alias("n") }.take(1)).alias("total") }
-    Sale().map { groupConcat(it.name).sortedBy(abs(it.id).desc(), it.name.asc()).alias("names") }
-    Sale().map { count().filter { <!KRONOS_NESTED_AGGREGATE!>count()<!> == 1L }.alias("n") }
-    Sale().map { count().over { <!DEPRECATION!>orderBy<!>(<!KRONOS_NESTED_WINDOW!>rowNumber().over { }<!>) }.alias("n") }
+    Sale().select { count(ids.map { it + 1 }.count()).alias("n") }
+    Sale().select { count(Sale().select { count().alias("n") }.take(1)).alias("total") }
+    Sale().select { groupConcat(it.name).orderBy(abs(it.id).desc(), it.name.asc()).alias("names") }
+    Sale().select { count().filter { <!KRONOS_NESTED_AGGREGATE!>count()<!> == 1L }.alias("n") }
+    Sale().select { count().over { orderBy(<!KRONOS_NESTED_WINDOW!>rowNumber().over { }<!>) }.alias("n") }
 }

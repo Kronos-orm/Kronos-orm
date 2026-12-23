@@ -191,19 +191,19 @@ class ProjectionBoxTest : AbstractKronosJvmBoxSuite("projection") {
     fun windowAliasDerivedWhere() = box("windowAliasDerivedWhere")
 
     /**
-     * Verifies filter exposes generated projection aliases through a derived-query condition receiver.
+     * Verifies WHERE exposes generated projection aliases through a derived-query condition receiver.
      */
     @Test
     fun generatedProjectionFilterReceiver() = box("generatedProjectionFilterReceiver")
 
     /**
-     * Verifies filter exposes generated window aliases through a derived-query condition receiver.
+     * Verifies WHERE exposes generated window aliases through a derived-query condition receiver.
      */
     @Test
     fun windowAliasFilter() = box("windowAliasFilter")
 
     /**
-     * Verifies filter boundaries and Selected receivers across JOIN, UNION, and already-derived queries.
+     * Verifies WHERE boundaries and Selected receivers across JOIN, UNION, and already-derived queries.
      */
     @Test
     fun filterSelectableBoundaryMatrix() = box("filterSelectableBoundaryMatrix")

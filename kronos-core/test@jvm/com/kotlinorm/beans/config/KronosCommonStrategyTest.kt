@@ -27,8 +27,8 @@ class KronosCommonStrategyTest {
     fun setUp() {
         with(Kronos) {
             dataSource = { SampleMysqlJdbcWrapper() }
-            tableNamingStrategy = lineHumpNamingStrategy
-            fieldNamingStrategy = lineHumpNamingStrategy
+            naming.table = Naming.LINE_HUMP
+            naming.column = Naming.LINE_HUMP
             createTimeStrategy.enabled = true
             updateTimeStrategy.enabled = true
             primaryKeyStrategy.enabled = true

@@ -19,6 +19,7 @@
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
@@ -39,8 +40,8 @@ data class IntegratedUser(
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val user = IntegratedUser(id = 7, name = "Ada", age = 36)

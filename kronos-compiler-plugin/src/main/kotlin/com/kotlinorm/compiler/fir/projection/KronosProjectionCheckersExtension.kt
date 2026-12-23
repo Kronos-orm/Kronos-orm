@@ -16,6 +16,10 @@
 
 package com.kotlinorm.compiler.fir.projection
 
+import com.kotlinorm.compiler.fir.ide.hasProjectionNavigationHost
+import com.kotlinorm.compiler.utils.KSelectableClassId
+import com.kotlinorm.compiler.utils.SelectExtensionId
+import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
 import com.kotlinorm.compiler.fir.dsl.condition.KronosConditionDiagnostics
 import com.kotlinorm.compiler.fir.dsl.function.isSqlAggregate
@@ -43,10 +47,13 @@ import com.kotlinorm.compiler.fir.utils.selectedTypeArgumentOrNull
 import com.kotlinorm.compiler.fir.utils.sourceMinusExcludedProjectionFieldNames
 import com.kotlinorm.compiler.fir.utils.stringLiteralValue
 import com.kotlinorm.compiler.utils.CompareToFunctionName
+import com.kotlinorm.compiler.utils.ConstructorSelectClauseClassId
 import com.kotlinorm.compiler.utils.ContainsFunctionName
 import com.kotlinorm.compiler.utils.EqualsFunctionName
 import com.kotlinorm.compiler.utils.GeneratedProjectionFieldIdentifierRegex
 import com.kotlinorm.compiler.utils.InsertFunctionNames
+import com.kotlinorm.compiler.utils.JoinedConstructorSelectClauseClassId
+import com.kotlinorm.compiler.utils.JoinSelectConstructorProjectionCallableId
 import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
 import com.kotlinorm.compiler.utils.KTableForSelectClassId
 import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
@@ -142,7 +149,24 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         if (name in SelectSortingFunctionNames) {
             checkOrderByProjectionOverride(expression)
         }
-        if (expression.callable()?.callableId in UnionOperations) checkUnionProjection(expression)
+        val symbol = expression.callable()
+        val id = symbol?.callableId
+        // Only the KSelectable overload introduces a FROM subquery. A stored query
+        // has the same symbol as an inline chain, regardless of intervening clauses.
+        if (id == SelectExtensionId && symbol is FirNamedFunctionSymbol &&
+            symbol.projectionReceiverId() == KSelectableClassId && hasProjectionNavigationHost(expression.source)
+        ) {
+            reporter.reportOn(expression.calleeReference.source, KronosProjectionDiagnostics.DERIVED_TABLE)
+        }
+        if (id in UnionOperations) checkUnionProjection(expression)
+        // Compilation redirects to the helper. IDE navigation keeps the selected member.
+        if (id == JoinSelectConstructorProjectionCallableId ||
+            (id?.isProjectionEntryPoint() == true &&
+                (expression.safeResolvedType() as? ConeClassLikeType)?.lookupTag?.classId == JoinedConstructorSelectClauseClassId)
+        ) {
+            expression.checkJoinedConstructorArguments()
+            return
+        }
         if (!expression.isKronosSelectCall()) return
         checkSelectProjection(expression)
     }
@@ -237,6 +261,9 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
      */
     context(context: CheckerContext, reporter: DiagnosticReporter)
     private fun checkSelectProjection(expression: FirFunctionCall) {
+        // The IDE keeps the original select symbol for navigation. DTO positions already
+        // have generated labels and never participate in generated-class name checks.
+        if ((expression.safeResolvedType() as? ConeClassLikeType)?.lookupTag?.classId == ConstructorSelectClauseClassId) return
         val lambda = expression.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
         val returned = lambda.returnedProjection() ?: return
         val items = returned.projectionItems()
@@ -469,7 +496,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         return KronosProjectionRegistry.find(context.session, contextType.lookupTag.classId)
     }
 
-    /** Inside user.run { map { ... } }, FIR binds the source as an implicit extension receiver. */
+    /** Inside user.run { select { ... } }, FIR binds the source as an implicit extension receiver. */
     private fun FirFunctionCall.selectSourceType(): ConeKotlinType? {
         val receiverType = effectiveReceiver()?.safeResolvedType() ?: return null
         val receiverClassType = receiverType as? ConeClassLikeType ?: return receiverType

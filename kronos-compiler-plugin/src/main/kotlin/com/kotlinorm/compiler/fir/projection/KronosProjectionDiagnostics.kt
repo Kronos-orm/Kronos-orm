@@ -30,6 +30,22 @@ import org.jetbrains.kotlin.diagnostics.rendering.BaseDiagnosticRendererFactory
  * FIR diagnostics emitted for projection DSL misuse that Kotlin's normal type system cannot express.
  */
 object KronosProjectionDiagnostics : KtDiagnosticsContainer() {
+    val DERIVED_TABLE = KtDiagnosticFactory0(
+        "KRONOS_DERIVED_TABLE",
+        Severity.INFO,
+        SourceElementPositioningStrategies.DEFAULT,
+        kronosDiagnosticPsiElementClass(),
+        getRendererFactory()
+    )
+
+    val OUTER_JOIN_REQUIRES_NULLABLE_ARGUMENT: KtDiagnosticFactory0 = KtDiagnosticFactory0(
+        "KRONOS_OUTER_JOIN_REQUIRES_NULLABLE_ARGUMENT",
+        Severity.ERROR,
+        SourceElementPositioningStrategies.DEFAULT,
+        kronosDiagnosticPsiElementClass(),
+        getRendererFactory()
+    )
+
     val SELECT_ITEM_REQUIRES_ALIAS: KtDiagnosticFactory0 = KtDiagnosticFactory0(
         "KRONOS_SELECT_ITEM_REQUIRES_ALIAS",
         Severity.ERROR,
@@ -118,6 +134,11 @@ object KronosProjectionDiagnostics : KtDiagnosticsContainer() {
  */
 object KronosProjectionDiagnosticMessages : BaseDiagnosticRendererFactory() {
     override val MAP by KtDiagnosticFactoryToRendererMap("KronosProjection") { map ->
+        map.put(KronosProjectionDiagnostics.DERIVED_TABLE, "This select creates a derived table (subquery in FROM).")
+        map.put(
+            KronosProjectionDiagnostics.OUTER_JOIN_REQUIRES_NULLABLE_ARGUMENT,
+            "This outer JOIN column can be NULL. Use a nullable constructor parameter or supply a SQL default."
+        )
         map.put(
             KronosProjectionDiagnostics.SELECT_ITEM_REQUIRES_ALIAS,
             "Non-field select item must declare .alias(\"name\")"

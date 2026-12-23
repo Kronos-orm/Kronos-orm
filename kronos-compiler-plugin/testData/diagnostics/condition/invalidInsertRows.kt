@@ -15,14 +15,14 @@
  */
 
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 data class Input(var id: Int = 0) : KPojo
 
 fun invalidInsertRows() {
-    Input().map().insertInto<Input> { <!KRONOS_INVALID_INSERT_ROWS!>[[it.id], [it.id, it.id]]<!> }
-    Input().map().insertInto<Input> { <!KRONOS_INVALID_INSERT_ROWS!>[it.id, [it.id]]<!> }
-    Input().map().insertInto<Input> { <!KRONOS_INVALID_INSERT_ROWS!>[[[it.id]]]<!> }
-    Input().map().insertInto<Input> { <!KRONOS_INSERT_SELECT_VALUE_COUNT_MISMATCH!>[[it.id, 1], [it.id, 2]]<!> }
-    Input().map().insertInto<Input> { [[it.id], [<!KRONOS_INSERT_SELECT_VALUE_TYPE_MISMATCH!>"wrong"<!>]] }
+    Input().select().insertInto<Input> { <!KRONOS_INVALID_INSERT_ROWS!>[[it.id], [it.id, it.id]]<!> }
+    Input().select().insertInto<Input> { <!KRONOS_INVALID_INSERT_ROWS!>[it.id, [it.id]]<!> }
+    Input().select().insertInto<Input> { <!KRONOS_INVALID_INSERT_ROWS!>[[[it.id]]]<!> }
+    Input().select().insertInto<Input> { <!KRONOS_INSERT_SELECT_VALUE_COUNT_MISMATCH!>[[it.id, 1], [it.id, 2]]<!> }
+    Input().select().insertInto<Input> { [[it.id], [<!KRONOS_INSERT_SELECT_VALUE_TYPE_MISMATCH!>"wrong"<!>]] }
 }

@@ -28,22 +28,22 @@ import kotlin.test.assertTrue
 
 class OrmSymbolsTest {
     @Test
-    fun filterRequiresAnOrmOwnerOrAnExactExtensionId() {
-        assertTrue(CallableId(SelectPackageFqName, FilterFunctionName).isOrmOperation())
-        assertTrue(CallableId(SelectClauseClassId, FilterFunctionName).isOrmOperation())
+    fun whereRequiresAnOrmOwnerOrAnExactExtensionId() {
+        assertTrue(CallableId(SelectPackageFqName, WhereFunctionName).isOrmOperation())
+        assertTrue(CallableId(SelectClauseClassId, WhereFunctionName).isOrmOperation())
         val nestedPackage = SelectPackageFqName.child(Name.identifier("custom"))
-        assertFalse(CallableId(nestedPackage, FilterFunctionName).isOrmOperation())
+        assertFalse(CallableId(nestedPackage, WhereFunctionName).isOrmOperation())
         val customQuery = ClassId.topLevel(SelectPackageFqName.child(Name.identifier("UserQuery")))
-        assertFalse(CallableId(customQuery, FilterFunctionName).isOrmOperation())
+        assertFalse(CallableId(customQuery, WhereFunctionName).isOrmOperation())
     }
 
     @Test
-    fun onlyEntityFilterCanFeedAMutation() {
-        val filter = CallableId(SelectPackageFqName, FilterFunctionName)
-        assertTrue(filter.isWriteFilter(FilteredRowsClassId))
-        assertFalse(filter.isWriteFilter(SelectClauseClassId))
-        assertFalse(CallableId(SelectClauseClassId, FilterFunctionName).isWriteFilter(FilteredRowsClassId))
-        assertFalse(CallableId(FqName("example"), FilterFunctionName).isWriteFilter(FilteredRowsClassId))
+    fun onlyEntityWhereCanFeedAMutation() {
+        val where = CallableId(SelectPackageFqName, WhereFunctionName)
+        assertTrue(where.isWriteFilter(FilteredRowsClassId))
+        assertFalse(where.isWriteFilter(SelectClauseClassId))
+        assertFalse(CallableId(SelectClauseClassId, WhereFunctionName).isWriteFilter(FilteredRowsClassId))
+        assertFalse(CallableId(FqName("example"), WhereFunctionName).isWriteFilter(FilteredRowsClassId))
     }
 
     @Test

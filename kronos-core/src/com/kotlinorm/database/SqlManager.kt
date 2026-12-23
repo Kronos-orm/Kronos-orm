@@ -28,6 +28,7 @@ import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.syntax.render.RenderedSql
 import com.kotlinorm.syntax.render.SqlDialect
 import com.kotlinorm.syntax.statement.SqlStatement
+import kotlin.jvm.JvmName
 
 object SqlManager {
     private val dialects: MutableMap<DBType, SqlDialect> = mutableMapOf(
@@ -68,6 +69,14 @@ object SqlManager {
 
     fun statementsOf(dbType: DBType): DatabaseStatements =
         statements[dbType] ?: throw UnsupportedDatabaseTypeException(dbType)
+
+    context(dataSource: KronosDataSourceWrapper)
+    @JvmName("renderStatementInContext")
+    fun renderStatement(
+        statement: SqlStatement,
+        parameterValues: Map<String, Any?> = emptyMap(),
+        fieldsMap: Map<String, Field> = emptyMap()
+    ): RenderedSql = renderStatement(dataSource, statement, parameterValues, fieldsMap)
 
     fun renderStatement(
         dataSource: KronosDataSourceWrapper,

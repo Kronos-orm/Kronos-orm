@@ -19,6 +19,7 @@
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Serialize
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.DBType
@@ -28,7 +29,7 @@ import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.join.join
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import kotlin.reflect.KType
 
 @Table("tb_serialized_projection_metadata")
@@ -61,25 +62,25 @@ class SerializedProjectionMetadataWrapper : KronosDataSourceWrapper {
 
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
 
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? = null
+        block: TransactionScope.() -> T
+    ): T = TransactionScope().block()
 }
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
-    val projected = SerializedProjectionMetadataUser().map { [it.id, it.tags] }
-    val aliased = SerializedProjectionMetadataUser().map { [it.id, it.tags.alias("labels")] }
-    val derived = aliased.map { it.labels.alias("tags") }
+    val projected = SerializedProjectionMetadataUser().select { [it.id, it.tags] }
+    val aliased = SerializedProjectionMetadataUser().select { [it.id, it.tags.alias("labels")] }
+    val derived = aliased.select { it.labels.alias("tags") }
     val joined = SerializedProjectionMetadataUser().join(SerializedProjectionMetadataOrder()) { user, order ->
         innerJoin { user.id == order.userId }
-            .map { [order.tags.alias("joinedTags"), order.userId.alias("tags")] }
+            .select { [order.tags.alias("joinedTags"), order.userId.alias("tags")] }
     }
     val wrapper = SerializedProjectionMetadataWrapper()
 
@@ -87,7 +88,7 @@ fun box(): String {
     aliased.toList(wrapper)
     derived.toList(wrapper)
     joined.toList(wrapper)
-    projected.map().toList(wrapper)
+    projected.select().toList(wrapper)
 
     val projectedField = wrapper.mappedTypes[0].projectionField("tags")
     val aliasedField = wrapper.mappedTypes[1].projectionField("labels")

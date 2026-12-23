@@ -25,7 +25,6 @@ import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.functions.compiledInsertRow
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.join.join
-import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.select.where
 import com.kotlinorm.beans.subquery.SubqueryIdentityArchive
@@ -72,8 +71,8 @@ class InsertSelectSqlTest : MysqlTestBase() {
     @Test
     fun unionTargetMappingPreservesBothPredicatesAndBindsOneValue() {
         val query = union(
-            SubqueryOrder().map { it.id }.where { it.status == 8 },
-            SubqueryOrder().map { it.id }.where { it.status == 9 }
+            SubqueryOrder().select { it.id }.where { it.status == 8 },
+            SubqueryOrder().select { it.id }.where { it.status == 9 }
         )
         val mapping: (List<Field>) -> List<Any?> = { fields ->
             assertEquals(listOf("id"), fields.map { it.name })
@@ -89,7 +88,7 @@ class InsertSelectSqlTest : MysqlTestBase() {
 
     @Test
     fun `one column rows preserve source paging and arithmetic`() {
-        val (sql, _) = SubqueryOrder().map().sortedBy { it.id }.take(2)
+        val (sql, _) = SubqueryOrder().select().orderBy { it.id }.take(2)
             .insertInto<InsertIdArchive> { [[it.id], [it.id + 1]] }
             .build()
         val branches = sql.split(" UNION ALL ")
@@ -105,7 +104,7 @@ class InsertSelectSqlTest : MysqlTestBase() {
      */
     @Test
     fun `insert rows preserve source parameters and allocate target bindings in order`() {
-        val (sql, params) = SubqueryOrder().map().where { it.status == 36 }
+        val (sql, params) = SubqueryOrder().select().where { it.status == 36 }
             .insertInto<SubqueryOrderArchive> { [[it.id, 41, 42], [it.id, 43, 44]] }
             .build()
 
@@ -126,7 +125,7 @@ class InsertSelectSqlTest : MysqlTestBase() {
         // The target is unknown where this reusable callback is defined.
         val rows: ToInsertSelect<SubqueryOrder, Any?> = { [[it.id], [it.id + 1]] }
         assertFailsWith<IllegalArgumentException> {
-            SubqueryOrder().map()
+            SubqueryOrder().select()
                 .insertInto<SubqueryOrderArchive>(rows)
                 .build()
         }
@@ -144,7 +143,7 @@ class InsertSelectSqlTest : MysqlTestBase() {
     @Test
     fun `insertInto keeps source filter and explicit value bindings`() {
         val (sql, params) = SubqueryOrder()
-            .map()
+            .select()
             .where { it.status == 36 }
             .insertInto<SubqueryOrderArchive> { [it.id, null, 99] }
             .build()
@@ -267,6 +266,7 @@ class InsertSelectSqlTest : MysqlTestBase() {
     @Test
     fun `derived selectable source renders insert select`() {
         val (sql, params) = SubqueryOrder()
+            .select()
             .where { it.status == 41 }
             .select {
                 [

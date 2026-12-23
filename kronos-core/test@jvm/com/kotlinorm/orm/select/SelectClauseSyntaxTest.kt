@@ -254,10 +254,10 @@ class SelectClauseSyntaxTest : MysqlTestBase() {
     }
 
     @Test
-    fun testToSqlQueryWithSortedBy() {
+    fun testToSqlQueryWithMixedOrderBy() {
         val statement = TestUser()
             .select()
-            .sortedBy { [it.id.desc(), it.username.asc()] }
+            .orderBy { [it.id.desc(), it.username.asc()] }
             .toSqlQuery() as SqlQuery.Select
 
         assertEquals(2, statement.orderBy.size)
@@ -269,8 +269,8 @@ class SelectClauseSyntaxTest : MysqlTestBase() {
     @Test
     fun storedSortUsesTheCallingClauseDirection() {
         val fields: ToSort<TestUser, Any?> = { [it.id, it.username.asc()] }
-        val ascending = TestUser().select().sortedBy(fields).toSqlQuery() as SqlQuery.Select
-        val descending = TestUser().select().sortedByDescending(fields).toSqlQuery() as SqlQuery.Select
+        val ascending = TestUser().select().orderBy(fields).toSqlQuery() as SqlQuery.Select
+        val descending = TestUser().select().orderByDesc(fields).toSqlQuery() as SqlQuery.Select
 
         assertEquals(listOf(SqlOrdering.Asc, SqlOrdering.Asc), ascending.orderBy.map { it.ordering })
         assertEquals(listOf(SqlOrdering.Desc, SqlOrdering.Asc), descending.orderBy.map { it.ordering })

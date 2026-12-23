@@ -28,14 +28,12 @@ import com.kotlinorm.compiler.fir.utils.projectionStatementOrNull
 import com.kotlinorm.compiler.utils.CompiledHelper
 import com.kotlinorm.compiler.utils.KTableForSelectClassId
 import com.kotlinorm.compiler.utils.KTableForSortClassId
+import com.kotlinorm.compiler.utils.SelectOrderByDescFunctionName
+import com.kotlinorm.compiler.utils.SelectSortingFunctionNames
 import com.kotlinorm.compiler.utils.SortAscendingFunctionName
 import com.kotlinorm.compiler.utils.SortDescendingFunctionName
 import com.kotlinorm.compiler.utils.SqlCallChain
 import com.kotlinorm.compiler.utils.SqlModifier
-import com.kotlinorm.compiler.utils.WindowOrderByFunctionName
-import com.kotlinorm.compiler.utils.WindowSortedByFunctionName
-import com.kotlinorm.compiler.utils.WindowSortedByDescendingFunctionName
-import com.kotlinorm.compiler.utils.SelectSortedByDescendingFunctionName
 import com.kotlinorm.compiler.utils.WindowPartitionByFunctionName
 import com.kotlinorm.compiler.utils.WindowScopeClassId
 import org.jetbrains.kotlin.descriptors.EffectiveVisibility
@@ -109,7 +107,7 @@ internal class FirSqlModifiers(private val scalar: FirScalarExpressionResolver) 
         var result = start
         for (key in listOf(SqlModifier.ORDER, SqlModifier.WITHIN)) {
             val part = chain.parts[key] ?: continue
-            val descending = part.callable()?.callableId?.callableName == SelectSortedByDescendingFunctionName
+            val descending = part.callable()?.callableId?.callableName == SelectOrderByDescFunctionName
             result = items(result, key.method, part, descending) ?: return null
         }
         return result
@@ -137,13 +135,13 @@ internal class FirSqlModifiers(private val scalar: FirScalarExpressionResolver) 
     private fun appendWindowClause(start: FirExpression, part: FirFunctionCall): FirExpression? {
         val id = part.callable()?.callableId ?: return null
         if (id.classId != WindowScopeClassId) return null
-        val method = id.callableName.asString()
-        val clause = when (method) {
-            WindowPartitionByFunctionName -> WindowPartitionByFunctionName
-            WindowSortedByFunctionName, WindowSortedByDescendingFunctionName, WindowOrderByFunctionName -> "windowOrder"
+        val method = id.callableName
+        val clause = when {
+            method in SelectSortingFunctionNames -> "windowOrder"
+            method.asString() == WindowPartitionByFunctionName -> WindowPartitionByFunctionName
             else -> return null
         }
-        return items(start, clause, part, method == WindowSortedByDescendingFunctionName)
+        return items(start, clause, part, method == SelectOrderByDescFunctionName)
     }
 
     private fun FirFunctionCall.lambda() =
@@ -269,7 +267,7 @@ internal class FirSqlModifiers(private val scalar: FirScalarExpressionResolver) 
         body: FirBlock,
         scope: () -> FirExpression
     ): FirBlock? {
-        val transformer = FirPredicateTransformer(scalar, scope, kotlinFilter = false)
+        val transformer = FirPredicateTransformer(scalar, scope, bindCapturedNull = false)
         return FirCallbackFlow(lambda, calls.session.builtinTypes.unitType.coneType, scalar, true) { expr, prefix ->
             (prefix + expr).map {
                 val predicate = transformer.predicate(it) ?: return@FirCallbackFlow null

@@ -19,8 +19,7 @@ import com.kotlinorm.orm.ddl.queryTableColumns
 import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.update.update
 import com.kotlinorm.orm.upsert.upsert
@@ -160,7 +159,7 @@ abstract class EdgeCaseIntegrationSuite(
         EdgeAccount(id = 9, name = "Skip", balance = 10, state = "active").insert().execute()
 
         // Arithmetic must run on the actual source column, not the placeholder entity.
-        val result = EdgeAccount().filter { it.id == 1 }.map { [it.id, it.name] }
+        val result = EdgeAccount().select { [it.id, it.name] }.where { it.id == 1 }
             .insertInto<EdgeTupleInsertSelect> {
                 [[it.id, 11, it.name], [it.id + 1, 22, it.name], [it.id + 2, 33, it.name]]
             }.execute()
@@ -172,7 +171,7 @@ abstract class EdgeCaseIntegrationSuite(
                 EdgeTupleInsertSelect(id = 2, age = 22, name = "Ada"),
                 EdgeTupleInsertSelect(id = 3, age = 33, name = "Ada"),
             ),
-            EdgeTupleInsertSelect().map().sortedBy { it.id }.toList<EdgeTupleInsertSelect>(),
+            EdgeTupleInsertSelect().select().orderBy { it.id }.toList<EdgeTupleInsertSelect>(),
         )
     }
 

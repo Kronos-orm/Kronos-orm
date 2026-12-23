@@ -56,6 +56,7 @@ import com.kotlinorm.utils.execute
 import com.kotlinorm.utils.allocateBindParameterName
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import com.kotlinorm.utils.resolvePrimaryKey
+import kotlin.jvm.JvmName
 
 class InsertClause<T : KPojo>(val pojo: T) {
     private val metadata = pojo.resolveRuntimeMetadata()
@@ -104,9 +105,17 @@ class InsertClause<T : KPojo>(val pojo: T) {
         paramMap[fieldName] = value
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("buildInContext")
+    fun build(): KronosActionTask = build(wrapper)
+
     /** A caller may add hooks or merge the returned action, even for a single row. */
     fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask =
         withInsertTask(wrapper, single = { it.toKronosActionTask() }, action = { it })
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("executeInContext")
+    fun execute(): KronosOperationResult = execute(wrapper)
 
     /** Immediate execution can avoid a mutable action list only when no cascade hooks are needed. */
     fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult =
@@ -167,6 +176,12 @@ class InsertClause<T : KPojo>(val pojo: T) {
             )
         )
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toSqlStatementInContext")
+    fun toSqlStatement(
+        parameterValues: MutableMap<String, Any?> = linkedMapOf()
+    ): SqlDmlStatement.Insert = toSqlStatement(parameterValues, wrapper)
 
     /**
      * Expose the same insertable columns as build while collecting raw values for the caller.

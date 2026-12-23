@@ -16,11 +16,9 @@
 
 package com.kotlinorm.beans.dsl
 
-import kotlin.jvm.JvmName
-
 import com.kotlinorm.annotations.InternalKronosApi
-import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.beans.task.KronosQueryTask
+import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.cache.DefaultSelectColumns
 import com.kotlinorm.cache.kPojoAllFieldsCache
 import com.kotlinorm.interfaces.KPojo
@@ -30,9 +28,10 @@ import com.kotlinorm.orm.insert.InsertClause
 import com.kotlinorm.orm.sql.SqlQueryPlan
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.types.ToInsertSelect
-import com.kotlinorm.utils.isDynamicKPojoMarker
 import com.kotlinorm.utils.StaticTypeInfo
 import com.kotlinorm.utils.createKPojo
+import com.kotlinorm.utils.isDynamicKPojoMarker
+import kotlin.jvm.JvmName
 import kotlin.reflect.KType
 
 abstract class KSelectable<Selected : KPojo>(
@@ -45,24 +44,33 @@ abstract class KSelectable<Selected : KPojo>(
     internal open val nullableSelectedType: KType
         get() = selectedType
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("buildInContext")
+    fun build(): KronosQueryTask = build(wrapper)
+
     abstract fun build(wrapper: KronosDataSourceWrapper? = null): KronosQueryTask
 
     @PublishedApi
     internal abstract fun toSqlQueryPlan(wrapper: KronosDataSourceWrapper? = null): SqlQueryPlan
 
-    internal open fun buildTotalCountTask(wrapper: KronosDataSourceWrapper? = null): KronosQueryTask =
-        error("Total count is not supported for ${this::class.simpleName}.")
-
-    internal open fun outputStableKeyCandidates(): List<List<String>> = emptyList()
-
     @PublishedApi
     internal open fun prepareFirstResult() = Unit
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    fun <R> toList(mapper: (KronosRow) -> R): List<R> = toList<R>(wrapper, mapper)
 
     /** Maps each result row directly through a wrapper-provided [KronosRow] cursor. */
     fun <R> toList(
         wrapper: KronosDataSourceWrapper? = null,
         mapper: (KronosRow) -> R
     ): List<R> = build(wrapper).toList(wrapper, mapper)
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("firstInContext")
+    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @kotlin.internal.LowPriorityInOverloadResolution
+    inline fun <reified T> first(targetTypeInfo: StaticTypeInfo? = null): T = first<T>(wrapper, targetTypeInfo)
 
     @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
     @kotlin.internal.LowPriorityInOverloadResolution
@@ -74,12 +82,20 @@ abstract class KSelectable<Selected : KPojo>(
         return build(wrapper).first<T>(wrapper, targetTypeInfo)
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("firstInContext")
+    fun first(): Selected = first(wrapper)
+
     @JvmName("firstProjection")
     @Suppress("UNCHECKED_CAST")
     fun first(wrapper: KronosDataSourceWrapper? = null): Selected {
         prepareFirstResult()
         return build(wrapper).first(wrapper, selectedType) as Selected
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("firstInContext")
+    fun <R> first(mapper: (KronosRow) -> R): R = first<R>(wrapper, mapper)
 
     /** Maps the first result row directly through a wrapper-provided [KronosRow] cursor. */
     fun <R> first(
@@ -89,6 +105,13 @@ abstract class KSelectable<Selected : KPojo>(
         prepareFirstResult()
         return build(wrapper).first(wrapper, mapper)
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("firstOrNullInContext")
+    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @kotlin.internal.LowPriorityInOverloadResolution
+    inline fun <reified T> firstOrNull(targetTypeInfo: StaticTypeInfo? = null): T? =
+        firstOrNull<T>(wrapper, targetTypeInfo)
 
     @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
     @kotlin.internal.LowPriorityInOverloadResolution
@@ -100,12 +123,20 @@ abstract class KSelectable<Selected : KPojo>(
         return build(wrapper).firstOrNull<T>(wrapper, targetTypeInfo)
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("firstOrNullInContext")
+    fun firstOrNull(): Selected? = firstOrNull(wrapper)
+
     @JvmName("firstProjectionOrNull")
     @Suppress("UNCHECKED_CAST")
     fun firstOrNull(wrapper: KronosDataSourceWrapper? = null): Selected? {
         prepareFirstResult()
         return build(wrapper).first(wrapper, nullableSelectedType, required = false) as Selected?
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("firstOrNullInContext")
+    fun <R> firstOrNull(mapper: (KronosRow) -> R): R? = firstOrNull<R>(wrapper, mapper)
 
     /** Maps the first result row directly through a wrapper-provided [KronosRow] cursor. */
     fun <R> firstOrNull(
@@ -115,6 +146,17 @@ abstract class KSelectable<Selected : KPojo>(
         prepareFirstResult()
         return build(wrapper).firstOrNull(wrapper, mapper)
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toSqlQueryInContext")
+    fun toSqlQuery(): SqlQuery = toSqlQuery(wrapper)
+
+    open fun toSqlQuery(wrapper: KronosDataSourceWrapper? = null): SqlQuery = toSqlQueryPlan(wrapper).query
+
+    internal open fun buildTotalCountTask(wrapper: KronosDataSourceWrapper? = null): KronosQueryTask =
+        error("Total count is not supported for ${this::class.simpleName}.")
+
+    internal open fun outputStableKeyCandidates(): List<List<String>> = emptyList()
 
     /**
      * Collect target types and source storage policies directly into the task's result map.
@@ -193,8 +235,6 @@ abstract class KSelectable<Selected : KPojo>(
         val type = field.kType ?: return
         if (get(label)?.field !== field) put(label, ResultColumnMetadata(type, field, columnLabel = label))
     }
-
-    open fun toSqlQuery(wrapper: KronosDataSourceWrapper? = null): SqlQuery = toSqlQueryPlan(wrapper).query
 
     @Suppress("UNUSED")
     fun alias(@Suppress("UNUSED_PARAMETER") alias: String): KSelectable<Selected> = this

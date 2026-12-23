@@ -16,7 +16,7 @@ import com.kotlinorm.integration.support.IntegrationSuiteSupport
 import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.join.join
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.qualify
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.union.union
 import com.kotlinorm.syntax.order.SqlOrdering
@@ -274,7 +274,7 @@ abstract class DslEdgeCaseIntegrationSuite(
     }
 
     @Test
-    fun filterUsesProjectedResultAliasesAgainstRealDatabase() {
+    fun derivedWhereUsesProjectedResultAliasesAgainstRealDatabase() {
         recreateTables()
         profile.seedUsersAndOrders()
 
@@ -287,7 +287,8 @@ abstract class DslEdgeCaseIntegrationSuite(
                 ]
             }
             .where { it.status == PAID_STATUS }
-            .filter { it.userId > 1 }
+            .select()
+            .where { it.userId > 1 }
             .orderBy { it.userId.asc() }
             .toList<IntegrationDslEdgeProjection>()
 
@@ -297,7 +298,7 @@ abstract class DslEdgeCaseIntegrationSuite(
     }
 
     @Test
-    fun filterExecutesWindowAliasWithCollidingInnerAndOuterParametersAgainstRealDatabase() {
+    fun derivedWhereExecutesWindowAliasWithCollidingInnerAndOuterParametersAgainstRealDatabase() {
         recreateTables()
         profile.seedUsersAndOrders()
 
@@ -317,7 +318,7 @@ abstract class DslEdgeCaseIntegrationSuite(
                 ]
             }
             .where { it.status != OPEN_STATUS }
-            .filter { it.rn == 1 && it.status == PAID_STATUS }
+            .qualify { it.rn == 1 && it.status == PAID_STATUS }
             .orderBy { it.userId.asc() }
             .toList<IntegrationDslEdgeProjection>()
 

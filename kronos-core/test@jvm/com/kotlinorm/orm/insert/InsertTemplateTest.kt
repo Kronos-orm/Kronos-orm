@@ -234,11 +234,11 @@ class InsertTemplateTest : MysqlTestBase() {
         private var depth = 0
 
         /** Track nesting through exceptions as well as successful execution. */
-        override fun transact(
+        override fun <T> transact(
             isolation: TransactionIsolation?,
             timeout: Int?,
-            block: TransactionScope.() -> Any?
-        ): Any? {
+            block: TransactionScope.() -> T
+        ): T {
             depth++
             return try {
                 TransactionScope().block()

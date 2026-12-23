@@ -68,6 +68,7 @@ import com.kotlinorm.utils.codec.PreparedValue
 import com.kotlinorm.utils.codec.PreparedValueKind
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import com.kotlinorm.utils.toLinkedSet
+import kotlin.jvm.JvmName
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
@@ -216,9 +217,17 @@ class UpsertClause<T : KPojo>(
         return this
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("executeInContext")
+    fun execute(): KronosOperationResult = execute(wrapper)
+
     fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult {
         return build(wrapper).execute(wrapper)
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("buildInContext")
+    fun build(): KronosActionTask = build(wrapper)
 
     fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask {
         val dataSource = wrapper.orDefault()

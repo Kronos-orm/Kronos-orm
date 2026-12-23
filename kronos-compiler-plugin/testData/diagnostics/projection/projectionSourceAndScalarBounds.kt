@@ -16,8 +16,8 @@
 
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.upsert.upsert
 
 data class BoundsRow(var id: Int? = null, var label: String? = null, var score: Int? = null) : KPojo
@@ -25,21 +25,21 @@ data class OtherBoundsRow(var id: Int? = null) : KPojo
 
 /** A name computed at runtime cannot declare a Kotlin property, even for a direct field. */
 fun nonConstantAliases(label: String) {
-    BoundsRow().map { [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>it.score.alias(label)<!>] }
-    BoundsRow().map { [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>it.score to label<!>] }
+    BoundsRow().select { [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>it.score.alias(label)<!>] }
+    BoundsRow().select { [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>it.score to label<!>] }
 }
 
 /** Require the subtraction owner and every property reference to identify the source. */
 fun invalidExclusions(captured: BoundsRow) {
-    BoundsRow().map { <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>captured - it.id<!> }
-    BoundsRow().map { <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>it - OtherBoundsRow::id<!> }
-    BoundsRow().map { <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>it - listOf(it.id, OtherBoundsRow::id)<!> }
+    BoundsRow().select { <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>captured - it.id<!> }
+    BoundsRow().select { <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>it - OtherBoundsRow::id<!> }
+    BoundsRow().select { <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>it - listOf(it.id, OtherBoundsRow::id)<!> }
 }
 
 /** A whole row expands to its source fields. Re-adding an excluded field is allowed once. */
 fun expandedRows() {
-    BoundsRow().map { [it, it.<!OPT_IN_USAGE_ERROR!>score<!>] }
-    BoundsRow().map { [it - it.id - it.label, it.label, it.id] }
+    BoundsRow().select { [it, it.<!OPT_IN_USAGE_ERROR!>score<!>] }
+    BoundsRow().select { [it - it.id - it.label, it.label, it.id] }
 }
 
 /**
@@ -47,19 +47,19 @@ fun expandedRows() {
  * unlike a plain aggregate, so they need their own explicit limit.
  */
 fun scalarBounds(size: Int) {
-    BoundsRow().map {
-        <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>BoundsRow().map { it.id }.take(size)<!>.alias("limited")
+    BoundsRow().select {
+        <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>BoundsRow().select { it.id }.take(size)<!>.alias("limited")
     }
     // OVER preserves the input cardinality even with no partitioning or ordering.
-    BoundsRow().map {
-        <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>BoundsRow().map { count().over { }.alias("n") }<!>.alias("windowCount")
+    BoundsRow().select {
+        <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>BoundsRow().select { count().over { }.alias("n") }<!>.alias("windowCount")
     }
-    BoundsRow().map { BoundsRow().map { count().alias("n") }.alias("total") }
+    BoundsRow().select { BoundsRow().select { count().alias("n") }.alias("total") }
 }
 
 /** Unsupported writes invalidate the complete callback even if it already recorded a valid assignment. */
 fun rejectUnownedIncrements(captured: BoundsRow) {
-    captured.filter { it.id == 1 }.update <!KRONOS_INVALID_FILTERED_UPDATE!>{
+    captured.where { it.id == 1 }.update <!KRONOS_INVALID_FILTERED_UPDATE!>{
         it.label = "first"
         captured.score += 1
     }<!>

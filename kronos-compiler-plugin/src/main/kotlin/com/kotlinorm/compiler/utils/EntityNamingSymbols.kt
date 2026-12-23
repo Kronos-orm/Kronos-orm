@@ -27,6 +27,7 @@ internal object EntityNamingSymbols {
     val naming = Name.identifier("naming")
     val namingWith = Name.identifier("namingWith")
     val builtIn = ClassId.topLevel(FqName("com.kotlinorm.beans.config.Naming"))
+    val configuration = ClassId.topLevel(FqName("com.kotlinorm.beans.config.KronosNamingConfig"))
     val contract = ClassId.topLevel(FqName("com.kotlinorm.interfaces.NamingStrategy"))
     val inherit = Name.identifier("INHERIT")
     val none = Name.identifier("NONE")

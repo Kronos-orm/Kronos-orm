@@ -30,7 +30,7 @@ class SelectParameterSnapshotTest : MysqlTestBase() {
      */
     @Test
     fun oneBindingPreservesExplicitSuffixAndFieldOnCollision() {
-        val context = SubqueryUser().map().context
+        val context = SubqueryUser().select().context
         val id = context.allColumns.first { it.name == "id" }
         val parameter = SqlExpr.Parameter(SqlParameter.Named("id"))
         assertSame(parameter, context.mergeParameters(parameter, mapOf("id" to null), mapOf("id" to id)))
@@ -49,8 +49,8 @@ class SelectParameterSnapshotTest : MysqlTestBase() {
     /** Copied implicit selections remain implicit after their original query is narrowed. */
     @Test
     fun replacingAProjectionLeavesEarlierCopiesAlone() {
-        val source = SubqueryUser().map().context
-        val copy = SubqueryUser().map().context
+        val source = SubqueryUser().select().context
+        val copy = SubqueryUser().select().context
         copy.copyStateFrom(source)
         source.setSelectedFields(listOf(source.allColumns.first { it.name == "name" }))
         assertTrue(copy.selectedFields.isEmpty())
@@ -68,7 +68,7 @@ class SelectParameterSnapshotTest : MysqlTestBase() {
     fun failedInnerSelectRestoresItsParentFrame() {
         val outer = SubqueryUser()
         val inner = SubqueryUser()
-        val context = inner.map().context
+        val context = inner.select().context
         val parent = SourceIdentityScope.frame(listOf(outer))
         SourceIdentityScope.withFrame(parent) {
             assertFailsWith<IllegalStateException> {
@@ -102,8 +102,8 @@ class SelectParameterSnapshotTest : MysqlTestBase() {
                     for (start in listOf(0, 19, 9000, 99999)) {
                         val after = start + worker
                         val count = if (start == 9000) 100 else worker + 1
-                        val task = SubqueryUser().map().where { it.id > after }
-                            .sortedBy { it.id }.take(count).cascade(false).build(wrapper).atomicTask
+                        val task = SubqueryUser().select().where { it.id > after }
+                            .orderBy { it.id }.take(count).cascade(false).build(wrapper).atomicTask
                         assertEquals(listOf<Any?>(after), task.paramMap.values.toList())
                         assertTrue(task.sql.contains(" > :"))
                         assertTrue(task.sql.contains("ORDER BY"))
@@ -121,7 +121,7 @@ class SelectParameterSnapshotTest : MysqlTestBase() {
     /** A fresh cascade query must reserve the entire IN block before the next predicate. */
     @Test
     fun membershipKeepsParentOrderAndReservesItsLastSuffix() {
-        val context = SubqueryUser().map().context
+        val context = SubqueryUser().select().context
         context.andWhereIn("owner_id", "ownerId", listOf(90, 3, 26))
         val membership = context.where as SqlExpr.In
         assertEquals(SqlExpr.Column(columnName = "owner_id"), membership.expr)
@@ -138,7 +138,7 @@ class SelectParameterSnapshotTest : MysqlTestBase() {
      */
     @Test
     fun membershipRenamesExistingAndExplicitlyNumberedKeys() {
-        val context = SubqueryUser().map().context
+        val context = SubqueryUser().select().context
         val ref = SqlExpr.Parameter(SqlParameter.Named("id"))
         context.mergeParameters(ref, mapOf("id" to 1, "id@8" to 8), emptyMap())
         context.andWhereIn("id", "id", listOf(91, 92))
@@ -163,7 +163,7 @@ class SelectParameterSnapshotTest : MysqlTestBase() {
                 workers.submit {
                     val name = if (worker % 2 == 0) "parent" else "owner"
                     for (size in listOf(100, 100, 257, 2, 1)) {
-                        val context = SubqueryUser().map().context
+                        val context = SubqueryUser().select().context
                         val values = List(size) { worker * 1000 + it }
                         context.andWhereIn("owner_id", name, values)
                         val membership = context.where as SqlExpr.In

@@ -544,7 +544,7 @@ private class UpsertMatchWrapper(
         return 1
     }
 
-    override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? {
+    override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T {
         return TransactionScope().block()
     }
 

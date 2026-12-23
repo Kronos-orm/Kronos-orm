@@ -70,10 +70,21 @@ class OffsetPageQuery<Selected : KPojo> internal constructor(
 
     fun withTotal(): TotalPageQuery<Selected> = TotalPageQuery(this)
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapListInContext")
+    fun toMapList(): List<Map<String, Any?>> = toMapList(wrapper)
+
     fun toMapList(wrapper: KronosDataSourceWrapper? = null): List<Map<String, Any?>> {
         val dataSource = wrapper.orDefault()
         return build(dataSource).toMapList(dataSource)
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @kotlin.internal.LowPriorityInOverloadResolution
+    inline fun <reified T> toList(targetTypeInfo: StaticTypeInfo? = null): List<T> =
+        toList<T>(wrapper, targetTypeInfo)
 
     @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
     @kotlin.internal.LowPriorityInOverloadResolution
@@ -84,6 +95,10 @@ class OffsetPageQuery<Selected : KPojo> internal constructor(
         val dataSource = wrapper.orDefault()
         return build(dataSource).toList<T>(dataSource, targetTypeInfo)
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    fun toList(): List<Selected> = toList(wrapper)
 
     @JvmName("toProjectionList")
     @Suppress("UNCHECKED_CAST")
@@ -97,6 +112,10 @@ class TotalPageQuery<Selected : KPojo> internal constructor(
     @PublishedApi
     internal val pageQuery: OffsetPageQuery<Selected>
 ) {
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("buildInContext")
+    fun build(): TotalPageTasks = build(wrapper)
+
     fun build(wrapper: KronosDataSourceWrapper? = null): TotalPageTasks {
         val dataSource = wrapper.orDefault()
         val recordsTask = pageQuery.build(dataSource)
@@ -125,6 +144,10 @@ class TotalPageQuery<Selected : KPojo> internal constructor(
         return TotalPageTasks(finalCountTask, recordsTask)
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapListInContext")
+    fun toMapList(): PageResult<Map<String, Any?>> = toMapList(wrapper)
+
     fun toMapList(wrapper: KronosDataSourceWrapper? = null): PageResult<Map<String, Any?>> {
         val dataSource = wrapper.orDefault()
         val tasks = build(dataSource)
@@ -137,6 +160,13 @@ class TotalPageQuery<Selected : KPojo> internal constructor(
             pageSize = pageQuery.pageSize
         )
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @kotlin.internal.LowPriorityInOverloadResolution
+    inline fun <reified T> toList(targetTypeInfo: StaticTypeInfo? = null): PageResult<T> =
+        toList<T>(wrapper, targetTypeInfo)
 
     @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
     @kotlin.internal.LowPriorityInOverloadResolution
@@ -155,6 +185,10 @@ class TotalPageQuery<Selected : KPojo> internal constructor(
             pageSize = pageQuery.pageSize
         )
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    fun toList(): PageResult<Selected> = toList(wrapper)
 
     @JvmName("toProjectionList")
     @Suppress("UNCHECKED_CAST")
@@ -194,11 +228,23 @@ class CursorPageQuery<Selected : KPojo> internal constructor(
     @PublishedApi
     internal val selectedType = query.selectedType
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("buildInContext")
+    fun build(): KronosQueryTask = build(wrapper)
+
     fun build(wrapper: KronosDataSourceWrapper? = null): KronosQueryTask =
         query.build(wrapper.orDefault())
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toSqlQueryInContext")
+    fun toSqlQuery(): SqlQuery = toSqlQuery(wrapper)
+
     fun toSqlQuery(wrapper: KronosDataSourceWrapper? = null): SqlQuery =
         query.toSqlQuery(wrapper.orDefault())
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapListInContext")
+    fun toMapList(): CursorResult<Map<String, Any?>> = toMapList(wrapper)
 
     fun toMapList(wrapper: KronosDataSourceWrapper? = null): CursorResult<Map<String, Any?>> {
         val dataSource = wrapper.orDefault()
@@ -206,6 +252,13 @@ class CursorPageQuery<Selected : KPojo> internal constructor(
         val result = pageResult(rows) { row, fieldName -> row.valueCaseInsensitive(fieldName) }
         return result.copy(records = result.records.map(::stripCursorOnlyValues))
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @kotlin.internal.LowPriorityInOverloadResolution
+    inline fun <reified T> toList(targetTypeInfo: StaticTypeInfo? = null): CursorResult<T> =
+        toList<T>(wrapper, targetTypeInfo)
 
     @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
     @kotlin.internal.LowPriorityInOverloadResolution
@@ -224,6 +277,10 @@ class CursorPageQuery<Selected : KPojo> internal constructor(
             }
         }
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    fun toList(): CursorResult<Selected> = toList(wrapper)
 
     @JvmName("toProjectionList")
     @Suppress("UNCHECKED_CAST")

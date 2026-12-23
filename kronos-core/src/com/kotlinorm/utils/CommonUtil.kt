@@ -16,7 +16,9 @@
 
 package com.kotlinorm.utils
 
+import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.InternalKronosApi
+import com.kotlinorm.beans.config.CodecMode
 import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.parser.NamedParameterUtils
@@ -143,18 +145,20 @@ private fun ResultColumnMetadata.decodeColumn(
     valueName: String?,
     dbType: DBType?
 ): Any? {
-    // Recheck registrations after every physical read, even for the same column.
-    if (value != null && storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
+    // A cached reader may normalize JDBC integer widths. Sample the mode for
+    // each value, including reads from the same column on later cursor rows.
+    val mode = Kronos.codec.mode
+    if (mode.useBuiltIns && value != null && storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
         val reader = scalarReader()
         val decoded = if (reader is DatabaseScalarConversion) {
-            readConvertible(reader, value, dialect, valueName, dbType)
+            readConvertible(reader, value, dialect, valueName, dbType, mode)
         } else {
             reader.read(value)
         }
         if (decoded != null) return decoded
     }
     // A declined representation still needs the current dialect and label for diagnostics.
-    return ValueCodecRegistry.convertAfterScalarCheck(decodeRequest(value, dialect, valueName, dbType))
+    return ValueCodecRegistry.convertAfterScalarCheck(decodeRequest(value, dialect, valueName, dbType), mode)
 }
 
 /**
@@ -167,8 +171,9 @@ private fun ResultColumnMetadata.readConvertible(
     value: Any,
     dialect: SqlDialect?,
     valueName: String?,
-    dbType: DBType?
-): Any? = ValueCodecRegistry.readColumn(reader, value) {
+    dbType: DBType?,
+    mode: CodecMode
+): Any? = ValueCodecRegistry.readColumn(reader, value, mode) {
     decodeRequest(value, dialect, valueName, dbType)
 }
 
@@ -325,7 +330,8 @@ private fun prepareDatabaseValue(
     val dialect = wrapper.sqlDialect
 
     // Resolve the wrapper policy before sampling registrations. Custom wrappers may change that registry.
-    if (preparedValue == null && actualValue != null && !KronosValueCodecs.hasUserCodecs()) {
+    val mode = Kronos.codec.mode
+    if (mode.useBuiltIns && preparedValue == null && actualValue != null && !KronosValueCodecs.hasUserCodecs()) {
         field.directDatabaseParameter(actualValue, physicalTargetType)?.let { return it }
     }
     val request = ValueConversionRequest(
@@ -343,7 +349,7 @@ private fun prepareDatabaseValue(
         batchIndex = batchIndex,
         valueName = valueName
     )
-    return if (ready != null) ValueCodecRegistry.acceptPrepared(request) else ValueCodecRegistry.convertAfterScalarCheck(request)
+    return if (ready != null) ValueCodecRegistry.acceptPrepared(request) else ValueCodecRegistry.convertAfterScalarCheck(request, mode)
 }
 
 /** Untyped null parameters need no conversion. Temporal strategies can infer a target from the SQL column. */

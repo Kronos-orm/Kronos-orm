@@ -89,8 +89,8 @@ class KronosConditionCheckersExtension(session: FirSession) : FirAdditionalCheck
  */
 private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerKind.Common) {
     /**
-     * Check entity filters at their declaration, even if the caller saves the filtered
-     * rows and performs the mutation later. Query-only filter overloads remain independent.
+     * Check entity where predicates at their declaration, even if the caller saves the filtered
+     * rows and performs the mutation later. Query-only where overloads remain independent.
      */
     @OptIn(UnresolvedExpressionTypeAccess::class)
     context(context: CheckerContext, reporter: DiagnosticReporter)

@@ -156,12 +156,12 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
     }
 
     /** Apply ordering using the current query context, including selected aliases. */
-    fun sortedBy(someFields: ToSort<Context, Any?>): SelectClause<Source, Selected, Context> {
+    fun orderBy(someFields: ToSort<Context, Any?>): SelectClause<Source, Selected, Context> {
         return applySort(someFields, SqlOrdering.Asc)
     }
 
     /** Sort bare fields descending while honoring explicit asc()/desc() directions. */
-    fun sortedByDescending(someFields: ToSort<Context, Any?>): SelectClause<Source, Selected, Context> {
+    fun orderByDesc(someFields: ToSort<Context, Any?>): SelectClause<Source, Selected, Context> {
         return applySort(someFields, SqlOrdering.Desc)
     }
 
@@ -213,11 +213,6 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
             )
             is KTableForSort.SortItem.SelectableItem -> SelectOrderItem.SelectableItem(item.query, item.ordering)
         }
-
-    /** @deprecated Use [sortedBy] to name the operation as a Kotlin query transform. */
-    @Deprecated("Use sortedBy", ReplaceWith("sortedBy(someFields)"))
-    fun orderBy(someFields: ToSort<Context, Any?>): SelectClause<Source, Selected, Context> =
-        sortedBy(someFields)
 
     fun groupBy(someFields: ToSelect<Source, Any?>): SelectClause<Source, Selected, Context> {
         someFields ?: throw EmptyFieldsException()
@@ -379,12 +374,18 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         else -> BindingFields(context.fieldMap, parameterFields)
     }
 
+    /** Ordinary selects expose their selected type to task hooks and result mappers. */
+    override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask =
+        buildForResult(wrapper, context.projectionType)
+
     /**
      * Render the current plan and snapshot its output metadata before attaching relation loaders.
+     * A constructor projection supplies its DTO type for events, while SQL column metadata
+     * still comes from the individual expressions that feed the constructor.
      * A query with cascading disabled must never inspect the relation graph or build its sets.
      * The SQL and mapping metadata remain identical for both execution paths.
      */
-    override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask {
+    internal fun buildForResult(wrapper: KronosDataSourceWrapper?, resultType: KType): KronosQueryTask {
         val dataSource = wrapper.orDefault()
         val plan = toSqlQueryPlan(dataSource)
         val rendered = renderStatement(dataSource, plan.query, plan.parameters, plan.bindingFields())
@@ -393,7 +394,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
             paramMap = rendered.parameters,
             operationType = KOperationType.SELECT,
             statement = plan.query,
-            targetType = context.projectionType,
+            targetType = resultType,
             resultColumns = if (context.selectAll) {
                 resultColumns(defaultColumns = context.defaultSelectColumns)
             } else {
@@ -414,9 +415,20 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         )
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapListInContext")
+    fun toMapList(): List<Map<String, Any?>> = toMapList(wrapper)
+
     fun toMapList(wrapper: KronosDataSourceWrapper? = null): List<Map<String, Any?>> {
         return build(wrapper).toMapList(wrapper)
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @kotlin.internal.LowPriorityInOverloadResolution
+    inline fun <reified T> toList(targetTypeInfo: StaticTypeInfo? = null): List<T> =
+        toList<T>(wrapper, targetTypeInfo)
 
     @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
     @kotlin.internal.LowPriorityInOverloadResolution
@@ -427,16 +439,28 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         return build(wrapper).toList<T>(wrapper, targetTypeInfo)
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    fun toList(): List<Selected> = toList(wrapper)
+
     @JvmName("toProjectionList")
     @Suppress("UNCHECKED_CAST")
     fun toList(wrapper: KronosDataSourceWrapper? = null): List<Selected> {
         return build(wrapper).toList(wrapper, selectedType) as List<Selected>
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapInContext")
+    fun toMap(): Map<String, Any?> = toMap(wrapper)
+
     fun toMap(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?> {
         take(1)
         return build(wrapper).toMap(wrapper)
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapOrNullInContext")
+    fun toMapOrNull(): Map<String, Any?>? = toMapOrNull(wrapper)
 
     fun toMapOrNull(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?>? {
         take(1)

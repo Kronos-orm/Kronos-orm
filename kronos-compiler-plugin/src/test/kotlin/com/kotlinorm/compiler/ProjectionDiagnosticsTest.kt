@@ -22,6 +22,14 @@ import org.junit.jupiter.api.Test
  * Covers FIR diagnostics for projection DSL misuse.
  */
 class ProjectionDiagnosticsTest : AbstractKronosJvmDiagnosticsSuite("projection") {
+    @Test
+    fun selectAfterEntityWhere() = diagnostics("selectAfterEntityWhere")
+
+    /** A joined column can be null even when the source entity declares it as non-null. */
+    @Test
+    fun outerJoinConstructorNullability() = diagnostics("outerJoinConstructorNullability")
+
+
     /**
      * Verifies projection diagnostics still work through the IDEA-active FIR bridge path.
      */
@@ -209,13 +217,13 @@ class ProjectionDiagnosticsTest : AbstractKronosJvmDiagnosticsSuite("projection"
     fun sameLayerWhereSelectedAlias() = diagnostics("sameLayerWhereSelectedAlias")
 
     /**
-     * Verifies filter Selected receivers exclude source fields omitted by the projection.
+     * Verifies WHERE on a derived projection cannot access omitted source fields.
      */
     @Test
     fun filterExcludesUnselectedSource() = diagnostics("filterExcludesUnselectedSource")
 
     /**
-     * Verifies the public filter contract rejects a null predicate.
+     * Verifies a derived query requires a non-null WHERE predicate.
      */
     @Test
     fun filterRejectsNullPredicate() = diagnostics("filterRejectsNullPredicate")

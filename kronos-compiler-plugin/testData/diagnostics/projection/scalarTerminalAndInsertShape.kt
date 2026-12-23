@@ -17,7 +17,7 @@
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.find
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 data class ShapeSource(var id: Int? = null, var label: String? = null) : KPojo
 
@@ -29,27 +29,27 @@ data class ShapeTarget(
 
 /** Neither nullable terminal turns an entity or a two-column result into one SQL expression. */
 fun invalidNullableTerminals() {
-    ShapeTarget().map {
+    ShapeTarget().select {
         [
-            <!KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN!>ShapeSource().map { [it.id, it.label] }.firstOrNull()<!> to "pair",
-            <!KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN!>ShapeSource().map().find { it.id == 5 }<!> to "entity"
+            <!KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN!>ShapeSource().select { [it.id, it.label] }.firstOrNull()<!> to "pair",
+            <!KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN!>ShapeSource().select().find { it.id == 5 }<!> to "entity"
         ]
     }
 }
 
 /** Compare each mapping row with the two non-identity target fields, including later rows. */
 fun invalidMatrixCells() {
-    ShapeSource().map().insertInto<ShapeTarget> {
+    ShapeSource().select().insertInto<ShapeTarget> {
         [[it.id, null], [<!KRONOS_INSERT_SELECT_VALUE_TYPE_MISMATCH!>it.label<!>, "second"]]
     }
-    ShapeSource().map().insertInto<ShapeTarget> {
+    ShapeSource().select().insertInto<ShapeTarget> {
         <!KRONOS_INSERT_SELECT_VALUE_COUNT_MISMATCH!>[[it.id], [it.id]]<!>
     }
 }
 
 /** Explicit nulls and correctly typed literals may be mixed with source columns. */
 fun validMatrixCells() {
-    ShapeSource().map().insertInto<ShapeTarget> {
+    ShapeSource().select().insertInto<ShapeTarget> {
         [[it.id, null], [it.id, "second"], [null, it.label]]
     }
 }

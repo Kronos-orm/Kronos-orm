@@ -56,7 +56,7 @@ import org.jetbrains.kotlin.name.StandardClassIds
  * Chooses a SQL function by the resolved receiver, declaration and overload.
  *
  * ```kotlin
- * User().map { [it.username.lowercase().alias("login")] }
+ * User().select { [it.username.lowercase().alias("login")] }
  * ```
  *
  * SQL-function representation of the standard-library call

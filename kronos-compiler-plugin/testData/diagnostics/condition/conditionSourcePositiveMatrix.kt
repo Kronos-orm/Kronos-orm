@@ -21,7 +21,7 @@ import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.join.join
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.update.update
 
 data class ConditionPositiveUser(
@@ -80,7 +80,7 @@ fun validCurrentAndExplicitValueSources() {
     val threshold = 3
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .where {
             it.id == it.ownerId &&
                 it.status > threshold &&
@@ -96,27 +96,27 @@ fun validCurrentAndExplicitValueSources() {
         }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .where { (it.id > 0).takeIf(probe.id == 7) }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .where { (it.id > 0).takeUnless(probe.id == 8) }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .where { (it.id > 0).takeIf(context.ownerId != null) }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .where { if (probe.id == 7) it.id > 0 else it.id < 0 }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .where { if (context.ownerId != null) it.ownerId == context.ownerId else it.id < 0 }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .where {
             when (probe.id) {
                 7 -> it.id > 0
@@ -125,7 +125,7 @@ fun validCurrentAndExplicitValueSources() {
         }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .where {
             when (context.status) {
                 1 -> it.status == context.status
@@ -134,19 +134,19 @@ fun validCurrentAndExplicitValueSources() {
         }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .having { it.status != probe.status.value }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .having { it.status == context.status }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .where { it.id == length(context.name) }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .where {
             it.id == length(dataContext.name) &&
                 it.id == length(ConditionPositiveObjectContext.name) &&
@@ -156,11 +156,11 @@ fun validCurrentAndExplicitValueSources() {
         }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .where { it.id == ConditionPositiveUser(id = 9).id.value }
 
     ConditionPositiveUser()
-        .map()
+        .select()
         .where { it.ownerId == ownerId }
 
     ConditionPositiveUser()
@@ -179,7 +179,7 @@ fun validCurrentAndExplicitValueSources() {
 
     val nestedProbe = ConditionPositiveValueOuter(ConditionPositiveValueInner(value = 15))
     ConditionPositiveValueOuter()
-        .map()
+        .select()
         .where { it.value?.value == nestedProbe.value?.value.value }
 }
 
@@ -188,7 +188,7 @@ fun validJoinSources() {
     ConditionPositiveUser().join(ConditionPositiveOrder()) { user, order ->
         leftJoin {
             user.id == order.userId && user.ownerId == context.ownerId
-        }.map { user.id }
+        }.select { user.id }
             .where { user.status == order.status }
             .having { order.amount > user.status }
     }
@@ -196,11 +196,11 @@ fun validJoinSources() {
 
 fun validCorrelatedSubquerySources() {
     ConditionPositiveUser()
-        .map()
+        .select()
         .where { user ->
             exists(
                 ConditionPositiveOrder()
-                    .map()
+                    .select()
                     .where { order ->
                         order.userId == user.id &&
                             order.status == user.status
@@ -212,7 +212,7 @@ fun validCorrelatedSubquerySources() {
         .update()
         .set { user ->
             ConditionPositiveOrder()
-                .map { order -> order.status }
+                .select { order -> order.status }
                 .where { order -> order.userId == user.id }
                 .take(1)
             user.status = 1

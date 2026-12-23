@@ -62,7 +62,6 @@ import com.kotlinorm.interfaces.KAtomicActionTask
 import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
-import com.kotlinorm.orm.select.filter
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -90,18 +89,18 @@ class NativeProjectionWrapper : KronosDataSourceWrapper {
     override fun toList(task: KAtomicQueryTask): List<Any?> = error("Unexpected list query")
     override fun update(task: KAtomicActionTask): Int = error("Unexpected update")
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = error("Unexpected batch update")
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? = error("Unexpected transaction")
+        block: TransactionScope.() -> T
+    ): T = error("Unexpected transaction")
 }
 
 fun box(): String {
     initializeKronosMetadata()
     val selected = NativeProjectionSource()
         .select { [it.id.alias("uid"), it.name.alias("displayName")] }
-        .filter { it.uid == 7 }
+        .select().where { it.uid == 7 }
     val statement = selected.toSqlQuery() as SqlQuery.Select
     val source = statement.from.singleOrNull() as? SqlTable.Subquery
         ?: return "Fail: projection source was ${statement.from}"

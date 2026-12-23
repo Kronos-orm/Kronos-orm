@@ -158,13 +158,12 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
     }
 
     /**
-     * Exercise Kotlin's actual deprecation intention for both typed select overloads.
-     * The replacement must add the map import and retain explicit types, the database
-     * selector and the supplied KType, even when the result is used immediately.
+     * The direct and database-qualified select overloads must both retain the requested
+     * result type when first() runs immediately. Check the actual editor at each call
+     * site so a stale deprecation cannot silently reintroduce a replacement intention.
      */
-    fun testTypedProjectionReplacement() {
-        // Deliberately omit the map import. The IDE must supply it for both overloads.
-        val file = myFixture.configureByText("TypedProjectionReplacement.kt", """
+    fun testTypedSelectOverloads() {
+        val file = myFixture.configureByText("TypedSelect.kt", """
             import com.kotlinorm.interfaces.KPojo
             import com.kotlinorm.orm.select.db
             import com.kotlinorm.orm.select.select
@@ -179,61 +178,28 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
             }
         """.trimIndent()) as KtFile
         awaitFir(file)
-        repeat(2) { index ->
-            val document = myFixture.editor.document
-            val start = document.text.indexOf(".select<SourceRow")
-            assertTrue("Missing explicit select before replacement $index", start >= 0)
-            myFixture.editor.caretModel.moveToOffset(start + 3)
-            val errors = editorErrors()
-            assertTrue("Invalid typed projection before replacement $index: $errors\n${document.text}", errors.isEmpty())
-            applyKotlinReplacement(file, "map")
-            val updated = document.text.filterNot { it.isWhitespace() }
-            assertEquals("Lost explicit projection types: $updated", index + 1,
-                Regex("""[.]map<SourceRow,TargetRow>""").findAll(updated).count())
-        }
-        val text = myFixture.editor.document.text
-        assertTrue("Missing projection map import: $text", text.contains("import com.kotlinorm.orm.select.map"))
-        assertTrue("Explicit KType lost: $text", "typeOf<TargetRow>()" in text.filterNot { it.isWhitespace() })
-        assertFalse("Stale typed select: $text", text.contains(".select<"))
-        assertEquals("Projection field changed: $text", 2, Regex("""[{](?:it->)?it[.]id[}]""").findAll(text.filterNot { it.isWhitespace() }).count())
-        assertTrue("Named database lost: $text", text.contains("""db("archive")"""))
         val errors = editorErrors()
-        assertTrue("Replacement produced invalid Kotlin: $errors\n$text", errors.isEmpty())
-    }
-
-    /** Run the bundled Kotlin intention under the editor's current locale and refresh FIR. */
-    private fun applyKotlinReplacement(file: KtFile, method: String) {
+        assertTrue("Invalid typed select: $errors", errors.isEmpty())
         val family = org.jetbrains.kotlin.idea.base.resources.KotlinBundle.message("replace.deprecated.symbol.usage")
-        val actions = myFixture.availableIntentions
-        val fix = actions.singleOrNull { it.familyName == family && it.text.contains(method) }
-            ?: error("Expected one Kotlin replacement for $method, got ${actions.map { it.text }}")
-        myFixture.launchAction(fix)
-        com.intellij.psi.PsiDocumentManager.getInstance(project).commitDocument(myFixture.editor.document)
-        awaitFir(file)
+        val document = myFixture.editor.document
+        val calls = Regex("""[.]select<SourceRow, TargetRow>""").findAll(document.text).toList()
+        assertEquals("Expected direct and database-qualified select", 2, calls.size)
+        for (call in calls) {
+            // Resolve each call's Kotlin intention list at the select identifier.
+            myFixture.editor.caretModel.moveToOffset(call.range.first + 3)
+            assertFalse("Typed select is deprecated at ${call.range}", myFixture.availableIntentions.any { it.familyName == family })
+        }
     }
 
-    /**
-     * Test the actual deprecation intention rather than parsing ReplaceWith text.
-     * A mixed ordering must retain both explicit directions and the selected row type.
-     */
-    fun testMixedOrderingReplacement() {
-        val file = sourceFile("OrderingReplacement.kt", """
-            val row = Person().map { [it.id, it.name] }
-                .or<caret>derBy { [it.id.desc(), it.name.asc()] }.first()
-            val key: Int? = row.id
-        """)
-        awaitFir(file)
-        assertTrue("Invalid query before applying the intention", editorErrors().isEmpty())
-        applyKotlinReplacement(file, "sortedBy")
-
-        // The Kotlin formatter may move a trailing lambda into parentheses.
-        val text = myFixture.editor.document.text.filterNot { it.isWhitespace() }
-        assertTrue("Expected ascending default on the query: $text", Regex("""[.]sortedBy[({]""").containsMatchIn(text))
-        assertFalse("The old call remains: $text", ".orderBy" in text)
-        assertTrue("Ordering changed: $text", "[it.id.desc(),it.name.asc()]" in text)
-        val errors = editorErrors()
-        assertTrue("Replacement produced invalid Kotlin: $errors", errors.isEmpty())
-    }
+    /** Both ordering defaults accept explicit per-field directions and preserve projection types. */
+    fun testMixedOrderingProjectionTypes() = assertNoEditorErrors("MixedOrdering.kt", """
+        val ascending = Person().select { [it.id, it.name] }
+            .orderBy { [it.id.desc(), it.name] }.first()
+        val descending = Person().select { [it.id, it.name] }
+            .orderByDesc { [it.id, it.name.asc()] }.first()
+        val key: Int? = ascending.id
+        val label: String? = descending.name
+    """)
 
     fun testFirDiagnosticIsReportedWithoutKronosEditorExtensions() {
         val file = myFixture.configureByText("DuplicateProjection.kt", """
@@ -283,9 +249,9 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
 
     fun testReselectedAliasTypes() = assertNoEditorErrors("Reselected.kt", """
         val row = Person()
-            .filter { it.id != null }
-            .map { [it.id.alias("uid"), it.name.alias("displayName"), it.age] }
-            .map { [it.uid.alias("recordId"), it.displayName] }
+            .select { [it.id.alias("uid"), it.name.alias("displayName"), it.age] }
+            .where { it.id != null }
+            .select { [it.uid.alias("recordId"), it.displayName] }
             .first()
         val id: Int? = row.recordId
         val name: String? = row.displayName
@@ -299,15 +265,15 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
     """, setOf("key"), setOf("uid", "id", "name"))
 
     fun testWindowThenCountSharingAlias() = assertNoEditorErrors("WindowThenCount.kt", """
-        val ranked = Person().map { [rowNumber().over { sortedBy(it.id) }.alias("metric")] }
-        val counted = Person().map { [count().alias("metric")] }
+        val ranked = Person().select { [rowNumber().over { orderBy(it.id) }.alias("metric")] }
+        val counted = Person().select { [count().alias("metric")] }
         val rank: Int? = ranked.first().metric
         val total: Long? = counted.first().metric
     """)
 
     fun testCountThenWindowSharingAlias() = assertNoEditorErrors("CountThenWindow.kt", """
-        val counted = Person().map { [count().alias("score")] }
-        val ranked = Person().map { [rowNumber().over { sortedBy(it.id) }.alias("score")] }
+        val counted = Person().select { [count().alias("score")] }
+        val ranked = Person().select { [rowNumber().over { orderByDesc(it.id) }.alias("score")] }
         val total: Long? = counted.first().score
         val rank: Int? = ranked.first().score
     """)
@@ -334,8 +300,8 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         val key: Int? = row.companyKey
     """)
 
-    fun testFilterSelectedAliasCompletion() = assertCompletion("FilterCompletion.kt", """
-        Person().filter { it.id == 1 }.map { [it.id.alias("uid")] }.filter { it.<caret> }
+    fun testDerivedWhereSelectedAliasCompletion() = assertCompletion("DerivedWhereCompletion.kt", """
+        Person().select { [it.id.alias("uid")] }.where { it.id == 1 }.select().where { it.<caret> }
     """, setOf("uid"), setOf("id", "name", "companyId"))
 
     fun testCollectionLiteralsAcrossProjectionGroupingAndSorting() = assertNoEditorErrors("Collections.kt", """
@@ -362,39 +328,54 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
     """)
 
     fun testNestedAggregateHighlightsInnerCall() = assertEditorDiagnostic("NestedAggregate.kt", """
-        Person().map { sum(count()).alias("total") }
+        Person().select { sum(count()).alias("total") }
     """, "Aggregate calls cannot be nested", "count()")
 
+    /** The first projection is an entity read. Only the stored query opens another SQL layer. */
+    fun testDerivedTableInfo() = assertEditorDiagnostic("DerivedTable.kt", """
+        val source = Person().select { [it.id, it.name] }.where { it.id != null }
+        source.select { [it.id] }.toList()
+    """, "This select creates a derived table", "select", com.intellij.lang.annotation.HighlightSeverity.INFORMATION)
+
+    fun testFilteredEntityDerivedTableInfo() = assertEditorDiagnostic("FilteredEntity.kt", """
+        Person().where { it.id == 1 }.select { [it.name] }.toList()
+    """, "This select creates a derived table", "select", com.intellij.lang.annotation.HighlightSeverity.INFORMATION)
+
+    fun testQualifyWindowAlias() = assertNoEditorErrors("QualifyWindow.kt", """
+        val ranked = Person().select { [it.id, rowNumber().over { orderBy(it.id) }.alias("rn")] }
+        val id: Int? = ranked.qualify { it.rn == 1 }.first().id
+    """)
+
     fun testUngroupedColumnWarning() = assertEditorDiagnostic("UngroupedColumn.kt", """
-        Person().map { [it.name, count().alias("n")] }.build()
+        Person().select { [it.name, count().alias("n")] }.build()
     """, "Check GROUP BY", "it.name", com.intellij.lang.annotation.HighlightSeverity.WARNING)
 
     fun testWindowRequiresOverDiagnostic() = assertEditorDiagnostic("MissingOver.kt", """
-        Person().map { rowNumber().alias("rn") }
+        Person().select { rowNumber().alias("rn") }
     """, "This window function requires .over", "rowNumber()")
 
     fun testScalarSubqueryColumnCountDiagnostic() = assertEditorDiagnostic("MultipleScalarColumns.kt", """
-        Person().map { person ->
-            [person.id, Company().map { [it.id, it.name] }
+        Person().select { person ->
+            [person.id, Company().select { [it.id, it.name] }
                 .where { it.id == person.companyId }.take(1).alias("company")]
         }
-    """, "Scalar subquery must select exactly one column", "Company().map")
+    """, "Scalar subquery must select exactly one column", "Company().select")
 
     fun testScalarFirstDiagnostic() = assertEditorDiagnostic("ScalarFirst.kt", """
-        Person().map { person ->
-            [person.id, Company().map { it.name }
+        Person().select { person ->
+            [person.id, Company().select { it.name }
                 .where { it.id == person.companyId }.first() to "companyName"]
         }
     """, "Kronos first() cannot guarantee a row", ".first()")
 
     fun testUnionColumnTypeDiagnostic() = assertEditorDiagnostic("UnionTypes.kt", """
-        val people = Person().map { [it.id, it.name] }
-        com.kotlinorm.orm.union.union(people, Company().map { [it.name, it.id] })
-    """, "UNION columns at the same position have incompatible types", "Company().map")
+        val people = Person().select { [it.id, it.name] }
+        com.kotlinorm.orm.union.union(people, Company().select { [it.name, it.id] })
+    """, "UNION columns at the same position have incompatible types", "Company().select")
 
     fun testNullableScalarResultType() = assertNoEditorErrors("NullableScalar.kt", """
-        val row = Person().map { person ->
-            [person.id, Company().map { it.name }
+        val row = Person().select { person ->
+            [person.id, Company().select { it.name }
                 .where { it.id == person.companyId }.firstOrNull() to "companyName"]
         }.first()
         val name: String? = row.companyName
@@ -733,7 +714,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
 
     fun testEditedProjectionIsReanalyzed() {
         val file = sourceFile("EditedProjection.kt", """
-            val row = Person().filter { it.id == 1 }.map { [it.id.alias("uid")] }.first()
+            val row = Person().select { [it.id.alias("uid")] }.where { it.id == 1 }.first()
             val value: Int? = row.u<caret>id
         """)
         awaitFir(file)
@@ -1066,8 +1047,8 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         import com.kotlinorm.annotations.Table
         import com.kotlinorm.interfaces.KPojo
         import com.kotlinorm.orm.select.select
-        import com.kotlinorm.orm.select.filter
-        import com.kotlinorm.orm.select.map
+        import com.kotlinorm.orm.select.where
+        import com.kotlinorm.orm.select.qualify
         import com.kotlinorm.orm.join.join
         import com.kotlinorm.functions.bundled.exts.StringFunctions.length
         import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber

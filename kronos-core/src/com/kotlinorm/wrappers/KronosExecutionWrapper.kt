@@ -30,6 +30,9 @@ import com.kotlinorm.utils.isKPojoType
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import kotlin.reflect.KType
 
+/** Kotlin shorthand for [KronosExecutionWrapper]. */
+typealias KronosExecutionConnector = KronosExecutionWrapper
+
 /** Adapts the shared ORM planner to an application-owned physical execution adapter. */
 class KronosExecutionWrapper(val execution: KronosExecutionDataSource) : KronosRowMappingDataSourceWrapper {
     override val url: String get() = execution.identity.url ?: execution.identity.databaseName
@@ -115,7 +118,7 @@ class KronosExecutionWrapper(val execution: KronosExecutionDataSource) : KronosR
         return results.map { it.affectedRows }.toIntArray()
     }
 
-    override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? {
+    override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T {
         require(isolation == null) { "Execution adapters do not expose JDBC isolation levels" }
         return execution.transact(KronosTransactionOptions(timeoutSeconds = timeout)) {
             executionTransactionScope(this).block()

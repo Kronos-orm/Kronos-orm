@@ -26,8 +26,8 @@ class SqlFunctionRulesTest {
     private class Call(val modifier: SqlModifier? = null, val target: Call? = null)
 
     @Test
-    fun orderAliasesBelongOnlyToKronosScopes() {
-        for (name in listOf("orderBy", "sortedBy", "sortedByDescending")) {
+    fun orderModifiersBelongOnlyToKronosScopes() {
+        for (name in listOf("orderBy", "orderByDesc")) {
             assertEquals(SqlModifier.ORDER, SqlModifier.resolve(KTableForSelectFqName, name))
             assertEquals(SqlModifier.ORDER, SqlModifier.resolve(KTableForSortFqName, name))
             assertNull(SqlModifier.resolve(FqName("kotlin.collections"), name))

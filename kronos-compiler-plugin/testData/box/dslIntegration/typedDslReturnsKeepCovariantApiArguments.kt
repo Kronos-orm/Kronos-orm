@@ -19,6 +19,7 @@
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.annotations.PrimaryKey
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForReference
 import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
 import com.kotlinorm.database.SqlManager
@@ -47,8 +48,8 @@ class TypedDslReturnCapture {
 }
 
 fun box(): String {
-    Kronos.fieldNamingStrategy = Kronos.lineHumpNamingStrategy
-    Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
+    Kronos.naming.column = Naming.LINE_HUMP
+    Kronos.naming.table = Naming.LINE_HUMP
     val user = TypedDslReturnUser()
     val nullableInt: ToSelect<TypedDslReturnUser, Int?> = { it.nullableId }
     val nullableString: ToSelect<TypedDslReturnUser, String?> = { it.nullableName }

@@ -147,6 +147,7 @@ class CreateTableAsSelectSqlTest : MysqlTestBase() {
             .buildCreateTableAsSelectTask(
                 SubqueryOrderArchive(),
                 SubqueryOrder()
+                    .select()
                     .where { it.status == 43 }
                     .select {
                         [

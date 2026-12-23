@@ -18,6 +18,7 @@
 
 package com.kotlinorm.wrappers
 
+import com.kotlinorm.Kronos
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.TransactionIsolation
@@ -32,6 +33,7 @@ import java.sql.SQLException
 import javax.sql.DataSource
 import kotlin.reflect.typeOf
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 
@@ -44,6 +46,16 @@ class JdbcTransactionSettingsTest {
         every { pool.connection } returnsMany listOf(mockk<Connection>(relaxed = true), connection)
         every { connection.autoCommit } returns true
         wrapper = KronosJdbcWrapper(pool, DBType.Mysql)
+    }
+
+    /** All entry points preserve the exact result type, including a successful null result. */
+    @Test
+    fun typedResultsSurviveNestedTransactions() {
+        val count: Int = wrapper.transact { Kronos.transact(wrapper) { 42 } }
+        val absent: String? = with(wrapper) { Kronos.transact<String?> { null } }
+        assertEquals(42, count)
+        assertEquals(null, absent)
+        verify(exactly = 2) { connection.commit() }
     }
 
     /**

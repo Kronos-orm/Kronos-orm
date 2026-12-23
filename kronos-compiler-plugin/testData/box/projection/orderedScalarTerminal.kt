@@ -15,7 +15,7 @@
  */
 
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -29,12 +29,12 @@ data class TerminalEvent(val accountId: Int = 0, val sequence: Int = 0, val titl
  * row limit to the inner query, while the outer query retains its independent pagination.
  */
 fun box(): String {
-    val accounts = TerminalAccount().map { account ->
+    val accounts = TerminalAccount().select { account ->
         [
             account.id,
-            TerminalEvent().map { it.title }
+            TerminalEvent().select { it.title }
                 .where { it.accountId == account.id }
-                .sortedByDescending { it.sequence }
+                .orderByDesc { it.sequence }
                 .skip(1)
                 .firstOrNull() to "previousTitle"
         ]

@@ -51,11 +51,16 @@ import org.jetbrains.kotlin.name.Name
 internal fun kronosPropertyAccess(session: FirSession, propertyName: Name): FirExpression? {
     val kronos = session.symbolProvider.getClassLikeSymbolByClassId(KronosObjectClassId) as? FirRegularClassSymbol
         ?: return null
-    val strategy = kronos.fir.declarations.filterIsInstance<FirProperty>().singleOrNull {
+    return objectQualifier(kronos).configurationProperty(kronos, propertyName)
+}
+
+/** Use the declaring class to resolve each part of a path such as Kronos.naming.column. */
+private fun FirExpression.configurationProperty(owner: FirRegularClassSymbol, propertyName: Name): FirExpression? {
+    val strategy = owner.fir.declarations.filterIsInstance<FirProperty>().singleOrNull {
         it.name == propertyName
     } ?: return null
     // Read the configurable strategy on the entity instance initialization path.
-    val receiver = objectQualifier(kronos)
+    val receiver = this
     return buildPropertyAccessExpression {
         coneTypeOrNull = strategy.symbol.resolvedReturnType
         explicitReceiver = receiver
@@ -90,7 +95,12 @@ internal fun ResolvedEntity.namingExpression(
         null -> return null
         is EntityNaming.BuiltIn -> return stringLiteral(fixedDatabaseName(rule.strategy, input))
         is EntityNaming.Custom -> objectQualifier(rule.strategy)
-        EntityNaming.Inherit -> kronosPropertyAccess(session, strategyName) ?: return null
+        EntityNaming.Inherit -> {
+            val config = session.symbolProvider.getClassLikeSymbolByClassId(EntityNamingSymbols.configuration)
+                as? FirRegularClassSymbol ?: return null
+            kronosPropertyAccess(session, EntityNamingSymbols.naming)?.configurationProperty(config, strategyName)
+                ?: return null
+        }
     }
     return receiver.convertDatabaseName(session, input)
 }

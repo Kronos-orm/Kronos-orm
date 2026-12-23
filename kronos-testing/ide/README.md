@@ -1,6 +1,6 @@
 # IDE compiler tests
 
-This Kotlin Toolchain module runs 34 real IDEA and Kotlin External FIR Support (KEFS) editor contracts against the complete compiler-plugin JAR. It verifies projection types, JOIN, aliases, subqueries, windows, collection literals, completion, diagnostics, hover documentation, and opening generated property declarations such as `row.uid` and `it.rn`. Lifecycle contracts cover source edits and deletion, contextual nonphysical previews, module updates and closing an independent project.
+This Kotlin Toolchain module runs 49 real IDEA and Kotlin External FIR Support (KEFS) editor contracts against the complete compiler-plugin JAR. It verifies projection types, JOIN, aliases, subqueries, windows, collection literals, completion, diagnostics, hover documentation, and opening generated property declarations such as `row.uid` and `it.rn`. Lifecycle contracts cover source edits and deletion, contextual nonphysical previews, module updates and closing an independent project.
 
 Run from the repository root:
 

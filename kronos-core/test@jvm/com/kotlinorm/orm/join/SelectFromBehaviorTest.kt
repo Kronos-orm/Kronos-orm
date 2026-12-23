@@ -74,9 +74,9 @@ class SelectFromBehaviorTest : MysqlTestBase() {
     fun disablingCascadeKeepsJoinProjectionMetadata() {
         val query = SubqueryUser().join(SubqueryOrder()) { user, order ->
             innerJoin { user.id == order.userId }
-                .map { [user.id, user.name, order.id.alias("childId"), order.userId, order.status.alias("childStatus")] }
+                .select { [user.id, user.name, order.id.alias("childId"), order.userId, order.status.alias("childStatus")] }
                 .where { user.id >= 9001 && user.id < 9101 }
-                .sortedBy { [user.id, order.id] }
+                .orderBy { [user.id, order.id] }
         }
         for (wrapper in listOf(SampleMysqlJdbcWrapper(), SamplePostgresJdbcWrapper())) {
             val direct = query.cascade(false).build(wrapper).atomicTask

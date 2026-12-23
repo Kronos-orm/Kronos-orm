@@ -117,7 +117,7 @@ private fun EntityFieldMetadata.columnArguments(
     arguments["columnName"] = when {
         field.columnName != null -> stringLiteral(field.columnName)
         template?.inheritedColumns?.contains(propertyName) == true -> stringLiteral(propertyName)
-        else -> entity.namingExpression(NamingStrategyMembers.field, propertyName, field.columnNaming) ?: return null
+        else -> entity.namingExpression(NamingStrategyMembers.column, propertyName, field.columnNaming) ?: return null
     }
     arguments["name"] = stringLiteral(property.name.asString())
     arguments["type"] = enumEntry(session, KColumnTypeClassId, field.columnType) ?: return null

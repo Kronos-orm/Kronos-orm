@@ -18,17 +18,20 @@ package com.kotlinorm.compiler.fir.projection
 
 import com.kotlinorm.compiler.utils.HavingFunctionName
 import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
+import com.kotlinorm.compiler.utils.JoinedConstructorSelectClauseClassId
 import com.kotlinorm.compiler.utils.JoinSelectGeneratedProjectionCallableId
 import com.kotlinorm.compiler.utils.SelectGeneratedProjectionCallableId
 import com.kotlinorm.compiler.utils.KotlinStdlib
-import com.kotlinorm.compiler.utils.ProjectionFunctionNames
+import com.kotlinorm.compiler.utils.SelectFunctionName
 import com.kotlinorm.compiler.utils.SelectGroupByFunctionName
-import com.kotlinorm.compiler.utils.SelectOrderByFunctionName
-import com.kotlinorm.compiler.utils.SelectSortedByFunctionName
-import com.kotlinorm.compiler.utils.SelectSortedByDescendingFunctionName
-import com.kotlinorm.compiler.utils.SelectPackageFqName
+import com.kotlinorm.compiler.utils.SelectSortingFunctionNames
+import com.kotlinorm.compiler.utils.SelectExtensionId
 import com.kotlinorm.compiler.utils.WhereFunctionName
 import com.kotlinorm.compiler.utils.isJoinSourceClassId
+import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.name.CallableId
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
@@ -55,21 +58,24 @@ internal object ProjectionSymbols {
     val invokeRowCallback = CallableId(KotlinStdlib.binaryFunction, OperatorNameConventions.INVOKE)
 
     // These clauses see all joined sources after null extension. ON is evaluated earlier.
-    val postJoinCallbacks = setOf(
-        CallableId(JoinedSelectQueryClassId, WhereFunctionName),
-        CallableId(JoinedSelectQueryClassId, HavingFunctionName),
-        CallableId(JoinedSelectQueryClassId, SelectGroupByFunctionName),
-        CallableId(JoinedSelectQueryClassId, SelectOrderByFunctionName),
-        CallableId(JoinedSelectQueryClassId, SelectSortedByFunctionName),
-        CallableId(JoinedSelectQueryClassId, SelectSortedByDescendingFunctionName)
-    )
+    val postJoinCallbacks = buildSet {
+        for (owner in listOf(JoinedSelectQueryClassId, JoinedConstructorSelectClauseClassId)) {
+            add(CallableId(owner, WhereFunctionName))
+            add(CallableId(owner, HavingFunctionName))
+            add(CallableId(owner, SelectGroupByFunctionName))
+            SelectSortingFunctionNames.forEach { add(CallableId(owner, it)) }
+        }
+    }
 
     val bigDecimal = ClassId.topLevel(FqName("java.math.BigDecimal"))
     val bigInteger = ClassId.topLevel(FqName("java.math.BigInteger"))
 }
 
-/** Only Core top-level select/map extensions and JoinSource members create a new projection. */
+/** Only Core select extensions and JoinSource.select create a projection. */
 internal fun CallableId.isProjectionEntryPoint(): Boolean =
-    callableName in ProjectionFunctionNames && (
-        (classId == null && packageName == SelectPackageFqName) || classId?.isJoinSourceClassId() == true
-    )
+    this == SelectExtensionId || (callableName == SelectFunctionName && classId?.isJoinSourceClassId() == true)
+
+/** Distinguish entity, database-qualified and derived select overloads sharing the same CallableId. */
+@OptIn(SymbolInternals::class)
+internal fun FirNamedFunctionSymbol.projectionReceiverId(): ClassId? =
+    ((fir.receiverParameter?.typeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType)?.lookupTag?.classId

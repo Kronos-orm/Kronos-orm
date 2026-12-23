@@ -1,6 +1,7 @@
 package com.kotlinorm.testutils
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.interfaces.KAtomicTask
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
@@ -31,8 +32,8 @@ val coreSqlDialects = listOf(
 )
 
 fun initializeCoreSqlTestDefaults() {
-    Kronos.fieldNamingStrategy = Kronos.lineHumpNamingStrategy
-    Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
+    Kronos.naming.column = Naming.LINE_HUMP
+    Kronos.naming.table = Naming.LINE_HUMP
 }
 
 fun assertTaskEquals(expected: ExpectedTask, actual: KAtomicTask, label: String) {

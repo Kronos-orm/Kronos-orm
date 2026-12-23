@@ -32,9 +32,9 @@ class JoinSqlTemplateTest : MysqlTestBase() {
     private fun query(invoiceId: Int, customerId: Int) =
         SourceIdentityCustomer().join(SourceIdentityInvoice()) { customer, invoice ->
             innerJoin { customer.id == invoice.customerId && invoice.id == invoiceId }
-                .map { [customer.id, customer.name, invoice.id.alias("invoiceId"), invoice.customerId] }
+                .select { [customer.id, customer.name, invoice.id.alias("invoiceId"), invoice.customerId] }
                 .where { customer.id == customerId }
-                .sortedBy { [customer.id, invoice.id] }
+                .orderBy { [customer.id, invoice.id] }
         }.toSqlQueryPlan()
 
     /**

@@ -59,20 +59,20 @@ import org.jetbrains.kotlin.util.OperatorNameConventions
  * Converts the result of a condition callback into a SQL predicate.
  *
  * ```kotlin
- * User().filter { (it.age >= minAge).takeIf(enabled) }
+ * User().where { (it.age >= minAge).takeIf(enabled) }
  * ```
  *
  * When enabled is true, the callback contributes age >= minAge. A false gate contributes no predicate.
  * The Kotlin gate and the SQL comparison are handled separately.
  *
- * [kotlinFilter] decides whether a captured null is data. [kotlinEquality] enables Kotlin's
+ * [bindCapturedNull] decides whether a captured null is data. [kotlinEquality] enables Kotlin's
  * nullable equality for a known clause. Reusable callbacks preserve ordinary SQL comparison.
  */
 internal class FirPredicateTransformer(
     private val scalar: FirScalarExpressionResolver,
     private val scope: () -> FirExpression,
-    private val kotlinFilter: Boolean,
-    private val kotlinEquality: Boolean = kotlinFilter
+    private val bindCapturedNull: Boolean,
+    private val kotlinEquality: Boolean = bindCapturedNull
 ) {
     private val calls get() = scalar.calls
     private val operands = FirPredicateOperandResolver(scalar)
@@ -320,7 +320,7 @@ internal class FirPredicateTransformer(
     /**
      * Keep query operators and the optional-value policy of clause callbacks intact. Known
      * clauses use Kotlin's nullable equality after the scope resolves its missing-value policy.
-     * Filter treats captured null as data and emits an explicit SQL null comparison.
+     * A top-level where treats captured null as data and emits an explicit SQL null comparison.
      */
     private fun equality(expr: FirExpression, op: Comparison, column: Scalar, value: Scalar): FirExpression? {
         if (value.expression.isQuantifiedQuery() || value.expression.isQuery()) {
@@ -331,8 +331,8 @@ internal class FirPredicateTransformer(
         // Correlation keys match across query levels using ordinary SQL equality, as in JOIN ON.
         val correlated = scalar.rows.isCorrelatedColumn(op.left) || scalar.rows.isCorrelatedColumn(op.right)
         val kind = if (kotlinEquality && !correlated) op.sqlKind(scalar.rows, predicate = true) else op.kind
-        // A captured null is data in filter. Handle it before the scope can apply its no-value policy.
-        if (kotlinFilter && !value.column) {
+        // A captured null is data in a source predicate. Handle it before the scope can apply its no-value policy.
+        if (bindCapturedNull && !value.column) {
             return calls.emit(expr, CompiledHelper.FILTER_EQUALITY, scope(), calls.text(kind), column.expression, value.expression)
         }
         return emit(expr, kind, column.expression, value.expression)

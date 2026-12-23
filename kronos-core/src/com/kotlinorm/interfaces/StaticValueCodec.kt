@@ -17,6 +17,7 @@
 package com.kotlinorm.interfaces
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.CodecMode
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueCodecOrigin
@@ -182,6 +183,11 @@ object KronosValueCodecs {
     internal fun encodeBuiltIn(value: Any?, context: StaticValueCodecContext): KronosPhysicalValue =
         encode(value, context, dispatchUserCodecs = false)
 
+    /**
+     * The public API samples the current policy once. Native built-in calls already
+     * won registry dispatch, so their physical shaping must not resample the mode or
+     * call a user matcher again after a callback changed the global configuration.
+     */
     private fun encode(value: Any?, context: StaticValueCodecContext, dispatchUserCodecs: Boolean): KronosPhysicalValue {
         require(context.direction == ValueCodecDirection.ENCODE) {
             "StaticValueCodecContext.direction must be ENCODE"
@@ -191,18 +197,22 @@ object KronosValueCodecs {
             return KronosPhysicalValue.Null
         }
 
-        val codec = if (dispatchUserCodecs) findMatchingCodec(value, context) else null
+        val mode = if (dispatchUserCodecs) Kronos.codec.mode else CodecMode.AUTO
+        val codec = if (dispatchUserCodecs && mode.useRegistered) findMatchingCodec(value, context) else null
         if (codec != null) {
             val converted = codec.convertSafely(value, context)
             if (context.storage == ValueStorage.SERIALIZED && converted != null && converted !is String) {
                 throw context.failure("SERIALIZED encode must produce kotlin.String")
             }
-            return converted.toPhysical(context)
+            // A user codec can return a driver scalar, but no second semantic codec
+            // should turn a returned enum or temporal into a physical value in CUSTOM_ONLY.
+            return converted.toPhysical(context, allowConversion = mode.useBuiltIns)
         }
         if (context.storage == ValueStorage.SERIALIZED) {
             throw context.failure("no registered codec matched SERIALIZED storage")
         }
-        return value.toPhysical(context)
+        if (!mode.useBuiltIns) context.requireDirectScalar(value)
+        return value.toPhysical(context, allowConversion = mode.useBuiltIns)
     }
 
     /**
@@ -211,7 +221,18 @@ object KronosValueCodecs {
      */
     fun decode(value: KronosPhysicalValue, context: StaticValueCodecContext): Any? = decode(value, context, null)
 
-    internal fun decode(value: KronosPhysicalValue, context: StaticValueCodecContext, fallbackEnum: StaticEnumValueCodec?, allowBuiltInCoercion: Boolean = true, dispatchUserCodecs: Boolean = true): Any? {
+    /**
+     * Distinguish explicit enum registrations from generated metadata. In CUSTOM_ONLY
+     * an application decoder can run, but a generated decoder is a built-in fallback.
+     * DISABLED permits only the physical payload itself when its type already fits.
+     */
+    internal fun decode(
+        value: KronosPhysicalValue,
+        context: StaticValueCodecContext,
+        fallbackEnum: StaticEnumValueCodec?,
+        allowBuiltInCoercion: Boolean = true,
+        dispatchUserCodecs: Boolean = true
+    ): Any? {
         require(context.direction == ValueCodecDirection.DECODE) {
             "StaticValueCodecContext.direction must be DECODE"
         }
@@ -220,7 +241,8 @@ object KronosValueCodecs {
             return null
         }
         val raw = value.rawValue()
-        val codec = if (dispatchUserCodecs) findMatchingCodec(raw, context) else null
+        val mode = if (dispatchUserCodecs) Kronos.codec.mode else CodecMode.AUTO
+        val codec = if (dispatchUserCodecs && mode.useRegistered) findMatchingCodec(raw, context) else null
         if (codec != null) {
             val converted = codec.convertSafely(raw, context)
             requireNonNullResult(converted, context)
@@ -230,9 +252,13 @@ object KronosValueCodecs {
             throw context.failure("no registered codec matched SERIALIZED storage")
         }
 
-        (enumCodec(context) ?: fallbackEnum)?.let { codec ->
-            return decodeEnum(raw, codec, context)
+        // A registry-selected native codec already checked the mode for this value.
+        if (mode.useRegistered) enumCodec(context)?.let { return decodeEnum(raw, it, context) }
+        if (!mode.useBuiltIns) {
+            context.requireDirectScalar(raw)
+            return raw
         }
+        fallbackEnum?.let { return decodeEnum(raw, it, context) }
         if (context.targetTypeInfo?.enumKey != null) throw context.failure("missing generated enum metadata")
         if (!allowBuiltInCoercion) throw context.failure("strict decode requires an assignable value or numeric normalization")
         decodePlatformTemporal(value, context)?.let { return it }
@@ -346,12 +372,43 @@ private fun KronosPhysicalValue.rawValue(): Any = when (this) {
     KronosPhysicalValue.Null -> error("NULL is handled before raw conversion")
 }
 
-private fun Any?.toPhysical(context: StaticValueCodecContext): KronosPhysicalValue = when (this) {
+/**
+ * Without a codec, accept only assignable scalar values. Static cursors expose
+ * integer and real payloads as Long and Double. For example, reading an Int from
+ * a Long payload needs a conversion even if the particular number fits in Int.
+ */
+private fun StaticValueCodecContext.requireDirectScalar(value: Any) {
+    val matches = when (targetType.key) {
+        "kotlin.Any" -> true
+        "kotlin.Number" -> value is Number
+        "kotlin.CharSequence" -> value is CharSequence
+        "kotlin.Boolean" -> value is Boolean
+        "kotlin.Byte" -> value is Byte
+        "kotlin.Short" -> value is Short
+        "kotlin.Int" -> value is Int
+        "kotlin.Long" -> value is Long
+        "kotlin.Float" -> value is Float
+        "kotlin.Double" -> value is Double
+        "kotlin.Char" -> value is Char
+        "kotlin.String" -> value is String
+        "kotlin.ByteArray" -> value is ByteArray
+        else -> false
+    }
+    // A physical scalar cannot satisfy a parameterized logical type.
+    if (!matches || targetType.arguments.isNotEmpty()) throw failure("value is not assignable to ${targetType.key}")
+}
+
+/**
+ * Pack primitive values into the four portable storage representations. Enum and
+ * temporal formatting require semantic conversion and are available only with
+ * built-ins enabled. A codec-supplied physical NULL still obeys nullability.
+ */
+private fun Any?.toPhysical(context: StaticValueCodecContext, allowConversion: Boolean): KronosPhysicalValue = when (this) {
     null -> {
         requireNullable(context)
         KronosPhysicalValue.Null
     }
-    is KronosPhysicalValue -> this
+    is KronosPhysicalValue -> this.also { if (it == KronosPhysicalValue.Null) requireNullable(context) }
     is Boolean -> KronosPhysicalValue.Integer(if (this) 1 else 0)
     is Byte -> KronosPhysicalValue.Integer(toLong())
     is Short -> KronosPhysicalValue.Integer(toLong())
@@ -362,13 +419,19 @@ private fun Any?.toPhysical(context: StaticValueCodecContext): KronosPhysicalVal
     is Char -> KronosPhysicalValue.Text(toString())
     is String -> KronosPhysicalValue.Text(this)
     is ByteArray -> KronosPhysicalValue.Blob(this)
-    is Instant -> encodePlatformTemporal(this, context) ?: KronosPhysicalValue.Text(toString())
-    is Enum<*> -> when (context.enumStorage) {
-        StaticEnumStorage.NAME -> KronosPhysicalValue.Text(name)
-        StaticEnumStorage.ORDINAL -> KronosPhysicalValue.Integer(ordinal.toLong())
+    else -> {
+        // Only this branch would apply a second logical conversion.
+        if (!allowConversion) throw context.failure("unsupported physical scalar ${this::class}")
+        when (this) {
+            is Instant -> encodePlatformTemporal(this, context) ?: KronosPhysicalValue.Text(toString())
+            is Enum<*> -> when (context.enumStorage) {
+                StaticEnumStorage.NAME -> KronosPhysicalValue.Text(name)
+                StaticEnumStorage.ORDINAL -> KronosPhysicalValue.Integer(ordinal.toLong())
+            }
+            else -> encodePlatformTemporal(this, context)
+                ?: throw context.failure("unsupported scalar ${this::class}")
+        }
     }
-    else -> encodePlatformTemporal(this, context)
-        ?: throw context.failure("unsupported scalar ${this::class}")
 }
 
 /** EXACT is the physical/static contract; COERCING preserves facade lenient truncation and first-character semantics. */

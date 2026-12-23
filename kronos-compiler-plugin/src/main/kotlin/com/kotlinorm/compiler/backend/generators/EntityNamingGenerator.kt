@@ -16,10 +16,11 @@
 
 package com.kotlinorm.compiler.backend.generators
 
-import com.kotlinorm.compiler.backend.symbols.fieldNamingStrategyGetterSymbol
+import com.kotlinorm.compiler.backend.symbols.columnNamingGetterSymbol
 import com.kotlinorm.compiler.backend.symbols.k2dbFunctionSymbol
 import com.kotlinorm.compiler.backend.symbols.kronosObjectSymbol
-import com.kotlinorm.compiler.backend.symbols.tableNamingStrategyGetterSymbol
+import com.kotlinorm.compiler.backend.symbols.namingConfigGetterSymbol
+import com.kotlinorm.compiler.backend.symbols.tableNamingGetterSymbol
 import com.kotlinorm.compiler.backend.utils.findAnnotation
 import com.kotlinorm.compiler.fir.resolvers.entityTableName
 import com.kotlinorm.compiler.utils.EntityNamingSymbols
@@ -48,7 +49,7 @@ import org.jetbrains.kotlin.name.Name
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(_: IrPluginContext)
 internal fun IrBuilderWithScope.getTableNameExpr(owner: IrClass): IrExpression =
-    configuredTableName(owner) ?: globalName(tableNamingStrategyGetterSymbol, owner.name.asString())
+    configuredTableName(owner) ?: globalName(tableNamingGetterSymbol, owner.name.asString())
 
 /** A missing rule defers to the global strategy. Only literal expressions can enter static column seeds. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
@@ -69,7 +70,7 @@ internal fun IrBuilderWithScope.getColumnNameExpr(owner: IrClass, property: IrPr
     return column.explicitName()?.let { irString(it) }
         ?: configuredName(column, input)
         ?: configuredName(owner.findAnnotation(EntityNamingSymbols.table.asSingleFqName()), input)
-        ?: globalName(fieldNamingStrategyGetterSymbol, input)
+        ?: globalName(columnNamingGetterSymbol, input)
 }
 
 /** Default arguments may be missing in source IR or materialized in a binary annotation. */
@@ -107,7 +108,8 @@ private fun IrBuilderWithScope.configuredName(mapping: IrConstructorCall?, input
 /** Unconfigured entities read the corresponding mutable Kronos strategy at construction time. */
 context(_: IrPluginContext)
 private fun IrBuilderWithScope.globalName(getter: IrSimpleFunctionSymbol, input: String): IrExpression {
-    val strategy = irCall(getter).apply { arguments[0] = irGetObject(kronosObjectSymbol) }
+    val naming = irCall(namingConfigGetterSymbol).apply { arguments[0] = irGetObject(kronosObjectSymbol) }
+    val strategy = irCall(getter).apply { arguments[0] = naming }
     return callNamingStrategy(strategy, input)
 }
 

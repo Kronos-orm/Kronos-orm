@@ -55,7 +55,7 @@ class SelectClauseBehaviorTest : MysqlTestBase() {
     @Test
     fun `cascade selection applies to one build and skips empty batches`() {
         val wrapper = CapturingMysqlWrapper()
-        val query = CarDetails().map().cascade { [CarDetails::car] }
+        val query = CarDetails().select().cascade { [CarDetails::car] }
         val enabled = query.build(wrapper)
         val disabled = query.cascade(false).build(wrapper)
         assertFalse(enabled.supportsKronosRowMapping)
@@ -68,10 +68,10 @@ class SelectClauseBehaviorTest : MysqlTestBase() {
     }
 
     @Test
-    fun `filter toList uses the entity type while projection keeps the same filter`() {
+    fun `entity where reads complete rows and projected where binds the same id`() {
         val wrapper = CapturingMysqlWrapper(typedRows = listOf(TestUser(2, "typed")))
-        val filtered = TestUser().filter { it.id == 2 }
-        val selected = filtered.map { it.username }.build(wrapper).atomicTask
+        val filtered = TestUser().where { it.id == 2 }
+        val selected = TestUser().select { it.username }.where { it.id == 2 }.build(wrapper).atomicTask
         assertEquals(mapOf("id" to 2), selected.paramMap)
         assertEquals(emptyList(), wrapper.calls)
         assertEquals(2, filtered.toList(wrapper).single().id)
@@ -331,7 +331,7 @@ class SelectClauseBehaviorTest : MysqlTestBase() {
 
     @Test
     fun `recursive cascade resolves each reference against its own model`() {
-        val clause = CarDetails().map().cascade { details ->
+        val clause = CarDetails().select().cascade { details ->
             [details::car, Car::details, CarDetails::id, Car::id]
         }
         val fields = clause.context.cascadeAllowed!!.toList()

@@ -43,11 +43,11 @@ class DeferredRow(
  * fields have not been inspected when the two global strategies change.
  */
 private fun verifySnapshots() {
-    Kronos.tableNamingStrategy = Naming.NONE
-    Kronos.fieldNamingStrategy = Naming.LINE_HUMP
+    Kronos.naming.table = Naming.NONE
+    Kronos.naming.column = Naming.LINE_HUMP
     val first = DeferredRow()
-    Kronos.tableNamingStrategy = Naming.LINE_HUMP
-    Kronos.fieldNamingStrategy = Naming.NONE
+    Kronos.naming.table = Naming.LINE_HUMP
+    Kronos.naming.column = Naming.NONE
     val second = DeferredRow()
 
     // Explicit spelling and per-column conventions take precedence over either snapshot.
@@ -80,17 +80,17 @@ private fun verifyMetadata(columns: List<Field>) {
  */
 private fun verifyCustomNames() {
     val calls = mutableListOf<String>()
-    Kronos.fieldNamingStrategy = object : NamingStrategy {
+    Kronos.naming.column = object : NamingStrategy {
         override fun db2k(name: String) = name
         override fun k2db(name: String): String {
             calls += name
-            Kronos.fieldNamingStrategy = Naming.LINE_HUMP
+            Kronos.naming.column = Naming.LINE_HUMP
             return "custom_" + name
         }
     }
     val row = DeferredRow()
     check(calls == listOf("userId"))
-    Kronos.fieldNamingStrategy = Naming.NONE
+    Kronos.naming.column = Naming.NONE
     check(row.__columns.first().columnName == "custom_userId")
     check(row.__columns.last().columnName == "other_value")
     check(calls.size == 1)
@@ -98,14 +98,14 @@ private fun verifyCustomNames() {
 
 /** Restore the globals even if a check fails, keeping the other compiler fixtures independent. */
 fun box(): String {
-    val table = Kronos.tableNamingStrategy
-    val field = Kronos.fieldNamingStrategy
+    val table = Kronos.naming.table
+    val field = Kronos.naming.column
     try {
         verifySnapshots()
         verifyCustomNames()
         return "OK"
     } finally {
-        Kronos.tableNamingStrategy = table
-        Kronos.fieldNamingStrategy = field
+        Kronos.naming.table = table
+        Kronos.naming.column = field
     }
 }

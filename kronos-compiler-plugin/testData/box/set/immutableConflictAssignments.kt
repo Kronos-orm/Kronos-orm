@@ -21,7 +21,7 @@ import com.kotlinorm.database.SqlManager
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.upsert.upsert
 
 private object WriteDialect : KronosDataSourceWrapper by NoneDataSourceWrapper {
@@ -56,7 +56,7 @@ fun box(): String {
 /** Exercise both paths of a captured gate without evaluating the SQL CASE against the row. */
 private fun verifyConditionalWrite(row: ImmutableCounter) {
     for (enabled in listOf(true, false)) {
-        val (sql, params) = row.filter { it.id == 17 }.update { target ->
+        val (sql, params) = row.where { it.id == 17 }.update { target ->
             var threshold = 8
             threshold = threshold + 2
             if (enabled) {

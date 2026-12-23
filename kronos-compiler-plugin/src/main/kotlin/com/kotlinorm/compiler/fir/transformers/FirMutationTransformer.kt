@@ -42,7 +42,7 @@ import org.jetbrains.kotlin.fir.types.resolvedType
  * Rewrites row assignments inside update callbacks.
  *
  * ```kotlin
- * User().filter { it.id == id }.update { it.age = nextAge }
+ * User().where { it.id == id }.update { it.age = nextAge }
  * ```
  *
  * The update assignment records a write to the age column with nextAge as its value.

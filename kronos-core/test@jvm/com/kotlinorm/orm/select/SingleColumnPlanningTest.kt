@@ -27,7 +27,7 @@ class SingleColumnPlanningTest : MysqlTestBase() {
     /** A fully typed physical source supplies storage, even when the generated target has a different type. */
     @Test
     fun sourceStorageReplacesGeneratedMetadata() {
-        val query = SingleLabelRow().map()
+        val query = SingleLabelRow().select()
         val source = Field("payload", "payload", kType = typeOf<List<String>>(), serializable = true)
         val column = query.resultColumns(mapOf("label" to source)).getValue("label")
         assertSame(source, column.field)
@@ -38,7 +38,7 @@ class SingleColumnPlanningTest : MysqlTestBase() {
     /** An untyped source must not erase a target, and a second spelling remains visible for collision checks. */
     @Test
     fun missingTypeAndDifferentLabelKeepTarget() {
-        val query = SingleLabelRow().map()
+        val query = SingleLabelRow().select()
         val missing = Field("payload", "payload")
         val target = query.resultColumns(mapOf("label" to missing)).getValue("label")
         assertEquals(typeOf<String?>(), target.type)
@@ -49,7 +49,7 @@ class SingleColumnPlanningTest : MysqlTestBase() {
     /** Rebuilding a one-item plan must still bind an explicit alias and the current source table. */
     @Test
     fun oneFieldHonorsTheExplicitAlias() {
-        val query = SubqueryUser().map { [it.name to "display"] }
+        val query = SubqueryUser().select { [it.name to "display"] }
         repeat(2) {
             val plan = query.toSqlQuery() as SqlQuery.Select
             val item = plan.select.single() as SqlSelectItem.Expr

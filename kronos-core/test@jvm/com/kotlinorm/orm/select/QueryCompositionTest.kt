@@ -32,7 +32,7 @@ class QueryCompositionTest : MysqlTestBase() {
      */
     @Test
     fun `generic pagination wraps the source without mutating its page`() {
-        val source: KSelectable<SubqueryUser> = SubqueryUser().map().sortedBy { it.id }.skip(4).take(8)
+        val source: KSelectable<SubqueryUser> = SubqueryUser().select().orderBy { it.id }.skip(4).take(8)
         val original = source.toSqlQuery()
         val skipped = assertIs<SqlQuery.Select>(source.skip(2).take(3).toSqlQuery())
         val taken = assertIs<SqlQuery.Select>(source.take(1).toSqlQuery())
@@ -65,8 +65,8 @@ class QueryCompositionTest : MysqlTestBase() {
     fun `joined descending order preserves source identity and explicit overrides`() {
         val joined = SubqueryUser().join(SubqueryOrder()) { user, order ->
             innerJoin { user.id == order.userId }
-                .map { [user.name, order.status] }
-                .sortedByDescending { [user.id, order.id.asc()] }
+                .select { [user.name, order.status] }
+                .orderByDesc { [user.id, order.id.asc()] }
         }
         val statement = assertIs<SqlQuery.Select>(joined.toSqlQuery())
         val columns = statement.orderBy.map { assertIs<SqlExpr.Column>(it.expr) }
@@ -74,8 +74,19 @@ class QueryCompositionTest : MysqlTestBase() {
         assertEquals(listOf(SqlOrdering.Desc, SqlOrdering.Asc), statement.orderBy.map { it.ordering })
 
         // A nullable callback can reach the DSL from dynamic query composition.
-        assertFailsWith<EmptyFieldsException> { joined.sortedByDescending(null) }
+        assertFailsWith<EmptyFieldsException> { joined.orderByDesc(null) }
         assertEquals(statement, joined.toSqlQuery())
+    }
+
+    /** Bare UNION labels use ascending order and match the explicit pair overload. */
+    @Test
+    fun unionBareLabelsSortAscendingInDeclarationOrder() {
+        val query = SubqueryUser().select() unionAll SubqueryUser().select()
+        val bare = assertIs<SqlQuery.Set>(query.orderBy("name", "id").toSqlQuery())
+        val pairs = query.orderBy("name" to SqlOrdering.Asc, "id" to SqlOrdering.Asc).toSqlQuery()
+        assertEquals(listOf("name", "id"), bare.orderBy.map { assertIs<SqlExpr.Column>(it.expr).columnName })
+        assertEquals(listOf(SqlOrdering.Asc, SqlOrdering.Asc), bare.orderBy.map { it.ordering })
+        assertEquals(pairs, bare)
     }
 
     /**
@@ -84,11 +95,11 @@ class QueryCompositionTest : MysqlTestBase() {
      */
     @Test
     fun `union sorting replaces its tail but keeps branch bindings and pagination`() {
-        val first = SubqueryUser().map().where { it.id == 1 }
-        val second = SubqueryUser().map().where { it.id == 2 }
-        val query = (first unionAll second).sortedBy("name" to SqlOrdering.Asc).skip(3).take(4)
+        val first = SubqueryUser().select().where { it.id == 1 }
+        val second = SubqueryUser().select().where { it.id == 2 }
+        val query = (first unionAll second).orderBy("name" to SqlOrdering.Asc).skip(3).take(4)
         val before = assertIs<SqlQuery.Set>(query.toSqlQuery())
-        val after = assertIs<SqlQuery.Set>(query.sortedByDescending("name", "id").toSqlQuery())
+        val after = assertIs<SqlQuery.Set>(query.orderByDesc("name", "id").toSqlQuery())
 
         // The old order is replaced rather than prepended to the new pair.
         assertEquals(listOf("name", "id"), after.orderBy.map { assertIs<SqlExpr.Column>(it.expr).columnName })

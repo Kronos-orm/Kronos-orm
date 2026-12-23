@@ -12,8 +12,7 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import kotlin.test.assertTrue
 import com.kotlinorm.orm.select.select
-import com.kotlinorm.orm.select.map
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.upsert.upsert
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.testutils.PostgresTestBase
@@ -27,12 +26,11 @@ import kotlin.test.assertEquals
 class PostgresFunctionTest : PostgresTestBase() {
     data class Record(var x: Long = 0L, var y: String = "", var z: Int? = null) : KPojo
     @Test
-    @Suppress("DEPRECATION")
     fun filteredProjectionUsesOneSelect() {
-        val (sql, params) = Record().filter { it.x == 7L }.map { [it.x, it.y] }.build()
-        val (original, expected) = Record().select { [it.x, it.y] }.where { it.x == 7L }.build()
-        assertEquals(original, sql)
-        assertEquals(expected, params)
+        val (sql, params) = Record().select { [it.x, it.y] }.where { it.x == 7L }.build()
+        assertEquals(1, Regex("SELECT").findAll(sql).count(), sql)
+        assertTrue("WHERE" in sql && "FROM (" !in sql, sql)
+        assertEquals(mapOf("x" to 7L), params)
         assertEquals(listOf(2, 3), listOf(1, 2).map { it + 1 })
     }
 
@@ -40,12 +38,12 @@ class PostgresFunctionTest : PostgresTestBase() {
 
     @Test
     fun nullableEqualityIsTwoValued() {
-        val (sql, _) = NullableRow().filter { it.a == it.b }.map {
+        val (sql, _) = NullableRow().select {
             [(it.a == it.b).alias("same"), (if (it.a != it.b) 1 else 0).alias("different")]
-        }.build()
+        }.where { it.a == it.b }.build()
         assertTrue(sql.contains("IS NOT DISTINCT FROM"), sql)
         assertTrue(sql.contains("IS DISTINCT FROM"), sql)
-        val (different, params) = NullableRow().filter { it.a != 1 }.map { it.a }.build()
+        val (different, params) = NullableRow().select { it.a }.where { it.a != 1 }.build()
         assertTrue(different.contains("IS DISTINCT FROM"), different)
         assertTrue(1 in params.values)
     }
@@ -53,8 +51,8 @@ class PostgresFunctionTest : PostgresTestBase() {
     @Test
     fun nullableFilterParametersAreValues() {
         val input: Int? = null
-        val (equal, _) = NullableRow().filter { it.a == input }.map { it.a }.build()
-        val (different, _) = NullableRow().filter { it.a != input }.map { it.a }.build()
+        val (equal, _) = NullableRow().where { it.a == input }.build()
+        val (different, _) = NullableRow().where { it.a != input }.build()
         assertTrue("IS NULL" in equal, equal)
         assertTrue("IS NOT NULL" in different, different)
     }
@@ -62,14 +60,14 @@ class PostgresFunctionTest : PostgresTestBase() {
     @Test
     fun nullableParameterOnTheLeftRetainsItsBindingAndColumnIdentity() {
         val value: Int? = 7
-        val (sql, params) = NullableRow().filter { value != it.a }.map { it.b }.build()
+        val (sql, params) = NullableRow().select { it.b }.where { value != it.a }.build()
         assertTrue("IS DISTINCT FROM :a" in sql, sql)
         assertEquals(mapOf("a" to 7), params)
     }
 
     @Test
     fun nonNullEqualityKeepsTheIndexedColumnAndOrdinaryOperator() {
-        val (sql, params) = Record().filter { it.x == 7L }.map { it.x }.build()
+        val (sql, params) = Record().select { it.x }.where { it.x == 7L }.build()
         assertTrue("\"x\" = :x" in sql, sql)
         assertEquals(mapOf("x" to 7L), params)
     }
@@ -90,7 +88,7 @@ class PostgresFunctionTest : PostgresTestBase() {
     @Test
     fun updateRecordsCaseWithoutMutatingReadOnlyRow() {
         val row = ReadOnlyRow()
-        val (sql, params) = row.filter { it.id == 7 }.update {
+        val (sql, params) = row.where { it.id == 7 }.update {
             it.label = if (it.age >= 18) "adult" else "minor"
         }.build()
         assertTrue("CASE WHEN" in sql && "THEN 'adult' ELSE 'minor' END" in sql, sql)
@@ -100,7 +98,7 @@ class PostgresFunctionTest : PostgresTestBase() {
 
     @Test
     fun filteredWritesKeepThePredicate() {
-        val rows = Record().filter { it.x == 7L }
+        val rows = Record().where { it.x == 7L }
         val (update, updateParams) = rows.update { it.y = "done" }.build()
         val (delete, deleteParams) = rows.delete().build()
         for ((sql, params) in listOf(update to updateParams, delete to deleteParams)) {
@@ -111,7 +109,7 @@ class PostgresFunctionTest : PostgresTestBase() {
 
     @Test
     fun projectionAliasSpellingsAgree() {
-        val (sql, _) = Record().map {
+        val (sql, _) = Record().select {
             [it.x to "ID", it.y alias "label", (it.z ?: 0) to "amount"]
         }.build()
         assertTrue(sql.contains("""AS "ID""""), sql)
@@ -152,6 +150,31 @@ class PostgresFunctionTest : PostgresTestBase() {
             percentileCont(0.5).withinGroup(it.score).alias("median")
         }.build()
         assertTrue(median.contains("PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY "), median)
+    }
+
+    /**
+     * An explicit direction on each expression must render the same SQL as the
+     * descending default with one ascending override, both in aggregates and windows.
+     */
+    @Test
+    fun descendingModifiersRespectAscendingOverrides() {
+        val (explicit, _) = user.select {
+            groupConcat(it.username).orderBy(it.id.desc(), it.score.asc()).alias("names")
+        }.build()
+        val (descending, _) = user.select {
+            groupConcat(it.username).orderByDesc(it.id, it.score.asc()).alias("names")
+        }.build()
+        assertEquals(explicit, descending)
+
+        // Window ordering belongs to OVER, independent of the query's top-level order.
+        val (orderedWindow, _) = user.select {
+            count().over { orderBy(it.id.desc(), it.score.asc()) }.alias("n")
+        }.build()
+        val (window, _) = user.select {
+            count().over { orderByDesc(it.id, it.score.asc()) }.alias("n")
+        }.build()
+        assertTrue(window.contains("OVER (ORDER BY ") && window.contains(" DESC, ") && window.contains(" ASC)"), window)
+        assertEquals(orderedWindow, window)
     }
 
     @Test

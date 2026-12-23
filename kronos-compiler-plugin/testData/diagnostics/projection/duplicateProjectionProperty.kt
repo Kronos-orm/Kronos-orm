@@ -20,7 +20,7 @@ import com.kotlinorm.annotations.Table
 import com.kotlinorm.annotations.UnsafeProjectionOverride
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 @Table("tb_projection_diag_user")
 data class ProjectionDiagUser(
@@ -30,23 +30,23 @@ data class ProjectionDiagUser(
 
 fun invalidDuplicateProjection() {
     ProjectionDiagUser()
-        .map { [it.id, it.<!OPT_IN_USAGE_ERROR!>id<!>] }
+        .select { [it.id, it.<!OPT_IN_USAGE_ERROR!>id<!>] }
 }
 
 fun invalidExpandedDuplicateProjection() {
     ProjectionDiagUser()
-        .map { [it, it.<!OPT_IN_USAGE_ERROR!>id<!>] }
+        .select { [it, it.<!OPT_IN_USAGE_ERROR!>id<!>] }
 }
 
 fun invalidDuplicateAliasProjection() {
     ProjectionDiagUser()
-        .map { [it.id, length(it.username).<!OPT_IN_USAGE_ERROR!>alias<!>("id")] }
+        .select { [it.id, length(it.username).<!OPT_IN_USAGE_ERROR!>alias<!>("id")] }
 }
 
 @OptIn(UnsafeProjectionOverride::class)
 fun optedInDuplicateProjection() {
     ProjectionDiagUser()
-        .map {
+        .select {
             [
                 it.id,
                 length(it.username).alias("id"),

@@ -17,6 +17,7 @@
 package com.kotlinorm.utils.codec
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.CodecMode
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueCodecOrigin
@@ -73,16 +74,19 @@ internal object ValueCodecRegistry {
      * @throws ValueMappingException when no codec matches or conversion/output validation fails
      */
     fun convert(request: ValueConversionRequest): Any? {
+        // Retain this mode across user callbacks. A callback can change the policy
+        // for subsequent values, but cannot enable a fallback for this conversion.
+        val mode = Kronos.codec.mode
         val value = request.value
-        // Even exact primitive values belong to user codecs when one is registered.
-        if (value != null && request.storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
+        if (mode.useBuiltIns && value != null && request.storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
             request.directDatabaseScalar(value)?.let { return it }
         }
-        return convert(request, null)
+        return dispatch(request, null, mode)
     }
 
-    /** A column or parameter has already tried its scalar reader. Continue without inspecting the same type again. */
-    internal fun convertAfterScalarCheck(request: ValueConversionRequest): Any? = convert(request, null)
+    /** A scalar reader already sampled the policy. Continue with its snapshot even on a miss. */
+    internal fun convertAfterScalarCheck(request: ValueConversionRequest, mode: CodecMode): Any? =
+        dispatch(request, null, mode)
 
     /**
      * Converts one request against an explicit generated metadata snapshot.
@@ -99,6 +103,17 @@ internal object ValueCodecRegistry {
     internal fun convert(
         request: ValueConversionRequest,
         generatedTypes: GeneratedTypeMetadataSnapshot?
+    ): Any? = dispatch(request, generatedTypes, Kronos.codec.mode)
+
+    /**
+     * Apply one conversion policy to all paths. Null, logical input validation,
+     * serialized storage and physical output validation are independent of codec
+     * availability. A disabled registry must not even invoke a user matcher.
+     */
+    private fun dispatch(
+        request: ValueConversionRequest,
+        generatedTypes: GeneratedTypeMetadataSnapshot?,
+        mode: CodecMode
     ): Any? {
         val value = request.value
         if (value == null) return validateResult(null, request, enforceSerializedText = false)
@@ -113,7 +128,7 @@ internal object ValueCodecRegistry {
                     request.sourceTypeInfo,
                     request.targetTypeInfo
                 ) &&
-                !canBuiltInCoerceEncode(value, request, context)
+                !(mode.useBuiltIns && canBuiltInCoerceEncode(value, request, context))
             ) {
                 throw request.failure(
                     "encode input ${value::class.qualifiedName} is not assignable to logical target $logicalInputType"
@@ -134,23 +149,18 @@ internal object ValueCodecRegistry {
             return value
         }
 
-        var selectedCodec: RegistryCodec? = request.selectStaticUserCodec(value, context)
+        // A user match is final, even if its conversion returns null or throws.
+        val userCodec = if (mode.useRegistered) request.selectStaticUserCodec(value, context) else null
+        if (userCodec != null) return convertSelected(value, request, context, generatedTypes, userCodec)
 
-        if (selectedCodec == null && request.storage == ValueStorage.NONE) {
+        if (mode.useBuiltIns && request.storage == ValueStorage.NONE) {
+            // Preserve explicit strict requests used by internal conversion boundaries.
+            val policy = if (mode == CodecMode.STRICT && !request.strict) request.copy(strict = true) else request
             for (codec in builtInCodecs) {
-                if (invokeCodec(request, codec, "supports") { codec.supports(value, request, context) }) {
-                    selectedCodec = codec
-                    break
+                if (invokeCodec(policy, codec, "supports") { codec.supports(value, policy, context) }) {
+                    return convertSelected(value, policy, context, generatedTypes, codec)
                 }
             }
-        }
-
-        val codec = selectedCodec
-        if (codec != null) {
-            val result = invokeCodec(request, codec, "convert") {
-                codec.convert(value, request, context, generatedTypes)
-            }
-            return validateResult(result, request)
         }
 
         if (request.storage == ValueStorage.NONE) {
@@ -169,6 +179,20 @@ internal object ValueCodecRegistry {
             throw request.missingSerializedCodec()
         }
         throw request.failure("no ValueCodec matched the conversion request")
+    }
+
+    /** All codec families share the same failure translation and result validation. */
+    private fun convertSelected(
+        value: Any,
+        request: ValueConversionRequest,
+        context: ValueCodecContext,
+        generatedTypes: GeneratedTypeMetadataSnapshot?,
+        codec: RegistryCodec
+    ): Any? {
+        val result = invokeCodec(request, codec, "convert") {
+            codec.convert(value, request, context, generatedTypes)
+        }
+        return validateResult(result, request)
     }
 
     /**
@@ -193,10 +217,13 @@ internal object ValueCodecRegistry {
     internal inline fun readColumn(
         reader: DatabaseScalarReader,
         value: Any,
+        mode: CodecMode = Kronos.codec.mode,
         request: () -> ValueConversionRequest
     ): Any? {
+        // Even read() can normalize integral widths on JDBC columns.
+        if (!mode.useBuiltIns) return null
         reader.read(value)?.let { return it }
-        if (reader !is DatabaseScalarConversion || Kronos.strictSetValue) return null
+        if (reader !is DatabaseScalarConversion || mode == CodecMode.STRICT) return null
         // A column can outlive a configuration change. Resolve the current zone for this row.
         return invokeCodec(request, reader.codec, "convert") { reader.normalize(value, Kronos.timeZone) }
     }

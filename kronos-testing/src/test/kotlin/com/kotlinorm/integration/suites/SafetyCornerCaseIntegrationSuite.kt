@@ -1,6 +1,7 @@
 package com.kotlinorm.integration.suites
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.CodecMode
 import com.kotlinorm.database.SqlExecutor.queryOne
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.ValueCodecDirection
@@ -216,10 +217,10 @@ abstract class SafetyCornerCaseIntegrationSuite(
         assertEquals(restored, selectRawVersionedAccount(1))
         assertEquals(listOf(restored), selectVisibleVersionedAccounts())
 
-        val originalStrictSetValue = Kronos.strictSetValue
+        val originalMode = Kronos.codec.mode
         if (wrapper.dbType == DBType.SQLite) {
             val failure = assertFailsWith<ValueMappingException> {
-                withStrictSetValue(true) {
+                withCodecMode(CodecMode.STRICT) {
                     selectRawVersionedAccount(1)
                 }
             }
@@ -234,19 +235,19 @@ abstract class SafetyCornerCaseIntegrationSuite(
             assertEquals(
                 "forced strict read failure",
                 assertFailsWith<IllegalStateException> {
-                    withStrictSetValue(true) {
+                    withCodecMode(CodecMode.STRICT) {
                         assertEquals(restored, selectRawVersionedAccount(1))
                         error("forced strict read failure")
                     }
                 }.message,
             )
         }
-        assertEquals(originalStrictSetValue, Kronos.strictSetValue)
+        assertEquals(originalMode, Kronos.codec.mode)
 
-        withStrictSetValue(false) {
+        withCodecMode(CodecMode.AUTO) {
             assertEquals(restored, selectRawVersionedAccount(1))
         }
-        assertEquals(originalStrictSetValue, Kronos.strictSetValue)
+        assertEquals(originalMode, Kronos.codec.mode)
     }
 
     private fun recreateGuardedRowTable() {
@@ -334,13 +335,13 @@ abstract class SafetyCornerCaseIntegrationSuite(
         DataGuardPlugin.disable()
     }
 
-    private inline fun withStrictSetValue(value: Boolean, block: () -> Unit) {
-        val previous = Kronos.strictSetValue
-        Kronos.strictSetValue = value
+    private inline fun withCodecMode(value: CodecMode, block: () -> Unit) {
+        val previous = Kronos.codec.mode
+        Kronos.codec.mode = value
         try {
             block()
         } finally {
-            Kronos.strictSetValue = previous
+            Kronos.codec.mode = previous
         }
     }
 }

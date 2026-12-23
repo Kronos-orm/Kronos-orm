@@ -26,9 +26,8 @@ import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.utils.Extensions.mapperTo
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
@@ -58,11 +57,11 @@ class ProjectionMappingWrapper : KronosDataSourceWrapper {
 
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
 
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? = null
+        block: TransactionScope.() -> T
+    ): T = TransactionScope().block()
 }
 
 fun box(): String {
@@ -79,7 +78,7 @@ fun box(): String {
     val mappedType = wrapper.mappedTypes.singleOrNull()
 
     // Identical result/context classes must still dispatch to distinct receiver overloads.
-    val filtered = source.filter { it.id == 7 }.map { [it.id, it.name.alias("xx")] }.toList(wrapper)
+    val filtered = source.select { [it.id, it.name.alias("xx")] }.where { it.id == 7 }.toList(wrapper)
     val failures = listOfNotNull(
         expect(filtered.singleOrNull()?.xx == "Ada" && wrapper.mappedTypes.lastOrNull() == mappedType) {
             "filtered projection mapped as ${wrapper.mappedTypes.lastOrNull()}"

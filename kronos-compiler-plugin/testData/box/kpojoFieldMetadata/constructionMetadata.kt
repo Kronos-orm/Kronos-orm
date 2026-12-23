@@ -86,15 +86,15 @@ private class CountingNames : NamingStrategy {
  */
 private fun configuredRow(): ConstructionRow {
     val naming = CountingNames()
-    val original = Kronos.fieldNamingStrategy
+    val original = Kronos.naming.column
     val previousDelete = Kronos.logicDeleteStrategy
     val replacement = KronosCommonStrategy(true, Field("hidden", "hidden"))
     val row = try {
-        Kronos.fieldNamingStrategy = naming
+        Kronos.naming.column = naming
         Kronos.logicDeleteStrategy = replacement
         ConstructionRow().also { check(naming.calls == 2) }
     } finally {
-        Kronos.fieldNamingStrategy = original
+        Kronos.naming.column = original
         Kronos.logicDeleteStrategy = previousDelete
     }
     // Reading after restoration must still expose exactly the two construction results.

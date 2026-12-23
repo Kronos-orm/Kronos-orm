@@ -18,8 +18,8 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -28,13 +28,13 @@ import com.kotlinorm.syntax.statement.SqlQuery
 data class GuardRow(val id: Int = 0) : KPojo
 
 private fun condition(input: Any): SqlExpr? {
-    val query = GuardRow().filter {
+    val query = GuardRow().select { it.id }.where {
         when (input) {
             is Int if input > 0 -> it.id > input
             is Int -> it.id == 0
             else -> null
         }
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     return query.where
 }
 

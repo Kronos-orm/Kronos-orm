@@ -15,17 +15,21 @@ import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
 import com.kotlinorm.interfaces.KAtomicQueryTask
+import com.kotlinorm.interfaces.KronosConnector
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper
 import com.kotlinorm.orm.ddl.schema
+import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.join.join
 import com.kotlinorm.orm.pagination.Cursor
 import com.kotlinorm.orm.select.select
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.select.find
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.union.unionAll
+import com.kotlinorm.orm.update.update
+import java.util.concurrent.CompletableFuture
 import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,6 +38,112 @@ abstract class ComplexQueryProjectionIntegrationSuite(
     environment: IntegrationDatabaseEnvironment,
     profile: IntegrationScenarioProfile,
 ) : IntegrationSuiteSupport(environment, profile) {
+    private fun globalCustomer() = ComplexCustomer().select().where { it.id == 1 }.first()
+
+    context(_: KronosConnector)
+    private fun tenantCustomer() = ComplexCustomer().select().where { it.id == 1 }.first()
+
+    /**
+     * A context is resolved at each call site. A regular helper cannot inherit its
+     * caller's wrapper, while a context helper must work even if global lookup fails.
+     */
+    @Test
+    fun contextIsLexicalAndExplicitWrappersTakePrecedence() {
+        recreateComplexTables()
+        val previous = Kronos.dataSource
+        try {
+            var calls = 0
+            Kronos.dataSource = { calls++; wrapper }
+            with(wrapper) {
+                assertEquals("Ada", globalCustomer().name)
+                val afterGlobal = calls
+                check(afterGlobal > 0)
+                assertEquals("Ada", tenantCustomer().name)
+                assertEquals(afterGlobal, calls)
+            }
+            // An explicit argument must bypass both a missing default and the wrong receiver.
+            Kronos.dataSource = { error("Unexpected global route") }
+            with(com.kotlinorm.beans.parser.NoneDataSourceWrapper) {
+                assertEquals("Ada", ComplexCustomer().select().where { it.id == 1 }.first(wrapper).name)
+                with(wrapper) { assertEquals("Ada", tenantCustomer().name) }
+            }
+            // Resolve the tenant before scheduling. No request state exists on the worker.
+            val tenant = wrapper
+            CompletableFuture.runAsync {
+                with(tenant) {
+                    checkContextReads()
+                    checkContextWrites()
+                }
+            }.join()
+        } finally {
+            Kronos.dataSource = previous
+        }
+    }
+
+    /**
+     * Exercise ordinary, typed, mapped and constructor terminals. The failing global
+     * route also detects a lost connector between query planning and task execution.
+     */
+    context(_: KronosConnector)
+    private fun checkContextReads() {
+        val query = ComplexCustomer().select().where { it.id == 1 }
+        assertEquals("Ada", query.toList().single().name)
+        assertEquals(1, query.toMapList().size)
+        assertEquals("Ada", query.build().first<ComplexCustomer>().name)
+        assertEquals("Ada", query.page(1, 2).withTotal().toList().records.single().name)
+        // The compiler must preserve the target descriptor for reified context overloads.
+        val scalar = ComplexCustomer().select { it.name }.where { it.id == 1 }
+        assertEquals(listOf("Ada"), scalar.toList<String>())
+        assertEquals("Ada", scalar.firstOrNull<String>())
+        assertEquals("Ada", scalar.first { row -> row.get<String>(1) })
+        val dto = ComplexCustomer().select { CustomerLabel(it.id, it.name) }.where { it.id == 1 }
+        assertEquals(CustomerLabel(1, "Ada"), dto.first())
+        val other = ComplexCustomer().select().where { it.id == 2 }
+        assertEquals(2, (query unionAll other).toList().size)
+    }
+
+    /**
+     * Check both direct actions and separately built tasks inside one transaction.
+     * The synthetic customer is removed before commit so later checks see the original data.
+     */
+    context(_: KronosConnector)
+    private fun checkContextWrites() {
+        val changed = Kronos.transact {
+            val customer = ComplexCustomer(id = 901, name = "Tenant", archived = 0)
+            customer.insert().execute()
+            // Building a task and executing it are independent context lookups.
+            val task = customer.update().set { it.name = "Updated" }.by { it.id }.build()
+            task.execute()
+            val updated = ComplexCustomer().select().where { it.id == 901 }.first().name
+            customer.delete().by { it.id }.execute()
+            updated
+        }
+        assertEquals("Updated", changed)
+    }
+
+    private data class CustomerLabel(val id: Int?, val displayName: String?, val suffix: String = "!")
+
+    /**
+     * Exercise the JDBC cursor, including the distinction between a SQL NULL column and
+     * an absent row. The class is immutable and has no entity registration or factory.
+     */
+    @Test
+    fun constructorProjectionReadsOnlyExplicitArguments() {
+        recreateComplexTables()
+        val query = ComplexCustomer().select { CustomerLabel(it.id, it.name) }
+            .where { it.id == 1 }
+        val labels: List<CustomerLabel> = query.toList()
+        assertEquals(listOf(CustomerLabel(1, "Ada")), labels)
+
+        // SQL order follows argument order, while Kotlin binds reordered names to the correct slots.
+        val reversed = ComplexCustomer().select { CustomerLabel(displayName = it.name, id = it.id) }
+            .where { it.id == 1 }.first()
+        assertEquals(labels.single(), reversed)
+        val missing = ComplexCustomer().select { CustomerLabel(it.id, it.name) }
+            .where { it.id == 9999 }.firstOrNull()
+        assertEquals(null, missing)
+    }
+
     /**
      * Customers 1 and 2 have multiple invoices. Customer 4 has no open invoice and the extra
      * customer has none at all. Both missing cases must preserve the customer.
@@ -61,20 +171,20 @@ abstract class ComplexQueryProjectionIntegrationSuite(
      * Read the full lists first because first() can narrow a query to a single row.
      */
     private fun verifyScalarTerminals(counter: ScalarQueryCounter) {
-        val query = ComplexCustomer().filter { it.id in listOf(1, 2, 4, 99) }.map { customer ->
+        val query = ComplexCustomer().select { customer ->
             [
                 customer.id,
                 ComplexInvoice()
-                    .filter { it.customerId == customer.id }
-                    .map { it.note }
-                    .sortedByDescending { it.id }
+                    .select { it.note }
+                    .where { it.customerId == customer.id }
+                    .orderByDesc { it.id }
                     .firstOrNull() to "latestNote",
                 ComplexInvoice()
-                    .filter { it.customerId == customer.id }
-                    .map { it.status }
+                    .select { it.status }
+                    .where { it.customerId == customer.id }
                     .find { it.status == COMPLEX_OPEN_STATUS } to "openStatus",
             ]
-        }.sortedBy { it.id }
+        }.where { it.id in listOf(1, 2, 4, 99) }.orderBy { it.id }
         assertEquals(0, counter.reads, "Building a projection must not execute either subquery")
 
         val rows = counter.once { query.toList() }
@@ -118,7 +228,7 @@ abstract class ComplexQueryProjectionIntegrationSuite(
         // Both missing payments survive id != 1 even though their declared id type is Int.
         val rows = ComplexCustomer().join(OuterPayment()) { customer, payment ->
             leftJoin { customer.id == payment.id }
-                .map {
+                .select {
                     [
                         customer.id,
                         payment.id.alias("paymentId"),
@@ -128,7 +238,7 @@ abstract class ComplexQueryProjectionIntegrationSuite(
                     ]
                 }
                 .where { payment.id != 1 }
-                .sortedBy { customer.id }
+                .orderBy { customer.id }
         }.toList()
         assertEquals(listOf(2, 3), rows.map { it.id })
         assertEquals(listOf<Int?>(null, null), rows.map { it.paymentId })
@@ -136,6 +246,26 @@ abstract class ComplexQueryProjectionIntegrationSuite(
         assertEquals(listOf(true, false), rows.map { it.sameAge })
         assertEquals(listOf(false, true), rows.map { it.otherAge })
         checkOuterJoinPredicates()
+        checkJoinedConstructorProjection()
+    }
+
+    private data class CustomerPayment(val customerId: Int?, val paymentId: Int?)
+
+    /**
+     * Both tables expose an id. Positional mapping must not confuse their names or
+     * apply the non-null schema type to the absent right side of a left join.
+     */
+    private fun checkJoinedConstructorProjection() {
+        val cards = ComplexCustomer().join(OuterPayment()) { customer, payment ->
+            leftJoin { customer.id == payment.id }
+                .select { CustomerPayment(customer.id, payment.id) }
+                .where { customer.id <= 3 }
+                .orderByDesc { customer.id }
+        }.toList()
+        assertEquals(
+            listOf(CustomerPayment(3, null), CustomerPayment(2, null), CustomerPayment(1, 1)),
+            cards
+        )
     }
 
     /**
@@ -145,12 +275,12 @@ abstract class ComplexQueryProjectionIntegrationSuite(
     private fun checkOuterJoinPredicates() {
         val equal = ComplexCustomer().join(OuterPayment()) { customer, payment ->
             val source = leftJoin { customer.id == payment.id }
-            source.map { customer.id }.where { payment.id == customer.age }.sortedBy { customer.id }
+            source.select { customer.id }.where { payment.id == customer.age }.orderBy { customer.id }
         }.toList<Int>()
         // Reverse the operands to check null extension independently of expression order.
         val different = ComplexCustomer().join(OuterPayment()) { customer, payment ->
             val source = leftJoin { customer.id == payment.id }
-            source.map { customer.id }.where { customer.age != payment.id }.sortedBy { customer.id }
+            source.select { customer.id }.where { customer.age != payment.id }.orderBy { customer.id }
         }.toList<Int>()
         assertEquals(listOf(1, 2), equal)
         assertEquals(listOf(3), different)
@@ -176,8 +306,8 @@ abstract class ComplexQueryProjectionIntegrationSuite(
         }
 
         // Compare column predicates before changing any values.
-        val equal = ComplexCustomer().filter { it.age == it.score }.map { it.id }.sortedBy { it.id }.toList<Int>()
-        val different = ComplexCustomer().filter { it.age != it.score }.map { it.id }.sortedBy { it.id }.toList<Int>()
+        val equal = ComplexCustomer().select { it.id }.where { it.age == it.score }.orderBy { it.id }.toList<Int>()
+        val different = ComplexCustomer().select { it.id }.where { it.age != it.score }.orderBy { it.id }.toList<Int>()
         assertEquals(listOf(1, 4), equal)
         assertEquals(listOf(2, 3, 5), different)
         checkNullableParameters(null, listOf(1, 2), listOf(3, 4, 5))
@@ -195,7 +325,7 @@ abstract class ComplexQueryProjectionIntegrationSuite(
      * The score includes null, both inclusive endpoints and a repeated lower endpoint.
      */
     private fun checkRangeBranches(pairs: List<Pair<Int?, Int?>>) {
-        val rows = ComplexCustomer().map {
+        val rows = ComplexCustomer().select {
             [
                 it.id,
                 (when (it.score ?: 0) {
@@ -204,7 +334,7 @@ abstract class ComplexQueryProjectionIntegrationSuite(
                 }).alias("insideRange"),
                 (if ((it.score ?: 0) !in 1..2) 1 else 0).alias("outsideRange"),
             ]
-        }.sortedBy { it.id }.toList()
+        }.orderBy { it.id }.toList()
         // Kotlin computes the expected values independently of the SQL renderer.
         val expected = pairs.map { (_, score) -> if ((score ?: 0) in 1..2) 1 else 0 }
         assertEquals(expected, rows.map { it.insideRange })
@@ -217,15 +347,15 @@ abstract class ComplexQueryProjectionIntegrationSuite(
      * same truth table checks WHERE and scalar Boolean rendering independently.
      */
     private fun checkNullableParameters(value: Int?, equal: List<Int>, different: List<Int>) {
-        val same = ComplexCustomer().filter { it.age == value }.map { it.id }.sortedBy { it.id }.toList<Int>()
-        val other = ComplexCustomer().filter { it.age != value }.map { it.id }.sortedBy { it.id }.toList<Int>()
+        val same = ComplexCustomer().where { it.age == value }.orderBy { it.id }.toList().map { it.id }
+        val other = ComplexCustomer().where { it.age != value }.orderBy { it.id }.toList().map { it.id }
         assertEquals(equal, same)
         assertEquals(different, other)
 
         // A SQL UNKNOWN would disappear in WHERE or become null in the projected row.
-        val rows = ComplexCustomer().map {
+        val rows = ComplexCustomer().select {
             [it.id, (value == it.age).alias("sameAge"), (value != it.age).alias("otherAge")]
-        }.sortedBy { it.id }.toList()
+        }.orderBy { it.id }.toList()
         assertEquals(rows.map { it.id in equal }, rows.map { it.sameAge })
         assertEquals(rows.map { it.id in different }, rows.map { it.otherAge })
     }
@@ -235,7 +365,7 @@ abstract class ComplexQueryProjectionIntegrationSuite(
      * must decode flags returned as numbers on drivers without scalar SQL Booleans.
      */
     private fun checkNullableProjections(pairs: List<Pair<Int?, Int?>>) {
-        val rows = ComplexCustomer().map {
+        val rows = ComplexCustomer().select {
             [
                 it.id,
                 (it.age == it.score).alias("equalValues"),
@@ -243,7 +373,7 @@ abstract class ComplexQueryProjectionIntegrationSuite(
                 (if (it.age == it.score) 1 else 0).alias("sameValue"),
                 (if (it.age != it.score) 1 else 0).alias("otherValue"),
             ]
-        }.sortedBy { it.id }.toList()
+        }.orderBy { it.id }.toList()
         // Derive expectations from the Kotlin operands rather than a second SQL comparison.
         assertEquals(pairs.map { (a, b) -> a == b }, rows.map { it.equalValues })
         assertEquals(pairs.map { (a, b) -> a != b }, rows.map { it.differentValues })
@@ -257,14 +387,14 @@ abstract class ComplexQueryProjectionIntegrationSuite(
      * value returned by SELECT and the rows retained by the same nullable predicate.
      */
     private fun checkSafeComparisons(pairs: List<Pair<Int?, Int?>>, value: Int?) {
-        val rows = ComplexCustomer().map { row ->
+        val rows = ComplexCustomer().select { row ->
             [
                 row.id,
                 row.age?.let { age -> age == value }.alias("sameAge"),
                 row.age?.let { age -> age != value }.alias("otherAge"),
                 row.age?.let { age -> age != row.score }.alias("otherScore"),
             ]
-        }.sortedBy { it.id }.toList()
+        }.orderBy { it.id }.toList()
         val equal = pairs.map { (age, _) -> age?.let { it == value } }
         val different = pairs.map { (age, _) -> age?.let { it != value } }
         assertEquals(equal, rows.map { it.sameAge })
@@ -272,8 +402,8 @@ abstract class ComplexQueryProjectionIntegrationSuite(
         assertEquals(pairs.map { (age, score) -> age?.let { it != score } }, rows.map { it.otherScore })
 
         // SQL WHERE includes true only. The two skipped receivers must stay excluded.
-        val filtered = ComplexCustomer().filter { row -> row.age?.let { age -> age != value } }
-            .map { it.id }.sortedBy { it.id }.toList<Int>()
+        val filtered = ComplexCustomer().select { it.id }
+            .where { row -> row.age?.let { age -> age != value } }.orderBy { it.id }.toList<Int>()
         assertEquals(different.mapIndexedNotNull { index, keep -> if (keep == true) index + 1 else null }, filtered)
     }
 
@@ -282,17 +412,17 @@ abstract class ComplexQueryProjectionIntegrationSuite(
      * the first result so neither UPDATE can conceal incorrect handling of null operands.
      */
     private fun checkNullableAssignments() {
-        ComplexCustomer().filter { it.id in listOf(1, 2, 3, 4, 5) }.update {
+        ComplexCustomer().where { it.id in listOf(1, 2, 3, 4, 5) }.update {
             it.archived = if (it.age == it.score) 1 else 0
         }.execute()
-        val equalFlags = ComplexCustomer().map { it.archived }.sortedBy { it.id }.toList<Int>()
+        val equalFlags = ComplexCustomer().select { it.archived }.orderBy { it.id }.toList<Int>()
         assertEquals(listOf(1, 0, 0, 1, 0), equalFlags)
 
         // Neither operand is modified, so the second set of flags is the exact complement.
-        ComplexCustomer().filter { it.id in listOf(1, 2, 3, 4, 5) }.update {
+        ComplexCustomer().where { it.id in listOf(1, 2, 3, 4, 5) }.update {
             it.archived = if (it.age != it.score) 1 else 0
         }.execute()
-        val flags = ComplexCustomer().map { it.archived }.sortedBy { it.id }.toList<Int>()
+        val flags = ComplexCustomer().select { it.archived }.orderBy { it.id }.toList<Int>()
         assertEquals(listOf(0, 1, 1, 0, 1), flags)
     }
 

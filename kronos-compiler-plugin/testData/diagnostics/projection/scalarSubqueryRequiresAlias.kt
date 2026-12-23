@@ -18,7 +18,7 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 @Table("tb_projection_diag_user")
 data class ProjectionDiagUser(
@@ -35,11 +35,11 @@ data class ProjectionDiagOrder(
 
 fun invalidScalarProjection() {
     ProjectionDiagUser()
-        .map {
+        .select {
             [
                 it.id,
                 <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>ProjectionDiagOrder()
-                    .map { order -> order.amount }
+                    .select { order -> order.amount }
                     .where { order -> order.userId == it.id }
                     .take(1)<!>
             ]

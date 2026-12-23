@@ -59,7 +59,5 @@ open class SampleMysqlJdbcWrapper : KronosDataSourceWrapper {
         return intArrayOf(1)
     }
 
-    override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? {
-        return null
-    }
+    override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T = TransactionScope().block()
 }

@@ -16,7 +16,7 @@
 
 package com.kotlinorm.beans.dsl
 
-import com.kotlinorm.Kronos.fieldNamingStrategy
+import com.kotlinorm.Kronos
 import com.kotlinorm.enums.IgnoreRules
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.enums.KColumnType.UNDEFINED
@@ -55,7 +55,7 @@ import kotlin.reflect.typeOf
  */
 open class Field(
     override var columnName: String,
-    override var name: String = fieldNamingStrategy.db2k(columnName),
+    override var name: String = Kronos.naming.column.db2k(columnName),
     override val type: KColumnType = UNDEFINED,
     var primaryKey: PrimaryKeyType = PrimaryKeyType.NOT,
     override val dateFormat: String? = null,

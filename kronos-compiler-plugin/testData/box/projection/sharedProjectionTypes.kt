@@ -22,7 +22,7 @@ import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.NamingStrategy
 import com.kotlinorm.orm.select.SelectClause
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.utils.StaticTypeInfo
 import com.kotlinorm.utils.StaticTypeRef
 import com.kotlinorm.utils.initializeKronosMetadata
@@ -111,7 +111,7 @@ private fun checkFactory(type: KType, context: Boolean) {
 
 fun box(): String {
     initializeKronosMetadata()
-    val query = ProjectionInput().map { [it.id, it.parentId, it.revision, it.payload] }
+    val query = ProjectionInput().select { [it.id, it.parentId, it.revision, it.payload] }
     checkFactory(query.resultType(), context = false)
     checkFactory(query.contextType(), context = true)
     return "OK"

@@ -37,6 +37,7 @@ import com.kotlinorm.types.ToSelect
 import com.kotlinorm.utils.DataSourceUtil.orDefault
 import com.kotlinorm.utils.execute
 import com.kotlinorm.utils.resolveRuntimeMetadata
+import kotlin.jvm.JvmName
 import kotlin.reflect.KType
 
 class DeleteClause<T : KPojo>(pojo: T, private val targetType: KType) {
@@ -128,6 +129,10 @@ class DeleteClause<T : KPojo>(pojo: T, private val targetType: KType) {
         return this
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("buildInContext")
+    fun build(): KronosActionTask = build(wrapper)
+
     /**
      * Render the physical or logical delete once. A standalone action still needs
      * the ordinary task wrapper for transaction handling, logging and execution hooks.
@@ -155,6 +160,10 @@ class DeleteClause<T : KPojo>(pojo: T, private val targetType: KType) {
             rootTask
         )
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("executeInContext")
+    fun execute(): KronosOperationResult = execute(wrapper)
 
     /**
      * 执行Kronos操作的函数。

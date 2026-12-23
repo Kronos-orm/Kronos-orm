@@ -136,15 +136,15 @@ class GeneratedColumnTemplateTest {
     fun customCallbacksAreEagerAndOrdered() {
         val names = arrayOf("one", "two")
         val template = GeneratedColumnTemplate(names.map(::field), names, true)
-        val table = Kronos.tableNamingStrategy
-        val field = Kronos.fieldNamingStrategy
+        val table = Kronos.naming.table
+        val field = Kronos.naming.column
         val calls = mutableListOf<String>()
         try {
-            Kronos.tableNamingStrategy = strategy {
+            Kronos.naming.table = strategy {
                 calls.add(it)
                 "t" + calls.size
             }
-            Kronos.fieldNamingStrategy = strategy {
+            Kronos.naming.column = strategy {
                 calls.add(it)
                 "f" + calls.size
             }
@@ -154,11 +154,11 @@ class GeneratedColumnTemplateTest {
             assertEquals(listOf("t2", "t4"), columns.map { it.tableName })
 
             // Merely creating another list must propagate the error before any read.
-            Kronos.tableNamingStrategy = strategy { error("stop") }
+            Kronos.naming.table = strategy { error("stop") }
             assertFailsWith<IllegalStateException> { template.newColumns() }
         } finally {
-            Kronos.fieldNamingStrategy = field
-            Kronos.tableNamingStrategy = table
+            Kronos.naming.column = field
+            Kronos.naming.table = table
         }
     }
 

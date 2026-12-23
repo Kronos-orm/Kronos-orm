@@ -16,13 +16,10 @@
 
 package com.kotlinorm.compiler.fir.utils
 
-import com.kotlinorm.compiler.utils.CursorPageQueryClassId
-import com.kotlinorm.compiler.utils.FilteredRowsClassId
 import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
 import com.kotlinorm.compiler.utils.KSelectableClassId
-import com.kotlinorm.compiler.utils.OffsetPageQueryClassId
 import com.kotlinorm.compiler.utils.SelectClauseClassId
-import com.kotlinorm.compiler.utils.UnionClauseClassId
+import com.kotlinorm.compiler.utils.SelectableQueryClassIds
 import com.kotlinorm.compiler.utils.isJoinSourceClassId
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.expressions.FirExpression
@@ -37,26 +34,21 @@ import org.jetbrains.kotlin.fir.types.isSubtypeOf
 import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.name.ClassId
 
-private val selectedTypeArgumentIndexByClassId = mapOf(
-    SelectClauseClassId to 1,
-    CursorPageQueryClassId to 0,
-    JoinedSelectQueryClassId to 1,
-    KSelectableClassId to 0,
-    UnionClauseClassId to 0,
-    OffsetPageQueryClassId to 0
-)
-
+/**
+ * SELECT and JOIN clauses distinguish the original entity from their projected result.
+ * Other query stages carry the result first. Only an unfinished JOIN needs the caller
+ * to identify a particular source from its list of row types.
+ */
 internal fun ConeClassLikeType.selectedTypeArgumentOrNull(selectFromIndex: Int = 0): ConeKotlinType? {
-    val selectedArgumentIndex = selectedTypeArgumentIndexByClassId[lookupTag.classId]
-        ?: when {
-            lookupTag.classId == FilteredRowsClassId -> 0
-            lookupTag.classId.isJoinSourceClassId() -> selectFromIndex
-            else -> return null
-        }
-    return (typeArguments.getOrNull(selectedArgumentIndex) as? ConeKotlinTypeProjection)?.type
+    val index = when (val owner = lookupTag.classId) {
+        SelectClauseClassId, JoinedSelectQueryClassId -> 1
+        in SelectableQueryClassIds -> 0
+        else -> if (owner.isJoinSourceClassId()) selectFromIndex else return null
+    }
+    return (typeArguments.getOrNull(index) as? ConeKotlinTypeProjection)?.type
 }
 
-internal fun ClassId.isSelectableType() = this in selectedTypeArgumentIndexByClassId
+internal fun ClassId.isSelectableType() = this in SelectableQueryClassIds
 
 /** Read the query in a scalar cast such as subquery as Int?, without casting the query object. */
 @OptIn(UnresolvedExpressionTypeAccess::class)

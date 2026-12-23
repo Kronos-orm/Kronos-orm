@@ -20,7 +20,7 @@ class SelectContextProjectionTest : MysqlTestBase() {
     /** Keep the field reference and the original label after callback-owned collections change. */
     @Test
     fun aSingleProjectionOwnsItsLabel() {
-        val context = SubqueryUser().map().context
+        val context = SubqueryUser().select().context
         val field = Field("user_id", "userId")
         val callback = KTableForSelect<SubqueryUser>()
         callback.addField(field)
@@ -36,7 +36,7 @@ class SelectContextProjectionTest : MysqlTestBase() {
     /** Repeated fields must advance from the last numeric suffix, including nested and Unicode names. */
     @Test
     fun suffixHistorySurvivesRangeAndNestedParameters() {
-        val context = SubqueryUser().map().context
+        val context = SubqueryUser().select().context
         val expression = SqlExpr.Column(columnName = "id")
         val names = listOf("id", "nested@id", "用户", "number@x")
         for (name in names) {

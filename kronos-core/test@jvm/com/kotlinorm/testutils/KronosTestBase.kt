@@ -1,6 +1,7 @@
 package com.kotlinorm.testutils
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.wrappers.*
 
@@ -28,8 +29,8 @@ abstract class KronosTestBase(dbType: DBType) {
         fun ensureInitialized(dbType: DBType) {
             if (!initialized) {
                 with(Kronos) {
-                    fieldNamingStrategy = lineHumpNamingStrategy
-                    tableNamingStrategy = lineHumpNamingStrategy
+                    naming.column = Naming.LINE_HUMP
+                    naming.table = Naming.LINE_HUMP
                     dataSource = { wrapperFor(dbType) }
                 }
                 initialized = true

@@ -1,5 +1,8 @@
 package com.kotlinorm.interfaces
 
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.CodecMode
+import com.kotlinorm.beans.config.KronosCodecConfig
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueCodecOrigin
@@ -237,6 +240,121 @@ class StaticValueCodecContractTest {
         assertEquals(KronosPhysicalValue.Null, KronosValueCodecs.encode(null, encode("kotlin.String", true)))
         assertNull(KronosValueCodecs.decode(KronosPhysicalValue.Null, context("kotlin.String", true)))
         assertFailsWith<StaticValueCodecException> { KronosValueCodecs.decode(KronosPhysicalValue.Null, context("kotlin.String")) }
+    }
+
+    /** Verify the initial policy independently of another test's process-wide configuration. */
+    @Test
+    fun defaultCodecPolicyIsAutomatic() {
+        assertEquals(CodecMode.AUTO, KronosCodecConfig().mode)
+    }
+
+    /**
+     * Packing a primitive for a database driver remains valid without codec
+     * conversion. An enum or temporal value still requires an explicit encoding
+     * decision, and a mismatched scalar must not silently change type.
+     */
+    @Test
+    fun physicalEncodingDoesNotInventMissingConversions() {
+        val previous = Kronos.codec.mode
+        try {
+            for (mode in listOf(CodecMode.CUSTOM_ONLY, CodecMode.DISABLED)) {
+                Kronos.codec.mode = mode
+                assertEquals(KronosPhysicalValue.Integer(7), KronosValueCodecs.encode(7, encode("kotlin.Int")))
+                // The declared logical type must match before packing a scalar.
+                assertFailsWith<StaticValueCodecException> { KronosValueCodecs.encode(7, encode("kotlin.String")) }
+                assertFailsWith<StaticValueCodecException> { KronosValueCodecs.encode(State.OPEN, encode("example.State")) }
+                assertFailsWith<StaticValueCodecException> {
+                    KronosValueCodecs.encode(Instant.fromEpochMilliseconds(0), encode("kotlin.time.Instant"))
+                }
+            }
+        } finally {
+            Kronos.codec.mode = previous
+        }
+    }
+
+    /**
+     * Native and JVM drivers expose the same physical values. Without scalar
+     * conversion the actual Long, Double, String and byte array still pass
+     * through, whereas a different logical shape must fail before assignment.
+     */
+    @Test
+    fun directPhysicalReadsRemainTypeSafeWithoutBuiltIns() {
+        val previous = Kronos.codec.mode
+        val bytes = byteArrayOf(1, 2)
+        try {
+            for (mode in listOf(CodecMode.CUSTOM_ONLY, CodecMode.DISABLED)) {
+                Kronos.codec.mode = mode
+                assertEquals(7L, decode(KronosPhysicalValue.Integer(7), "kotlin.Long"))
+                assertEquals(1.5, decode(KronosPhysicalValue.Real(1.5), "kotlin.Double"))
+                assertEquals("7", decode(KronosPhysicalValue.Text("7"), "kotlin.String"))
+                assertContentEquals(bytes, decode(KronosPhysicalValue.Blob(bytes), "kotlin.ByteArray") as ByteArray)
+                // Number width changes and parsing require a semantic codec.
+                assertFailsWith<StaticValueCodecException> { decode(KronosPhysicalValue.Integer(7), "kotlin.Int") }
+                assertFailsWith<StaticValueCodecException> { decode(KronosPhysicalValue.Text("7"), "kotlin.Long") }
+                assertNull(KronosValueCodecs.decode(KronosPhysicalValue.Null, context("kotlin.Long", true)))
+                assertFailsWith<StaticValueCodecException> { decode(KronosPhysicalValue.Null, "kotlin.Long") }
+            }
+        } finally {
+            Kronos.codec.mode = previous
+        }
+    }
+
+    /**
+     * Disabling a registered codec must suppress both matching and conversion
+     * in either direction. Re-enabling it must not require re-registration.
+     */
+    @Test
+    fun staticRegistrationSurvivesModeChanges() {
+        val previous = Kronos.codec.mode
+        var matches = 0
+        val registration = KronosValueCodecs.register(staticValueCodec(
+            supports = { value, _ ->
+                matches++
+                value == "token"
+            },
+            convert = { _, _ -> "mapped" }
+        ))
+        try {
+            val input = KronosPhysicalValue.Text("token")
+            for (mode in listOf(CodecMode.CUSTOM_ONLY, CodecMode.DISABLED, CodecMode.AUTO)) {
+                Kronos.codec.mode = mode
+                val expected = if (mode == CodecMode.DISABLED) "token" else "mapped"
+                assertEquals(KronosPhysicalValue.Text(expected), KronosValueCodecs.encode("token", encode("kotlin.String")))
+                assertEquals(expected, decode(input, "kotlin.String"))
+            }
+            // The matcher runs twice per enabled mode and never for DISABLED.
+            assertEquals(4, matches)
+        } finally {
+            Kronos.codec.mode = previous
+            registration.close()
+        }
+    }
+
+    /**
+     * Explicit enum registration is user configuration. Generated fallback
+     * metadata, in contrast, must not decode an enum with built-ins disabled.
+     */
+    @Test
+    fun customOnlyRequiresAnExplicitEnumRegistration() {
+        val previous = Kronos.codec.mode
+        val type = StaticTypeRef("example.ModeState", false)
+        val target = context(type.key).copy(targetTypeInfo = StaticTypeInfo(type, enumKey = type.key))
+        val input = KronosPhysicalValue.Text("OPEN")
+        val codec = enumCodec(type)
+        val registration = KronosValueCodecs.registerEnum(codec)
+        try {
+            Kronos.codec.mode = CodecMode.CUSTOM_ONLY
+            assertEquals(State.OPEN, KronosValueCodecs.decode(input, target))
+            Kronos.codec.mode = CodecMode.DISABLED
+            assertFailsWith<StaticValueCodecException> { KronosValueCodecs.decode(input, target, codec) }
+            // Removing the explicit registration leaves only the generated fallback.
+            registration.close()
+            Kronos.codec.mode = CodecMode.CUSTOM_ONLY
+            assertFailsWith<StaticValueCodecException> { KronosValueCodecs.decode(input, target, codec) }
+        } finally {
+            Kronos.codec.mode = previous
+            registration.close()
+        }
     }
 
     private fun context(key: String, nullable: Boolean = false) = StaticValueCodecContext(

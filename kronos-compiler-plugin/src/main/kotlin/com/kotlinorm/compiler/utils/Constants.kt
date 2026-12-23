@@ -65,23 +65,18 @@ val InsertClauseFqName = FqName("com.kotlinorm.orm.insert.InsertClause")
 // Select operation and generated projection support
 val SelectPackageFqName = FqName("com.kotlinorm.orm.select")
 val JoinPackageFqName = FqName("com.kotlinorm.orm.join")
+val FilteredQueryFqName = SelectPackageFqName.child(Name.identifier("FilteredQuery"))
 val FilteredRowsFqName = SelectPackageFqName.child(Name.identifier("FilteredRows"))
 val FilteredRowsClassId = ClassId.topLevel(FilteredRowsFqName)
-val ProjectionFunctionNames = setOf(Name.identifier("select"), Name.identifier("map"))
+val SelectFunctionName = Name.identifier("select")
 val SelectAliasFunctionName = "alias"
 val SelectAliasFunctionNameIdentifier = Name.identifier(SelectAliasFunctionName)
 val SelectTakeFunctionName = Name.identifier("take")
 val SelectGroupByFunctionName = Name.identifier("groupBy")
 val SelectOrderByFunctionName = Name.identifier("orderBy")
-val SelectSortedByFunctionName = Name.identifier("sortedBy")
-val SelectSortedByDescendingFunctionName = Name.identifier("sortedByDescending")
-val SelectSortingFunctionNames = setOf(
-    SelectOrderByFunctionName,
-    SelectSortedByFunctionName,
-    SelectSortedByDescendingFunctionName
-)
+val SelectOrderByDescFunctionName = Name.identifier("orderByDesc")
+val SelectSortingFunctionNames = setOf(SelectOrderByFunctionName, SelectOrderByDescFunctionName)
 val SelectGeneratedProjectionFunctionName = Name.identifier("selectGeneratedProjection")
-val ProjectionFunctionFqNames = ProjectionFunctionNames.mapTo(mutableSetOf()) { SelectPackageFqName.child(it) }
 val SelectGeneratedProjectionCallableId = CallableId(
     SelectPackageFqName,
     null,
@@ -119,9 +114,6 @@ val EqualsFunctionName = Name.identifier("equals")
 val SortAscendingFunctionName = Name.identifier("asc")
 val SortDescendingFunctionName = Name.identifier("desc")
 val WindowPartitionByFunctionName = "partitionBy"
-val WindowOrderByFunctionName = "orderBy"
-val WindowSortedByFunctionName = "sortedBy"
-val WindowSortedByDescendingFunctionName = "sortedByDescending"
 val WithinGroupFunctionName = "withinGroup"
 val FilterModifierFunctionName = "filter"
 val OverFunctionName = "over"
@@ -255,9 +247,10 @@ val JoinedSelectQueryClassId = ClassId.topLevel(JoinedSelectQueryFqName)
 val UnionClauseClassId = ClassId.topLevel(UnionClauseFqName)
 val OffsetPageQueryClassId = ClassId.topLevel(OffsetPageQueryFqName)
 val CursorPageQueryClassId = ClassId.topLevel(CursorPageQueryFqName)
+val FilteredQueryClassId = ClassId.topLevel(FilteredQueryFqName)
 val SelectableQueryClassIds = setOf(
     KSelectableClassId, SelectClauseClassId, JoinedSelectQueryClassId, UnionClauseClassId,
-    OffsetPageQueryClassId, CursorPageQueryClassId, FilteredRowsClassId
+    OffsetPageQueryClassId, CursorPageQueryClassId, FilteredRowsClassId, FilteredQueryClassId
 )
 
 /** Only classes emitted by the join generator are row sources. Reject padded or signed arities. */

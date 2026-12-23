@@ -14,7 +14,7 @@ import com.kotlinorm.beans.subquery.SubqueryOrderArchive
 import com.kotlinorm.beans.subquery.SubqueryUser
 import com.kotlinorm.orm.pagination.CursorNullableUniqueUser
 import com.kotlinorm.orm.pagination.StableCompositeKeyRow
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlInRightOperand
@@ -48,13 +48,13 @@ class JoinProjectionCompositionTest : MysqlTestBase() {
      */
     @Test
     fun `a derived table can appear on either side of a nested join`() {
-        val users = SubqueryUser().map().where { it.id == 12 }
+        val users = SubqueryUser().select().where { it.id == 12 }
         val orders = ordersWithArchives()
         val usersFirst = users.join(orders) { user, order, archive ->
-            leftJoin { user.id == order.userId }.map { [user.name, archive.status] }
+            leftJoin { user.id == order.userId }.select { [user.name, archive.status] }
         }
         val ordersFirst = orders.join(users) { order, archive, user ->
-            leftJoin { order.userId == user.id }.map { [archive.status, user.name] }
+            leftJoin { order.userId == user.id }.select { [archive.status, user.name] }
         }
 
         // Check the two actual join trees before rendering and materializing their parameters.
@@ -74,7 +74,7 @@ class JoinProjectionCompositionTest : MysqlTestBase() {
             leftJoin { user.id == identity.userId }
         }
         val root = users.join(ordersWithArchives()) { user, identity, order, archive ->
-            innerJoin { user.id == order.userId }.map { [identity.id, archive.status] }
+            innerJoin { user.id == order.userId }.select { [identity.id, archive.status] }
         }.toSqlQuery().joinRoot()
         assertEquals(SqlJoinType.Left, assertIs<SqlTable.Join>(root.left).joinType)
         assertEquals(SqlJoinType.Inner, assertIs<SqlTable.Join>(root.right).joinType)
@@ -86,10 +86,10 @@ class JoinProjectionCompositionTest : MysqlTestBase() {
      */
     @Test
     fun `two filtered derived tables keep their independent bind values`() {
-        val users = SubqueryUser().map().where { it.id == 6 }
-        val orders = SubqueryOrder().map().where { it.id == 7 }
+        val users = SubqueryUser().select().where { it.id == 6 }
+        val orders = SubqueryOrder().select().where { it.id == 7 }
         val query = users.join(orders) { user, order ->
-            innerJoin { user.id == order.userId }.map { [user.name, order.status] }
+            innerJoin { user.id == order.userId }.select { [user.name, order.status] }
         }
         val tree = query.toSqlQuery().joinRoot()
         assertIs<SqlTable.Subquery>(tree.left)
@@ -100,9 +100,9 @@ class JoinProjectionCompositionTest : MysqlTestBase() {
 
     @Test
     fun `derived user projection joins a physical order table without losing its filter`() {
-        val users = SubqueryUser().map().where { it.id == 5 }
+        val users = SubqueryUser().select().where { it.id == 5 }
         val query = users.join(SubqueryOrder()) { user, order ->
-            leftJoin { user.id == order.userId }.map { [user.name, order.status] }
+            leftJoin { user.id == order.userId }.select { [user.name, order.status] }
         }
         val root = query.toSqlQuery().joinRoot()
         assertIs<SqlTable.Subquery>(root.left)
@@ -118,7 +118,7 @@ class JoinProjectionCompositionTest : MysqlTestBase() {
     @Test
     fun `joined cascade adds its local key exactly once`() {
         val details = CarDetails()
-        val context = details.join(Car()) { row, car -> leftJoin { row.carId == car.id }.map() }.context
+        val context = details.join(Car()) { row, car -> leftJoin { row.carId == car.id }.select() }.context
         val relation = details.__columns.single { it.name == "car" }
         val key = details.__columns.single { it.name == "carId" }
         val item = KTableForSelect.ProjectionItem.FieldItem(relation)
@@ -135,7 +135,7 @@ class JoinProjectionCompositionTest : MysqlTestBase() {
     @Test
     fun `reverse cascade discovers the owner id through the related model`() {
         val car = Car()
-        val context = car.join(CarDetails()) { row, details -> leftJoin { row.id == details.carId }.map() }.context
+        val context = car.join(CarDetails()) { row, details -> leftJoin { row.id == details.carId }.select() }.context
         val relation = car.__columns.single { it.name == "details" }
         context.registerProjectionItems(listOf(KTableForSelect.ProjectionItem.FieldItem(relation)), listOf(relation))
         assertEquals(listOf("details", "id"), context.selectedFields.map { it.name })
@@ -149,8 +149,8 @@ class JoinProjectionCompositionTest : MysqlTestBase() {
      */
     @Test
     fun `derived membership compares output labels without rewriting the nested query`() {
-        val query = SubqueryUser().join(SubqueryOrder().map()) { user, order ->
-            innerJoin { user.id == order.userId }.map()
+        val query = SubqueryUser().join(SubqueryOrder().select()) { user, order ->
+            innerJoin { user.id == order.userId }.select()
         }
         val tree = query.toSqlQuery().joinRoot()
         val alias = requireNotNull(assertIs<SqlTable.Subquery>(tree.right).alias).alias
@@ -158,7 +158,7 @@ class JoinProjectionCompositionTest : MysqlTestBase() {
         val owner = SqlExpr.Column(alias, "userId")
         val status = SqlExpr.Column(columnName = "status")
         val current = SqlExpr.Column("tb_subquery_user", "id")
-        val nested = SqlInRightOperand.Subquery(SubqueryOrder().map { it.userId }.toSqlQuery())
+        val nested = SqlInRightOperand.Subquery(SubqueryOrder().select { it.userId }.toSqlQuery())
 
         // One operand list contains both an unqualified unique name and a physical key.
         val values = SqlExpr.In(current, SqlInRightOperand.Values(listOf(key, status)))
@@ -178,7 +178,7 @@ class JoinProjectionCompositionTest : MysqlTestBase() {
     @Test
     fun `database routing updates source metadata and qualified wildcards together`() {
         val users = SubqueryUser()
-        val query = users.join(SubqueryOrder()) { user, order -> innerJoin { user.id == order.userId }.map() }
+        val query = users.join(SubqueryOrder()) { user, order -> innerJoin { user.id == order.userId }.select() }
         val table = users.__tableName
         val key = SqlExpr.Column(table, "id")
         val metadata = SqlSelectItemAliasMetadata(
@@ -207,8 +207,8 @@ class JoinProjectionCompositionTest : MysqlTestBase() {
     fun `cursor completes the non-null composite join key without changing the original sort`() {
         val query = SubqueryUser().join(StableCompositeKeyRow()) { user, account ->
             innerJoin { user.id == account.tenantId }
-                .map { user.name }
-                .sortedBy { account.tenantId }
+                .select { user.name }
+                .orderBy { account.tenantId }
         }
         val statement = assertIs<SqlQuery.Select>(query.cursor(3).toSqlQuery())
         val ordered = statement.orderBy.map { assertIs<SqlExpr.Column>(it.expr).columnName }
@@ -224,7 +224,7 @@ class JoinProjectionCompositionTest : MysqlTestBase() {
     @Test
     fun `nullable unique keys cannot make a joined cursor stable`() {
         val query = SubqueryUser().join(CursorNullableUniqueUser()) { user, other ->
-            innerJoin { user.id == other.score }.map { user.name }.sortedBy { user.id }
+            innerJoin { user.id == other.score }.select { user.name }.orderBy { user.id }
         }
         val error = assertFailsWith<IllegalArgumentException> { query.cursor(4) }
         assertTrue("cursor_nullable_unique_user" in error.message.orEmpty())

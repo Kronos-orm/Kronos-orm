@@ -41,7 +41,7 @@ import org.jetbrains.kotlin.fir.symbols.SymbolInternals
  * Collects the source expressions for one INSERT SELECT projection.
  *
  * ```kotlin
- * SourceUser().map { [it.id, it.age] }.insertInto<ArchivedUser> {
+ * SourceUser().select { [it.id, it.age] }.insertInto<ArchivedUser> {
  *     [it.id, it.age + 1]
  * }
  * ```

@@ -289,13 +289,13 @@ class ConditionBoxTest : AbstractKronosJvmBoxSuite("condition") {
     fun generatedProjectionWhereFunctionAndOperator() = box("generatedProjectionWhereFunctionAndOperator")
 
     /**
-     * Verifies filter lowers functions and arithmetic operators on generated projection aliases.
+     * Verifies WHERE lowers functions and arithmetic operators on generated projection aliases.
      */
     @Test
     fun filterFunctionAndOperatorLowering() = box("filterFunctionAndOperatorLowering")
 
     /**
-     * Verifies filter lowering for negation, OR, takeIf/takeUnless gates, and selectable subqueries.
+     * Verifies WHERE lowering for negation, OR, takeIf/takeUnless gates, and selectable subqueries.
      */
     @Test
     fun filterConditionBoundaryMatrix() = box("filterConditionBoundaryMatrix")

@@ -20,6 +20,7 @@ package com.kotlinorm.wrappers
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.UnsupportedTypeException
+import com.kotlinorm.beans.config.CodecMode
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.beans.task.ResultColumnMetadata
@@ -284,12 +285,47 @@ class KronosResultMappingTest {
         }
     }
 
+    /**
+     * A cursor binds its column layout once. A mode change during a physical
+     * read must affect that row and must never disable the physical reader.
+     */
     @Test
-    fun `scalar enum decoding uses generated metadata in strict and non strict modes`() {
-        val previousStrict = Kronos.strictSetValue
+    fun `codec policy can change between JDBC rows without replacing the cursor`() {
+        val original = Kronos.codec.mode
+        var calls = 0
+        val registration = Kronos.registerValueCodec(valueCodec(
+            supports = { value, context -> value == "raw" && context.targetType == typeOf<String>() },
+            convert = { _, _ ->
+                calls++
+                "converted"
+            }
+        ))
         try {
-            listOf(false, true).forEach { strict ->
-                Kronos.strictSetValue = strict
+            val modes = listOf(CodecMode.CUSTOM_ONLY, CodecMode.DISABLED, CodecMode.AUTO)
+            val cursor = singleColumnResultSet(List(modes.size) { "raw" }, "name")
+            var reads = 0
+            // The same label and physical value have different logical interpretations.
+            every { cursor.getObject(1) } answers {
+                Kronos.codec.mode = modes[reads++]
+                "raw"
+            }
+            val rows = KronosResultMappers.toList(cursor, typeOf<String>(), genericContext())
+            assertEquals(listOf("converted", "raw", "converted"), rows)
+            assertEquals(3, reads)
+            assertEquals(2, calls)
+        } finally {
+            Kronos.codec.mode = original
+            registration.close()
+        }
+    }
+
+    /** Both modes keep built-in enum decoding even when ordinary scalar coercion is restricted. */
+    @Test
+    fun `scalar enum decoding uses generated metadata in strict and auto modes`() {
+        val previousMode = Kronos.codec.mode
+        try {
+            listOf(CodecMode.AUTO, CodecMode.STRICT).forEach { mode ->
+                Kronos.codec.mode = mode
                 val rows = KronosResultMappers.toList(
                     singleColumnResultSet(listOf("READY"), "statusAlias"),
                     typeOf<JdbcStatus>(),
@@ -299,7 +335,7 @@ class KronosResultMappingTest {
                 assertEquals(listOf(JdbcStatus.READY), rows)
             }
         } finally {
-            Kronos.strictSetValue = previousStrict
+            Kronos.codec.mode = previousMode
         }
     }
 
@@ -551,6 +587,7 @@ class KronosResultMappingTest {
         verify(exactly = 0) { resultSet.getObject(1) }
     }
 
+    /** Explicit serialized codecs remain active and receive the full logical result type in strict mode. */
     @Test
     fun `serialized enum list uses field storage and complete KType in strict mode`() {
         var decodedType: KType? = null
@@ -564,9 +601,9 @@ class KronosResultMappingTest {
                     .map { JdbcStatus.valueOf(it.trim()) }
             }
         ))
-        val previousStrict = Kronos.strictSetValue
+        val previousMode = Kronos.codec.mode
         try {
-            Kronos.strictSetValue = true
+            Kronos.codec.mode = CodecMode.STRICT
             val requestedValueType = typeOf<List<JdbcStatus>>()
             val fieldType = typeOf<List<JdbcStatus>?>()
             val field = Field("statuses", "statuses", kType = fieldType, serializable = true)
@@ -590,7 +627,7 @@ class KronosResultMappingTest {
             )
             assertEquals(requestedValueType, decodedType)
         } finally {
-            Kronos.strictSetValue = previousStrict
+            Kronos.codec.mode = previousMode
             registration.close()
         }
     }

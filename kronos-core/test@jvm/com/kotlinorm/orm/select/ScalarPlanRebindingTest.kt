@@ -25,7 +25,7 @@ class ScalarPlanRebindingTest : MysqlTestBase() {
      */
     @Test
     fun cursorFieldsAreOnlyAddedToRowPlans() {
-        val context = SubqueryUser().map { it.name }.context
+        val context = SubqueryUser().select { it.name }.context
         val id = context.allColumns.first { it.name == "id" }
         context.orderByItems = listOf(SelectOrderItem.FieldItem(id, SqlOrdering.Desc))
         val planner = SelectPlanner(context)
@@ -43,7 +43,7 @@ class ScalarPlanRebindingTest : MysqlTestBase() {
         assertTrue(count.orderBy.isEmpty())
 
         // DISTINCT and cursor pagination are mutually exclusive.
-        val distinct = SubqueryUser().map { it.name }.context
+        val distinct = SubqueryUser().select { it.name }.context
         distinct.distinct = true
         val distinctCount = SelectPlanner(distinct).planTotalCount(NoneDataSourceWrapper).query as SqlQuery.Select
         assertEquals(original.select, distinctCount.select)
@@ -52,7 +52,7 @@ class ScalarPlanRebindingTest : MysqlTestBase() {
     /** Grouping and mixed key directions are read afresh even for one explicit field. */
     @Test
     fun scalarGroupingAndMultipleOrderKeysSurvivePlanning() {
-        val context = SubqueryUser().map { it.name }.context
+        val context = SubqueryUser().select { it.name }.context
         val expr = SqlExpr.Column(columnName = "name")
         context.groupByItems = listOf(expr)
         context.orderByItems = listOf(

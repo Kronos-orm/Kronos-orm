@@ -13,7 +13,7 @@ import com.kotlinorm.beans.dsl.KTableForReference
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.SourceIdentityScope
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.select.ScalarSubqueryTerminal
 import com.kotlinorm.types.ToFilter
 
@@ -54,7 +54,7 @@ fun compiledFirstOrNullSubquery(scope: KTableForSelect<*>, query: KSelectable<*>
 fun compiledFindSubquery(scope: KTableForSelect<*>, query: KSelectable<*>, predicate: Any?, alias: String): Any? {
     val typedQuery = query as KSelectable<KPojo>
     val typedPredicate = predicate as ToFilter<KPojo, Boolean?>
-    scope.addScalarSubquery(typedQuery.filter(typedPredicate), alias, ScalarSubqueryTerminal.FIND)
+    scope.addScalarSubquery(typedQuery.where(typedPredicate), alias, ScalarSubqueryTerminal.FIND)
     return null
 }
 

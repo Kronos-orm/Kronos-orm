@@ -10,7 +10,7 @@ package com.kotlinorm.orm.statement
 import com.kotlinorm.beans.task.JdbcParameterTypeHints
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.orm.delete.delete
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.update.update
 import com.kotlinorm.syntax.statement.SqlDmlStatement
 import com.kotlinorm.testfixtures.entities.TestUser
@@ -32,7 +32,7 @@ class MutationBindingTest : PostgresTestBase() {
     @Test
     fun routedRangeDeletePreservesBindingAndOperationType() {
         val row = TestUser().apply { __tableName = "tb_user_tenant" }
-        val range = row.filter { it.id >= 10001 && it.id < 10101 }
+        val range = row.where { it.id >= 10001 && it.id < 10101 }
         val physical = range.delete().logic(false).cascade(false).build(postgres).atomicTasks.single()
         assertEquals(
             """DELETE FROM "tb_user_tenant" WHERE "tb_user_tenant"."id" >= :idMin AND "tb_user_tenant"."id" < :idMax""",
@@ -54,7 +54,7 @@ class MutationBindingTest : PostgresTestBase() {
      */
     @Test
     fun rangeUpdateKeepsNullHintsLocalToEachTask() {
-        val range = TestUser().filter { it.id >= 10001 && it.id < 10101 }
+        val range = TestUser().where { it.id >= 10001 && it.id < 10101 }
         val cleared = range.update { it.username = null }.cascade(false).build(postgres).atomicTasks.single()
         val changed = range.update { it.username = "changed" }.cascade(false).build(postgres).atomicTasks.single()
         assertEquals(Types.VARCHAR, JdbcParameterTypeHints.from(cleared.stash)["usernameNew"])

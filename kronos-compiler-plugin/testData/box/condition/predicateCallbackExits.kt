@@ -16,8 +16,8 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -42,9 +42,9 @@ fun box(): String {
  * must still select only the requested column when attached to this query.
  */
 private fun nestedReceiver() {
-    val query = ExitRow().filter { row ->
+    val query = ExitRow().select { this[it.id] }.where { row ->
         with(this) { this.run { row.enabled } }
-    }.map { this[it.id] }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     // A false placeholder must not cause the callback to return a Kotlin constant.
     val predicate = query.where as SqlExpr.Binary
     check((predicate.left as SqlExpr.Column).columnName == "enabled")
@@ -55,7 +55,7 @@ private fun nestedReceiver() {
 
 /** Negating an Elvis predicate must preserve the column and its Boolean default inside COALESCE. */
 private fun elvisCondition() {
-    val query = ExitRow().filter { !(it.visible ?: false) }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    val query = ExitRow().select { it.id }.where { !(it.visible ?: false) }.toSqlQuery() as SqlQuery.Select
     val predicate = query.where as SqlExpr.Binary
     check(predicate.operator == SqlBinaryOperator.Equal)
     val items = (predicate.left as SqlExpr.Coalesce).items
@@ -69,7 +69,7 @@ private fun elvisCondition() {
  */
 private fun tryCondition(fail: Boolean) {
     var visits = 0
-    val query = ExitRow().filter {
+    val query = ExitRow().select { it.id }.where {
         try {
             if (fail) error("use catch")
             it.id > 7
@@ -78,7 +78,7 @@ private fun tryCondition(fail: Boolean) {
         } finally {
             visits++
         }
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     // The comparison depends on the taken path, never on the placeholder id.
     check(visits == 1)
     val result = query.where as SqlExpr.Binary
@@ -91,13 +91,13 @@ private fun tryCondition(fail: Boolean) {
  * another guard reads a database column. Both alternatives retain their order.
  */
 private fun mixedRowAndRuntimeGuards(skip: Boolean) {
-    val query = ExitRow().filter {
+    val query = ExitRow().select { it.id }.where {
         when {
             skip -> false
             it.id > 0 -> true
             else -> null
         }
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     // The captured guard is a Boolean literal, while the second guard is a SQL comparison.
     val predicate = query.where as SqlExpr.Case
     check(predicate.branches.first().`when` == SqlExpr.BooleanLiteral(skip))

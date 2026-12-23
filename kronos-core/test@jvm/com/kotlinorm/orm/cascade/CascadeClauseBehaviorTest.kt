@@ -22,7 +22,6 @@ import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.cascade.NodeOfKPojo.Companion.toTreeNode
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -732,7 +731,7 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
         }
         val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(parents, children))
 
-        val rows = CascadeSelectBehaviorParent().map()
+        val rows = CascadeSelectBehaviorParent().select()
             .cascade { [CascadeSelectBehaviorParent::children] }
             .toList<CascadeSelectBehaviorParent>(wrapper)
 
@@ -756,7 +755,7 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
             CascadeSelectBehaviorChild(id = id, parentId = if (id == 8) 6 else 5)
         }
         val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(parents, children))
-        val rows = CascadeSelectBehaviorParent().map()
+        val rows = CascadeSelectBehaviorParent().select()
             .cascade { [CascadeSelectBehaviorParent::children] }
             .toList<CascadeSelectBehaviorParent>(wrapper)
 
@@ -1532,7 +1531,7 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
             return IntArray(task.paramMapArr?.size ?: 0) { 1 }
         }
 
-        override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? =
+        override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T =
             TransactionScope().block()
     }
 }

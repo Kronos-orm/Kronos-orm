@@ -17,8 +17,8 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.dsl.KTableForCondition
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -37,9 +37,9 @@ fun box(): String {
 
 /** The lambda parameter can appear on the right. A non-null literal needs just one comparison. */
 private fun compareToLiteral() {
-    val query = LetCandidate().filter { row ->
+    val query = LetCandidate().select { it.name }.where { row ->
         row.name?.let { "Ada" != it }
-    }.map { it.name }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     val condition = query.where as SqlExpr.Binary
     check(condition.operator == SqlBinaryOperator.NotEqual)
     check((condition.left as SqlExpr.Column).columnName == "name")
@@ -48,9 +48,9 @@ private fun compareToLiteral() {
 
 /** A null comparison argument cannot turn a skipped let into a successful equality. */
 private fun compareToMissing(value: String?) {
-    val query = LetCandidate().filter { row ->
+    val query = LetCandidate().select { it.name }.where { row ->
         row.name?.let { value == it }
-    }.map { it.name }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     val result = query.where as SqlExpr.Case
     check(result.branches.single().then == SqlExpr.NullLiteral)
     check(result.default == SqlExpr.BooleanLiteral(false))
@@ -61,9 +61,9 @@ private fun compareToMissing(value: String?) {
  * Kotlin inequality. Keep both column identities in the generated CASE.
  */
 private fun compareToColumn() {
-    val query = LetCandidate().filter { row ->
+    val query = LetCandidate().select { it.name }.where { row ->
         row.name?.let { name -> name != row.backup }
-    }.map { it.name }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     val result = query.where as SqlExpr.Case
     val branch = result.branches.single()
     // The guard must test the receiver, never the opposite column.

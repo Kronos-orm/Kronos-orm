@@ -90,7 +90,7 @@ import org.jetbrains.kotlin.text
  * Infers the visible result fields and the row available to subsequent clauses.
  *
  * ```kotlin
- * User().map { [it.username.alias("login")] }
+ * User().select { [it.username.alias("login")] }
  * ```
  *
  * Resolved result

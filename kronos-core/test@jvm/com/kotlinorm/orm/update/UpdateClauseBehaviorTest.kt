@@ -1,6 +1,6 @@
 package com.kotlinorm.orm.update
 
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.exceptions.EmptyFieldsException
 import com.kotlinorm.testfixtures.cascade.onetoone.CarDetails
 import com.kotlinorm.testfixtures.entities.TestUser
@@ -42,7 +42,7 @@ class UpdateClauseBehaviorTest : MysqlTestBase() {
     @Test
     fun `filtered writes reject a callback that supplies no SQL predicate`() {
         val noPredicate: ToFilter<TestUser, Boolean?> = { null }
-        val rows = TestUser(1, "unchanged").filter(noPredicate)
+        val rows = TestUser(1, "unchanged").where(noPredicate)
         assertFailsWith<IllegalArgumentException> { rows.update { it.username = "changed" } }
         assertFailsWith<IllegalArgumentException> { rows.delete() }
     }

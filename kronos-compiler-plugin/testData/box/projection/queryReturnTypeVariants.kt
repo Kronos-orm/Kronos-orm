@@ -58,11 +58,11 @@ class ProjectionReturnWrapper : KronosDataSourceWrapper {
 
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
 
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?,
-    ): Any? = null
+        block: TransactionScope.() -> T,
+    ): T = TransactionScope().block()
 }
 
 fun rowData(id: Int): Map<String, Any> =

@@ -16,49 +16,134 @@
 
 package com.kotlinorm.orm.select
 
-import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.delete.DeleteClause
-import com.kotlinorm.orm.update.UpdateClause
-import com.kotlinorm.types.ToFilter
-import com.kotlinorm.types.ToSelect
 import com.kotlinorm.beans.dsl.KTableForSet
+import com.kotlinorm.beans.dsl.KSelectable
+import com.kotlinorm.beans.task.KronosQueryTask
+import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.interfaces.KronosDataSourceWrapper
+import com.kotlinorm.orm.delete.DeleteClause
+import com.kotlinorm.orm.pagination.Cursor
+import com.kotlinorm.orm.sql.SqlQueryPlan
+import com.kotlinorm.orm.update.UpdateClause
+import com.kotlinorm.syntax.statement.SqlLock
+import com.kotlinorm.types.ToFilter
+import com.kotlinorm.types.ToReference
+import com.kotlinorm.types.ToSelect
+import com.kotlinorm.types.ToSort
+import com.kotlinorm.utils.StaticTypeInfo
+import kotlin.jvm.JvmName
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
-/** Keep the predicate until the operation is known so each clause binds its own parameters. */
-class FilteredRows<T : KPojo> @PublishedApi internal constructor(
-    @PublishedApi internal val source: T,
-    private val rowType: KType,
-    private val nullableRowType: KType,
-    @PublishedApi internal val predicate: ToFilter<T, Boolean?>
-) {
-    fun update(assignments: KTableForSet<T>.(T) -> Unit): UpdateClause<T> {
-        val clause = UpdateClause(source, rowType, null).where(predicate)
-        requireNotNull(clause.context.where) { "UPDATE requires a filter predicate" }
-        clause.set(assignments)
-        // An empty SET otherwise means "write all entity columns" to UpdatePlanner.
-        require(clause.context.setPairs.isNotEmpty()) { "Filtered UPDATE requires at least one assignment" }
-        return clause
-    }
+/**
+ * Entity.where { ... } represents a full-row SELECT. A subsequent select reads
+ * that query as a derived table, exactly like select().where { ... }.select { ... }.
+ * Keep the query lazy so conditional writes do not allocate a read plan.
+ */
+open class FilteredQuery<T : KPojo> @PublishedApi internal constructor(
+    protected val source: T,
+    final override val selectedType: KType,
+    final override val nullableSelectedType: KType,
+    predicate: ToFilter<T, Boolean?>?
+) : KSelectable<T>(source) {
+    private val query by lazy { source.selectWithType(selectedType, nullableSelectedType).where(predicate) }
 
-    fun delete(): DeleteClause<T> {
-        val clause = DeleteClause(source, rowType).where(predicate)
-        requireNotNull(clause.context.where) { "DELETE requires a filter predicate" }
-        return clause
-    }
+    override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask = query.build(wrapper)
 
-    fun toList(wrapper: com.kotlinorm.interfaces.KronosDataSourceWrapper? = null): List<T> =
-        source.selectWithType(rowType, nullableRowType).where(predicate).toList(wrapper)
+    @PublishedApi
+    internal override fun toSqlQueryPlan(wrapper: KronosDataSourceWrapper?): SqlQueryPlan = query.toSqlQueryPlan(wrapper)
+
+    @PublishedApi
+    internal override fun outputStableKeyCandidates() = query.outputStableKeyCandidates()
+
+    internal override fun buildTotalCountTask(wrapper: KronosDataSourceWrapper?) = query.buildTotalCountTask(wrapper)
+
+    internal override fun prepareFirstResult() = query.prepareFirstResult()
+
+    // Read modifiers leave the mutation-capable stage.
+    fun single() = query.single()
+    fun take(count: Int) = query.take(count)
+    fun skip(count: Int) = query.skip(count)
+    fun db(databaseName: String) = query.db(databaseName)
+    fun orderBy(someFields: ToSort<T, Any?>) = query.orderBy(someFields)
+    fun orderByDesc(someFields: ToSort<T, Any?>) = query.orderByDesc(someFields)
+
+    fun groupBy(someFields: ToSelect<T, Any?>) = query.groupBy(someFields)
+    fun distinct() = query.distinct()
+    fun cascade(enabled: Boolean) = query.cascade(enabled)
+    fun cascade(someFields: ToReference<T, Any?>) = query.cascade(someFields)
+    fun by(someFields: ToSelect<T, Any?>) = query.by(someFields)
+    fun where(selectCondition: ToFilter<T, Boolean?>? = null) = query.where(selectCondition)
+    fun having(selectCondition: ToFilter<T, Boolean?>? = null) = query.having(selectCondition)
+    fun page(pageIndex: Int, pageSize: Int) = query.page(pageIndex, pageSize)
+    fun cursor(pageSize: Int, after: Cursor? = null) = query.cursor(pageSize, after)
+    fun patch(vararg pairs: Pair<String, Any?>) = query.patch(*pairs)
+    fun lock(lock: SqlLock? = SqlLock.Update()) = query.lock(lock)
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    fun toList(): List<T> = toList(wrapper)
+
+    fun toList(wrapper: KronosDataSourceWrapper? = null): List<T> = query.toList(wrapper)
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @kotlin.internal.LowPriorityInOverloadResolution
+    inline fun <reified R> toList(targetTypeInfo: StaticTypeInfo? = null): List<R> =
+        toList<R>(wrapper, targetTypeInfo)
+
+    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @kotlin.internal.LowPriorityInOverloadResolution
+    inline fun <reified R> toList(
+        wrapper: KronosDataSourceWrapper? = null,
+        targetTypeInfo: StaticTypeInfo? = null
+    ): List<R> = build(wrapper).toList<R>(wrapper, targetTypeInfo)
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapListInContext")
+    fun toMapList() = toMapList(wrapper)
+
+    fun toMapList(wrapper: KronosDataSourceWrapper? = null) = query.toMapList(wrapper)
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapInContext")
+    fun toMap() = toMap(wrapper)
+
+    fun toMap(wrapper: KronosDataSourceWrapper? = null) = query.toMap(wrapper)
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapOrNullInContext")
+    fun toMapOrNull() = toMapOrNull(wrapper)
+
+    fun toMapOrNull(wrapper: KronosDataSourceWrapper? = null) = query.toMapOrNull(wrapper)
 }
 
-inline fun <reified T : KPojo> T.filter(noinline predicate: ToFilter<T, Boolean?>): FilteredRows<T> =
+/** Only an explicit predicate can enter a write operation. */
+class FilteredRows<T : KPojo> @PublishedApi internal constructor(
+    source: T,
+    selectedType: KType,
+    nullableSelectedType: KType,
+    private val predicate: ToFilter<T, Boolean?>
+) : FilteredQuery<T>(source, selectedType, nullableSelectedType, predicate) {
+    /** Reject an omitted predicate or empty SET before either can widen the update. */
+    fun update(assignments: KTableForSet<T>.(T) -> Unit): UpdateClause<T> {
+        val clause = UpdateClause(source, selectedType, null).where(predicate)
+        requireNotNull(clause.context.where) { "UPDATE requires a WHERE predicate" }
+        clause.set(assignments)
+        // An empty SET otherwise means "write all entity columns" to UpdatePlanner.
+        require(clause.context.setPairs.isNotEmpty()) { "UPDATE requires at least one assignment" }
+        return clause
+    }
+
+    /** Check the user's condition before the planner adds any soft-delete guard. */
+    fun delete(): DeleteClause<T> {
+        val clause = DeleteClause(source, selectedType).where(predicate)
+        requireNotNull(clause.context.where) { "DELETE requires a WHERE predicate" }
+        return clause
+    }
+}
+
+/** Only a direct entity with an explicit predicate can enter the writable stage. */
+inline fun <reified T : KPojo> T.where(noinline predicate: ToFilter<T, Boolean?>): FilteredRows<T> =
     FilteredRows(this, typeOf<T>(), typeOf<T?>(), predicate)
-
-inline fun <reified T : KPojo> FilteredRows<T>.map(
-    noinline fields: ToSelect<T, Any?>
-): SelectClause<T, T, T> = source.map(fields).where(predicate)
-
-@PublishedApi
-internal inline fun <reified T : KPojo, reified R : KPojo, reified C : KPojo> FilteredRows<T>.selectGeneratedProjection(
-    noinline fields: ToSelect<T, Any?>
-): SelectClause<T, R, C> = source.selectGeneratedProjection<T, R, C>(fields).where(predicate)

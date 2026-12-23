@@ -24,8 +24,10 @@ import org.jetbrains.kotlin.name.Name
 internal val WindowScopeClassId = ClassId.topLevel(FqName("com.kotlinorm.beans.dsl.KTableForWindow"))
 internal val TotalPageQueryClassId = ClassId.topLevel(FqName("com.kotlinorm.orm.pagination.TotalPageQuery"))
 internal val WhereFunctionName = Name.identifier("where")
+internal val QualifyFunctionName = Name.identifier("qualify")
 internal val HavingFunctionName = Name.identifier("having")
-internal val FilterFunctionName = Name.identifier("filter")
+internal val SelectExtensionId = CallableId(SelectPackageFqName, SelectFunctionName)
+internal val WhereExtensionId = CallableId(SelectPackageFqName, WhereFunctionName)
 internal val UpdateFunctionName = Name.identifier("update")
 internal val UnionPackageFqName = UnionClauseClassId.packageFqName
 internal val UpdateClauseClassId = ClassId.topLevel(FqName("com.kotlinorm.orm.update.UpdateClause"))
@@ -40,7 +42,8 @@ internal val DslReceiverClassIds = setOf(
 )
 
 private val clauseOwners = setOf(
-    SelectClauseClassId, JoinedSelectQueryClassId, FilteredRowsClassId, UnionClauseClassId,
+    SelectClauseClassId, JoinedSelectQueryClassId, ConstructorSelectClauseClassId, JoinedConstructorSelectClauseClassId,
+    FilteredRowsClassId, FilteredQueryClassId, UnionClauseClassId,
     OffsetPageQueryClassId, CursorPageQueryClassId, TotalPageQueryClassId,
     InsertClauseClassId, UpdateClauseClassId, DeleteClauseClassId, UpsertClauseClassId,
     ClassId.topLevel(FqName("com.kotlinorm.orm.ddl.TableOperation")),
@@ -54,10 +57,15 @@ private fun FqName.operations(vararg names: String) = names.map { CallableId(thi
 internal val UnionOperations = UnionPackageFqName.operations("union", "unionAll").toSet()
 
 // Top-level extensions have no owning class. Match their complete IDs so unrelated helpers
-// named filter or update cannot change the meaning of a reusable KTable callback.
+// named where or update cannot change the meaning of a reusable KTable callback.
 private val extensions = buildSet {
-    addAll(SelectPackageFqName.operations("select", "map", "filter", "where", FindFunctionName, "selectWithType"))
+    add(SelectExtensionId)
+    add(WhereExtensionId)
+    add(CallableId(SelectPackageFqName, QualifyFunctionName))
+    addAll(SelectPackageFqName.operations(FindFunctionName, "selectWithType"))
     add(SelectGeneratedProjectionCallableId)
+    add(SelectConstructorProjectionCallableId)
+    add(JoinSelectConstructorProjectionCallableId)
     add(JoinSelectGeneratedProjectionCallableId)
     addAll(JoinPackageFqName.operations("join"))
     addAll(UnionOperations)
@@ -70,13 +78,16 @@ private val extensions = buildSet {
 internal fun CallableId.isOrmOperation(): Boolean =
     !isLocal && (classId?.isOrmClause() ?: (this in extensions))
 
-/** Entity filter returns a reusable source for update/delete. A derived query filter cannot mutate rows. */
+/**
+ * Entity.where { ... } can later be used by update or delete. The extension on
+ * a derived query shares its callable ID but returns a read-only SelectClause.
+ * A direct update/delete clause owns its predicate regardless of result type.
+ */
 internal fun CallableId.isWriteFilter(result: ClassId?): Boolean =
-    when (callableName) {
-        FilterFunctionName -> classId == null && packageName == SelectPackageFqName && result == FilteredRowsClassId
-        WhereFunctionName -> classId == UpdateClauseClassId || classId == DeleteClauseClassId
-        else -> false
-    }
+    callableName == WhereFunctionName && (
+        classId == UpdateClauseClassId || classId == DeleteClauseClassId ||
+            (this == WhereExtensionId && result == FilteredRowsClassId)
+    )
 
 /** Both the companion and class forms of Kronos collection builders can occur in FIR. */
 internal val KronosCollectionFactories = listOf("LinkedHashSet", "KStack").flatMap { name ->
@@ -107,6 +118,6 @@ internal val QueryShapeTerminals =
     (SelectQueryFunctionNames + listOf("build", "toMapList", "toMap", "toMapOrNull")).map(Name::identifier)
 
 internal val RowPredicateNames =
-    JoinStep.predicates + listOf(WhereFunctionName, FilterFunctionName, Name.identifier(FindFunctionName), Name.identifier("on"))
+    JoinStep.predicates + listOf(WhereFunctionName, QualifyFunctionName, Name.identifier(FindFunctionName), Name.identifier("on"))
 internal val SetFunctionName = Name.identifier("set")
 internal val DistinctFunctionName = Name.identifier("distinct")

@@ -18,8 +18,8 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -32,9 +32,9 @@ private val disabledId: Int get() = ++reads
 
 private fun gated(disabled: Boolean): SqlExpr? {
     val ids = listOf(1, 2)
-    val query = FilterGate().filter {
+    val query = FilterGate().select { it.id }.where {
         (it.id == disabledId).takeUnless(disabled) && !(it.id in ids || it.label.startsWith("A"))
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     return query.where
 }
 

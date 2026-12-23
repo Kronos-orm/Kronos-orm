@@ -57,7 +57,7 @@ import org.jetbrains.kotlin.fir.types.resolvedType
  * Resolves a single SQL value while preserving the difference between a column and a captured value.
  *
  * ```kotlin
- * User().map { [(it.username ?: "guest").alias("display")] }
+ * User().select { [(it.username ?: "guest").alias("display")] }
  * ```
  *
  * Scalar-call representation of the Elvis expression

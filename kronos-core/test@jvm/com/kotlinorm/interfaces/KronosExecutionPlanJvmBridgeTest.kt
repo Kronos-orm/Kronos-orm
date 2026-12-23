@@ -68,11 +68,11 @@ class KronosExecutionPlanJvmBridgeTest {
             override fun first(task: KAtomicQueryTask): Any? = null
             override fun update(task: KAtomicActionTask): Int = 0
             override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = IntArray(0)
-            override fun transact(
+            override fun <T> transact(
                 isolation: com.kotlinorm.enums.TransactionIsolation?,
                 timeout: Int?,
-                block: com.kotlinorm.beans.task.TransactionScope.() -> Any?
-            ): Any? = null
+                block: com.kotlinorm.beans.task.TransactionScope.() -> T
+            ): T = com.kotlinorm.beans.task.TransactionScope().block()
         }
         assertEquals(DBType.SQLite, wrapper.toKronosDatabaseIdentity().dbType)
         assertEquals(wrapper.url, wrapper.toKronosDatabaseIdentity().databaseName)

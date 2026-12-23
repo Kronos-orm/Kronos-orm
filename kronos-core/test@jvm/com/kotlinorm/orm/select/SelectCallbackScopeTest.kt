@@ -24,11 +24,11 @@ class SelectCallbackScopeTest : MysqlTestBase() {
      */
     @Test
     fun singleColumnGroupingKeepsBothPredicates() {
-        val clause = SubqueryUser().map { [it.id] }
+        val clause = SubqueryUser().select { [it.id] }
             .where { it.id == 1 }
             .groupBy { [it.id] }
             .having { it.id == 2 }
-            .sortedByDescending { it.id }
+            .orderByDesc { it.id }
         val plan = clause.toSqlQueryPlan()
         val query = plan.query as SqlQuery.Select
 
@@ -44,7 +44,7 @@ class SelectCallbackScopeTest : MysqlTestBase() {
     @Test
     fun omittedPredicatesKeepDistinctSemantics() {
         val source = SubqueryUser(id = 3)
-        val clause = source.map()
+        val clause = source.select()
         source.id = 9
         assertFailsWith<EmptyFieldsException> { clause.having() }
         clause.where()

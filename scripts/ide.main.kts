@@ -32,8 +32,9 @@ val ideSuite = "com.kotlinorm.ide.KefsProjectionFixtureTest"
 val ideChecksumAlgorithms = listOf("MD5", "SHA-1", "SHA-256", "SHA-512")
 val ideRequiredTests = setOf(
     "testUnionColumnTypeDiagnostic",
-    "testTypedProjectionReplacement", "testMixedOrderingReplacement",
-    "testNestedAggregateHighlightsInnerCall", "testUngroupedColumnWarning",
+    "testTypedSelectOverloads", "testMixedOrderingProjectionTypes",
+    "testNestedAggregateHighlightsInnerCall", "testUngroupedColumnWarning", "testDerivedTableInfo",
+    "testFilteredEntityDerivedTableInfo", "testQualifyWindowAlias",
     "testWindowRequiresOverDiagnostic", "testScalarSubqueryColumnCountDiagnostic",
     "testScalarFirstDiagnostic", "testNullableScalarResultType",
     "testCollectionLiteralsAcrossProjectionGroupingAndSorting", "testProjectionTypesAndBracketSyntaxAreRecognized",
@@ -44,7 +45,7 @@ val ideRequiredTests = setOf(
     "testIndependentProjectionAliasesDoNotLeak", "testWindowAliasEmptySelectorCompletion",
     "testContextAliasShadowRequiresOptInDiagnostic", "testFunctionProjectionRequiresAliasDiagnostic",
     "testScalarSubqueryAliasTypes", "testIdentityProjectionKeepsSourceType", "testReselectedAliasTypes",
-    "testFilterSelectedAliasCompletion", "testSameLayerWhereCannotReadWindowAlias", "testProjectionPropertyQuickDocumentation",
+    "testDerivedWhereSelectedAliasCompletion", "testSameLayerWhereCannotReadWindowAlias", "testProjectionPropertyQuickDocumentation",
     "testCompiledEntityProjectionTypesAndNavigation", "testEditedProjectionIsReanalyzed",
     "testColdProjectionHighlightingDocumentationAndNavigation", "testNavigationSourcesFollowEditsDeletionAndRecreation",
     "testTenColdProjectionsShareOneScopeInitialization",

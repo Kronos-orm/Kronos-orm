@@ -47,6 +47,7 @@ import com.kotlinorm.utils.DataSourceUtil.orDefault
 import com.kotlinorm.utils.execute
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import com.kotlinorm.utils.toLinkedSet
+import kotlin.jvm.JvmName
 import kotlin.reflect.KType
 
 class UpdateClause<T : KPojo>(
@@ -222,6 +223,10 @@ class UpdateClause<T : KPojo>(
         return SqlExpr.Subquery(query)
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("buildInContext")
+    fun build(): KronosActionTask = build(wrapper)
+
     /**
      * Apply column strategies before rendering. When cascade loading is disabled,
      * skip resolving every SET target back to its mapped field. The normal task
@@ -251,6 +256,10 @@ class UpdateClause<T : KPojo>(
             rootTask
         )
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("executeInContext")
+    fun execute(): KronosOperationResult = execute(wrapper)
 
     fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult {
         return build(wrapper).execute(wrapper)

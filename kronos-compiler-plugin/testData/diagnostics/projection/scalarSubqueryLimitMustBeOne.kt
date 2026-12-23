@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 @Table("tb_projection_limit_one_user")
 data class ProjectionLimitOneUser(
@@ -36,10 +36,10 @@ data class ProjectionLimitOneOrder(
 
 fun invalidScalarComparisonWithLimitOtherThanOne() {
     ProjectionLimitOneUser()
-        .map()
+        .select()
         .where {
             it.status > <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>ProjectionLimitOneOrder()
-                .map { other -> other.status }
+                .select { other -> other.status }
                 .where { other -> other.userId == it.id }
                 .take(2)<!>
         }
@@ -47,10 +47,10 @@ fun invalidScalarComparisonWithLimitOtherThanOne() {
 
 fun validScalarComparisonWithLimitOne() {
     ProjectionLimitOneUser()
-        .map()
+        .select()
         .where {
             it.status > ProjectionLimitOneOrder()
-                .map { other -> other.status }
+                .select { other -> other.status }
                 .where { other -> other.userId == it.id }
                 .take(1)
         }
@@ -60,7 +60,7 @@ fun validScalarComparisonWithLimitOne() {
 private fun <T : KPojo> KSelectable<T>.take(@Suppress("UNUSED_PARAMETER") count: Int) = this
 
 fun userDefinedTakeDoesNotBoundTheQuery(query: KSelectable<ProjectionLimitOneOrder>) {
-    ProjectionLimitOneUser().map().where {
+    ProjectionLimitOneUser().select().where {
         it.status > <!KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT!>query.take(1)<!>
     }
 }

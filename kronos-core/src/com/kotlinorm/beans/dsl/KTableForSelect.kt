@@ -109,23 +109,20 @@ open class KTableForSelect<T : KPojo>(
     }
 
     /**
-     * Preserve the result type of count().filter { ... }. A nested Invoice().filter { it.id == id }
-     * must resolve to the entity query extension, whose predicate supplies the inner row.
+     * Preserve the aggregate's result type for count().filter { ... }. A collection
+     * inside the same projection keeps its own Kotlin filter and element receiver.
      */
     @Suppress("UNUSED_PARAMETER", "INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
     @kotlin.internal.LowPriorityInOverloadResolution
     fun <R> R.filter(predicate: KTableForCondition<T>.() -> Boolean?): R = this
 
+    /** Aggregate ordering accepts multiple expressions and defaults bare fields to ascending. */
     @Suppress("UNUSED_PARAMETER")
-    fun <R> R.sortedBy(first: Any?, vararg rest: Any?): R = this
+    fun <R> R.orderBy(first: Any?, vararg rest: Any?): R = this
 
     /** Default aggregate ordering to descending while explicit asc()/desc() items remain authoritative. */
     @Suppress("UNUSED_PARAMETER")
-    fun <R> R.sortedByDescending(first: Any?, vararg rest: Any?): R = this
-
-    /** @deprecated Use [sortedBy] for aggregate ordering. */
-    @Deprecated("Use sortedBy", ReplaceWith("sortedBy(first, *rest)"))
-    fun <R> R.orderBy(first: Any?, vararg rest: Any?): R = sortedBy(first, *rest)
+    fun <R> R.orderByDesc(first: Any?, vararg rest: Any?): R = this
 
     @Suppress("UNUSED_PARAMETER")
     fun <R> R.withinGroup(first: Any?, vararg rest: Any?): R = this

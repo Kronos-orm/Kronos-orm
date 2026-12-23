@@ -53,11 +53,11 @@ class PsiProjectionWrapper : KronosDataSourceWrapper {
     override fun toList(task: KAtomicQueryTask): List<Any?> = emptyList()
     override fun update(task: KAtomicActionTask): Int = 0
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?,
-    ): Any? = null
+        block: TransactionScope.() -> T,
+    ): T = TransactionScope().block()
 }
 
 fun box(): String {

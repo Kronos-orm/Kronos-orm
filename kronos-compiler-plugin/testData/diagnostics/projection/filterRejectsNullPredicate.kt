@@ -14,12 +14,13 @@
  * limitations under the License.
  */
 
-// Verifies the public filter contract rejects a null predicate.
+// Verifies the derived-query where contract rejects a null predicate.
 
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 
 @Table("tb_filter_rejects_null")
 data class FilterRejectsNullUser(
@@ -27,7 +28,6 @@ data class FilterRejectsNullUser(
 ) : KPojo
 
 fun invalidNullFilterPredicate() {
-    FilterRejectsNullUser()
-        .map()
-        .filter(<!NULL_FOR_NONNULL_TYPE!>null<!>)
+    val query: KSelectable<FilterRejectsNullUser> = FilterRejectsNullUser().select()
+    query.where(<!NULL_FOR_NONNULL_TYPE!>null<!>)
 }

@@ -389,10 +389,10 @@ class PageQueriesBehaviorTest {
 
         override fun update(task: KAtomicActionTask): Int = 1
         override fun batchUpdate(task: com.kotlinorm.beans.task.KronosAtomicBatchTask): IntArray = intArrayOf(1)
-        override fun transact(
+        override fun <T> transact(
             isolation: TransactionIsolation?,
             timeout: Int?,
-            block: TransactionScope.() -> Any?
-        ): Any? = TransactionScope().block()
+            block: TransactionScope.() -> T
+        ): T = TransactionScope().block()
     }
 }

@@ -22,7 +22,6 @@ import com.kotlinorm.compiler.fir.ide.hasProjectionNavigationHost
 import com.kotlinorm.compiler.utils.JoinSelectGeneratedProjectionCallableId
 import com.kotlinorm.compiler.utils.JoinSourceClassId
 import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
-import com.kotlinorm.compiler.utils.ProjectionFunctionNames
 import com.kotlinorm.compiler.utils.SelectGeneratedProjectionCallableId
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
@@ -53,19 +52,16 @@ internal fun FirSession.generatedProjectionCall(
     original: FirNamedFunctionSymbol,
     refined: FirNamedFunctionSymbol
 ): FirFunctionCall? {
-    // IDE navigation should still lead to the public select/map declaration.
-    if (original.name !in ProjectionFunctionNames || hasProjectionNavigationHost(call.source)) return null
+    // IDE navigation should still lead to the public select declaration.
+    if (!original.callableId.isProjectionEntryPoint() || hasProjectionNavigationHost(call.source)) return null
     val result = (refined.fir.returnTypeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return null
     val types = projectionArguments(result) ?: return null
 
-    fun FirNamedFunctionSymbol.receiverId() =
-        ((fir.receiverParameter?.typeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType)?.lookupTag?.classId
-
     val join = result.lookupTag.classId == JoinedSelectQueryClassId
     val id = if (join) JoinSelectGeneratedProjectionCallableId else SelectGeneratedProjectionCallableId
-    val receiverId = if (join) JoinSourceClassId else original.receiverId()
+    val receiverId = if (join) JoinSourceClassId else original.projectionReceiverId()
     val target = symbolProvider.getTopLevelFunctionSymbols(id.packageName, id.callableName).singleOrNull {
-        it.fir.typeParameters.size == ProjectionSymbols.typeCount && it.fir.valueParameters.size == 1 && it.receiverId() == receiverId
+        it.fir.typeParameters.size == ProjectionSymbols.typeCount && it.fir.valueParameters.size == 1 && it.projectionReceiverId() == receiverId
     } ?: return null
     val receiver = call.extensionReceiver ?: call.dispatchReceiver ?: return null
     val lambda = call.argumentList.arguments.singleOrNull() ?: return null

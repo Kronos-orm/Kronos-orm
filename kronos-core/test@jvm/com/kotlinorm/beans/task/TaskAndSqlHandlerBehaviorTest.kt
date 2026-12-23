@@ -636,11 +636,11 @@ class TaskAndSqlExecutorBehaviorTest {
             return batchResult
         }
 
-        override fun transact(
+        override fun <T> transact(
             isolation: TransactionIsolation?,
             timeout: Int?,
-            block: TransactionScope.() -> Any?
-        ): Any? {
+            block: TransactionScope.() -> T
+        ): T {
             val wasInTransaction = inTransaction
             inTransaction = true
             return try {

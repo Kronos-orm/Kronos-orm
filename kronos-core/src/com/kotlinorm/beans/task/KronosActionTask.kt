@@ -19,6 +19,7 @@ package com.kotlinorm.beans.task
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.utils.DataSourceUtil.orDefault
 import com.kotlinorm.utils.execute
+import kotlin.jvm.JvmName
 
 /**
  * Transactional execution facade for an ordered sequence of atomic mutation tasks.
@@ -70,6 +71,10 @@ class KronosActionTask {
             }
         }
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("executeInContext")
+    fun execute(): KronosOperationResult = execute(wrapper)
 
     /**
      * Run hooks and mutations inside one transaction, including an empty action.

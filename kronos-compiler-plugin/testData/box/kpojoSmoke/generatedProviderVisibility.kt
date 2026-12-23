@@ -22,7 +22,7 @@ import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.annotations.Serialize
 import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.utils.EnumFactory
 import com.kotlinorm.utils.GeneratedTypeProvider
 import com.kotlinorm.utils.GeneratedTypeRegistrar
@@ -78,7 +78,7 @@ private inline fun <reified T : KPojo> KSelectable<T>.selectedResultType(): KTyp
  */
 private fun checkEnumProjection(factories: Map<KType, KPojoFactory>) {
     val source = typeOf<EnumProjectionSource>()
-    val projection = EnumProjectionSource().map { [it.current, it.previous.alias("archived")] }.selectedResultType()
+    val projection = EnumProjectionSource().select { [it.current, it.previous.alias("archived")] }.selectedResultType()
     check(source != projection)
     for ((type, serialized) in listOf(source to "previous", projection to "archived")) {
         val fields = factories.getValue(type).create(type).__columns.associateBy { it.name }

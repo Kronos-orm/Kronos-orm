@@ -18,7 +18,7 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 @Table("tb_scalar_alias_user")
 data class ScalarAliasUser(
@@ -35,11 +35,11 @@ data class ScalarAliasOrder(
 
 fun invalidSameLayerScalarAliasWhere() {
     ScalarAliasUser()
-        .map {
+        .select {
             [
                 it.id,
                 (ScalarAliasOrder()
-                    .map { order -> order.amount }
+                    .select { order -> order.amount }
                     .where { order -> order.userId == it.id }
                     .take(1)).alias("lastAmount")
             ]

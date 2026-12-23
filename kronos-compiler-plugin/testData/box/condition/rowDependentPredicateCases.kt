@@ -16,8 +16,8 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -41,13 +41,13 @@ fun box(): String {
  * branch must test the column with IS NULL, not compare it with a bound value.
  */
 private fun subjectWithNullableBranch() {
-    val query = PredicateCase().filter {
+    val query = PredicateCase().select { it.id }.where {
         when (it.priority) {
             null -> false
             1 -> true
             else -> false
         }
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     // The placeholder has a null priority. A local Kotlin evaluation would lose both branches.
     val predicate = query.where as SqlExpr.Case
     check(predicate.branches.map { it.then } == listOf(SqlExpr.BooleanLiteral(false), SqlExpr.BooleanLiteral(true)))
@@ -63,12 +63,12 @@ private fun subjectWithNullableBranch() {
  * A negated match condition would select the wrong arm on a missing priority.
  */
 private fun negatedSubject() {
-    val query = PredicateCase().filter {
+    val query = PredicateCase().select { it.id }.where {
         !(when (it.priority) {
             1 -> true
             else -> false
         })
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     // Inspect the outer comparison separately from the unmodified branch value.
     val predicate = query.where as SqlExpr.Binary
     check(predicate.operator == SqlBinaryOperator.Equal)
@@ -83,13 +83,13 @@ private fun negatedSubject() {
  * overlap. Negation changes each branch result and leaves the guards untouched.
  */
 private fun negatedBranchResults() {
-    val query = PredicateCase().filter {
+    val query = PredicateCase().select { it.id }.where {
         !(when {
             it.id > 10 -> true
             it.id > 0 -> it.id < 5
             else -> false
         })
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     // A nested fallback CASE is flattened into two ordered WHEN clauses.
     val predicate = query.where as SqlExpr.Case
     check(predicate.branches.size == 2)
@@ -101,9 +101,9 @@ private fun negatedBranchResults() {
 
 /** A row-dependent null arm must survive SQL generation even though a runtime null skips a filter. */
 private fun rowWithNullableFallback() {
-    val query = PredicateCase().filter {
+    val query = PredicateCase().select { it.id }.where {
         if (it.id > 0) it.priority == null else null
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     val predicate = query.where as SqlExpr.Case
     check(predicate.default == SqlExpr.NullLiteral)
     check((predicate.branches.single().then as SqlExpr.Binary).operator == SqlBinaryOperator.Is(withNot = false))
@@ -115,12 +115,12 @@ private fun rowWithNullableFallback() {
  */
 private fun localPrefixUnderNegation() {
     var reads = 0
-    val query = PredicateCase().filter {
+    val query = PredicateCase().select { it.id }.where {
         !run {
             val minimum = ++reads
             it.id > minimum
         }
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     // Negate the SQL comparison without duplicating the Kotlin side effect.
     check(reads == 1)
     val where = query.where as SqlExpr.Binary
@@ -130,7 +130,7 @@ private fun localPrefixUnderNegation() {
 
 /** A captured comparison has no row operand. Bind its negated result as a Boolean literal. */
 private fun negatedCapturedComparison(actual: Int, threshold: Int) {
-    val query = PredicateCase().filter { !(actual > threshold) }
-        .map { it.id }.toSqlQuery() as SqlQuery.Select
+    val query = PredicateCase().select { it.id }
+        .where { !(actual > threshold) }.toSqlQuery() as SqlQuery.Select
     check(query.where == SqlExpr.BooleanLiteral(actual <= threshold)) { query }
 }

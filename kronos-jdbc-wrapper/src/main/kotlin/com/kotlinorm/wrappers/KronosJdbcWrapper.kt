@@ -34,6 +34,9 @@ import java.sql.ResultSet
 import java.sql.SQLException
 import javax.sql.DataSource
 
+/** Kotlin shorthand for [KronosJdbcWrapper]. */
+typealias KronosJdbcConnector = KronosJdbcWrapper
+
 /**
  * JDBC implementation of the Kronos data-source wrapper.
  *
@@ -213,11 +216,11 @@ class KronosJdbcWrapper private constructor(
      * @param block transaction-scoped operations
      * @return the value returned by [block]
      */
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? {
+        block: TransactionScope.() -> T
+    ): T {
         transactionContext.get()?.let { active ->
             return TransactionScope(active.connection).block()
         }

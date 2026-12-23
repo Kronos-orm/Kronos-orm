@@ -7,7 +7,7 @@
 
 package com.kotlinorm.orm.select
 
-import com.kotlinorm.Kronos.tableNamingStrategy
+import com.kotlinorm.Kronos
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.beans.dsl.SourceBinding
@@ -130,8 +130,8 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         if (!metadata.dynamic && allFields.all { it.tableName == tableName || it.tableName.isEmpty() }) return emptySet()
         return buildSet {
             if (metadata.dynamic) {
-                pojo::class.simpleName?.let(tableNamingStrategy::k2db)?.let(::add)
-                add(tableNamingStrategy.k2db("<no name provided>"))
+                pojo::class.simpleName?.let(Kronos.naming.table::k2db)?.let(::add)
+                add(Kronos.naming.table.k2db("<no name provided>"))
             }
             allFields.mapTo(this) { it.tableName }
             remove(tableName)

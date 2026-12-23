@@ -22,7 +22,7 @@ import com.kotlinorm.compiler.utils.QueryShapeTerminals
 import com.kotlinorm.compiler.utils.RowPredicateNames
 import com.kotlinorm.compiler.utils.SelectSortingFunctionNames
 import com.kotlinorm.compiler.utils.SetFunctionName
-import com.kotlinorm.compiler.utils.ProjectionFunctionNames
+import com.kotlinorm.compiler.utils.SelectFunctionName
 import com.kotlinorm.compiler.utils.SelectGeneratedProjectionFunctionName
 import com.kotlinorm.compiler.utils.SelectGroupByFunctionName
 import com.kotlinorm.compiler.utils.UpdateFunctionName
@@ -44,7 +44,7 @@ internal enum class SqlClause(val allowsAggregates: Boolean = true, val allowsWi
 
     companion object {
         private val clauses = buildMap<Name, SqlClause> {
-            for (name in ProjectionFunctionNames) put(name, SELECT)
+            put(SelectFunctionName, SELECT)
             put(SelectGeneratedProjectionFunctionName, SELECT)
             for (name in SelectSortingFunctionNames) put(name, ORDER_BY)
             put(SelectGroupByFunctionName, GROUP_BY)

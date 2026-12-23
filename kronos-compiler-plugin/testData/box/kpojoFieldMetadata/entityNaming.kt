@@ -24,7 +24,7 @@ import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.NamingStrategy
 import com.kotlinorm.orm.select.SelectClause
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.utils.initializeKronosMetadata
 import kotlin.reflect.typeOf
 
@@ -88,8 +88,8 @@ private inline fun <reified T : KPojo> SelectClause<*, T, *>.projectionRow(): KP
  * already fixed by the SQL planner and must survive a second naming pass unchanged.
  */
 private fun checkProjectionLabels() {
-    val fixed = UserURLLog().map { [it.userName.alias("displayName")] }.projectionRow()
-    val custom = CustomRow().map { [it.userName.alias("displayName")] }.projectionRow()
+    val fixed = UserURLLog().select { [it.userName.alias("displayName")] }.projectionRow()
+    val custom = CustomRow().select { [it.userName.alias("displayName")] }.projectionRow()
     check(fixed.__tableName == "user_u_r_l_log")
     check(custom.__tableName == "tenant_CustomRow")
     for (row in listOf(fixed, custom)) {
@@ -132,11 +132,11 @@ private fun checkCustomStrategy() {
  * Restore both settings even if a generated projection or entity fails construction.
  */
 fun box(): String {
-    val table = Kronos.tableNamingStrategy
-    val field = Kronos.fieldNamingStrategy
+    val table = Kronos.naming.table
+    val field = Kronos.naming.column
     try {
-        Kronos.tableNamingStrategy = TenantNaming
-        Kronos.fieldNamingStrategy = Naming.LINE_HUMP
+        Kronos.naming.table = TenantNaming
+        Kronos.naming.column = Naming.LINE_HUMP
         initializeKronosMetadata()
         val initial = DynamicRow()
         check(initial.__tableName == "tenant_DynamicRow")
@@ -144,8 +144,8 @@ fun box(): String {
         check(ExactName().__tableName == "ExactName")
         check(ExactName().__columns.single().columnName == "rawValue")
         // Every entity rule below differs from both global defaults.
-        Kronos.tableNamingStrategy = Naming.NONE
-        Kronos.fieldNamingStrategy = Naming.NONE
+        Kronos.naming.table = Naming.NONE
+        Kronos.naming.column = Naming.NONE
         val current = DynamicRow()
         check(current.__tableName == "DynamicRow")
         check(current.__columns.single().columnName == "rawValue")
@@ -158,7 +158,7 @@ fun box(): String {
         return "OK"
     } finally {
         TenantNaming.prefix = "tenant_"
-        Kronos.tableNamingStrategy = table
-        Kronos.fieldNamingStrategy = field
+        Kronos.naming.table = table
+        Kronos.naming.column = field
     }
 }

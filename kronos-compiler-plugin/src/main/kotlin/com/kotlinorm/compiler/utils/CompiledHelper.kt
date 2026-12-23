@@ -36,6 +36,7 @@ internal enum class CompiledHelper(nameInCore: String) {
     SORT("compiledSort"),
     PROJECT("compiledProject"),
     PROJECT_VALUE("compiledProjectValue"),
+    CONSTRUCTOR_VALUE("compiledConstructorValue"),
     FILTER("compiledFilter"),
 
     COLUMN("compiledColumn"),

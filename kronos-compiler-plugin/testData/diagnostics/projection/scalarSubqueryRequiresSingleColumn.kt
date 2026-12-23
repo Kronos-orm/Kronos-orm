@@ -18,7 +18,7 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 @Table("tb_projection_scalar_shape_user")
 data class ProjectionScalarShapeUser(
@@ -36,11 +36,11 @@ data class ProjectionScalarShapeOrder(
 
 fun invalidScalarProjectionMultipleColumns() {
     ProjectionScalarShapeUser()
-        .map {
+        .select {
             [
                 it.id,
                 <!KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN!>ProjectionScalarShapeOrder()
-                    .map { order -> [order.amount, order.status] }
+                    .select { order -> [order.amount, order.status] }
                     .where { order -> order.userId == it.id }
                     .take(1)<!>
                     .alias("lastAmount")
@@ -50,10 +50,10 @@ fun invalidScalarProjectionMultipleColumns() {
 
 fun invalidScalarComparisonMultipleColumns() {
     ProjectionScalarShapeOrder()
-        .map()
+        .select()
         .where {
             it.status > <!KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN!>ProjectionScalarShapeOrder()
-                .map { other -> [other.status, other.amount] }
+                .select { other -> [other.status, other.amount] }
                 .where { other -> other.userId == it.userId }
                 .take(1)<!>
         }
@@ -61,10 +61,10 @@ fun invalidScalarComparisonMultipleColumns() {
 
 fun invalidScalarComparisonReceiverMultipleColumns() {
     ProjectionScalarShapeOrder()
-        .map()
+        .select()
         .where {
             <!KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN!>ProjectionScalarShapeOrder()
-                .map { other -> [other.status, other.amount] }
+                .select { other -> [other.status, other.amount] }
                 .where { other -> other.userId == it.userId }
                 .take(1)<!> < it.status
         }
@@ -72,19 +72,19 @@ fun invalidScalarComparisonReceiverMultipleColumns() {
 
 fun validScalarSubquerySingleColumn() {
     ProjectionScalarShapeOrder()
-        .map()
+        .select()
         .where {
             it.status > ProjectionScalarShapeOrder()
-                .map { other -> other.status }
+                .select { other -> other.status }
                 .where { other -> other.userId == it.userId }
                 .take(1)
         }
 
     ProjectionScalarShapeOrder()
-        .map()
+        .select()
         .where {
             ProjectionScalarShapeOrder()
-                .map { other -> other.status }
+                .select { other -> other.status }
                 .where { other -> other.userId == it.userId }
                 .take(1) < it.status
         }

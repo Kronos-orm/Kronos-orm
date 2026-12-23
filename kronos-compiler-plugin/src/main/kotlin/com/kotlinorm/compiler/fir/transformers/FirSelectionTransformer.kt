@@ -23,6 +23,7 @@ import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.stringLiteralValue
 import com.kotlinorm.compiler.fir.utils.withoutCasts
 import com.kotlinorm.compiler.utils.CompiledHelper
+import com.kotlinorm.compiler.utils.constructorArgumentLabel
 import com.kotlinorm.compiler.utils.KTableForReferenceClassId
 import com.kotlinorm.compiler.utils.KTableForSelectClassId
 import com.kotlinorm.compiler.utils.KTableForSortClassId
@@ -30,6 +31,7 @@ import org.jetbrains.kotlin.fir.declarations.FirValueParameter
 import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.name.ClassId
@@ -38,7 +40,7 @@ import org.jetbrains.kotlin.name.ClassId
  * Records read items in the order declared by the callback.
  *
  * ```kotlin
- * User().map { [it.id, it.username.alias("name")] }
+ * User().select { [it.id, it.username.alias("name")] }
  * ```
  *
  * This records the id column first, then the username column with the output name
@@ -67,6 +69,20 @@ internal class FirSelectionTransformer(
         }
         return operands.items(expr).map { collectItem(it) ?: return null }
     }
+
+    /**
+     * A constructor consumes exactly one result position per supplied argument. Distinct labels
+     * preserve repeated fields. A Kotlin string here is a bound value, never a raw SQL fragment.
+     */
+    fun constructorArguments(arguments: List<FirExpression>): List<FirFunctionCall>? =
+        arguments.mapIndexed { index, value ->
+            val alias = constructorArgumentLabel(index + 1)
+            if (value is FirLiteralExpression) {
+                calls.emit(value, CompiledHelper.PROJECT_VALUE, scope(), value, calls.text(alias)) ?: return null
+            } else {
+                projectItem(value, value, alias) ?: return null
+            }
+        }
 
     /** Collect one cascade property. A foreign unbound reference keeps its model's metadata. */
     private fun reference(value: FirExpression): FirFunctionCall? {

@@ -26,7 +26,7 @@ class SelectPlannerSnapshotTest : MysqlTestBase() {
      */
     @Test
     fun patchOrderAndValueIdentitySurviveReplanning() {
-        val query = SubqueryUser().map()
+        val query = SubqueryUser().select()
         val context = query.context
         val payload = mutableListOf(1)
         context.parameterValues["id"] = 1
@@ -53,7 +53,7 @@ class SelectPlannerSnapshotTest : MysqlTestBase() {
      */
     @Test
     fun twoParametersRetainNullAndFieldIdentity() {
-        val query = SubqueryUser().map()
+        val query = SubqueryUser().select()
         val context = query.context
         val field = context.allColumns.first { it.name == "id" }
         val payload = mutableListOf(2)
@@ -79,7 +79,7 @@ class SelectPlannerSnapshotTest : MysqlTestBase() {
      */
     @Test
     fun cursorExtendsARangeWithoutTouchingTheOriginal() {
-        val query = SubqueryUser().map().sortedBy { it.id }
+        val query = SubqueryUser().select().orderBy { it.id }
         val context = query.context
         val field = context.allColumns.first { it.name == "id" }
         context.parameterValues.putAll(linkedMapOf("lower" to 1, "upper" to 9))
@@ -98,7 +98,7 @@ class SelectPlannerSnapshotTest : MysqlTestBase() {
     /** A database name containing a literal dot remains one part. Both plans retain the alias. */
     @Test
     fun qualificationPreservesIdentifierBoundaries() {
-        val query = SubqueryUser().map()
+        val query = SubqueryUser().select()
         query.context.sourceTableAlias = "u"
         val plain = (query.toSqlQuery() as SqlQuery.Select).from.single() as SqlTable.Ident
         query.context.databaseName = "db.with.dots"
@@ -116,9 +116,9 @@ class SelectPlannerSnapshotTest : MysqlTestBase() {
      */
     @Test
     fun derivedAndOrderingQueriesShareOneCounterPerPlan() {
-        val query = SubqueryUser().map()
-        val source = SubqueryUser().map()
-        val order = SubqueryUser().map()
+        val query = SubqueryUser().select()
+        val source = SubqueryUser().select()
+        val order = SubqueryUser().select()
         query.context.parameterValues["id"] = 10
         source.context.parameterValues["id@4"] = 20
         order.context.parameterValues["id"] = 30

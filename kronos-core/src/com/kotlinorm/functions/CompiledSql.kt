@@ -193,10 +193,10 @@ fun compiledSort(scope: KTableForSort<*>, value: Any, direction: String): Any? {
     }
     when (value) {
         is KPojo -> for (field in value.__columns) {
-            if (field.isColumn) scope.addSortField(field.forSource(value) to order)
+            if (field.isColumn) scope.addOrdered(field.forSource(value), order)
         }
         is String -> scope.addSortExpression(value.toRawSqlExpr(), order)
-        else -> scope.addSortField(((value as? KronosFunctionExpr)?.expr ?: value) to order)
+        else -> scope.addOrdered((value as? KronosFunctionExpr)?.expr ?: value, order)
     }
     return null
 }

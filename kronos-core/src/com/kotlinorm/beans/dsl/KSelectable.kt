@@ -131,6 +131,11 @@ abstract class KSelectable<Selected : KPojo>(
         if (defaultColumns is DefaultSelectColumns && fieldsByLabel.isEmpty() && target != null) {
             defaultColumns.resultColumns(target)?.let { return it }
         }
+        // A single generated label cannot collide with itself. Resolve its final field
+        // before allocating descriptors, but keep custom getters on the ordinary path.
+        if (defaultColumns.isEmpty() && target?.size == 1 && fieldsByLabel.size <= 1) {
+            singleResultColumn(target.first(), fieldsByLabel)?.let { return it }
+        }
         // Preserve the projection's label order when replacing an entry with its source field.
         return buildMap {
             target?.forEach { field ->
@@ -145,6 +150,29 @@ abstract class KSelectable<Selected : KPojo>(
             }
             fieldsByLabel.forEach { (label, field) -> putResultColumn(label, field) }
         }
+    }
+
+    /**
+     * For a one-column projection the source may replace the generated field's
+     * storage and date policies. Without a source type the generated descriptor
+     * wins. Return null to run the full merge for a second label or any subclass
+     * whose accessors could make the intermediate descriptor observable.
+     */
+    @OptIn(InternalKronosApi::class)
+    private fun singleResultColumn(
+        target: Field,
+        fieldsByLabel: Map<String, Field>
+    ): Map<String, ResultColumnMetadata>? {
+        if (target::class != Field::class) return null
+        val label = target.name.ifBlank { target.columnName }
+        val field = if (fieldsByLabel.isEmpty()) target else {
+            // Differently cased labels still need the normal ambiguity check.
+            val source = fieldsByLabel[label] ?: return null
+            if (source::class != Field::class) return null
+            if (source.kType != null) source else target
+        }
+        val type = field.kType ?: return emptyMap()
+        return mapOf(label to ResultColumnMetadata(type, field, columnLabel = label))
     }
 
     /** Most default fields already came from the same cached column instance. */

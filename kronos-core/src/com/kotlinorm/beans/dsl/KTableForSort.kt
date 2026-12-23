@@ -32,35 +32,21 @@ class KTableForSort<T : KPojo>(
 ) : KTableForSelect<T>(sourceBinding) {
     val sortedItems = mutableListOf<SortItem>()
 
-    @Suppress("UNCHECKED_CAST", "UNUSED")
+    /** Public callbacks may pass an explicit pair, a raw SQL string or a bare sort key. */
     fun addSortField(field: Any) {
         when (field) {
-            is Pair<*, *> -> {
-                val value = field.first
-                val ordering = field.second as SqlOrdering
-                when (value) {
-                    is Field -> addFieldSort(value, ordering)
-                    is SqlExpr -> addExpressionSort(value, ordering)
-                    is KSelectable<*> -> addSelectableSort(value, ordering)
-                    else -> addFieldSort(value as Field, ordering)
-                }
-            }
+            is Pair<*, *> -> addOrdered(field.first, field.second as SqlOrdering)
+            is String -> addExpressionSort(field.toRawSqlExpr(), defaultOrdering)
+            else -> addOrdered(field, defaultOrdering)
+        }
+    }
 
-            is String -> {
-                addExpressionSort(field.toRawSqlExpr(), defaultOrdering)
-            }
-
-            is SqlExpr -> {
-                addExpressionSort(field, defaultOrdering)
-            }
-
-            is KSelectable<*> -> {
-                addSelectableSort(field, defaultOrdering)
-            }
-
-            else -> {
-                addFieldSort(field as Field, defaultOrdering)
-            }
+    /** Compiled callbacks already know the direction. Avoid constructing and unpacking a Pair per key. */
+    internal fun addOrdered(value: Any?, ordering: SqlOrdering) {
+        when (value) {
+            is SqlExpr -> addExpressionSort(value, ordering)
+            is KSelectable<*> -> addSelectableSort(value, ordering)
+            else -> addFieldSort(value as Field, ordering)
         }
     }
 

@@ -23,6 +23,7 @@ import com.kotlinorm.beans.UnsupportedTypeException
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.beans.task.ResultColumnMetadata
+import com.kotlinorm.database.SqlManager
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.enums.KOperationType
@@ -34,6 +35,7 @@ import com.kotlinorm.exceptions.InvalidKPojoFactoryResult
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
+import com.kotlinorm.interfaces.ValueCodecRegistration
 import com.kotlinorm.interfaces.serializedValueCodec
 import com.kotlinorm.interfaces.valueCodec
 import com.kotlinorm.utils.KPojoFactory
@@ -845,6 +847,61 @@ class KronosResultMappingTest {
         assertEquals("id", entries.next().key)
         entries.remove()
         assertEquals(labels.drop(1), map.keys.toList())
+    }
+
+    /**
+     * Physical readers can change codec registrations while a result is open.
+     * Verify both transitions even when every raw value already has the requested class.
+     */
+    @Test
+    fun scalarRowsObserveCodecChangesAfterPhysicalReads() {
+        val result = singleColumnResultSet(listOf("a", "b", "c"), "label")
+        var registration: ValueCodecRegistration? = null
+        var index = 0
+        every { result.getObject(1) } answers {
+            when (++index) {
+                2 -> registration = Kronos.registerValueCodec(valueCodec(
+                    supports = { _, context -> context.direction == ValueCodecDirection.DECODE &&
+                        context.targetType == typeOf<String>() },
+                    convert = { value, _ -> "converted:$value" }
+                ))
+                3 -> registration?.close()
+            }
+            "row$index"
+        }
+        try {
+            val rows = KronosResultMappers.toList(result, typeOf<String>(), genericContext())
+            assertEquals(listOf("row1", "converted:row2", "row3"), rows)
+        } finally {
+            registration?.close()
+        }
+    }
+
+    /**
+     * A dialect replaced by a driver callback must be visible to that row's diagnostics.
+     * Restore the previous registration even if the expected nullability check fails.
+     */
+    @Test
+    fun scalarFailureUsesCurrentDialectAndAlias() {
+        val original = SqlManager.dialectOf(DBType.H2)
+        val replacement = SqlManager.dialectOf(DBType.Postgres)
+        val result = singleColumnResultSet(listOf("first", null), "alias")
+        var index = 0
+        every { result.getObject(1) } answers {
+            if (++index == 1) "first" else {
+                SqlManager.registerDialect(DBType.H2, replacement)
+                null
+            }
+        }
+        try {
+            val error = assertFailsWith<ValueMappingException> {
+                KronosResultMappers.toList(result, typeOf<String>(), genericContext())
+            }
+            assertEquals(replacement.family.name, error.dialect)
+            assertEquals("alias", error.valueName)
+        } finally {
+            SqlManager.registerDialect(DBType.H2, original)
+        }
     }
 
     /** A successful first row must not suppress validation or conversion for subsequent rows. */

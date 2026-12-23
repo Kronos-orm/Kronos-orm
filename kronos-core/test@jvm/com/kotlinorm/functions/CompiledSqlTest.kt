@@ -86,6 +86,19 @@ class CompiledSqlTest : MysqlTestBase() {
         assertFailsWith<IllegalStateException> { compiledProject(scope, 42, "") }
     }
 
+    /** The compiled default belongs to the current invocation, and explicit directions still take priority. */
+    @Test
+    fun compiledAndPublicSortKeysShareDirectionRules() {
+        val compiled = KTableForSort<SubqueryOrderArchive>(defaultOrdering = SqlOrdering.Desc)
+        val manual = KTableForSort<SubqueryOrderArchive>(defaultOrdering = SqlOrdering.Desc)
+        compiledSort(compiled, userId, "")
+        compiledSort(compiled, userId, "asc")
+        manual.addSortField(userId)
+        manual.addSortField(userId to SqlOrdering.Asc)
+        assertEquals(manual.sortedItems, compiled.sortedItems)
+        assertEquals(listOf(SqlOrdering.Desc, SqlOrdering.Asc), compiled.sortedItems.map { it.ordering })
+    }
+
     @Test
     fun wholeRowProjectionAndSortKeepPhysicalColumnOrder() {
         val scope = KTableForSelect<SubqueryOrderArchive>()

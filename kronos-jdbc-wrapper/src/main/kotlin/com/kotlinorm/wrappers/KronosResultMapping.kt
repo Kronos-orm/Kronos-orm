@@ -22,7 +22,6 @@ import com.kotlinorm.utils.KPojoConstructionPlan
 import com.kotlinorm.beans.UnsupportedTypeException
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.cache.fieldsMapCache
-import com.kotlinorm.database.SqlManager
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.exceptions.InvalidKPojoFactoryResult
 import com.kotlinorm.interfaces.KAtomicQueryTask
@@ -30,7 +29,7 @@ import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.ValueCodec
-import com.kotlinorm.utils.decodeDatabaseValue
+import com.kotlinorm.utils.decodeJdbcValue
 import com.kotlinorm.utils.isKPojoType
 import java.io.InputStream
 import java.io.Reader
@@ -329,19 +328,32 @@ internal object KronosResultMappers {
         context: KronosStatementContext
     ): List<Any?> = toList(resultSet, targetType, emptyMap(), context)
 
-    /** Resolve the top-level result once and pass the same row bound to all three paths. */
+    /**
+     * Resolve the mapping once per cursor. An ordinary class can dispatch directly
+     * and reuse the same boxed class for scalar validation. Generic, forwarding and
+     * Map declarations still need the complete type and key/value checks.
+     */
     private fun toList(
         resultSet: ResultSet,
         targetType: KType,
         resultColumns: Map<String, ResultColumnMetadata>,
         context: KronosStatementContext,
         maxRows: Int = Int.MAX_VALUE
-    ): List<Any?> =
-        when (val mapping = targetType.mapping()) {
-            is ResultMapping.Map -> toMapList(resultSet, mapping.shape, context, resultColumns, maxRows)
-            is ResultMapping.KPojoResult -> toKPojoList(resultSet, mapping.targetType, context, resultColumns, maxRows)
-            is ResultMapping.Scalar -> toObjectList(resultSet, mapping.targetType, context, resultColumns, maxRows)
+    ): List<Any?> {
+        val exact = targetType.exactResultClass()
+        val entity = if (exact != null && !Map::class.java.isAssignableFrom(exact)) {
+            KPojo::class.java.isAssignableFrom(exact)
+        } else {
+            // Reject unsupported map subclasses before any row or metadata access.
+            targetType.directMapMappingOrNull()?.let { shape ->
+                return toMapList(resultSet, shape, context, resultColumns, maxRows)
+            }
+            targetType.classifierClass() ?: error("Unsupported query result type: $targetType")
+            targetType.isKPojoType()
         }
+        return if (entity) toKPojoList(resultSet, targetType, context, resultColumns, maxRows)
+        else scalarRows(resultSet, targetType, context, resultColumns, maxRows, exact)
+    }
 
     /**
      * Maps rows to direct Map results while enforcing their requested value KType.
@@ -399,14 +411,24 @@ internal object KronosResultMappers {
         context: KronosStatementContext,
         resultColumns: Map<String, ResultColumnMetadata> = emptyMap(),
         maxRows: Int = Int.MAX_VALUE
+    ): List<Any?> = scalarRows(resultSet, targetType, context, resultColumns, maxRows, targetType.exactResultClass())
+
+    /**
+     * Resolve the physical label only after the first successful cursor advance.
+     * The exact class is a validation hint and must never select a physical reader
+     * or suppress logical conversion, even when the driver returns the requested type.
+     */
+    private fun scalarRows(
+        resultSet: ResultSet,
+        targetType: KType,
+        context: KronosStatementContext,
+        resultColumns: Map<String, ResultColumnMetadata>,
+        maxRows: Int,
+        exactClass: Class<*>?
     ): List<Any?> {
         var first: JdbcReadColumn? = null
-        var exactClass: Class<*>? = null
         return mapRows(resultSet, context, maxRows) { row, _ ->
-            val column = first ?: resultSet.scalarColumn(targetType, resultColumns).also {
-                first = it
-                exactClass = targetType.exactResultClass()
-            }
+            val column = first ?: resultSet.scalarColumn(targetType, resultColumns).also { first = it }
             // Always decode first. An exact non-generic match proves assignability, while
             // nulls, subtypes, generic bounds and dynamic declarations use full validation.
             val decoded = row.readColumn(resultSet, column, context)
@@ -633,12 +655,7 @@ private fun KType.classifierClass(): KClass<*>? = classifier as? KClass<*>
  * @return value converted to the logical target type
  */
 private fun Any?.convert(metadata: ResultColumnMetadata, context: KronosStatementContext): Any? =
-    decodeDatabaseValue(
-        value = this,
-        metadata = metadata,
-        dialect = runCatching { SqlManager.dialectOf(context.dbType) }.getOrNull(),
-        valueName = metadata.columnLabel
-    )
+    decodeJdbcValue(this, metadata, context.dbType)
 
 /**
  * Builds direct Map row semantics from this complete logical result type.
@@ -652,8 +669,8 @@ private fun Any?.convert(metadata: ResultColumnMetadata, context: KronosStatemen
  * @return validated Map mapping, or null when this type is outside the Map hierarchy
  * @throws UnsupportedTypeException when a Map subtype or unsupported key type is requested
  */
-private fun KType.directMapMappingOrNull(): ResultMapping.Map? = try {
-    mapResultShapeOrNull()?.let { ResultMapping.Map(it) }
+private fun KType.directMapMappingOrNull(): MapResultShape? = try {
+    mapResultShapeOrNull()
 } catch (failure: IllegalArgumentException) {
     throw UnsupportedTypeException(failure.message.orEmpty()).apply { initCause(failure) }
 }
@@ -665,30 +682,3 @@ private fun KType.directMapMappingOrNull(): ResultMapping.Map? = try {
  * @return true for Any or Any?, and false for every generic or other target type
  */
 private fun KType.isAnyType(): Boolean = classifierClass() == Any::class && arguments.isEmpty()
-
-/**
- * Selects the row-mapping strategy for this complete logical result type.
- *
- * @receiver complete logical result type
- * @return Map, KPojo, or scalar mapping strategy
- */
-private fun KType.mapping(): ResultMapping {
-    // Direct maps and their subtypes must still validate the complete key and value declaration.
-    val type = exactResultClass()
-    if (type != null && !Map::class.java.isAssignableFrom(type)) {
-        return if (KPojo::class.java.isAssignableFrom(type)) ResultMapping.KPojoResult(this)
-        else ResultMapping.Scalar(this)
-    }
-    directMapMappingOrNull()?.let { return it }
-    classifierClass() ?: error("Unsupported query result type: $this")
-    if (isKPojoType()) {
-        return ResultMapping.KPojoResult(this)
-    }
-    return ResultMapping.Scalar(this)
-}
-
-private sealed interface ResultMapping {
-    data class Map(val shape: MapResultShape) : ResultMapping
-    data class KPojoResult(val targetType: KType) : ResultMapping
-    data class Scalar(val targetType: KType) : ResultMapping
-}

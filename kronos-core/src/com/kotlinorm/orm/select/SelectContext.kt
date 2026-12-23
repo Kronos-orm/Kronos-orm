@@ -141,8 +141,10 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     val patchValues: MutableMap<String, Any?>
         get() = patches ?: linkedMapOf<String, Any?>().also { patches = it }
 
-    val parameterValues: MutableMap<String, Any?> = linkedMapOf()
-    val parameterFields: MutableMap<String, Field> = linkedMapOf()
+    // A range normally binds two values. Keep both maps independently mutable and
+    // let them grow for wider predicates instead of reserving full tables up front.
+    val parameterValues: MutableMap<String, Any?> = LinkedHashMap(4)
+    val parameterFields: MutableMap<String, Field> = LinkedHashMap(4)
     private var parameterNameCounter: MutableMap<String, Int>? = null
 
     var databaseName: String? = null
@@ -457,10 +459,28 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         return candidate
     }
 
+    /**
+     * Conditions number repeated field references before returning them to the query.
+     * Parse ordinary names directly so a range does not create a regex matcher and
+     * group list. Preserve regex semantics for unusual source names and Unicode.
+     */
     private fun splitParameterSuffix(name: String): Pair<String, Int?> {
-        if ('@' !in name) return name to null
+        val separator = name.lastIndexOf('@')
+        if (separator < 0) return name to null
+        if (separator > 0 && separator < name.lastIndex && name.isSimpleNumberedParameter(separator)) {
+            // Keep integer overflow visible just as it is for explicit nested names.
+            return name.substring(0, separator) to name.substring(separator + 1).toInt()
+        }
+        // The general parser also handles platform-specific regex digit and newline rules.
         val match = parameterSuffixRegex.matchEntire(name) ?: return name to null
         return match.groupValues[1] to match.groupValues[2].toInt()
+    }
+
+    /** Accept printable ASCII names and a nonempty decimal suffix after the last separator. */
+    private fun String.isSimpleNumberedParameter(separator: Int): Boolean {
+        for (index in 0 until separator) if (this[index] !in ' '..'~') return false
+        for (index in separator + 1 until length) if (this[index] !in '0'..'9') return false
+        return true
     }
 
     private fun bindNullableExpr(expr: SqlExpr?): SqlExpr? =
@@ -571,14 +591,28 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     }
 }
 
-private fun List<KTableForSelect.ProjectionItem>.fieldItemsByOutputName(): Map<String, Field> =
-    buildMap {
+/** Keep the output label captured at projection time even if the descriptor is later renamed. */
+private fun KTableForSelect.ProjectionItem.FieldItem.label(): String =
+    outputName ?: field.name.ifBlank { field.columnName }
+
+/**
+ * Only physical field items carry a descriptor. A single projection needs either
+ * one immutable entry or none. Preserve insertion order for multi-column output
+ * and retain the exact field references expected by cursor and mapping code.
+ */
+private fun List<KTableForSelect.ProjectionItem>.fieldItemsByOutputName(): Map<String, Field> {
+    if (isEmpty()) return emptyMap()
+    if (size == 1) {
+        val item = first() as? KTableForSelect.ProjectionItem.FieldItem ?: return emptyMap()
+        return mapOf(item.label() to item.field)
+    }
+    // Computed items and scalar subqueries carry metadata separately.
+    return buildMap {
         for (item in this@fieldItemsByOutputName) {
-            if (item !is KTableForSelect.ProjectionItem.FieldItem) continue
-            val label = item.outputName ?: item.field.name.ifBlank { item.field.columnName }
-            put(label, item.field)
+            if (item is KTableForSelect.ProjectionItem.FieldItem) put(item.label(), item.field)
         }
     }
+}
 
 internal sealed class SelectOrderItem {
     abstract val ordering: SqlOrdering

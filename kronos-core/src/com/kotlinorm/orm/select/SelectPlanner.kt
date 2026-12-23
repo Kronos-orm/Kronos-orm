@@ -132,19 +132,13 @@ internal class SelectPlanner(
                 columns.selectItems(::physicalColumn)
             } else columns.map { it.toPlannerSelectItem() }
         } else if (context.projectionItems.isNotEmpty()) {
-            context.projectionItems.mapNotNullTo(ArrayList<SqlSelectItem>(context.projectionItems.size)) { projection ->
-                when (projection) {
-                    is KTableForSelect.ProjectionItem.FieldItem ->
-                        projection.field.takeIf { it in context.selectedFields }?.toPlannerSelectItem(
-                            projection.expr?.let(context::bindExpr),
-                            projection.outputName
-                        )
-                    is KTableForSelect.ProjectionItem.SelectItemValue -> context.bindSelectItem(projection.item)
-                    is KTableForSelect.ProjectionItem.ScalarSubqueryValue -> {
-                        val query = bindings.materialize(projection.query, dataSource).let(projection.terminal::applyTo)
-                        scalarSubqueryItem(query, projection.alias)
-                    }
-                }
+            val items = context.projectionItems
+            if (items.size == 1) {
+                // A relation-only projection can still be filtered out of the SQL.
+                val item = items.first().materializeItem(dataSource, bindings)
+                if (item == null) emptyList() else listOf(item)
+            } else {
+                items.mapNotNullTo(ArrayList<SqlSelectItem>(items.size)) { it.materializeItem(dataSource, bindings) }
             }
         } else {
             context.selectedFields.map { it.toPlannerSelectItem() }
@@ -152,6 +146,29 @@ internal class SelectPlanner(
         if (totalCount || context.cursorOnlySelectFields.isEmpty()) return visibleItems
         return visibleItems + context.cursorOnlySelectFields.map { (field, alias) ->
             field.toCursorOnlySelectItem(alias)
+        }
+    }
+
+    /**
+     * Rebind every explicit item against this plan's current source. A field
+     * requested solely for cascading is absent from selectedFields. Expressions
+     * and scalar subqueries participate in the same alias and parameter scopes
+     * regardless of whether they are the only projected item.
+     */
+    private fun KTableForSelect.ProjectionItem.materializeItem(
+        dataSource: KronosDataSourceWrapper,
+        bindings: Bindings
+    ): SqlSelectItem? = when (this) {
+        is KTableForSelect.ProjectionItem.FieldItem ->
+            field.takeIf { it in context.selectedFields }?.toPlannerSelectItem(
+                expr?.let(context::bindExpr),
+                outputName
+            )
+        is KTableForSelect.ProjectionItem.SelectItemValue -> context.bindSelectItem(item)
+        is KTableForSelect.ProjectionItem.ScalarSubqueryValue -> {
+            // Apply the row limit after nested bindings have joined the outer namespace.
+            val nested = bindings.materialize(query, dataSource).let(terminal::applyTo)
+            scalarSubqueryItem(nested, alias)
         }
     }
 

@@ -45,7 +45,8 @@ open class KTableForSelect<T : KPojo>(
 ) : SqlWindowScope {
     val fields: MutableList<Field> = mutableListOf()
     val selectItems: MutableList<SqlSelectItem> = mutableListOf()
-    internal val projectionItems: MutableList<ProjectionItem> = mutableListOf()
+    // Start small for scalar and short explicit projections. Grow normally for wider queries.
+    internal val projectionItems: MutableList<ProjectionItem> = ArrayList(4)
 
     @Suppress("UNUSED_PARAMETER")
     operator fun get(vararg fields: Any?): Unit = Unit

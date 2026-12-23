@@ -21,6 +21,8 @@ import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.parser.NamedParameterUtils
 import com.kotlinorm.beans.task.ResultColumnMetadata
+import com.kotlinorm.database.SqlManager
+import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueCodecOrigin
@@ -116,15 +118,36 @@ fun decodeDatabaseValue(
     metadata: ResultColumnMetadata,
     dialect: SqlDialect? = null,
     valueName: String? = metadata.columnLabel
+): Any? = metadata.decodeColumn(value) { metadata.decodeRequest(value, dialect, valueName) }
+
+/**
+ * JDBC supplies a database kind rather than a resolved dialect. Look it up only
+ * when a conversion request is needed. An extension can replace the dialect
+ * between rows, so never attach the resolved instance to a reusable column.
+ * Unregistered drivers continue to use a null dialect in conversions and errors.
+ */
+@InternalKronosApi
+fun decodeJdbcValue(value: Any?, metadata: ResultColumnMetadata, dbType: DBType): Any? =
+    metadata.decodeColumn(value) {
+        val dialect = runCatching { SqlManager.dialectOf(dbType) }.getOrNull()
+        metadata.decodeRequest(value, dialect, metadata.columnLabel)
+    }
+
+/**
+ * Share one decode path across pre-resolved and JDBC dialects. The request factory
+ * is inlined so that exact scalar reads need neither an allocation nor a dialect lookup.
+ */
+@OptIn(InternalKronosApi::class)
+private inline fun ResultColumnMetadata.decodeColumn(
+    value: Any?,
+    request: () -> ValueConversionRequest
 ): Any? {
     // The target is fixed for this column. Registration membership can change between any two rows.
-    if (value != null && metadata.storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
-        ValueCodecRegistry.readColumn(metadata.scalarReader(), value) {
-            metadata.decodeRequest(value, dialect, valueName)
-        }?.let { return it }
+    if (value != null && storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
+        ValueCodecRegistry.readColumn(scalarReader(), value, request)?.let { return it }
     }
     // SQL null, unsupported shapes and overflow keep the full diagnostic context.
-    return ValueCodecRegistry.convertAfterScalarCheck(metadata.decodeRequest(value, dialect, valueName))
+    return ValueCodecRegistry.convertAfterScalarCheck(request())
 }
 
 /** The same column and alias identify failures from both a direct reader and a registered codec. */

@@ -28,6 +28,27 @@ import kotlin.test.assertTrue
 
 class GeneratedEntityMapTest {
     /**
+     * Reproduce the generated sequence, then mutate through the public map interface.
+     * A present null still has a key, replacement returns the old value, and growing
+     * beyond the compact layout keeps the original order and every mutation.
+     */
+    @Test
+    fun distinctInitializationStillAllowsOrdinaryReplacements() {
+        val row = generatedEntityMap(6)
+        appendGeneratedEntityField(row, "id", 2)
+        appendGeneratedEntityField(row, "child", null)
+        appendGeneratedEntityField(row, "name", "first")
+        appendGeneratedEntityField(row, "active", true)
+        // No view has been requested. Both reads and replacement still use compact slots.
+        assertTrue(row.containsKey("child"))
+        assertEquals("first", row.put("name", "new"))
+        assertEquals(4, row.size)
+        row["extra"] = 9
+        assertEquals(listOf("id", "child", "name", "active", "extra"), row.keys.toList())
+        assertEquals("new", row["name"])
+    }
+
+    /**
      * A relationship key can be present with SQL NULL. Replacement must preserve
      * insertion order even when the next addition takes the map past four entries.
      */

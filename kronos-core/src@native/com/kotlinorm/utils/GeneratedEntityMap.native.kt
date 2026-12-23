@@ -18,3 +18,8 @@ package com.kotlinorm.utils
 
 /** Native keeps the platform collection and its existing capacity policy. */
 internal actual fun newEntitySnapshot(capacity: Int): MutableMap<String, Any?> = LinkedHashMap(capacity)
+
+/** Native snapshots use the platform ordered map for initialization and subsequent updates. */
+internal actual fun appendDistinctField(snapshot: MutableMap<String, Any?>, name: String, value: Any?) {
+    snapshot[name] = value
+}

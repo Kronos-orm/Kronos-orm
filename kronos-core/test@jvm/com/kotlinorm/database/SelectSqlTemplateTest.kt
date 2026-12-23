@@ -192,6 +192,37 @@ class SelectSqlTemplateTest {
         assertEquals(listOf<Any?>(listOf(4, 5)), scalar.jdbcParamList.toList())
     }
 
+    /**
+     * Alternate an ordinary parent read and a child lookup with explicit placeholders.
+     * Change values, then mutate the caller's list. Neither the old values nor the new
+     * ordering may leak into the immutable template retained for the original query.
+     */
+    @Test
+    fun alternatingParentAndChildQueriesRebindEveryKey() {
+        val cache = SelectSqlTemplates()
+        val dialect = SqlDialect.PostgreSql
+        val names = mutableListOf(value, SqlExpr.Parameter(SqlParameter.Named("value@1")))
+        val child = query.copy(where = SqlExpr.In(id, SqlInRightOperand.Values(names)))
+        val parentSql = cache.render(query, dialect, mapOf("value" to 1)).sql
+        val first = cache.render(child, dialect, mapOf("value" to 1, "value@1" to 2))
+        assertSame(parentSql, cache.render(query, dialect, mapOf("value" to 3)).sql)
+        val bindings = mapOf("value" to 3, "value@1" to 4)
+        val next = cache.render(child, dialect, bindings)
+        assertSame(first.sql, next.sql)
+        // Syntax can supplement a suffixed name with its prefix. Validate the
+        // raw cache against syntax, then check the exact positional JDBC contract.
+        assertEquals(child.toRenderedSql(SqlRenderContext(dialect, bindings)), next)
+        assertEquals(listOf<Any?>(3, 4), child.renderPreparedForCore(source, bindings).orderedParameters)
+
+        // Both the order and number of placeholders affect the resulting SQL.
+        names.reverse()
+        assertEquals(child.toRenderedSql(SqlRenderContext(dialect, bindings)), cache.render(child, dialect, bindings))
+        assertEquals(listOf<Any?>(4, 3), child.renderPreparedForCore(source, bindings).orderedParameters)
+        names.removeAt(1)
+        assertEquals(child.toRenderedSql(SqlRenderContext(dialect, bindings)), cache.render(child, dialect, bindings))
+        assertEquals(listOf<Any?>(4), child.renderPreparedForCore(source, bindings).orderedParameters)
+    }
+
     private fun renderMembership(values: List<Int>, expand: Boolean): com.kotlinorm.beans.parser.ParsedSql {
         val items = SqlInRightOperand.Values(listOf(value.copy(expandAsList = expand)))
         val membership = query.copy(where = SqlExpr.In(id, items))
@@ -258,7 +289,40 @@ class SelectSqlTemplateTest {
     }
 
     /**
-     * Race two dialects and independent parameter maps. Replacing the single cached entry
+     * Four callers alternate dialects and IN widths across both cache slots.
+     * Include a repeated parameter, a SQL NULL and a width beyond the snapshot
+     * budget. Compare the full occurrence order and bindings to a cold render.
+     */
+    @Test
+    fun concurrentMembershipChangesCannotReuseStaleBindings() {
+        val executor = Executors.newFixedThreadPool(4)
+        val cache = SelectSqlTemplates()
+        try {
+            val jobs = (1..4).map { worker ->
+                executor.submit {
+                    val dialect = if (worker % 2 == 0) SqlDialect.PostgreSql else SqlDialect.MySql
+                    for (width in listOf(2, 100, 100, 257, 2)) {
+                        val values = linkedMapOf<String, Any?>()
+                        // The final placeholder deliberately repeats the first key.
+                        val items = List(width) { index ->
+                            val name = "id@" + index % (width - 1)
+                            values[name] = if (index == 1) null else worker * 1000 + index
+                            SqlExpr.Parameter(SqlParameter.Named(name))
+                        }
+                        val child = query.copy(where = SqlExpr.In(id, SqlInRightOperand.Values(items)))
+                        val expected = child.toRenderedSql(SqlRenderContext(dialect, values))
+                        assertEquals(expected, cache.render(child, dialect, values))
+                    }
+                }
+            }
+            jobs.forEach { it.get() }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    /**
+     * Race two dialects and independent parameter maps. Replacing either cached entry
      * may cause a miss, but can never substitute another request's SQL or values.
      */
     @Test

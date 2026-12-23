@@ -27,8 +27,35 @@ import kotlin.reflect.typeOf
 /** A null descriptor requests the physical value without logical decoding. */
 internal class JdbcReadColumn(val position: Int, val label: String, val metadata: ResultColumnMetadata?)
 
-/** Only matched properties are present, in physical result order. */
-internal class JdbcEntityColumn(val position: Int, val name: String, val metadata: ResultColumnMetadata)
+/**
+ * One cursor owns one compact layout. Bind only matched properties, retaining the
+ * physical index even when a preceding driver label was skipped. Snapshot the setter
+ * name at bind time because a later reader or factory can mutate field metadata.
+ *
+ * The arrays share a populated prefix so a wide projection needs neither one wrapper
+ * per column nor a list-to-array copy. Repeated labels keep their assignment order.
+ */
+internal class JdbcEntityColumns(capacity: Int) {
+    private val positions = IntArray(capacity)
+    private val names = arrayOfNulls<String>(capacity)
+    private val descriptors = arrayOfNulls<ResultColumnMetadata>(capacity)
+    private var size = 0
+
+    /** Publish a slot to the traversal only after all three entries are initialized. */
+    fun bind(position: Int, name: String, metadata: ResultColumnMetadata) {
+        positions[size] = position
+        names[size] = name
+        descriptors[size] = metadata
+        size++
+    }
+
+    /** Iterate the bound prefix without allocating a tuple or looking up labels again. */
+    inline fun forEach(assign: (Int, String, ResultColumnMetadata) -> Unit) {
+        for (index in 0 until size) {
+            assign(positions[index], names[index]!!, descriptors[index]!!)
+        }
+    }
+}
 
 /** Resolve the driver's labels once per result set, preserving declared conversion policy. */
 internal fun ResultSet.mapColumns(
@@ -59,10 +86,10 @@ internal fun ResultSet.scalarColumn(target: KType, declared: Map<String, ResultC
 internal fun ResultSet.entityColumns(
     fields: Map<String, Field>,
     declared: Map<String, ResultColumnMetadata>
-): Array<JdbcEntityColumn> {
+): JdbcEntityColumns {
     val driver = metaData
     val count = driver.columnCount
-    val columns = ArrayList<JdbcEntityColumn>(count)
+    val columns = JdbcEntityColumns(count)
     for (position in 1..count) {
         val label = driver.getColumnLabel(position)
         val field = fields[label] ?: fields.caseInsensitiveValue(label) ?: continue
@@ -74,9 +101,9 @@ internal fun ResultSet.entityColumns(
         // Preserve the field descriptor even for a raw Any property.
         val metadata = declared.columnMetadata(label)?.forResultLabel(label, type, field.typeInfo)
             ?: ResultColumnMetadata(type, field, columnLabel = label)
-        columns.add(JdbcEntityColumn(position, field.name, metadata))
+        columns.bind(position, field.name, metadata)
     }
-    return columns.toTypedArray()
+    return columns
 }
 
 /** Prefer an exact driver label to any case-insensitive aliases. */

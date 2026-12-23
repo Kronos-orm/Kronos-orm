@@ -745,6 +745,30 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
     }
 
     /**
+     * A single group can exceed both mean fan-out and initial list capacity.
+     * Interleave a sparse key, then check the dense group grew without changing
+     * order or duplicating the list for a repeated parent key.
+     */
+    @Test
+    fun scalarBatchGrowsSkewedCollectionsWithoutLosingRows() {
+        val parents = listOf(5, 6, 7, 5).map { CascadeSelectBehaviorParent(id = it) }
+        val children = (1..41).map { id ->
+            CascadeSelectBehaviorChild(id = id, parentId = if (id == 8) 6 else 5)
+        }
+        val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(parents, children))
+        val rows = CascadeSelectBehaviorParent().map()
+            .cascade { [CascadeSelectBehaviorParent::children] }
+            .toList<CascadeSelectBehaviorParent>(wrapper)
+
+        // The initial capacity must never act as a fetch limit or introduce another query.
+        assertEquals(2, wrapper.querySql.size)
+        assertEquals(children.filter { it.parentId == 5 }, rows[0].children)
+        assertEquals(listOf(children[7]), rows[1].children)
+        assertTrue(rows[2].children!!.isEmpty())
+        assertTrue(rows[0].children === rows[3].children)
+    }
+
+    /**
      * A to-one batch may receive several matching rows from a non-unique target.
      * Keep the first returned row for each key, clear unmatched complete keys,
      * and leave an existing relation alone when the local key itself is null.

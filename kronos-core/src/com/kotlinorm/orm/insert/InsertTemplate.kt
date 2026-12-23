@@ -101,7 +101,10 @@ internal class InsertTemplate(
     private val names: List<String>
 ) {
     // Renderer keys are already unique; repeated placeholders refer to the same name.
-    private val positions = names.indices.associateBy { names[it] }
+    // Keep the parser list for identity checks, but index a flat array in the per-row
+    // conversion loop. A template never retains actual values or a wrapper's codecs.
+    private val bindingNames = names.toTypedArray()
+    private val positions = bindingNames.indices.associateBy { bindingNames[it] }
 
     /**
      * Compare to the stored strings directly. Field identity is insufficient because a
@@ -128,8 +131,8 @@ internal class InsertTemplate(
         generatedKey: Field?
     ): KronosAtomicActionTask {
         var hasNull = false
-        val row = Array<Any?>(names.size) { index ->
-            val name = names[index]
+        val row = Array<Any?>(bindingNames.size) { index ->
+            val name = bindingNames[index]
             val value = toDatabaseParameterValue(wrapper, fieldMap, name, values[name])
             if (value == null) hasNull = true
             value

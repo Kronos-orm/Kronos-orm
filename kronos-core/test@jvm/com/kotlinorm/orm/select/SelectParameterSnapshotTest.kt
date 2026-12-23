@@ -7,6 +7,7 @@
 
 package com.kotlinorm.orm.select
 
+import com.kotlinorm.beans.dsl.SourceIdentityScope
 import com.kotlinorm.beans.subquery.SubqueryUser
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -17,6 +18,7 @@ import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
 import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -55,6 +57,33 @@ class SelectParameterSnapshotTest : MysqlTestBase() {
         assertTrue(copy.cascadeFields.isEmpty())
         assertTrue(copy.selectAll)
         assertEquals(listOf("name"), source.selectedFields.map { it.name })
+    }
+
+    /**
+     * A correlated filter can fail after both aliases have been reserved. The outer
+     * callback must still see its alias, and the following query on this same thread
+     * must not resolve either old receiver through the failed callback's frame.
+     */
+    @Test
+    fun failedInnerSelectRestoresItsParentFrame() {
+        val outer = SubqueryUser()
+        val inner = SubqueryUser()
+        val context = inner.map().context
+        val parent = SourceIdentityScope.frame(listOf(outer))
+        SourceIdentityScope.withFrame(parent) {
+            assertFailsWith<IllegalStateException> {
+                context.withSourceScope {
+                    // Reading the outer row last creates two aliases for this self-correlation.
+                    assertEquals(inner.__tableName, SourceIdentityScope.resolveTableName(inner, "fallback"))
+                    assertEquals("${outer.__tableName}__k1", SourceIdentityScope.resolveTableName(outer, "fallback"))
+                    assertEquals("${inner.__tableName}__k2", SourceIdentityScope.resolveTableName(inner, "fallback"))
+                    error("failed inner query")
+                }
+            }
+            assertEquals("fallback", SourceIdentityScope.resolveTableName(inner, "fallback"))
+            assertEquals("${outer.__tableName}__k1", SourceIdentityScope.resolveTableName(outer, "fallback"))
+        }
+        assertEquals("fallback", SourceIdentityScope.resolveTableName(outer, "fallback"))
     }
 
     /**
@@ -119,6 +148,39 @@ class SelectParameterSnapshotTest : MysqlTestBase() {
         val right = (context.where as SqlExpr.Binary).right as SqlExpr.In
         assertEquals(listOf("id@10", "id@8@1"), right.names())
         assertEquals(listOf<Any?>(1, 8, 91, 92, 93, 94), context.parameterValues.values.toList())
+    }
+
+    /**
+     * The cached layout must not retain query values or a caller's mutable IN list.
+     * Alternate different widths and key names across four readers, including a final
+     * short batch and an oversized batch that uses the general binder.
+     */
+    @Test
+    fun independentCascadeBatchesKeepNamesAndValuesLocal() {
+        val workers = Executors.newFixedThreadPool(4)
+        try {
+            val jobs = (1..4).map { worker ->
+                workers.submit {
+                    val name = if (worker % 2 == 0) "parent" else "owner"
+                    for (size in listOf(100, 100, 257, 2, 1)) {
+                        val context = SubqueryUser().map().context
+                        val values = List(size) { worker * 1000 + it }
+                        context.andWhereIn("owner_id", name, values)
+                        val membership = context.where as SqlExpr.In
+                        val names = List(size) { if (it == 0) name else "$name@$it" }
+                        assertEquals(names, membership.names())
+                        assertEquals(names, context.parameterValues.keys.toList())
+                        assertEquals<List<Any?>>(values, context.parameterValues.values.toList())
+                        // Editing one query must not clear the next query’s placeholder list.
+                        val items = (membership.`in` as SqlInRightOperand.Values).items
+                        (items as MutableList<SqlExpr>).clear()
+                    }
+                }
+            }
+            jobs.forEach { it.get() }
+        } finally {
+            workers.shutdownNow()
+        }
     }
 
     /** Extract the ordered placeholders to verify that expression and bindings agree. */

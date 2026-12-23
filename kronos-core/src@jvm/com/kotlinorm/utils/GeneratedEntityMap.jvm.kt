@@ -22,6 +22,12 @@ import java.io.Serializable
 internal actual fun newEntitySnapshot(capacity: Int): MutableMap<String, Any?> =
     if (capacity in 1..6) SmallEntitySnapshot() else LinkedHashMap(capacity)
 
+/** Only the compiler's private, fresh snapshot has a proven distinct field sequence. */
+internal actual fun appendDistinctField(snapshot: MutableMap<String, Any?>, name: String, value: Any?) {
+    if (snapshot is SmallEntitySnapshot) snapshot.appendDistinct(name, value)
+    else snapshot[name] = value
+}
+
 /**
  * Cascade loading reads a single key from each child snapshot. Store up to four
  * name/value pairs in order and avoid one hash node per field for this common use.
@@ -49,6 +55,20 @@ private class SmallEntitySnapshot : AbstractMutableMap<String, Any?>(), Serializ
             i += 2
         }
         return -1
+    }
+
+    /**
+     * Generated export has no aliases or callbacks into the new map. Fill slots directly
+     * until capacity is exhausted. Keep the ordinary map path for larger exports or views.
+     */
+    fun appendDistinct(name: String, value: Any?) {
+        val slots = compact
+        if (slots == null || used == slots.size) {
+            fullMap()[name] = value
+            return
+        }
+        slots[used++] = name
+        slots[used++] = value
     }
 
     override fun containsKey(key: String): Boolean = compact?.let { it.indexOfKey(key) >= 0 } ?: fullMap().containsKey(key)

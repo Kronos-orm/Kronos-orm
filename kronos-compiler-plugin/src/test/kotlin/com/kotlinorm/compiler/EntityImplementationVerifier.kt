@@ -16,6 +16,7 @@
 
 package com.kotlinorm.compiler
 
+import com.kotlinorm.compiler.utils.AppendGeneratedEntityFieldId
 import com.kotlinorm.compiler.utils.GeneratedEntityMapId
 import com.kotlinorm.compiler.utils.KPojoFqName
 import com.kotlinorm.compiler.utils.KPojoMembers
@@ -175,13 +176,20 @@ private fun verifySnapshotCapacity(row: IrClass, expected: Int) {
         it.name == KPojoMembers.toDataMap && it.body != null
     }
     val capacities = mutableListOf<Any?>()
+    val appendedNames = mutableListOf<Any?>()
     export.acceptChildrenVoid(object : IrVisitorVoid() {
         override fun visitElement(element: IrElement) {
             if (element is IrCall && element.symbol.owner.name == GeneratedEntityMapId.callableName) {
                 capacities += (element.arguments.singleOrNull() as? IrConst)?.value
             }
+            // Only the compact fixture uses distinct appends. Check the filtered declaration order.
+            if (element is IrCall && element.symbol.owner.name == AppendGeneratedEntityFieldId.callableName) {
+                appendedNames += (element.arguments[1] as? IrConst)?.value
+            }
             element.acceptChildrenVoid(this)
         }
     })
+    val names = if (row.name.asString() == "MapUser") listOf("id", "name", "age", "active") else emptyList()
+    check(appendedNames == names) { "Unexpected direct snapshot writes for ${row.name}: $appendedNames" }
     check(capacities == listOf(expected)) { "Expected capacity $expected for ${row.name}, got $capacities" }
 }

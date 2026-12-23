@@ -24,3 +24,13 @@ package com.kotlinorm.utils
 fun generatedEntityMap(capacity: Int): MutableMap<String, Any?> = newEntitySnapshot(capacity)
 
 internal expect fun newEntitySnapshot(capacity: Int): MutableMap<String, Any?>
+
+/**
+ * Compiler-only initialization of an unpublished snapshot with distinct property names.
+ * The caller must own the new map and prove uniqueness before the first append. Ordinary
+ * mutations, including replacements after toDataMap returns, always use MutableMap.put.
+ */
+fun appendGeneratedEntityField(snapshot: MutableMap<String, Any?>, name: String, value: Any?) =
+    appendDistinctField(snapshot, name, value)
+
+internal expect fun appendDistinctField(snapshot: MutableMap<String, Any?>, name: String, value: Any?)

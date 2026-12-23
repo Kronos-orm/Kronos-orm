@@ -183,8 +183,9 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     var lock: SqlLock? = null
     var cursorSpec: CursorSpec? = null
 
-    fun <T> withSourceScope(block: () -> T): T =
-        SourceIdentityScope.withFrame(sourceIdentityFrame, block)
+    /** Keep the clause's own source active until all fields, aliases and parameters have been bound. */
+    inline fun <T> withSourceScope(block: () -> T): T =
+        SourceIdentityScope.withQueryFrame(sourceIdentityFrame, block)
 
     fun sourceIdentityAlias(): String? =
         sourceIdentityFrame.existingAliasFor(pojo)
@@ -279,7 +280,16 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
      */
     fun setProjectionItems(projections: List<KTableForSelect.ProjectionItem>, fields: Iterable<Field>) {
         val binding = sourceBinding
-        partitionFields(fields, binding, deduplicateAcrossKinds = true)
+        // A single descriptor cannot collide with a second field or relation.
+        // Snapshot just the bound descriptor, never the callback's mutable list.
+        if (fields is List && fields.size == 1) {
+            val field = binding.bindField(fields[0])
+            val column = field.isColumn
+            selectedFields = if (column) setOf(field) else emptySet()
+            cascadeFields = if (column) emptySet() else setOf(field)
+        } else {
+            partitionFields(fields, binding, deduplicateAcrossKinds = true)
+        }
         val qualified = projections.qualifyProjectionItems(sourceTableAlias)
         val bound = if (binding.requiresRebinding) qualified.map(binding::bindProjectionItem) else qualified
         // Naming always creates a fresh list, so callers need not copy the callback list.
@@ -409,7 +419,8 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         val column = SqlExpr.Column(columnName = columnName)
         val fresh = parameterValues.isEmpty() && parameterNameCounter == null &&
             baseName.isNotEmpty() && baseName.all { it in ' '..'~' && it != '@' }
-        val items = values.mapIndexed { index, value ->
+        val shared = if (fresh) MembershipParameters.bind(baseName, values, parameterValues) else null
+        val items = shared ?: values.mapIndexed { index, value ->
             val name = if (index == 0) baseName else "$baseName@$index"
             // Existing or explicitly suffixed names must obey ordinary collision rules.
             val bound = if (fresh) {

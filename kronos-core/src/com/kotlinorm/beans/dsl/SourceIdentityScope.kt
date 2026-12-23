@@ -7,10 +7,9 @@
 
 package com.kotlinorm.beans.dsl
 
-import com.kotlinorm.utils.PlatformThreadLocal
-
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.utils.IdentityHashMap
+import com.kotlinorm.utils.PlatformThreadLocal
 
 /**
  * Runtime source-identity scope used by compiler-lowered DSL field access.
@@ -28,21 +27,30 @@ object SourceIdentityScope {
     fun frame(sources: List<KPojo>): Frame =
         Frame(sources.mapIndexed { index, source -> Source(source, source.__tableName, index) })
 
+    /** Compiled callbacks and query builders share the same stack, including nested queries. */
+    fun <T> withFrame(frame: Frame, block: () -> T): T = withQueryFrame(frame, block)
+
     /**
-     * A query invokes several callbacks on the same thread. Reuse only the empty
-     * stack between them, never a frame, source, or alias. When nested queries
-     * unwind to their root, release the extra capacity before returning control.
+     * Inline the scope around each clause's own code. A predicate followed by sorting
+     * need not allocate two capturing callbacks or dispatch both through one call site.
+     * Keep the stack operations out of line so only the try/finally surrounds each body.
      */
-    fun <T> withFrame(frame: Frame, block: () -> T): T {
-        val stack = frames.get()
-        stack += frame
+    internal inline fun <T> withQueryFrame(frame: Frame, block: () -> T): T {
+        val stack = enter(frame)
         return try {
             block()
         } finally {
-            // Also clear the reference on exceptional exits from the callback.
-            stack.removeAt(stack.lastIndex)
-            if (stack.size == 1) stack.trimToSize()
+            leave(stack)
         }
+    }
+
+    /** Return the exact stack that owns the frame, avoiding a second thread-local lookup. */
+    private fun enter(frame: Frame): ArrayList<Frame> = frames.get().also { it.add(frame) }
+
+    /** Drop the source even after a failed callback. Only nested queries grow the root stack. */
+    private fun leave(stack: ArrayList<Frame>) {
+        stack.removeAt(stack.lastIndex)
+        if (stack.size == 1) stack.trimToSize()
     }
 
     /**

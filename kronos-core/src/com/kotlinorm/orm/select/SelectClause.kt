@@ -81,16 +81,21 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
                 qualifySource(sourceAlias)
             }
         }
-        if (setSelectFields != null) {
-            context.withSourceScope {
-                // Invoke the user callback directly on its bound table. Keep source identity
-                // active until projection capture so nested aliases are visible to the planner.
-                val table = KTableForSelect<Source>(context.sourceBinding)
-                table.bindAggregateFilter = context::mergeParameters
-                setSelectFields.invoke(table, pojo)
-                if (table.fields.isEmpty() && table.selectItems.isEmpty()) throw EmptyFieldsException()
-                context.setProjectionItems(table.projectionItems, table.fields)
-            }
+        if (setSelectFields != null) captureProjection(setSelectFields)
+    }
+
+    /**
+     * Only explicit projections need a selection receiver and aggregate parameter binder.
+     * Keep callback dispatch outside construction of ordinary whole-entity queries.
+     * A nested query may allocate an alias, so capture outputs before leaving the frame.
+     */
+    private fun captureProjection(select: KTableForSelect<Source>.(Source) -> Any?) {
+        context.withSourceScope {
+            val table = KTableForSelect<Source>(context.sourceBinding)
+            table.bindAggregateFilter = context::mergeParameters
+            select.invoke(table, pojo)
+            if (table.fields.isEmpty() && table.selectItems.isEmpty()) throw EmptyFieldsException()
+            context.setProjectionItems(table.projectionItems, table.fields)
         }
     }
 
@@ -182,11 +187,15 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
             context.orderByItems = when (items.size) {
                 0 -> emptyList()
                 1 -> listOf(bindSortItem(items[0]))
-                else -> items.map { bindSortItem(it) }
+                else -> bindSortItems(items)
             }
         }
         return this
     }
+
+    /** Keep traversal of multiple, potentially mixed directions out of the single-key callback. */
+    private fun bindSortItems(items: List<KTableForSort.SortItem>): List<SelectOrderItem> =
+        items.map { bindSortItem(it) }
 
     /**
      * Resolve each item against the binding in effect after the sort callback.

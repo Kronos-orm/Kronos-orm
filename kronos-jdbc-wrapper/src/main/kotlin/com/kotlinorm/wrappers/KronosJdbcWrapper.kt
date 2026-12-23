@@ -251,27 +251,43 @@ class KronosJdbcWrapper private constructor(
     }
 
     /**
-     * Open one statement for the parsed layout and release the cursor before statement cleanup.
-     * The mapper owns the current cursor only until it returns, including on conversion failure.
+     * Acquire the handle only after parsing succeeds. Its lifetime covers both the
+     * statement and cursor, but returning a connection to the pool is outside statement
+     * error translation. Materialize lazy arguments once for diagnostics and binding.
      */
     private fun <T> query(task: KAtomicQueryTask, mapper: (ResultSet, KronosStatementContext) -> T): T {
         val parsed = task.parsed()
         return withHandle { handle ->
+            // Preserve SQL and parameter order even if task accessors have side effects.
+            val originalSql = parsed.originalSql
+            val jdbcSql = parsed.jdbcSql
+            val values = parsed.jdbcParamList
             val context = handle.context(
-                originalSql = parsed.originalSql,
-                jdbcSql = parsed.jdbcSql,
-                params = parsed.jdbcParamList,
+                originalSql = originalSql,
+                jdbcSql = jdbcSql,
+                params = values,
                 parameterNames = parsed.jdbcParameterNames,
                 operationType = task.operationType,
                 stash = task.stash
             )
-            // Keep preparation, mapping and both JDBC close operations inside translation.
-            executeWithTranslation(context) {
-                handle.prepareStatement(context, returnGeneratedKeys = false).use { statement ->
-                    context.config.arguments.bind(statement, parsed.jdbcParamList, context)
-                    handle.readRows(statement, context, mapper)
-                }
-            }
+            handle.executeQuery(context, values, mapper)
+        }
+    }
+
+    /**
+     * Isolate the prepared statement's lifetime from the outer handle's cleanup.
+     * Keeping the two use blocks in separate methods avoids compiling nested
+     * catch/finally paths together. A failed close still belongs to the SQL operation.
+     */
+    private fun <T> KronosJdbcHandle.executeQuery(
+        context: KronosStatementContext,
+        values: Array<Any?>,
+        mapper: (ResultSet, KronosStatementContext) -> T
+    ): T = executeWithTranslation(context) {
+        prepareStatement(context, returnGeneratedKeys = false).use { statement ->
+            // Use the handle snapshot so concurrent wrapper changes affect only later queries.
+            context.config.arguments.bind(statement, values, context)
+            readRows(statement, context, mapper)
         }
     }
 

@@ -20,6 +20,7 @@ package com.kotlinorm.wrappers
 
 import com.kotlinorm.utils.KPojoConstructionPlan
 import com.kotlinorm.beans.UnsupportedTypeException
+import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.cache.fieldsMapCache
 import com.kotlinorm.enums.DBType
@@ -29,6 +30,10 @@ import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.ValueCodec
+import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.limit.SqlFetchMode
+import com.kotlinorm.syntax.limit.SqlFetchUnit
+import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.utils.decodeJdbcValue
 import com.kotlinorm.utils.isKPojoType
 import java.io.InputStream
@@ -149,6 +154,21 @@ class KronosColumnMapperRegistry private constructor(
     }
 
     /**
+     * Install the PostgreSQL plugin ahead of the current readers. Keep both plugin
+     * and fallback calls when PGobject.getValue() declines with null. Only these
+     * built-ins can prove that plain JDBC scalars will always be declined.
+     */
+    @Synchronized
+    internal fun registerPostgresReader() {
+        val readers = vendorReaders
+        vendorReaders = when {
+            readers.isEmpty() -> defaultVendorReaders
+            readers === defaultVendorReaders -> postgresVendorReaders
+            else -> arrayOf(postgresObjectReader) + readers
+        }
+    }
+
+    /**
      * Reads one raw physical value without applying logical target conversion.
      *
      * Physical readers run before the driver fallback. [KronosPhysicalReadResult.Handled]
@@ -172,7 +192,7 @@ class KronosColumnMapperRegistry private constructor(
         val value = resultSet.getObject(position) ?: return null
         // A driver callback may register a vendor reader. Sample that array after getObject.
         val readers = vendorReaders
-        if (readers === defaultVendorReaders && value.isPlainJdbcValue()) return value
+        if ((readers === defaultVendorReaders || readers === postgresVendorReaders) && value.isPlainJdbcValue()) return value
         return normalizeVendorValue(readers, resultSet, position, value, context)
     }
 
@@ -243,12 +263,15 @@ class KronosColumnMapperRegistry private constructor(
             }
         })
 
-        private val defaultVendorReaders = arrayOf(KronosVendorValueReader { _, _, value, _ ->
+        private val postgresObjectReader = KronosVendorValueReader { _, _, value, _ ->
             if (value.javaClass.name == "org.postgresql.util.PGobject") {
                 value.javaClass.methods.firstOrNull { it.name == "getValue" && it.parameterCount == 0 }
                     ?.invoke(value)
             } else null
-        })
+        }
+
+        private val defaultVendorReaders = arrayOf(postgresObjectReader)
+        private val postgresVendorReaders = arrayOf(postgresObjectReader) + defaultVendorReaders
     }
 }
 
@@ -292,7 +315,9 @@ internal object KronosResultMappers {
         task: KAtomicQueryTask,
         context: KronosStatementContext
     ): List<Any?> {
-        return toList(resultSet, task.targetType, task.resultColumns, context)
+        // Do not probe arbitrary task implementations for optional planner metadata.
+        val statement = (task as? KronosAtomicQueryTask)?.statement
+        return toList(resultSet, task.targetType, task.resultColumns, context, statement = statement)
     }
 
     /** Maps at most the first decoded task row. */
@@ -366,7 +391,8 @@ internal object KronosResultMappers {
         targetType: KType,
         resultColumns: Map<String, ResultColumnMetadata>,
         context: KronosStatementContext,
-        maxRows: Int = Int.MAX_VALUE
+        maxRows: Int = Int.MAX_VALUE,
+        statement: SqlQuery? = null
     ): List<Any?> {
         val exact = targetType.exactResultClass()
         val entity = if (exact != null && !Map::class.java.isAssignableFrom(exact)) {
@@ -379,7 +405,7 @@ internal object KronosResultMappers {
             targetType.classifierClass() ?: error("Unsupported query result type: $targetType")
             targetType.isKPojoType()
         }
-        return if (entity) toKPojoList(resultSet, targetType, context, resultColumns, maxRows)
+        return if (entity) toKPojoList(resultSet, targetType, context, resultColumns, maxRows, statement)
         else scalarRows(resultSet, targetType, context, resultColumns, maxRows, exact)
     }
 
@@ -512,7 +538,9 @@ internal object KronosResultMappers {
                 if (decoded != null && decoded.javaClass === exactClass) rows.add(decoded)
                 else rows.add(requireResultValueType(decoded, targetType, column.label))
                 if (rows.size >= maxRows || !resultSet.next()) break
-                row = rowState(resultSet, context, longColumns)
+                // Only LONG prefetch carries row data. Ordinary reads consult the live
+                // registry inside readColumn, so they can reuse their stateless view.
+                if (row !== ordinaryRow) row = rowState(resultSet, context, longColumns)
             }
         }
         context.returnedRows = rows.size
@@ -534,7 +562,8 @@ internal object KronosResultMappers {
         targetType: KType,
         context: KronosStatementContext,
         resultColumns: Map<String, ResultColumnMetadata> = emptyMap(),
-        maxRows: Int = Int.MAX_VALUE
+        maxRows: Int = Int.MAX_VALUE,
+        statement: SqlQuery? = null
     ): List<KPojo> {
         val columns = fieldsMapCache[targetType]
             ?: throw UnsupportedTypeException("Cannot find fields in $targetType")
@@ -554,7 +583,9 @@ internal object KronosResultMappers {
             // Keep the multi-row loop free of nullable plan, layout and identity state.
             // A bounded first() must not advance the cursor to detect a second row.
             if (maxRows > 1 && resultSet.next()) {
-                val seen = IdentityHashMap<KPojo, Boolean>()
+                // Capacity affects allocation only. An edited SQL string can still
+                // return more rows than the original statement planned.
+                val seen = rows.identityTracker(statement, maxRows)
                 seen[first] = true
                 do {
                     val next = rowState(resultSet, context, longColumns)
@@ -568,6 +599,29 @@ internal object KronosResultMappers {
         context.returnedRows = rows.size
         return rows
     }
+
+    /**
+     * A second row needs identity tracking. Reserve space for both collections only
+     * when a fixed row count is available. Keep the normal growth policy for raw SQL,
+     * parameterized bounds and percentage fetches. Never trust a huge user limit as
+     * a JVM allocation size, or use this estimate to decide when to stop reading.
+     */
+    private fun ArrayList<KPojo>.identityTracker(statement: SqlQuery?, maxRows: Int): IdentityHashMap<KPojo, Boolean> {
+        val fetch = (statement as? SqlQuery.Select)?.limit?.fetch
+        if (fetch == null || fetch.mode != SqlFetchMode.Only || fetch.unit != SqlFetchUnit.RowCount) {
+            return IdentityHashMap()
+        }
+        val literal = fetch.limit as? SqlExpr.NumberLiteral ?: return IdentityHashMap()
+        if (literal.number.length > 10) return IdentityHashMap() // Int.MAX_VALUE has ten decimal digits.
+        val count = literal.number.toIntOrNull() ?: return IdentityHashMap()
+        if (count < 2) return IdentityHashMap()
+        // A mostly empty page should not tie up a large backing array after return.
+        val capacity = minOf(count, maxRows, MAX_INITIAL_ENTITY_ROWS)
+        ensureCapacity(capacity)
+        return IdentityHashMap(capacity)
+    }
+
+    private const val MAX_INITIAL_ENTITY_ROWS = 256
 
     /**
      * Advances every row, applies the mapping callback, and records the returned row count.
@@ -708,12 +762,12 @@ internal object KronosResultMappers {
         fun assignFields(
             entity: KPojo,
             resultSet: ResultSet,
-            fields: Array<JdbcEntityColumn>,
+            fields: JdbcEntityColumns,
             context: KronosStatementContext
         ) {
-            for (field in fields) {
-                val raw = readValue(resultSet, field.position, context)
-                entity[field.name] = raw.convert(field.metadata, context)
+            fields.forEach { position, name, metadata ->
+                val raw = readValue(resultSet, position, context)
+                entity[name] = raw.convert(metadata, context)
             }
         }
 

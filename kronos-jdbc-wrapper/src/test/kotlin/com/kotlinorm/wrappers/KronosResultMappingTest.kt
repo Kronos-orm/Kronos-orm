@@ -38,6 +38,8 @@ import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.ValueCodecRegistration
 import com.kotlinorm.interfaces.serializedValueCodec
 import com.kotlinorm.interfaces.valueCodec
+import com.kotlinorm.syntax.limit.SqlLimit
+import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.utils.KPojoFactory
 import io.mockk.every
 import io.mockk.mockk
@@ -1081,6 +1083,62 @@ class KronosResultMappingTest {
     }
 
     /**
+     * Resolve every column before the first read, including unmatched labels.
+     * The two aliases target the same setter. Both assignments must run, and the
+     * final value must come from the later physical column rather than the first.
+     */
+    @Test
+    fun entityLayoutSkipsGapsAndKeepsDuplicateAssignmentsInOrder() {
+        val type = typeOf<JdbcMappedPojo>()
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory { JdbcMappedPojo() })
+        try {
+            val result = singleRowResultSet("unused" to 99, "id" to 7, "extra" to 8, "ID" to 9)
+            val metadata = result.metaData
+            val entity = KronosResultMappers.toKPojoList(result, type, genericContext()).single()
+            assertEquals(9, (entity as JdbcMappedPojo).id)
+            // The plan must not interleave alias resolution with physical reads.
+            verifyOrder {
+                metadata.getColumnLabel(4)
+                result.getObject(2)
+                result.getObject(4)
+            }
+            verify(exactly = 0) { result.getObject(1) }
+            verify(exactly = 0) { result.getObject(3) }
+        } finally {
+            factory.close()
+        }
+    }
+
+    /**
+     * A task's SQL may have been edited after planning. An underestimated page
+     * size must not truncate rows. A giant limit must not allocate a giant list
+     * or identity map before the cursor can report its actual end.
+     */
+    @Test
+    fun entityPageEstimateDoesNotControlCursorTermination() {
+        val type = typeOf<JdbcMappedPojo>()
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory { JdbcMappedPojo() })
+        try {
+            for (limit in listOf(2, Int.MAX_VALUE)) {
+                val task = KronosAtomicQueryTask(
+                    sql = "SELECT id FROM users",
+                    statement = SqlQuery.Select(limit = SqlLimit.limit(limit)),
+                    targetType = type
+                )
+                val result = singleColumnResultSet(listOf(1, 2, 3), "id")
+                val context = genericContext()
+                val rows = KronosResultMappers.toList(result, task, context)
+                // Both the public result and the statement observer see the full result.
+                assertEquals(listOf(1, 2, 3), rows.map { (it as JdbcMappedPojo).id })
+                assertEquals(3, context.returnedRows)
+                verify(exactly = 4) { result.next() }
+            }
+        } finally {
+            factory.close()
+        }
+    }
+
+    /**
      * Row three reuses row one's instance after an intervening different object.
      * Rejection must happen before a third ordinary JDBC read could overwrite it.
      */
@@ -1319,6 +1377,20 @@ class KronosResultMappingTest {
         }
     }
 
+    /** A prefetched SQL NULL is a value for its current row, never the next row. */
+    @Test
+    fun scalarLongPrefetchFollowsEachCursorAdvance() {
+        val result = singleColumnResultSet(listOf("first", null, "last"), "payload")
+        val metadata = result.metaData
+        every { metadata.getColumnTypeName(1) } returns "LONG"
+        every { metadata.getColumnType(1) } returns Types.LONGVARCHAR
+        val context = oracleContext()
+        context.config.oracleLongColumnStrategy = KronosOracleLongColumnStrategy.READ_FIRST
+        val values = KronosResultMappers.toObjectList(result, typeOf<String?>(), context)
+        assertEquals(listOf("first", null, "last"), values)
+        verify(exactly = 3) { result.getObject(1) }
+    }
+
     @Test
     fun `Oracle LONG override is physically read once then decoded once`() {
         var conversions = 0
@@ -1440,6 +1512,46 @@ class KronosResultMappingTest {
         assertEquals(listOf<Any?>("raw1", "vendor:raw2", null), values)
         assertEquals(2, fetched)
         assertEquals(3, context.returnedRows)
+    }
+
+    /**
+     * PostgreSQL installs a PGobject normalizer even when a default one exists.
+     * A driver callback can still append a reader for the current plain String,
+     * and reader changes must stay local to the statement snapshot.
+     */
+    @Test
+    fun postgresPlainValuesRespectVendorRegistrationDuringFetch() {
+        val config = KronosJdbcConfig(DBType.Postgres, "PostgreSQL", "jdbc:postgresql:test", "PostgreSQL")
+        PostgresJdbcPlugin.customize(config)
+        val context = genericContext(config.snapshot())
+        val result = singleColumnResultSet(listOf("a", "b", "c"), "name")
+        var fetched = 0
+        every { result.getObject(1) } answers {
+            // A plain value read after a PGobject must observe even an appended reader.
+            when (++fetched) {
+                1 -> PGobject("first")
+                2 -> "second"
+                else -> {
+                    context.config.columnMappers.registerVendorReader({ _, _, value, _ -> "custom:$value" }, prepend = false)
+                    "third"
+                }
+            }
+        }
+        val values = KronosResultMappers.toList(result, typeOf<String>(), context)
+        assertEquals(listOf("first", "second", "custom:third"), values)
+        assertEquals("original", config.columnMappers.readJdbcValue(singleRowResultSet("name" to "original"), 1, context))
+    }
+
+    /** On an explicitly supplied registry the plugin must still prepend PGobject handling. */
+    @Test
+    fun postgresPluginPreservesCustomRegistryPriority() {
+        val readers = KronosColumnMapperRegistry()
+        readers.registerVendorReader({ _, _, _, _ -> "fallback" })
+        val config = KronosJdbcConfig(DBType.Postgres, "PostgreSQL", "jdbc:postgresql:test", "PostgreSQL", columnMappers = readers)
+        PostgresJdbcPlugin.customize(config)
+        val result = singleColumnResultSet(listOf(PGobject("unwrapped"), PGobject(null), "plain"), "name")
+        val values = KronosResultMappers.toList(result, typeOf<String>(), genericContext(config))
+        assertEquals(listOf("unwrapped", "fallback", "fallback"), values)
     }
 
     /** Driver-specific date subclasses can expose a LOB. Only exact date classes are plain values. */
@@ -1623,8 +1735,8 @@ class KronosResultMappingTest {
         params = emptyList(),
         parameterNames = emptyList(),
         operationType = KOperationType.SELECT,
-        dbType = DBType.H2,
-        databaseProductName = "H2",
+        dbType = config.dbType,
+        databaseProductName = config.databaseProductName,
         config = config
     )
 

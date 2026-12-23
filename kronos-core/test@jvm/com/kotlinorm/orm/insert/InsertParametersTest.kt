@@ -13,6 +13,9 @@ import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.testfixtures.entities.TestUser
 import com.kotlinorm.testutils.MysqlTestBase
 import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -166,5 +169,60 @@ class InsertParametersTest : MysqlTestBase() {
         val parsed = task.parsed()
         assertEquals(listOf("amount", "amount"), parsed.jdbcParameterNames)
         assertEquals(listOf<Any?>(17, 17), parsed.jdbcParamList.toList())
+    }
+
+    /**
+     * A replacement SQL statement can refer to a different key at the same index.
+     * Verify that missing parameters are looked up by name and that editing the
+     * task after parsing never mutates the next row bound to the same template.
+     */
+    @Test
+    fun replacementKeyAndLiveEntryEditsAreLocalToEachRow() {
+        val clause = TestUser(id = 8, username = "original").insert()
+        val task = clause.build().component3().single()
+        val params = task.paramMap as InsertParameters
+        task.sql = task.sql.replace(":username", ":replacement")
+        val parsed = task.parsed()
+        val slot = parsed.jdbcParameterNames.indexOf("replacement")
+        assertTrue(slot >= 0)
+        assertNull(params.copyValuesInOrder(NamedParameterUtils.parameterNames(task.sql).ordered))
+
+        // Edit through both direct access and the live entry after parsing, before binding.
+        params["replacement"] = "first"
+        params.entries.single { it.key == "replacement" }.setValue("second")
+        assertEquals("second", parsed.jdbcParamList[slot])
+        val next = clause.build().component2()
+        assertEquals("original", next["username"])
+        assertFalse("replacement" in next)
+    }
+
+    /**
+     * Two concurrent read-only observers must obtain views backed by one ordered map.
+     * Mutate only after joining both readers so the test does not require concurrent
+     * modification semantics from a mutable parameter map.
+     */
+    @Test
+    fun concurrentInspectionPublishesOneLiveView() {
+        val order = listOf("id", "amount")
+        val params = InsertParameters(mapOf("id" to 0, "amount" to 1), arrayOf(1, null), order)
+        val start = CyclicBarrier(2)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val observers = List(2) {
+                pool.submit<MutableSet<MutableMap.MutableEntry<String, Any?>>> {
+                    start.await(10, TimeUnit.SECONDS)
+                    params.entries
+                }
+            }
+            // Both readers have finished before a hook changes the first view.
+            val views = observers.map { it.get(15, TimeUnit.SECONDS) }
+            views.first().first().setValue(9)
+            assertEquals(9, views.last().first().value)
+            assertEquals(9, params["id"])
+            assertEquals(order, params.keys.toList())
+            assertNull(params.copyValuesInOrder(order))
+        } finally {
+            pool.shutdownNow()
+        }
     }
 }

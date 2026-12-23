@@ -105,12 +105,7 @@ object PostgresJdbcPlugin : KronosJdbcPlugin {
 
     override fun customize(config: KronosJdbcConfig) {
         config.statement.fetchSize = config.statement.fetchSize ?: 1000
-        config.columnMappers.registerVendorReader({ _, _, value, _ ->
-            if (value.javaClass.name == "org.postgresql.util.PGobject") {
-                value.javaClass.methods.firstOrNull { it.name == "getValue" && it.parameterCount == 0 }
-                    ?.invoke(value)
-            } else null
-        })
+        config.columnMappers.registerPostgresReader()
     }
 }
 

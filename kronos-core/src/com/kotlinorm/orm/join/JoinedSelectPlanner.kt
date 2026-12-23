@@ -28,7 +28,7 @@ import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.group.SqlGroup
 import com.kotlinorm.syntax.group.SqlGroupingItem
 import com.kotlinorm.syntax.inspect.SqlNodeRewriter
-import com.kotlinorm.syntax.inspect.SqlParameterCollector
+import com.kotlinorm.syntax.inspect.SqlNodeWalker
 import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.order.SqlOrderingItem
@@ -52,6 +52,11 @@ internal class JoinedSelectPlanner(
 
     fun planTotalCount(dataSource: KronosDataSourceWrapper): SqlQueryPlan = plan(dataSource, totalCount = true)
 
+    /**
+     * Collect all clauses against one snapshot of user bindings. Materializing
+     * derived tables can reserve new names, so build SELECT before FROM, then
+     * WHERE and ORDER BY. A count omits limits, locks and ordering.
+     */
     private fun plan(dataSource: KronosDataSourceWrapper, totalCount: Boolean): SqlQueryPlan {
         val parameters = linkedMapOf<String, Any?>()
         parameters.putAll(context.parameterValues)
@@ -59,17 +64,11 @@ internal class JoinedSelectPlanner(
         val parameterFields = linkedMapOf<String, Field>()
         parameterFields.putAll(context.parameterFields)
         val parameterCounter = mutableMapOf<String, Int>()
-        val crossJoinFilters = mutableListOf<SqlExpr>()
         val selectItems = selectItems(dataSource, parameters, parameterCounter, parameterFields, totalCount)
-        val from = fromSource(
-            context.state.current,
-            dataSource,
-            parameters,
-            parameterCounter,
-            parameterFields,
-            crossJoinFilters
-        )
-        val where = where(dataSource, parameters, parameterFields, crossJoinFilters)
+        val sources = FromPlanner(dataSource, parameters, parameterCounter, parameterFields)
+        val from = sources.table(context.state.current)
+        // CROSS JOIN cannot have ON, so add its filters to WHERE after all leaves are bound.
+        val where = where(dataSource, parameters, parameterFields, sources.crossJoinFilters.orEmpty())
         val having = context.having
             ?.rewriteRuntimeQualifiers()
         val limit = context.limit.takeUnless { totalCount }
@@ -92,15 +91,33 @@ internal class JoinedSelectPlanner(
             limit = limit,
             lock = context.lock.takeUnless { totalCount }
         )
-        val orderedParameters = linkedMapOf<String, Any?>()
-        val orderedParameterFields = linkedMapOf<String, Field>()
-        SqlParameterCollector.collectNamedParameters(query).forEach { name ->
-            if (name in parameters) {
-                orderedParameters.getOrPut(name) { parameters.getValue(name) }
-                parameterFields[name]?.let { orderedParameterFields.getOrPut(name) { it } }
+        return orderedPlan(query, parameters, parameterFields)
+    }
+
+    /**
+     * A projected or nested query may bind parameters out of SQL order. Walk
+     * the finished tree once to drop unused bindings and order both maps by
+     * first occurrence without constructing intermediate parameter lists.
+     */
+    private fun orderedPlan(
+        query: SqlQuery.Select,
+        parameters: Map<String, Any?>,
+        parameterFields: Map<String, Field>
+    ): SqlQueryPlan {
+        if (parameters.isEmpty()) return SqlQueryPlan(query, emptyMap())
+        val values = linkedMapOf<String, Any?>()
+        val fields = linkedMapOf<String, Field>()
+        SqlNodeWalker.walk(query) { node ->
+            if (node is SqlExpr.Parameter) {
+                val name = (node.parameter as? SqlParameter.Named)?.name ?: return@walk
+                // A previously inserted null still reserves a name.
+                if (name in parameters && name !in values) {
+                    values[name] = parameters.getValue(name)
+                    parameterFields[name]?.let { fields[name] = it }
+                }
             }
         }
-        return SqlQueryPlan(query, orderedParameters, orderedParameterFields)
+        return SqlQueryPlan(query, values, fields)
     }
 
     private fun selectItems(
@@ -162,78 +179,65 @@ internal class JoinedSelectPlanner(
     }
 
     /**
-     * Traverse the join tree in declaration order. Bind the current ON clause before
-     * descending so nested parameters receive their original suffixes. A CROSS JOIN
-     * has no ON clause and forwards its logical-delete predicate to WHERE instead.
+     * One set of mutable bindings per FROM traversal. Keep the recursive dispatch
+     * small and separate from the leaf and ON planners. No state survives a render.
      */
-    private fun fromSource(
-        node: FromSourceNode,
-        dataSource: KronosDataSourceWrapper,
-        parameters: MutableMap<String, Any?>,
-        parameterCounter: MutableMap<String, Int>,
-        parameterFields: MutableMap<String, Field>,
-        crossJoinFilters: MutableList<SqlExpr>
-    ): SqlTable = when (node) {
-        is FromSourceNode.Leaf -> leafTable(node.source, dataSource, parameters, parameterCounter, parameterFields)
-        is FromSourceNode.Join -> {
-            val rightRoot = node.right.rootLeaf()
-            val rightLogicDelete = logicDeleteExpression(rightRoot, dataSource)
-            val condition = node.condition?.let { bindJoinCondition(it, parameters, parameterFields) }
-            if (node.joinType == SqlJoinType.Cross && rightLogicDelete != null) {
-                crossJoinFilters += rightLogicDelete
-            }
-            SqlTable.Join(
-                left = fromSource(
-                    node.left,
-                    dataSource,
-                    parameters,
-                    parameterCounter,
-                    parameterFields,
-                    crossJoinFilters
-                ),
-                joinType = node.joinType,
-                right = fromSource(
-                    node.right,
-                    dataSource,
-                    parameters,
-                    parameterCounter,
-                    parameterFields,
-                    crossJoinFilters
-                ),
-                condition = if (node.joinType == SqlJoinType.Cross) {
-                    null
-                } else {
-                    context.and(condition, rightLogicDelete)?.let(SqlJoinCondition::On)
-                }
-            )
-        }
-    }
+    private inner class FromPlanner(
+        private val dataSource: KronosDataSourceWrapper,
+        private val parameters: MutableMap<String, Any?>,
+        private val parameterCounter: MutableMap<String, Int>,
+        private val parameterFields: MutableMap<String, Field>
+    ) {
+        var crossJoinFilters: MutableList<SqlExpr>? = null
+            private set
 
-    /**
-     * Derived tables materialize their own query and alias. For physical tables, keep
-     * the optional database and table as distinct identifier parts, even if either
-     * spelling contains dots. The common unqualified path needs no joined string.
-     */
-    private fun leafTable(
-        leaf: FromSourceLeaf,
-        dataSource: KronosDataSourceWrapper,
-        parameters: MutableMap<String, Any?>,
-        parameterCounter: MutableMap<String, Int>,
-        parameterFields: MutableMap<String, Field>
-    ): SqlTable {
-        leaf.query?.let { query ->
-            return SqlTable.Subquery(
-                query = query.materializeSqlQuery(parameters, parameterCounter, dataSource, parameterFields),
-                alias = SqlTableAlias(requireNotNull(context.derivedAliasFor(leaf.pojo)))
+        fun table(node: FromSourceNode): SqlTable = when (node) {
+            is FromSourceNode.Leaf -> leafTable(node.source)
+            is FromSourceNode.Join -> join(node)
+        }
+
+        /**
+         * Bind the parent ON before either child so nested parameters retain
+         * their original suffixes. Only CROSS JOIN forwards a logical-delete
+         * predicate to WHERE, preserving null-extension on outer joins.
+         */
+        private fun join(node: FromSourceNode.Join): SqlTable.Join {
+            val deletion = logicDeleteExpression(node.right.rootLeaf(), dataSource)
+            val condition = node.condition?.let { bindJoinCondition(it, parameters, parameterFields) }
+            val cross = node.joinType == SqlJoinType.Cross
+            if (cross && deletion != null) {
+                val filters = crossJoinFilters ?: mutableListOf<SqlExpr>().also { crossJoinFilters = it }
+                filters += deletion
+            }
+            // Keep left-to-right traversal before assembling the final ON expression.
+            return SqlTable.Join(
+                left = table(node.left),
+                joinType = node.joinType,
+                right = table(node.right),
+                condition = if (cross) null else context.and(condition, deletion)?.let(SqlJoinCondition::On)
             )
         }
-        val table = context.metadataFor(leaf.pojo).tableName
-        val database = context.databaseFor(leaf.pojo)
-        val alias = context.sourceAliasFor(leaf.pojo)?.let(::SqlTableAlias)
-        return if (database == null) {
-            SqlTable.Ident(name = table, alias = alias, identifier = SqlIdentifier.of(table))
-        } else {
-            SqlTable.Ident(name = "$database.$table", alias = alias, identifier = SqlIdentifier.of(database, table))
+
+        /**
+         * Materialize derived sources with the shared parameter namespace. For
+         * physical sources keep the database and table as separate identifier
+         * parts, even when a user supplied alias replaces the visible table.
+         */
+        private fun leafTable(leaf: FromSourceLeaf): SqlTable {
+            leaf.query?.let { query ->
+                return SqlTable.Subquery(
+                    query = query.materializeSqlQuery(parameters, parameterCounter, dataSource, parameterFields),
+                    alias = SqlTableAlias(requireNotNull(context.derivedAliasFor(leaf.pojo)))
+                )
+            }
+            val table = context.metadataFor(leaf.pojo).tableName
+            val database = context.databaseFor(leaf.pojo)
+            val alias = context.sourceAliasFor(leaf.pojo)?.let(::SqlTableAlias)
+            return if (database == null) {
+                SqlTable.Ident(name = table, alias = alias, identifier = SqlIdentifier.of(table))
+            } else {
+                SqlTable.Ident(name = "$database.$table", alias = alias, identifier = SqlIdentifier.of(database, table))
+            }
         }
     }
 

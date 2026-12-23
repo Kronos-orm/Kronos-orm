@@ -46,17 +46,11 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
 ) {
     val root: Source = state.root
     private val rootMetadata = root.resolveRuntimeMetadata()
-    private val metadataBySource = resolveSourceMetadata()
-    private val derivedAliases = assignDerivedAliases()
-
-    /** Secondary sources already exist and may have required constructor arguments. */
-    private fun resolveSourceMetadata(): IdentityHashMap<KPojo, KPojoRuntimeMetadata> {
-        val result = IdentityHashMap<KPojo, KPojoRuntimeMetadata>()
-        for (source in state.sources) {
-            result[source] = if (source === root) rootMetadata else source.resolveInstanceMetadata()
-        }
-        return result
+    // A secondary source may require constructor arguments, so resolve its live row.
+    private val metadataBySource = JoinSourceSnapshot(state.sources) { source ->
+        if (source === root) rootMetadata else source.resolveInstanceMetadata()
     }
+    private val derivedAliases = assignDerivedAliases()
 
     /**
      * Only derived tables use generated q, q_2, ... aliases. Number them by
@@ -81,20 +75,13 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
      * qualifier in an already captured projection/condition/order expression
      * must remain available as the replacement key.
      */
-    private val capturedQualifiers = captureQualifiers()
-
-    /** Snapshot after resolving all metadata and before any source value callbacks. */
-    private fun captureQualifiers(): IdentityHashMap<KPojo, String> {
-        val result = IdentityHashMap<KPojo, String>()
-        for (leaf in state.leaves) result[leaf.pojo] = state.qualifierFor(leaf.pojo)
-        return result
-    }
+    private var capturedQualifiers = JoinSourceSnapshot(state.sources, state::qualifierFor)
 
     val tableName: String = rootMetadata.tableName
 
     /** Only a cascade loader consumes these pairs. Never retain a joined row in shared caches. */
     fun cascadeSources(): List<Pair<KType, KPojo>> = state.sources.map { source ->
-        metadataBySource.getValue(source).kType to source
+        metadataFor(source).kType to source
     }
 
     val allFields: List<Field> = rootMetadata.allColumns
@@ -152,17 +139,21 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         private set
     var operationType: KOperationType = KOperationType.SELECT
 
-    private val databaseBySource = IdentityHashMap<KPojo, String>()
+    // Most joins stay in their default database. Avoid boxing an identity hash
+    // every time a projection or predicate asks for an unconfigured override.
+    private var databaseBySource: IdentityHashMap<KPojo, String>? = null
 
     fun <T> withSourceScope(block: () -> T): T = state.withSourceScope(block)
 
     fun setDatabase(source: KPojo, databaseName: String) {
-        databaseBySource[source] = databaseName
+        val databases = databaseBySource ?: IdentityHashMap<KPojo, String>().also { databaseBySource = it }
+        databases[source] = databaseName
     }
 
-    fun databaseFor(source: KPojo): String? = databaseBySource[source]
+    fun databaseFor(source: KPojo): String? = databaseBySource?.get(source)
 
-    fun metadataFor(source: KPojo): KPojoRuntimeMetadata = metadataBySource.getValue(source)
+    fun metadataFor(source: KPojo): KPojoRuntimeMetadata =
+        metadataBySource[source] ?: throw NoSuchElementException("Unknown JOIN source")
 
     fun derivedAliasFor(source: KPojo): String? = derivedAliases?.get(source)
 
@@ -473,9 +464,14 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
             }?.key
             ?: field.name
 
+    /**
+     * Snapshot mutable JOIN state for independent pagination and count planning.
+     * Keep the original captured qualifiers for later alias rewrites, but isolate
+     * every mutable binding, override and collection from subsequent changes.
+     */
     fun copyStateFrom(source: JoinedSelectContext<Source, Selected, Context>) {
-        capturedQualifiers.clear()
-        capturedQualifiers.putAll(source.capturedQualifiers)
+        // Qualifiers are immutable. Overrides below are copied because snapshots can diverge.
+        capturedQualifiers = source.capturedQualifiers
         sourceValues.clear()
         sourceValues.putAll(source.sourceValues)
         patchValues.clear()
@@ -486,7 +482,7 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         parameterFields.putAll(source.parameterFields)
         parameterNameCounter.clear()
         parameterNameCounter.putAll(source.parameterNameCounter)
-        source.databaseBySource.forEach { (key, value) -> databaseBySource[key] = value }
+        source.databaseBySource?.forEach { (key, value) -> setDatabase(key, value) }
         where = source.where
         having = source.having
         selectedFields = source.selectedFields.toLinkedSet()
@@ -628,8 +624,13 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         return expr.renameNamedParameters(renames)
     }
 
+    /**
+     * Reserve bound parameter names in encounter order. Only names containing
+     * an at sign can advance a numeric suffix. A conflicting name must also
+     * skip any already bound suffix in the same namespace.
+     */
     private fun uniqueParameterName(name: String): String {
-        val match = parameterSuffixRegex.matchEntire(name)
+        val match = if ('@' in name) parameterSuffixRegex.matchEntire(name) else null
         val baseName = match?.groupValues?.get(1) ?: name
         val existingSuffix = match?.groupValues?.get(2)?.toIntOrNull()
         if (name !in parameterValues) {

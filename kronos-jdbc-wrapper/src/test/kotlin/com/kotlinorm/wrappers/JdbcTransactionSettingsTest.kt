@@ -14,8 +14,11 @@
  * limitations under the License.
  */
 
+@file:OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
+
 package com.kotlinorm.wrappers
 
+import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.TransactionIsolation
 import io.mockk.every
@@ -23,10 +26,14 @@ import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
 import java.sql.Connection
+import java.sql.PreparedStatement
+import java.sql.ResultSet
 import java.sql.SQLException
 import javax.sql.DataSource
+import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 
 class JdbcTransactionSettingsTest {
     private val connection = mockk<Connection>(relaxed = true)
@@ -37,6 +44,34 @@ class JdbcTransactionSettingsTest {
         every { pool.connection } returnsMany listOf(mockk<Connection>(relaxed = true), connection)
         every { connection.autoCommit } returns true
         wrapper = KronosJdbcWrapper(pool, DBType.Mysql)
+    }
+
+    /**
+     * The first JDBC error keeps its SQLState even when closing the statement
+     * also fails. The pool must receive the connection after both resources close.
+     */
+    @Test
+    fun queryFailureClosesResourcesInsideTranslationBoundary() {
+        val statement = mockk<PreparedStatement>(relaxed = true)
+        val result = mockk<ResultSet>(relaxed = true)
+        val readError = SQLException("read failure", "08006")
+        val closeError = SQLException("close failure", "42000")
+        every { connection.prepareStatement("SELECT 1") } returns statement
+        every { statement.executeQuery() } returns result
+        every { result.next() } throws readError
+        every { statement.close() } throws closeError
+
+        // The cursor error is primary; statement cleanup is a suppressed exception.
+        val translated = assertFailsWith<KronosConnectionException> {
+            wrapper.toList(KronosAtomicQueryTask("SELECT 1", targetType = typeOf<Int>()))
+        }
+        assertSame(readError, translated.cause)
+        assertSame(closeError, readError.suppressed.single())
+        verifyOrder {
+            result.close()
+            statement.close()
+            connection.close()
+        }
     }
 
     @Test

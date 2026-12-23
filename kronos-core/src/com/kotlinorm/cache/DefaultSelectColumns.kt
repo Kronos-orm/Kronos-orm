@@ -20,7 +20,10 @@ import kotlin.concurrent.Volatile
  * Only ordinary fields have stable accessors. Custom subclasses keep their original
  * lookup frequency and never enter this path.
  */
-internal class DefaultSelectColumns(private val columns: List<Field>) : AbstractList<Field>() {
+internal class DefaultSelectColumns(
+    private val columns: List<Field>,
+    private val resultFields: List<Field> = columns
+) : AbstractList<Field>() {
     override val size: Int get() = columns.size
     override fun get(index: Int): Field = columns[index]
 
@@ -47,20 +50,26 @@ internal class DefaultSelectColumns(private val columns: List<Field>) : Abstract
     }
 
     /**
-     * Only an exact, ordered identity match can skip the regular merge of target and
-     * source fields. An ignored column, untyped property, new cache entry or reordered
-     * projection must still go through the full merge in KSelectable.
+     * SQL contains only physical columns, but the result metadata also lists relations
+     * in declaration order. Require the entire target to match by identity before
+     * skipping the regular merge. An ignored field or replacement cache entry must
+     * still go through KSelectable, even when the visible SQL names are identical.
      */
     fun resultColumns(target: Set<Field>): CheckedResultColumns? {
-        if (target.size != size) return null
+        if (target.size != resultFields.size) return null
         var index = 0
         for (field in target) {
-            if (field !== columns[index++] || field.kType == null || field.name.isBlank()) return null
+            if (field !== resultFields[index++] || field.kType == null || field.name.isBlank()) return null
         }
         val previous = results
-        if (previous != null && previous.matches(columns)) return previous
-        // A concurrent miss may build another equal snapshot. Only immutable maps are published.
-        return CheckedResultColumns(columns).also { results = it }
+        if (previous != null && previous.matches(resultFields)) return previous
+
+        // A relation renamed to a physical label can change which descriptor wins
+        // on the second pass. Only cache the unambiguous merge for such entities.
+        val checked = CheckedResultColumns(resultFields)
+        if (resultFields !== columns && checked.size != resultFields.size) return null
+        results = checked
+        return checked
     }
 
     private class Projection(

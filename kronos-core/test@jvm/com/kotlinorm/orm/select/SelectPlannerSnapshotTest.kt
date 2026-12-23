@@ -8,6 +8,8 @@
 package com.kotlinorm.orm.select
 
 import com.kotlinorm.beans.subquery.SubqueryUser
+import com.kotlinorm.orm.pagination.CursorSpec
+import com.kotlinorm.orm.pagination.toCursor
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.table.SqlTable
@@ -15,6 +17,7 @@ import com.kotlinorm.testutils.MysqlTestBase
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class SelectPlannerSnapshotTest : MysqlTestBase() {
     /**
@@ -41,6 +44,55 @@ class SelectPlannerSnapshotTest : MysqlTestBase() {
         assertEquals(null, snapshot.parameters["id"])
         assertSame(payload, snapshot.parameters["payload"])
         assertEquals("id", snapshot.parameterFields["id"]?.name)
+    }
+
+    /**
+     * Capture both ends of an unpatched range. The first bound is explicitly NULL,
+     * and the same mutable object must remain available to the eventual codec.
+     * Clearing the source must not change the snapshot or its iteration order.
+     */
+    @Test
+    fun twoParametersRetainNullAndFieldIdentity() {
+        val query = SubqueryUser().map()
+        val context = query.context
+        val field = context.allColumns.first { it.name == "id" }
+        val payload = mutableListOf(2)
+        context.parameterValues.putAll(linkedMapOf("id" to null, "id@1" to payload))
+        context.parameterFields.putAll(linkedMapOf("id" to field, "id@1" to field))
+        val plan = query.toSqlQueryPlan()
+
+        // A retained builder entry would observe this replacement before the clear.
+        context.parameterValues["id"] = 1
+        context.parameterValues.clear()
+        context.parameterFields.clear()
+        assertTrue(plan.parameters.containsKey("id"))
+        assertEquals(null, plan.parameters["id"])
+        assertSame(payload, plan.parameters["id@1"])
+        assertEquals(listOf("id", "id@1"), plan.parameters.keys.toList())
+        assertEquals(listOf("id", "id@1"), plan.parameterFields.keys.toList())
+        assertSame(field, plan.parameterFields["id@1"])
+    }
+
+    /**
+     * A cursor may add a third binding after the range snapshot. Neither the cursor
+     * nor the later patch may leak into the preceding plan or the builder's range.
+     */
+    @Test
+    fun cursorExtendsARangeWithoutTouchingTheOriginal() {
+        val query = SubqueryUser().map().sortedBy { it.id }
+        val context = query.context
+        val field = context.allColumns.first { it.name == "id" }
+        context.parameterValues.putAll(linkedMapOf("lower" to 1, "upper" to 9))
+        context.parameterFields.putAll(linkedMapOf("lower" to field, "upper" to field))
+        context.cursorSpec = CursorSpec(mapOf("id" to 3).toCursor(), 2)
+        val first = query.toSqlQueryPlan()
+        // Subsequent plans have their own writable maps, even if no patch existed earlier.
+        context.patchValues["upper"] = 8
+        assertEquals(8, query.toSqlQueryPlan().parameters["upper"])
+        assertEquals(listOf("lower", "upper", "cursor_id"), first.parameters.keys.toList())
+        assertEquals(9, first.parameters["upper"])
+        assertEquals("id", first.parameterFields.getValue("cursor_id").name)
+        assertEquals(listOf("lower", "upper"), context.parameterValues.keys.toList())
     }
 
     /** A database name containing a literal dot remains one part. Both plans retain the alias. */

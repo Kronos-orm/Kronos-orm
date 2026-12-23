@@ -526,21 +526,24 @@ internal object KronosResultMappers {
     ): List<Any?> {
         require(maxRows >= 0) { "maxRows must not be negative" }
         val longColumns = oracleLongColumns(resultSet, context)
-        val rows = ArrayList<Any?>()
+        val rows = if (maxRows == 1) ArrayList<Any?>(1) else ArrayList<Any?>()
         if (maxRows > 0 && resultSet.next()) {
-            // Resolve only the label and logical descriptor once. An Oracle LONG
-            // pre-read belongs to its current row and never survives next().
-            var row = rowState(resultSet, context, longColumns)
+            // Only a LONG workaround needs row state. Prefetch it before label resolution,
+            // including any LONG columns after the one consumed by this scalar result.
+            var prefetched = if (longColumns.isEmpty()) null else rowState(resultSet, context, longColumns)
             val column = resultSet.scalarColumn(targetType, resultColumns)
+            val metadata = column.metadata
+            val readers = context.config.columnMappers
             while (true) {
-                val decoded = row.readColumn(resultSet, column, context)
+                // Keep the registry live. An explicit branch preserves a prefetched SQL NULL.
+                val raw = if (prefetched == null) readers.readJdbcValue(resultSet, 1, context)
+                else prefetched.readValue(resultSet, 1, context)
+                val decoded = if (metadata == null) raw else decodeJdbcValue(raw, metadata, context.dbType)
                 // Nulls, subtypes, generic bounds and dynamic types require full validation.
                 if (decoded != null && decoded.javaClass === exactClass) rows.add(decoded)
                 else rows.add(requireResultValueType(decoded, targetType, column.label))
                 if (rows.size >= maxRows || !resultSet.next()) break
-                // Only LONG prefetch carries row data. Ordinary reads consult the live
-                // registry inside readColumn, so they can reuse their stateless view.
-                if (row !== ordinaryRow) row = rowState(resultSet, context, longColumns)
+                if (prefetched != null) prefetched = rowState(resultSet, context, longColumns)
             }
         }
         context.returnedRows = rows.size
@@ -580,24 +583,41 @@ internal object KronosResultMappers {
             row.assignFields(first, resultSet, fields, context)
             rows.add(first)
 
-            // Keep the multi-row loop free of nullable plan, layout and identity state.
-            // A bounded first() must not advance the cursor to detect a second row.
+            // Resolve every field and finish the first row before probing the cursor.
+            // A bounded first() must never read ahead.
             if (maxRows > 1 && resultSet.next()) {
-                // Capacity affects allocation only. An edited SQL string can still
-                // return more rows than the original statement planned.
-                val seen = rows.identityTracker(statement, maxRows)
-                seen[first] = true
-                do {
-                    val next = rowState(resultSet, context, longColumns)
-                    val entity = plan.create()
-                    if (seen.put(entity, true) != null) reusedEntity(targetType, entity)
-                    next.assignFields(entity, resultSet, fields, context)
-                    rows.add(entity)
-                } while (rows.size < maxRows && resultSet.next())
+                rows.appendEntities(resultSet, context, targetType, plan, fields, longColumns, maxRows, statement)
             }
         }
         context.returnedRows = rows.size
         return rows
+    }
+
+    /**
+     * The cursor is already on row two. Keep multi-row allocation and duplicate
+     * detection outside the single-row path. Reuse the first row's column binding,
+     * but obtain a fresh factory result and re-evaluate readers for each row.
+     */
+    private fun ArrayList<KPojo>.appendEntities(
+        resultSet: ResultSet,
+        context: KronosStatementContext,
+        targetType: KType,
+        plan: KPojoConstructionPlan,
+        fields: JdbcEntityColumns,
+        longColumns: Set<Int>,
+        maxRows: Int,
+        statement: SqlQuery?
+    ) {
+        val seen = identityTracker(statement, maxRows)
+        seen[this[0]] = true
+        do {
+            // Preserve LONG prefetch before the factory and reject reuse before any assignment.
+            val row = rowState(resultSet, context, longColumns)
+            val entity = plan.create()
+            if (seen.put(entity, true) != null) reusedEntity(targetType, entity)
+            row.assignFields(entity, resultSet, fields, context)
+            add(entity)
+        } while (size < maxRows && resultSet.next())
     }
 
     /**

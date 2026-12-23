@@ -32,6 +32,7 @@ import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.interfaces.KronosValueCodecs
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.render.SqlDialect
+import com.kotlinorm.utils.codec.DatabaseScalarConversion
 import com.kotlinorm.utils.codec.PreparedValue
 import com.kotlinorm.utils.codec.PreparedValueKind
 import com.kotlinorm.utils.codec.ValueCodecRegistry
@@ -118,7 +119,7 @@ fun decodeDatabaseValue(
     metadata: ResultColumnMetadata,
     dialect: SqlDialect? = null,
     valueName: String? = metadata.columnLabel
-): Any? = metadata.decodeColumn(value) { metadata.decodeRequest(value, dialect, valueName) }
+): Any? = metadata.decodeColumn(value, dialect, valueName, dbType = null)
 
 /**
  * JDBC supplies a database kind rather than a resolved dialect. Look it up only
@@ -128,42 +129,72 @@ fun decodeDatabaseValue(
  */
 @InternalKronosApi
 fun decodeJdbcValue(value: Any?, metadata: ResultColumnMetadata, dbType: DBType): Any? =
-    metadata.decodeColumn(value) {
-        val dialect = runCatching { SqlManager.dialectOf(dbType) }.getOrNull()
-        metadata.decodeRequest(value, dialect, metadata.columnLabel)
-    }
+    metadata.decodeColumn(value, null, metadata.columnLabel, dbType)
 
 /**
- * Share one decode path across pre-resolved and JDBC dialects. The request factory
- * is inlined so that exact scalar reads need neither an allocation nor a dialect lookup.
+ * Share a single decode boundary for both forms of dialect lookup. A simple reader
+ * can only accept a value or decline it. Keep the exception and normalization paths
+ * for temporal and Boolean conversions out of that common call site.
  */
 @OptIn(InternalKronosApi::class)
-private inline fun ResultColumnMetadata.decodeColumn(
+private fun ResultColumnMetadata.decodeColumn(
     value: Any?,
-    request: () -> ValueConversionRequest
+    dialect: SqlDialect?,
+    valueName: String?,
+    dbType: DBType?
 ): Any? {
-    // The target is fixed for this column. Registration membership can change between any two rows.
+    // Recheck registrations after every physical read, even for the same column.
     if (value != null && storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
-        ValueCodecRegistry.readColumn(scalarReader(), value, request)?.let { return it }
+        val reader = scalarReader()
+        val decoded = if (reader is DatabaseScalarConversion) {
+            readConvertible(reader, value, dialect, valueName, dbType)
+        } else {
+            reader.read(value)
+        }
+        if (decoded != null) return decoded
     }
-    // SQL null, unsupported shapes and overflow keep the full diagnostic context.
-    return ValueCodecRegistry.convertAfterScalarCheck(request())
+    // A declined representation still needs the current dialect and label for diagnostics.
+    return ValueCodecRegistry.convertAfterScalarCheck(decodeRequest(value, dialect, valueName, dbType))
 }
 
-/** The same column and alias identify failures from both a direct reader and a registered codec. */
+/**
+ * Normalizing readers consult strict mode and the current zone only after an
+ * exact read declines. The registry constructs diagnostics lazily on failure.
+ */
 @OptIn(InternalKronosApi::class)
-private fun ResultColumnMetadata.decodeRequest(value: Any?, dialect: SqlDialect?, valueName: String?) =
-    ValueConversionRequest(
-        value = value,
-        direction = ValueCodecDirection.DECODE,
-        origin = ValueCodecOrigin.DATABASE,
-        targetType = type,
-        field = field,
-        storage = storage,
-        targetTypeInfo = typeInfo,
-        dialect = dialect,
-        valueName = valueName
-    )
+private fun ResultColumnMetadata.readConvertible(
+    reader: DatabaseScalarConversion,
+    value: Any,
+    dialect: SqlDialect?,
+    valueName: String?,
+    dbType: DBType?
+): Any? = ValueCodecRegistry.readColumn(reader, value) {
+    decodeRequest(value, dialect, valueName, dbType)
+}
+
+/**
+ * Use the supplied syntax dialect for pre-resolved calls. JDBC resolves its
+ * database kind only when a conversion or its failure needs the complete request.
+ * A missing registration preserves the existing null-dialect behavior.
+ */
+@OptIn(InternalKronosApi::class)
+private fun ResultColumnMetadata.decodeRequest(
+    value: Any?,
+    dialect: SqlDialect?,
+    valueName: String?,
+    dbType: DBType?
+) = ValueConversionRequest(
+    value = value,
+    direction = ValueCodecDirection.DECODE,
+    origin = ValueCodecOrigin.DATABASE,
+    targetType = type,
+    field = field,
+    storage = storage,
+    targetTypeInfo = typeInfo,
+    // A driver or codec may have changed the registration since the previous row.
+    dialect = if (dbType == null) dialect else runCatching { SqlManager.dialectOf(dbType) }.getOrNull(),
+    valueName = valueName
+)
 
 fun String.trimWhitespace(): String {
     return replace("\\s+".toRegex(), " ").trim()

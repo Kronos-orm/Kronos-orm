@@ -24,8 +24,10 @@ import com.kotlinorm.beans.dsl.KronosFunctionExpr
 import com.kotlinorm.beans.generator.resolveGeneratedPrimaryKeyValue
 import com.kotlinorm.beans.task.JdbcParameterTypeHints
 import com.kotlinorm.beans.task.KronosActionTask
+import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
 import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.beans.task.KronosOperationResult
+import com.kotlinorm.beans.task.executeSingleInsert
 import com.kotlinorm.beans.task.jdbcNullParameterTypeHints
 import com.kotlinorm.database.SqlManager.renderStatement
 import com.kotlinorm.enums.KOperationType
@@ -102,13 +104,26 @@ class InsertClause<T : KPojo>(val pojo: T) {
         paramMap[fieldName] = value
     }
 
+    /** A caller may add hooks or merge the returned action, even for a single row. */
+    fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask =
+        withInsertTask(wrapper, single = { it.toKronosActionTask() }, action = { it })
+
+    /** Immediate execution can avoid a mutable action list only when no cascade hooks are needed. */
+    fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult =
+        withInsertTask(wrapper, single = { it.executeSingleInsert(wrapper) }, action = { it.execute(wrapper) })
+
     /**
-     * Choose a single-row template only after defaults and key generation determine the
-     * insertable columns. Queries keep their own planner and each row owns its task state.
+     * Plan previews and immediate execution identically. Defaults and key generation
+     * determine the actual VALUES shape before binding. A source query or a possible
+     * relationship needs the complete action planner and its completion hooks.
      */
-    fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask {
+    private inline fun <R> withInsertTask(
+        wrapper: KronosDataSourceWrapper?,
+        single: (KronosAtomicActionTask) -> R,
+        action: (KronosActionTask) -> R
+    ): R {
         val dataSource = wrapper.orDefault()
-        if (sourceQuery != null || sourceUnion != null) return buildSourceInsert(dataSource)
+        if (sourceQuery != null || sourceUnion != null) return action(buildSourceInsert(dataSource))
 
         val fields = prepareInsertFields(includeUnsetDefaultValueFields = false)
         val task = insertTemplate(dataSource, tableName, fields).bind(
@@ -117,7 +132,8 @@ class InsertClause<T : KPojo>(val pojo: T) {
         // Only non-column fields can reference related entities. Dynamic mappings may change
         // between clause creation and execution, so let the cascade planner inspect them again.
         val checkReferences = cascadeEnabled && (metadata.dynamic || metadata.allFields.any { !it.isColumn })
-        return CascadeInsertClause.build(checkReferences, cascadeAllowed, pojo, task)
+        if (!checkReferences) return single(task)
+        return action(CascadeInsertClause.build(true, cascadeAllowed, pojo, task))
     }
 
     /**
@@ -214,10 +230,6 @@ class InsertClause<T : KPojo>(val pojo: T) {
             columns = toInsertFields.map { SqlIdentifier.of(it.columnName) },
             mode = SqlInsertMode.Subquery(finalSource)
         )
-    }
-
-    fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult {
-        return build(wrapper).execute(wrapper)
     }
 
     @PublishedApi

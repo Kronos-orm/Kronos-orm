@@ -76,23 +76,17 @@ class KronosActionTask {
      * Preparation may add, replace or remove statements, so only the prepared list
      * determines whether SQL grouping is necessary.
      */
-    fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult {
-        val dataSource = wrapper.orDefault()
-        return dataSource.transact {
-            beforeExecute?.invoke(this@KronosActionTask, dataSource)
+    fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult =
+        actionTransaction(wrapper) { dataSource ->
+            beforeExecute?.invoke(this, dataSource)
             val result = when (atomicTasks.size) {
                 0 -> KronosOperationResult()
-                1 -> atomicTasks.first().execute(dataSource).aggregate()
+                1 -> atomicTasks.first().executeAndAggregate(dataSource)
                 else -> executeGroups(dataSource)
             }
             afterExecute?.invoke(result, dataSource)
             result
-        } as KronosOperationResult
-    }
-
-    /** Keep the result exposed to atomic logging separate from mutable completion-hook output. */
-    private fun KronosOperationResult.aggregate(rows: Int = affectedRows): KronosOperationResult =
-        KronosOperationResult(rows, lastInsertId).also { it.stash.putAll(stash) }
+        }
 
     /**
      * Materialize every adjacent SQL group before execution so an action event cannot
@@ -154,3 +148,28 @@ class KronosActionTask {
         return atomicTasks
     }
 }
+
+/**
+ * Immediate VALUES inserts have no mutable action list or completion hooks until
+ * cascade planning requests them. Execute the same single-task branch without
+ * allocating that list, its backing array and a facade for every inserted row.
+ */
+internal fun KronosAtomicActionTask.executeSingleInsert(wrapper: KronosDataSourceWrapper?): KronosOperationResult =
+    actionTransaction(wrapper) { dataSource -> executeAndAggregate(dataSource) }
+
+/** Keep nested transactions, retry callbacks and failures under the wrapper's control. */
+private inline fun actionTransaction(
+    wrapper: KronosDataSourceWrapper?,
+    crossinline action: (KronosDataSourceWrapper) -> KronosOperationResult
+): KronosOperationResult {
+    val dataSource = wrapper.orDefault()
+    return dataSource.transact { action(dataSource) } as KronosOperationResult
+}
+
+/** Atomic execution still dispatches action events, generated keys and logging exactly once per attempt. */
+private fun KronosAtomicActionTask.executeAndAggregate(dataSource: KronosDataSourceWrapper): KronosOperationResult =
+    execute(dataSource).aggregate()
+
+/** Keep the result exposed to atomic logging separate from mutable completion-hook output. */
+private fun KronosOperationResult.aggregate(rows: Int = affectedRows): KronosOperationResult =
+    KronosOperationResult(rows, lastInsertId).also { it.stash.putAll(stash) }

@@ -67,8 +67,16 @@ val kPojoDefaultSelectFieldsCache = kPojoMetadataCache<List<Field>> { type ->
 
 /** Cache the SQL portion of the implicit projection separately from cascade fields. */
 internal val kPojoDefaultSelectColumnsCache = kPojoMetadataCache<List<Field>> { type ->
-    val columns = kPojoDefaultSelectFieldsCache[type]!!.filter(Field::isColumn)
-    if (columns.isNotEmpty() && columns.all { it::class == Field::class }) DefaultSelectColumns(columns) else columns
+    // Keep one private snapshot so later edits to the public list cannot separate
+    // the SQL column subset from the declaration order used by the result mapper.
+    val fields = kPojoDefaultSelectFieldsCache[type]!!.toList()
+    val columns = fields.filter(Field::isColumn)
+    when {
+        columns.isEmpty() || columns.any { it::class != Field::class } -> columns
+        fields.size != columns.size && fields.all { it::class == Field::class } ->
+            DefaultSelectColumns(columns, fields)
+        else -> DefaultSelectColumns(columns)
+    }
 }
 
 val kPojoFieldMapCache = kPojoMetadataCache<Map<String, Field>> { type ->

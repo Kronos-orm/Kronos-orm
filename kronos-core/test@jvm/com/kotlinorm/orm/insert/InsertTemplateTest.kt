@@ -222,20 +222,34 @@ class InsertTemplateTest : MysqlTestBase() {
             for (id in ids) TestUser(id = id).insert().execute(wrapper)
         }
         assertEquals(ids, wrapper.ids)
+        // Every insert still enters the wrapper's nested transaction policy.
+        assertEquals(List(100) { 2 }, wrapper.updateDepths)
         assertTrue(wrapper.batches.isEmpty())
     }
 
     private class RecordingWrapper : SampleMysqlJdbcWrapper() {
         val ids = mutableListOf<Int>()
         val batches = mutableListOf<List<Int>>()
+        val updateDepths = mutableListOf<Int>()
+        private var depth = 0
 
+        /** Track nesting through exceptions as well as successful execution. */
         override fun transact(
             isolation: TransactionIsolation?,
             timeout: Int?,
             block: TransactionScope.() -> Any?
-        ): Any? = TransactionScope().block()
+        ): Any? {
+            depth++
+            return try {
+                TransactionScope().block()
+            } finally {
+                // A completed child must not affect the next sibling's depth.
+                depth--
+            }
+        }
 
         override fun update(task: KAtomicActionTask): Int {
+            updateDepths.add(depth)
             ids.add(task.paramMap.getValue("id") as Int)
             return 1
         }

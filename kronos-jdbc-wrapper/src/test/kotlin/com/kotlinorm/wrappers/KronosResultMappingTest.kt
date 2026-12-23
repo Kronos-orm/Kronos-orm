@@ -1110,6 +1110,60 @@ class KronosResultMappingTest {
     }
 
     /**
+     * A gap after the first property requires backfilling its original position.
+     * Both rows must visit only the two ID cells in driver order, and the mixed-case
+     * alias must still target the lowercase setter after the cursor advances.
+     */
+    @Test
+    fun entityLayoutKeepsDensePrefixAcrossRowsAndLaterGaps() {
+        val type = typeOf<JdbcMappedPojo>()
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory { JdbcMappedPojo() })
+        try {
+            val result = singleRowResultSet("id" to 1, "gap" to 0, "Id" to 2, "unused" to 0)
+            every { result.next() } returnsMany listOf(true, true, false)
+            every { result.getObject(1) } returnsMany listOf(1, 3)
+            every { result.getObject(3) } returnsMany listOf(2, 4)
+            val rows = KronosResultMappers.toKPojoList(result, type, genericContext())
+            assertEquals(listOf(2, 4), rows.map { (it as JdbcMappedPojo).id })
+            // Physical positions remain stable across both mappings.
+            verify(exactly = 2) { result.getObject(1) }
+            verify(exactly = 0) { result.getObject(2) }
+            verify(exactly = 2) { result.getObject(3) }
+            verify(exactly = 0) { result.getObject(4) }
+        } finally {
+            factory.close()
+        }
+    }
+
+    /**
+     * A conflicting alias discovered late in a projection must fail before any
+     * ordinary field is read. Even an unbounded query cannot advance to row two
+     * to decide whether the projection is worth retaining.
+     */
+    @Test
+    fun ambiguousEntityLabelFailsBeforePhysicalReadsOrReadAhead() {
+        val type = typeOf<JdbcMappedPojo>()
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory { JdbcMappedPojo() })
+        try {
+            val result = singleRowResultSet("id" to 1, "Id" to 2)
+            // The first label is exact. The second has two unequal case-insensitive matches.
+            val declared = mapOf(
+                "id" to ResultColumnMetadata(typeOf<Int>(), columnLabel = "id"),
+                "ID" to ResultColumnMetadata(typeOf<Int>(), columnLabel = "ID")
+            )
+            val error = assertFailsWith<IllegalStateException> {
+                KronosResultMappers.toKPojoList(result, type, genericContext(), declared)
+            }
+            assertEquals("Ambiguous result column metadata for label 'Id': [ID, id]", error.message)
+            verify(exactly = 1) { result.next() }
+            verify(exactly = 0) { result.getObject(1) }
+            verify(exactly = 0) { result.getObject(2) }
+        } finally {
+            factory.close()
+        }
+    }
+
+    /**
      * A task's SQL may have been edited after planning. An underestimated page
      * size must not truncate rows. A giant limit must not allocate a giant list
      * or identity map before the cursor can report its actual end.
@@ -1375,6 +1429,33 @@ class KronosResultMappingTest {
             factory.close()
             codec.close()
         }
+    }
+
+    /**
+     * Oracle requires a trailing LONG to be fetched even when the scalar consumes
+     * only the ordinary first column. Read each cell once, in the required order,
+     * and keep a bounded fetch from advancing the cursor to another row.
+     */
+    @Test
+    fun scalarReadsTrailingLongBeforeOrdinaryFirstColumn() {
+        val result = singleRowResultSet("name" to "first", "payload" to "trailing")
+        val metadata = result.metaData
+        every { metadata.getColumnTypeName(2) } returns "LONG"
+        every { metadata.getColumnType(2) } returns Types.LONGVARCHAR
+        val context = oracleContext()
+        context.config.oracleLongColumnStrategy = KronosOracleLongColumnStrategy.READ_FIRST
+
+        // Column 1 must still use the normal physical readers after the LONG prefetch.
+        val values = KronosResultMappers.toObjectList(result, typeOf<String>(), context, maxRows = 1)
+        assertEquals(listOf("first"), values)
+        verifyOrder {
+            result.getObject(2)
+            metadata.getColumnLabel(1)
+            result.getObject(1)
+        }
+        verify(exactly = 1) { result.next() }
+        verify(exactly = 1) { result.getObject(1) }
+        verify(exactly = 1) { result.getObject(2) }
     }
 
     /** A prefetched SQL NULL is a value for its current row, never the next row. */

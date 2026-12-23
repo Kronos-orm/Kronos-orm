@@ -5,6 +5,7 @@ import com.kotlinorm.beans.task.ActionEvent
 import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
 import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
+import com.kotlinorm.beans.task.KronosOperationResult
 import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.KOperationType
@@ -22,9 +23,14 @@ import com.kotlinorm.syntax.table.SqlTable
 import com.kotlinorm.testfixtures.entities.TestUser
 import com.kotlinorm.testutils.MysqlTestBase
 import com.kotlinorm.utils.execute
+import com.kotlinorm.utils.handleLogResult
+import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 
 class GeneratedKeyResultTest : MysqlTestBase() {
     @Test
@@ -167,6 +173,106 @@ class GeneratedKeyResultTest : MysqlTestBase() {
         } finally {
             ActionEvent.afterActionEvents.clear()
             ActionEvent.afterActionEvents.addAll(oldAfterEvents)
+        }
+    }
+
+    /**
+     * An immediate insert must keep the same event order, fallback identity read and
+     * aggregate isolation as an explicitly built action. The result seen by a logger
+     * may be retained and mutated after the operation returns.
+     */
+    @Test
+    fun directAndBuiltInsertsKeepTheSameEventsAndKeyFallback() {
+        val previousBefore = ActionEvent.beforeActionEvents.toList()
+        val previousAfter = ActionEvent.afterActionEvents.toList()
+        val previousLog = handleLogResult
+        val events = mutableListOf<String>()
+        val logged = mutableListOf<KronosOperationResult>()
+        try {
+            // Observe the key only after the fallback query and stash a per-action value.
+            ActionEvent.beforeActionEvents.clear()
+            ActionEvent.afterActionEvents.clear()
+            ActionEvent.beforeActionEvents += { task, _ ->
+                events += "before"
+                task.stash["hook"] = "captured"
+            }
+            ActionEvent.afterActionEvents += { task, _ -> events += "after:${task.lastInsertId}" }
+            handleLogResult = { _, result, _ ->
+                events += "log"
+                logged += result as KronosOperationResult
+            }
+            for (direct in listOf(true, false)) {
+                val wrapper = GeneratedKeyRecordingWrapper(fallbackResult = 97L)
+                val insert = TestUser(username = "alpha").insert().cascade(false).withId()
+                val result = if (direct) insert.execute(wrapper) else insert.build(wrapper).execute(wrapper)
+                assertEquals(listOf("before", "after:97", "log"), events)
+                assertEquals(listOf("SELECT LAST_INSERT_ID()"), wrapper.querySql)
+                assertEquals(KronosOperationResult(1, 97L), result)
+                // Mutating retained logging output must not change caller-visible data.
+                assertNotSame(result, logged.single())
+                logged.single().stash.clear()
+                assertEquals("captured", result.stash["hook"])
+                events.clear()
+                logged.clear()
+            }
+        } finally {
+            ActionEvent.beforeActionEvents.clear()
+            ActionEvent.beforeActionEvents.addAll(previousBefore)
+            ActionEvent.afterActionEvents.clear()
+            ActionEvent.afterActionEvents.addAll(previousAfter)
+            handleLogResult = previousLog
+        }
+    }
+
+    /**
+     * A wrapper may invoke its transactional block more than once. Both execution
+     * paths must reuse the same prepared task on retry, propagate the original
+     * failure on exhaustion, and create a fresh task for the next execution.
+     */
+    @Test
+    fun directAndBuiltInsertsDelegateRetryAndFailureToTheWrapper() {
+        for (direct in listOf(true, false)) {
+            val wrapper = RetryInsertWrapper()
+            val clause = TestUser(id = 2).insert().cascade(false)
+            fun runInsert() = if (direct) clause.execute(wrapper) else clause.build(wrapper).execute(wrapper)
+
+            // Force both attempts to fail, then allow the next operation to succeed.
+            assertSame(wrapper.failure, assertFailsWith<IllegalStateException> { runInsert() })
+            assertEquals(1, wrapper.transactions)
+            assertEquals(2, wrapper.attempts.size)
+            assertSame(wrapper.attempts.first(), wrapper.attempts.last())
+            assertEquals(1, runInsert().affectedRows)
+            assertEquals(2, wrapper.transactions)
+            assertEquals(3, wrapper.attempts.size)
+            assertNotSame(wrapper.attempts.first(), wrapper.attempts.last())
+        }
+    }
+
+    private class RetryInsertWrapper : SampleMysqlJdbcWrapper() {
+        val failure = IllegalStateException("retryable")
+        val attempts = mutableListOf<KAtomicActionTask>()
+        var transactions = 0
+
+        /** Retry the controlled failure once, without swallowing any unrelated exception. */
+        override fun transact(
+            isolation: TransactionIsolation?,
+            timeout: Int?,
+            block: TransactionScope.() -> Any?
+        ): Any? {
+            transactions++
+            // Re-enter the same transactional block exactly once on the injected failure.
+            return try {
+                TransactionScope().block()
+            } catch (error: IllegalStateException) {
+                if (error !== failure) throw error
+                TransactionScope().block()
+            }
+        }
+
+        override fun update(task: KAtomicActionTask): Int {
+            attempts += task
+            if (attempts.size <= 2) throw failure
+            return 1
         }
     }
 

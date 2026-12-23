@@ -20,11 +20,13 @@ import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.task.ResultColumnMetadata
+import com.kotlinorm.enums.DBType
 import com.kotlinorm.exceptions.ValueMappingException
 import com.kotlinorm.interfaces.valueCodec
 import com.kotlinorm.utils.StaticTypeInfo
 import com.kotlinorm.utils.StaticTypeRef
 import com.kotlinorm.utils.decodeDatabaseValue
+import com.kotlinorm.utils.decodeJdbcValue
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.sql.Date
@@ -149,6 +151,25 @@ class JdbcColumnReaderTest {
         }
         assertEquals(LocalDate.of(2026, 1, 1), decodeDatabaseValue(day, ResultColumnMetadata(typeOf<LocalDate>())))
         assertEquals(1, calls)
+    }
+
+    /**
+     * A reader accepting one value says nothing about the next physical representation.
+     * Reuse the same nullable declaration across an exact read, conversion, SQL NULL,
+     * and a strict rejection to check the per-row JDBC policy and its diagnostic alias.
+     */
+    @Test
+    fun jdbcNormalizationAndExactReadsObservePerRowPolicy() = withReadPolicy {
+        val column = ResultColumnMetadata(typeOf<Boolean?>(), columnLabel = "enabled")
+        assertEquals(true, decodeJdbcValue(true, column, DBType.H2))
+        assertEquals(false, decodeJdbcValue(0, column, DBType.H2))
+        assertEquals(null, decodeJdbcValue(null, column, DBType.H2))
+
+        // Strictness can change between two values of the same physical column.
+        Kronos.strictSetValue = true
+        assertEquals(false, decodeJdbcValue(false, column, DBType.H2))
+        val error = assertFailsWith<ValueMappingException> { decodeJdbcValue(1, column, DBType.H2) }
+        assertEquals("enabled", error.valueName)
     }
 
     /** Keep test policy changes local even when an assertion fails. */

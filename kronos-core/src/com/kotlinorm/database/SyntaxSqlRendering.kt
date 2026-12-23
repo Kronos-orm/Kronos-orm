@@ -40,7 +40,19 @@ private fun SqlStatement.renderCore(
     val rendered = renderWithDefaultContext(dataSource.sqlDialect, parameterValues)
     val names = NamedParameterUtils.parameterNames(rendered.sql)
     // Syntax has already bound each distinct name. Reuse the result if Core agrees on lexical order.
-    if (parametersArePrepared && names.ordered == rendered.parameterNames) return rendered
+    if (names.ordered == rendered.parameterNames) {
+        if (parametersArePrepared || rendered.parameters.isEmpty()) return rendered
+        // Both bindOccurrences and SelectSqlTemplate.bind allocate a private map per render.
+        // With identical names every key survives filtering. Convert after all reads so a
+        // codec cannot change the input of a later binding through a caller-owned map.
+        val bindings = rendered.parameters
+        if (bindings !== parameterValues && bindings is LinkedHashMap && rendered.listParameterOccurrences.isEmpty()) {
+            for (entry in bindings.entries) {
+                entry.setValue(toDatabaseParameterValue(dataSource, fieldsMap, entry.key, entry.value))
+            }
+            return rendered
+        }
+    }
     val bound = if (parametersArePrepared) {
         rendered.parameters.filterKeys { it in names.used }
     } else {

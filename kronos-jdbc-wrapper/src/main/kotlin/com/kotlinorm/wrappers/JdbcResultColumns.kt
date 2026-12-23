@@ -28,31 +28,50 @@ import kotlin.reflect.typeOf
 internal class JdbcReadColumn(val position: Int, val label: String, val metadata: ResultColumnMetadata?)
 
 /**
- * One cursor owns one compact layout. Bind only matched properties, retaining the
- * physical index even when a preceding driver label was skipped. Snapshot the setter
- * name at bind time because a later reader or factory can mutate field metadata.
- *
- * The arrays share a populated prefix so a wide projection needs neither one wrapper
- * per column nor a list-to-array copy. Repeated labels keep their assignment order.
+ * Bind every label before decoding starts. The usual entity projection needs only
+ * the ordered descriptors: position is index + 1 and the JDBC label is the setter
+ * name. Store exceptions only for gaps or aliases, including differences in case.
  */
 internal class JdbcEntityColumns(capacity: Int) {
-    private val positions = IntArray(capacity)
-    private val names = arrayOfNulls<String>(capacity)
     private val descriptors = arrayOfNulls<ResultColumnMetadata>(capacity)
+    private var positions: IntArray? = null
+    private var setterNames: Array<String?>? = null
     private var size = 0
 
-    /** Publish a slot to the traversal only after all three entries are initialized. */
+    /**
+     * Compact matched columns into a prefix. When the first unknown column creates
+     * a gap, preceding entries still have sequential one-based physical positions.
+     * Keep the name observed at bind time even if a mapper later edits the Field.
+     */
     fun bind(position: Int, name: String, metadata: ResultColumnMetadata) {
-        positions[size] = position
-        names[size] = name
-        descriptors[size] = metadata
-        size++
+        if (position != size + 1) {
+            // After the first gap every subsequent physical position also differs.
+            val indices = positions ?: allocatePositions()
+            indices[size] = position
+        }
+        // Preserve the field's exact String for custom setters, even for equal driver labels.
+        if (name !== metadata.columnLabel) {
+            val aliases = setterNames ?: arrayOfNulls<String>(descriptors.size).also { setterNames = it }
+            aliases[size] = name
+        }
+        descriptors[size++] = metadata
     }
 
-    /** Iterate the bound prefix without allocating a tuple or looking up labels again. */
+    /** Only a sparse projection needs an index, and only its already bound prefix needs backfilling. */
+    private fun allocatePositions(): IntArray {
+        val indices = IntArray(descriptors.size)
+        for (index in 0 until size) indices[index] = index + 1
+        positions = indices
+        return indices
+    }
+
+    /** Skip unknown columns entirely and retain repeated assignments in their physical order. */
     inline fun forEach(assign: (Int, String, ResultColumnMetadata) -> Unit) {
+        val indices = positions
+        val aliases = setterNames
         for (index in 0 until size) {
-            assign(positions[index], names[index]!!, descriptors[index]!!)
+            val metadata = descriptors[index]!!
+            assign(indices?.get(index) ?: (index + 1), aliases?.get(index) ?: metadata.columnLabel!!, metadata)
         }
     }
 }

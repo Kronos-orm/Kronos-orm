@@ -48,32 +48,80 @@ internal class SelectPlanner(
         plan(dataSource, totalCount = true)
 
     /**
-     * Take a shallow snapshot before any subquery or dialect callbacks. Keep references to
-     * the bound values, but isolate patch overrides and generated cursor parameters from
-     * later plans on the same clause. Only nested queries need a shared rename counter.
+     * Snapshot before running any nested query or dialect callback. A small filter only
+     * needs name lookups, so copy its references without creating two hash tables.
+     * Patches, nested queries and cursor predicates each request writable storage before
+     * appending names. Repeated requests share the same maps and suffix counter.
      */
     private class Bindings(context: SelectContext<*, *, *>) {
-        val values = context.parameterValues.snapshot(context.appliedPatches.size)
-        val fields = context.parameterFields.snapshot()
+        var values = context.parameterValues.snapshot()
+            private set
+        var fields = context.parameterFields.snapshot()
+            private set
         private var counter: MutableMap<String, Int>? = null
 
         init {
-            if (context.appliedPatches.isNotEmpty()) values.putAll(context.appliedPatches)
+            if (context.appliedPatches.isNotEmpty()) writableValues().putAll(context.appliedPatches)
         }
 
-        /** Avoid a default 16-slot table for the common one- or two-parameter filter. */
-        private fun <T> Map<String, T>.snapshot(extra: Int = 0): MutableMap<String, T> {
-            val count = size + extra
-            val result = LinkedHashMap<String, T>(count + (count + 2) / 3)
-            if (isNotEmpty()) result.putAll(this)
-            return result
+        /** Keep the original encounter order, including entries whose value is null. */
+        private fun <T> Map<String, T>.snapshot(): Map<String, T> = when (size) {
+            0 -> emptyMap()
+            1 -> toMap()
+            2 -> TwoBindings(entries.iterator())
+            else -> LinkedHashMap(this)
         }
+
+        /** Only reuse a map allocated for this plan. Never mutate a callback's original map. */
+        fun writableValues(): MutableMap<String, Any?> =
+            values.editable().also { values = it }
+
+        /** Fields and values may have different sizes, especially for user-supplied parameters. */
+        fun writableFields(): MutableMap<String, Field> =
+            fields.editable().also { fields = it }
+
+        /** Small standard maps can be read-only on Native. Expand them before editing. */
+        private fun <T> Map<String, T>.editable(): MutableMap<String, T> =
+            if (size > 1 && this is LinkedHashMap) this else LinkedHashMap(this)
 
         /** Projection, source and ordering subqueries all write to the same namespace. */
         fun materialize(query: KSelectable<*>, dataSource: KronosDataSourceWrapper): SqlQuery {
             val names = counter ?: mutableMapOf<String, Int>().also { counter = it }
-            return query.materializeSqlQuery(values, names, dataSource, fields)
+            return query.materializeSqlQuery(writableValues(), names, dataSource, writableFields())
         }
+    }
+
+    /**
+     * Capture a range's two bindings directly. Map.Entry is a live view on the builder,
+     * so retaining the entries themselves would allow subsequent edits to change a plan.
+     * Only enumeration (e.g. importing a subquery) needs a complete ordered entry set.
+     */
+    private class TwoBindings<T>(source: Iterator<Map.Entry<String, T>>) : AbstractMap<String, T>() {
+        private val firstName: String
+        private val firstValue: T
+        private val secondName: String
+        private val secondValue: T
+
+        init {
+            // Capture the key and value before advancing an iterator that may reuse its entry.
+            val first = source.next()
+            firstName = first.key
+            firstValue = first.value
+            val second = source.next()
+            secondName = second.key
+            secondValue = second.value
+        }
+
+        override val size: Int get() = 2
+        override fun containsKey(key: String): Boolean = key == firstName || key == secondName
+        override fun get(key: String): T? = when (key) {
+            firstName -> firstValue
+            secondName -> secondValue
+            else -> null
+        }
+
+        override val entries: Set<Map.Entry<String, T>>
+            get() = mapOf(firstName to firstValue, secondName to secondValue).entries
     }
 
     /**
@@ -90,7 +138,7 @@ internal class SelectPlanner(
             quantifier = if (context.distinct) SqlQuantifier.Distinct else null,
             select = selectItems,
             from = listOf(fromTable),
-            where = where(dataSource, bindings.values, bindings.fields),
+            where = where(dataSource, bindings),
             groupBy = groupBy(),
             having = context.having?.let(context::bindExpr),
             orderBy = orderByItems,
@@ -318,11 +366,7 @@ internal class SelectPlanner(
     }
 
     /** Rebind user filters and combine soft-delete and cursor predicates without mutating the source. */
-    private fun where(
-        dataSource: KronosDataSourceWrapper,
-        parameters: MutableMap<String, Any?>,
-        parameterFields: MutableMap<String, Field>
-    ): SqlExpr? {
+    private fun where(dataSource: KronosDataSourceWrapper, bindings: Bindings): SqlExpr? {
         var where = context.where?.let(context::bindExpr)
         context.logicDeleteStrategy?.execute(defaultValue = false) { field, _ ->
             val logicDeleteExpression = SqlExpr.Binary(
@@ -335,7 +379,7 @@ internal class SelectPlanner(
             )
             where = and(where, logicDeleteExpression)
         }
-        return and(where, cursorCondition(parameters, parameterFields))
+        return and(where, cursorCondition(bindings))
     }
 
     /**
@@ -343,12 +387,11 @@ internal class SelectPlanner(
      * to their cursor values and compares the next field using its own sorting direction.
      * Keep the original Field for every named parameter so conversion uses its metadata.
      */
-    private fun cursorCondition(
-        parameters: MutableMap<String, Any?>,
-        parameterFields: MutableMap<String, Field>
-    ): SqlExpr? {
+    private fun cursorCondition(bindings: Bindings): SqlExpr? {
         val spec = context.cursorSpec ?: return null
         if (spec.cursor == null) return null
+        val parameters = bindings.writableValues()
+        val parameterFields = bindings.writableFields()
         require(context.orderByItems.isNotEmpty()) { "Cursor pagination requires orderBy()." }
         val fields = context.orderByItems.map { item ->
             require(item is SelectOrderItem.FieldItem) { "Cursor pagination requires field-based orderBy items." }

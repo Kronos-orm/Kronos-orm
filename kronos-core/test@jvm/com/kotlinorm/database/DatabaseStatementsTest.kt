@@ -45,6 +45,25 @@ import kotlin.test.assertTrue
 class DatabaseStatementsTest {
 
     /**
+     * Cold rendering and template rebinding must both take a private snapshot. Reusing
+     * the input map or a cached binding would change previously constructed tasks.
+     */
+    @Test
+    fun scalarBindingsAreOwnedByEachRender() {
+        val source = wrapper(DBType.H2, "jdbc:h2:mem:owned")
+        val item = SqlSelectItem.Expr(SqlExpr.Parameter(SqlParameter.Named("key")), "item_key")
+        val query = SqlQuery.Select(select = listOf(item))
+        val input = linkedMapOf<String, Any?>("key" to null, "unused" to 42)
+        val first = query.renderForCore(source, input)
+        input["key"] = 7
+        val second = query.renderForCore(source, input)
+        // Neither the source nor the template may own a returned task's values.
+        input.clear()
+        assertEquals(mapOf<String, Any?>("key" to null), first.parameters)
+        assertEquals(mapOf<String, Any?>("key" to 7), second.parameters)
+    }
+
+    /**
      * Render the same query twice with different values. Dialect placeholders may repeat,
      * so names must remain in lexical order even when values are already prepared.
      */

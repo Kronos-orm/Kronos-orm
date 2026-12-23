@@ -151,6 +151,34 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
     }
 
     /**
+     * A selected row may expose both relations and physical columns. They share
+     * metadata only while every descriptor still matches the full target and
+     * no relation has been renamed to shadow a physical label.
+     */
+    @OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
+    @Test
+    fun relationMetadataStaysOutOfSqlAndRetainsTargetOrder() {
+        val id = Field("id", "id", kType = typeOf<Int>())
+        val children = Field("children", "children", kType = typeOf<List<SubqueryOrder>>(), isColumn = false)
+        val name = Field("name", "name", kType = typeOf<String>())
+        val columns = DefaultSelectColumns(listOf(id, name), listOf(id, children, name))
+        val target = linkedSetOf(id, children, name)
+        val initial = checkNotNull(columns.resultColumns(target))
+        assertEquals(listOf("id", "children", "name"), initial.keys.toList())
+        assertEquals(listOf(id, name), columns.toList())
+        assertSame(initial, columns.resultColumns(target))
+        // Replacing the target or removing an ignored relation must invalidate reuse.
+        assertNull(columns.resultColumns(linkedSetOf(id, children.copy(), name)))
+        assertNull(columns.resultColumns(linkedSetOf(id, name)))
+        children.name = "id"
+        assertNull(columns.resultColumns(target))
+        children.name = "orders"
+        val renamed = checkNotNull(columns.resultColumns(target))
+        assertEquals(listOf("id", "orders", "name"), renamed.keys.toList())
+        assertSame(children, renamed.getValue("orders").field)
+    }
+
+    /**
      * Simulate a rename during a cold build. Each returned expression must describe
      * its own snapshot, even after the original spelling becomes current again.
      */

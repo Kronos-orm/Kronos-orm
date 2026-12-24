@@ -66,6 +66,9 @@ fun box(): String {
     }
 
     verifyProjectionSlots()
+    verifySubjectRanges()
+    verifyNullableComparisons()
+    verifyReversedOperators()
     val items = OperatorMatrixSelectUser().collectMatrixItems {
         [
             it.score - 2,
@@ -174,4 +177,60 @@ private fun verifyProjectionSlots() {
     check("suffix_one" !in first.sql && "yes_one" !in first.sql)
     check(first.paramMap.values.toList() == listOf("suffix_one", 3, 5, 24, "yes_one", "no_one"))
     check(next.paramMap.values.toList() == listOf("suffix_two", 7, 9, 36, "yes_two", "no_two"))
+}
+
+/**
+ * Reuse the subject in both tests. The negative range and the second comparison
+ * must remain in source order after flattening the fallback CASE into one expression.
+ */
+private fun verifySubjectRanges() {
+    val item = OperatorMatrixSelectUser().collectMatrixItems { user ->
+        (when (user.score) {
+            !in 1..9 -> "outside"
+            4 -> "four"
+            else -> "inside"
+        }).alias("bucket")
+    }.single() as SqlSelectItem.Expr
+    check(item.alias == "bucket")
+    val expression = item.expr as SqlExpr.Case
+    val range = expression.branches.first().`when` as SqlExpr.Between
+    check(range.withNot)
+    check((range.expr as SqlExpr.Column).columnName == "score")
+    check(range.start == SqlExpr.NumberLiteral("1"))
+    check(range.end == SqlExpr.NumberLiteral("9"))
+    check(expression.branches.map { it.then } == listOf(SqlExpr.StringLiteral("outside"), SqlExpr.StringLiteral("four")))
+    check(expression.default == SqlExpr.StringLiteral("inside"))
+}
+
+/**
+ * Safe let with a second database operand needs a nullable result even though
+ * the inner comparison returns Boolean. Check the NULL guard on both polarities.
+ */
+private fun verifyNullableComparisons() {
+    val items = OperatorMatrixSelectUser().collectMatrixItems { row ->
+        [
+            row.id?.let { key -> row.score == key }.alias("equalKey"),
+            row.id?.let { key -> key != row.score }.alias("differentKey")
+        ]
+    }
+    val comparisons = items.map { item ->
+        val result = (item as SqlSelectItem.Expr).expr as SqlExpr.Case
+        val guard = result.branches.single()
+        check(guard.then == SqlExpr.NullLiteral)
+        check(((guard.`when` as SqlExpr.Binary).left as SqlExpr.Column).columnName == "id")
+        result.default as SqlExpr.Binary
+    }
+    check(comparisons.map { it.operator } == listOf(SqlBinaryOperator.IsDistinctFrom(true), SqlBinaryOperator.IsDistinctFrom(false)))
+    check(comparisons.all { (it.right as SqlExpr.Column).columnName == "score" })
+}
+
+/** The noncommutative left operand may be a constant rather than a source column. */
+private fun verifyReversedOperators() {
+    val items = OperatorMatrixSelectUser().collectMatrixItems {
+        [(100 - it.score).alias("remaining"), (100 / it.score).alias("ratio")]
+    }
+    val operators = items.map { (it as SqlSelectItem.Expr).expr as SqlExpr.Binary }
+    check(operators.map { it.operator } == listOf(SqlBinaryOperator.Minus, SqlBinaryOperator.Div))
+    check(operators.all { it.left == SqlExpr.NumberLiteral("100") })
+    check(operators.all { (it.right as SqlExpr.Column).columnName == "score" })
 }

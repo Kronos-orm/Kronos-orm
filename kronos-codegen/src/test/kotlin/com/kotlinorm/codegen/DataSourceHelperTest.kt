@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -262,13 +263,40 @@ class DataSourceHelperTest {
         assertNotNull(ds)
     }
 
+    /** A failure while resolving one property must not discard earlier settings or skip later ones. */
+    @Test
+    fun initialDataSourceIsolatesStringConversionFailures() {
+        val url = DeferredProperty { throw IllegalArgumentException("invalid\nendpoint") }
+        val user = DeferredProperty { throw ClassCastException("unexpected user type") }
+        val query = DeferredProperty { throw SecurityException("access denied") }
+        // String conversion happens before reflection. Exceptions from the setter itself are wrapped.
+        val config = linkedMapOf(
+            "dataSourceClassName" to BasicDataSource::class.java.name,
+            "initialSize" to 2,
+            "url" to url,
+            "username" to user,
+            "validationQuery" to query,
+            "maxTotal" to 7
+        )
+
+        val ds = initialDataSource(config) as BasicDataSource
+
+        assertEquals(1, url.attempts)
+        assertEquals(1, user.attempts)
+        assertEquals(1, query.attempts)
+        assertNull(ds.url)
+        assertNull(ds.username)
+        assertNull(ds.validationQuery)
+        assertEquals(2, ds.initialSize)
+        assertEquals(7, ds.maxTotal)
+    }
+
     @Test
     fun initialDataSourceWithIncompatibleValueLogsWarning() {
-        // Passing a value that can't be converted to the setter's type
-        // triggers the IllegalArgumentException catch branch
+        // Incompatible input is rejected when selecting a setter, before conversion.
         val config = mapOf<String, Any?>(
             "dataSourceClassName" to "org.apache.commons.dbcp2.BasicDataSource",
-            "initialSize" to "not-a-number"  // String where Int expected, convertValue throws
+            "initialSize" to "not-a-number"
         )
         val ds = initialDataSource(config)
         assertNotNull(ds)
@@ -424,3 +452,14 @@ enum class SetterMode {
 }
 
 data class SetterPayload(val value: String)
+
+/** Simulate a configuration provider that resolves a value only when a String setter needs it. */
+private class DeferredProperty(private val resolve: () -> String) {
+    var attempts = 0
+        private set
+
+    override fun toString(): String {
+        attempts++
+        return resolve()
+    }
+}

@@ -20,12 +20,14 @@ import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
+import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
 import com.kotlinorm.functions.bundled.exts.MathFunctions.abs
 import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.order.SqlOrdering
@@ -60,6 +62,9 @@ fun box(): String {
     }
 
     verifyModifierReuse()
+    verifyCapturedOrderKeys()
+    verifyBoundWindowKeys()
+    verifyRepeatedFilterBranch()
     verifyFilterEffects()
     verifyAggregateOrdering()
     return verifyWindowPartition()
@@ -166,4 +171,71 @@ private fun verifyWindowPartition(): String {
     )
 
     return failures.firstOrNull() ?: "OK"
+}
+
+/**
+ * The standalone collector has no slot owner. Each invocation must render its
+ * current fallback, including inside an ordered set and a window sort expression.
+ */
+private fun verifyCapturedOrderKeys() {
+    fun collect(fallback: Int) = WindowMatrixOrder().collectWindowMatrixItems { row ->
+        [
+            rowNumber().over {
+                partitionBy(row.userId ?: fallback)
+                orderByDesc((row.amount ?: fallback).asc(), row.id)
+            }.alias("ranked"),
+            percentileCont(0.5).withinGroup((row.amount ?: fallback).desc()).alias("middle"),
+            groupConcat(row.id).orderByDesc(row.amount ?: fallback).alias("ordered")
+        ]
+    }.map { (it as SqlSelectItem.Expr).expr }
+
+    val first = collect(7)
+    val second = collect(23)
+    verifyOrderKeyValues(first, "7")
+    verifyOrderKeyValues(second, "23")
+}
+
+/** The explicit ascending key overrides only its own window default. */
+private fun verifyOrderKeyValues(items: List<SqlExpr>, expected: String) {
+    val window = (items[0] as SqlExpr.Window).window
+    val within = (items[1] as SqlExpr.Function).withinGroup.single()
+    val aggregate = (items[2] as SqlExpr.Function).orderBy.single()
+    check(window.orderBy.map { it.ordering } == listOf(SqlOrdering.Asc, SqlOrdering.Desc))
+    check(within.ordering == SqlOrdering.Desc)
+    check(aggregate.ordering == SqlOrdering.Desc)
+    val keys = listOf(window.partitionBy.single(), window.orderBy.first().expr, within.expr, aggregate.expr)
+    check(keys.all { (it as SqlExpr.Coalesce).items.last() == SqlExpr.NumberLiteral(expected) })
+}
+
+/** A dynamic Kotlin choice changes FILTER without changing its call site. */
+private fun verifyRepeatedFilterBranch() {
+    fun collect(byUser: Boolean): SqlExpr.Binary {
+        val item = WindowMatrixOrder().collectWindowMatrixItems { row ->
+            count().filter {
+                if (byUser) row.userId == row.id else row.createdAt == row.id
+            }.alias("matches")
+        }.single() as SqlSelectItem.Expr
+        return (item.expr as SqlExpr.Function).filter as SqlExpr.Binary
+    }
+    check((collect(true).left as SqlExpr.Column).columnName == "user_id")
+    check((collect(false).left as SqlExpr.Column).columnName == "created_at")
+}
+
+/**
+ * A query-owned window binds both keys. Reusing the call site must keep their
+ * SQL declaration order and refresh their values independently on each execution.
+ */
+private fun verifyBoundWindowKeys() {
+    fun plan(partition: Int, ordering: Int) = WindowMatrixOrder().select { row ->
+        rowNumber().over {
+            partitionBy(row.userId ?: partition)
+            orderByDesc(row.amount ?: ordering, row.id.asc())
+        }.alias("ranked")
+    }.build(CompilerTestDataSourceWrapper).atomicTask
+
+    val first = plan(37, 41)
+    val next = plan(43, 47)
+    check(first.sql == next.sql)
+    check(first.paramMap.values.toList() == listOf(37, 41))
+    check(next.paramMap.values.toList() == listOf(43, 47))
 }

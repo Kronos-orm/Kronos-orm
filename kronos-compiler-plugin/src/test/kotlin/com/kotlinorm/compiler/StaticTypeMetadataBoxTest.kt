@@ -16,6 +16,7 @@
 
 package com.kotlinorm.compiler
 
+import com.kotlinorm.compiler.backend.generators.createColumns
 import com.kotlinorm.compiler.backend.generators.createTableIndexes
 import com.kotlinorm.compiler.backend.generators.createTableName
 import com.kotlinorm.compiler.backend.resolvers.staticClassifierKey
@@ -86,7 +87,7 @@ private class TableMetadataConfigurator(services: TestServices) : EnvironmentCon
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 private object TableMetadataFixture : IrGenerationExtension {
     /**
-     * Supply executable getters only in this fixture. The box checks the generated table and
+     * Supply executable getters only in this fixture. The box checks the generated table, field and
      * index objects at runtime, independent of how the backend represents lists and varargs.
      */
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
@@ -98,6 +99,7 @@ private object TableMetadataFixture : IrGenerationExtension {
         for (function in declarations.filterIsInstance<IrSimpleFunction>()) {
             val builder = DeclarationIrBuilder(pluginContext, function.symbol)
             val result = when (function.name.asString()) {
+                "generatedColumns" -> with(pluginContext) { builder.createColumns(schema, schema, null) }
                 "generatedTable" -> with(pluginContext) { builder.createTableName(schema) }
                 "generatedIndexes" -> with(pluginContext) { builder.createTableIndexes(schema) }
                 else -> continue

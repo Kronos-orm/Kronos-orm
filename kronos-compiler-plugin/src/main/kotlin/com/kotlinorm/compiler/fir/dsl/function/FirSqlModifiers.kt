@@ -36,6 +36,7 @@ import com.kotlinorm.compiler.utils.SqlCallChain
 import com.kotlinorm.compiler.utils.SqlModifier
 import com.kotlinorm.compiler.utils.WindowPartitionByFunctionName
 import com.kotlinorm.compiler.utils.WindowScopeClassId
+import org.jetbrains.kotlin.KtFakeSourceElementKind
 import org.jetbrains.kotlin.descriptors.EffectiveVisibility
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.descriptors.Visibilities
@@ -153,12 +154,22 @@ internal class FirSqlModifiers(private val scalar: FirScalarExpressionResolver) 
     private fun windowClauses(start: ModifierExpression, over: FirFunctionCall?): ModifierExpression? {
         if (over == null) return start
         val body = over.lambda()?.body ?: return null
+        if (body.hasEmptyWindowPlaceholder()) return start
         var result = start
         for (statement in body.statements) {
             val part = statement.projectionStatementOrNull() as? FirFunctionCall ?: return null
             result = appendWindowClause(result, part) ?: return null
         }
         return result
+    }
+
+    /**
+     * Kotlin inserts an implicit Unit in an empty `over { }` lambda. It contributes no
+     * SQL clause. Explicit Unit, other expressions and mixed blocks still require validation.
+     */
+    private fun FirBlock.hasEmptyWindowPlaceholder(): Boolean {
+        val only = statements.singleOrNull()?.projectionStatementOrNull()
+        return only?.source?.kind == KtFakeSourceElementKind.ImplicitUnit.ForEmptyLambda
     }
 
     /**

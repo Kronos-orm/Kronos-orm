@@ -15,6 +15,7 @@
  */
 
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.select.where
@@ -31,6 +32,9 @@ fun box(): String {
     elvisCondition()
     tryCondition(false)
     tryCondition(true)
+    castOrFallback(9, SqlBinaryOperator.Equal, 9)
+    castOrFallback("not an integer", SqlBinaryOperator.LessThan, 3)
+    capturedRunBound()
     mixedRowAndRuntimeGuards(true)
     mixedRowAndRuntimeGuards(false)
     return "OK"
@@ -103,4 +107,43 @@ private fun mixedRowAndRuntimeGuards(skip: Boolean) {
     check(predicate.branches.first().`when` == SqlExpr.BooleanLiteral(skip))
     check((predicate.branches.last().`when` as SqlExpr.Binary).operator == SqlBinaryOperator.GreaterThan)
     check(predicate.default == SqlExpr.NullLiteral)
+}
+
+/**
+ * A Kotlin cast on a captured operand must execute inside the source try block.
+ * When it fails only the catch arm may bind a value. No finally block is required.
+ */
+private fun castOrFallback(input: Any, expected: SqlBinaryOperator, bound: Int) {
+    val task = ExitRow().select { it.id }.where { row ->
+        try {
+            row.id == (input as Int)
+        } catch (_: ClassCastException) {
+            row.id < 3
+        }
+    }.build(CompilerTestDataSourceWrapper).atomicTask
+    val condition = (task.statement as SqlQuery.Select).where as SqlExpr.Binary
+    check(condition.operator == expected)
+    check((condition.left as SqlExpr.Column).columnName == "id")
+    check(task.parsed().jdbcParamList.toList() == listOf(bound))
+}
+
+/**
+ * A Kotlin run inside a Boolean tree may bind a local when its initializer is
+ * independent of the row. Both SQL leaves must remain, in source parameter order.
+ */
+private fun capturedRunBound() {
+    var reads = 0
+    val task = ExitRow().select { it.id }.where { row ->
+        row.id >= 2 && run {
+            reads++
+            val upper = reads + 5
+            row.id < upper
+        }
+    }.build(CompilerTestDataSourceWrapper).atomicTask
+    val group = (task.statement as SqlQuery.Select).where as SqlExpr.Binary
+    check(group.operator == SqlBinaryOperator.And)
+    check((group.left as SqlExpr.Binary).operator == SqlBinaryOperator.GreaterThanEqual)
+    check((group.right as SqlExpr.Binary).operator == SqlBinaryOperator.LessThan)
+    check(task.parsed().jdbcParamList.toList() == listOf(2, 6))
+    check(reads == 1)
 }

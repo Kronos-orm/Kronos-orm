@@ -34,6 +34,9 @@ data class Shipment(val receipt: Int = 0, val code: String = "") : KPojo
 fun box(): String {
     verifyJoinedOwners()
     verifyExplicitReceiver()
+    verifyAliasedRightJoin()
+    verifyLocalJoinLabels()
+    verifyFullJoinAliases()
     return "OK"
 }
 
@@ -75,4 +78,51 @@ private fun verifyExplicitReceiver() {
         expression.metadata?.outputName ?: expression.alias
     }
     check(names == listOf("id", "previousCode")) { names }
+}
+
+/**
+ * A right join extends the root only, even if the select lambda calls the root
+ * by another name. Literal labels are available during the initial type refinement.
+ */
+private fun verifyAliasedRightJoin() {
+    val query = Receipt().join(Shipment()) { receipt, shipment ->
+        val joined = rightJoin { receipt.id == shipment.receipt }
+        val source = joined
+        source.select { root -> [root.code.alias("receiptNumber"), shipment.code to "shippingCode"] }
+    }
+    check(inferred { query.toList().first().receiptNumber } == typeOf<Int?>())
+    check(inferred { query.toList().first().shippingCode } == typeOf<String>())
+    val statement = query.toSqlQuery(CompilerTestDataSourceWrapper) as SqlQuery.Select
+    check(statement.select.map { (it as SqlSelectItem.Expr).alias } == listOf("receiptNumber", "shippingCode"))
+}
+
+/** Local immutable labels resolve at SQL lowering time for both alias forms. */
+private fun verifyLocalJoinLabels() {
+    val numeric = "receiptNumber"
+    val text = "shippingCode"
+    val query = Receipt().join(Shipment()) { receipt, shipment ->
+        rightJoin { receipt.id == shipment.receipt }.select { root ->
+            [root.code.alias(numeric), shipment.code to text]
+        }
+    }
+    val statement = query.toSqlQuery(CompilerTestDataSourceWrapper) as SqlQuery.Select
+    check(statement.select.map { (it as SqlSelectItem.Expr).alias } == listOf(numeric, text))
+}
+
+/**
+ * A full join extends both sources. Re-select each label under a new name, preserving
+ * the joined property's type when the derived source exposes only generated columns.
+ */
+private fun verifyFullJoinAliases() {
+    val joined = Receipt().join(Shipment()) { receipt, shipment ->
+        fullJoin { receipt.id == shipment.receipt }.select {
+            [receipt.code.alias("codeNumber"), shipment.code.alias("codeLabel")]
+        }
+    }
+    val derived = joined.select { [it.codeLabel to "textCode", it.codeNumber to "numericCode"] }
+    check(inferred { derived.toList().first().textCode } == typeOf<String?>())
+    check(inferred { derived.toList().first().numericCode } == typeOf<Int?>())
+    val statement = derived.toSqlQuery(CompilerTestDataSourceWrapper) as SqlQuery.Select
+    val columns = statement.select.map { (it as SqlSelectItem.Expr).expr as SqlExpr.Column }
+    check(columns.map { it.columnName } == listOf("codeLabel", "codeNumber"))
 }

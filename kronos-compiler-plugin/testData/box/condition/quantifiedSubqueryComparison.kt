@@ -51,6 +51,7 @@ fun box(): String {
         naming.table = Naming.LINE_HUMP
     }
 
+    verifyQuantifiedEquality()
     val anyCondition = quantifiedCmpWhere(QuantifiedCmpOrder(status = 3)) {
         it.status > any<Int>(
             QuantifiedCmpOrder()
@@ -103,4 +104,24 @@ fun box(): String {
 
 inline fun expect(condition: Boolean, message: () -> String): String? {
     return if (condition) null else "Fail: ${message()}"
+}
+
+/** Normalizing a reversed ALL must preserve the quantifier and the outer NOT separately. */
+private fun verifyQuantifiedEquality() {
+    val user = QuantifiedCmpOrder()
+    val reversed = quantifiedCmpWhere(user) { outer ->
+        !(all<Int>(QuantifiedCmpOrder().select { it.status }) == outer.status)
+    } as SqlExpr.Unary
+    check(reversed.operator == com.kotlinorm.syntax.expr.SqlUnaryOperator.Not)
+    val all = reversed.expr as SqlExpr.QuantifiedComparisonPredicate
+    check(all.operator == SqlQuantifiedComparisonOperator.Equal)
+    check(all.quantifier == SqlSubqueryQuantifier.All)
+    check((all.expr as SqlExpr.Column).columnName == "status")
+
+    val unequal = quantifiedCmpWhere(user) { outer ->
+        outer.status != any<Int>(QuantifiedCmpOrder().select { it.status })
+    } as SqlExpr.QuantifiedComparisonPredicate
+    check(unequal.operator == SqlQuantifiedComparisonOperator.NotEqual)
+    check(unequal.quantifier == SqlSubqueryQuantifier.Any)
+    check((unequal.expr as SqlExpr.Column).columnName == "status")
 }

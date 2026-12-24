@@ -11,6 +11,7 @@
 // Verifies projection-local firstOrNull/find calls stay scalar SQL subqueries and expose nullable types.
 
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.find
 import com.kotlinorm.orm.select.select
@@ -37,6 +38,7 @@ data class ScalarTerminalUser(
  */
 fun box(): String {
     verifyKotlinTerminals()
+    verifyAggregateRowBounds()
     val firstOrNullQuery = ScalarTerminalOrder().select { order ->
         [
             order.id,
@@ -107,4 +109,29 @@ private fun verifyKotlinTerminals() {
     val select = query.toSqlQuery() as SqlQuery.Select
     check(evaluated)
     check((select.select.single() as SqlSelectItem.Expr).expr is SqlExpr.Column)
+}
+
+/**
+ * An ordinary aggregate has one row without TAKE. Grouping and windowing remove
+ * that guarantee, so those two scalar operands keep their explicit one-row bounds.
+ */
+private fun verifyAggregateRowBounds() {
+    val outer = ScalarTerminalOrder().select {
+        [
+            ScalarTerminalUser().select { count().alias("total") }.alias("allUsers"),
+            ScalarTerminalUser().select { count().alias("total") }
+                .groupBy { it.name }.take(1).alias("oneGroup"),
+            ScalarTerminalUser().select { count().over { }.alias("total") }
+                .take(1).alias("oneWindow")
+        ]
+    }.toSqlQuery() as SqlQuery.Select
+    val items = outer.select.map { it as SqlSelectItem.Expr }
+    check(items.map { it.metadata?.outputName } == listOf("allUsers", "oneGroup", "oneWindow"))
+    val subqueries = items.map { (it.expr as SqlExpr.Subquery).query as SqlQuery.Select }
+    check(subqueries.first().limit == null)
+    check(subqueries[1].groupBy?.items?.size == 1)
+    val window = (subqueries[2].select.single() as SqlSelectItem.Expr).expr as SqlExpr.Window
+    check(window.window.partitionBy.isEmpty())
+    check(window.window.orderBy.isEmpty())
+    check(subqueries.drop(1).all { it.limit?.fetch?.limit == SqlExpr.NumberLiteral("1") })
 }

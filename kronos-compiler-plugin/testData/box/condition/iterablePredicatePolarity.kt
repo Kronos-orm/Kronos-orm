@@ -15,6 +15,7 @@
  */
 
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.select.where
@@ -32,6 +33,7 @@ private val rules = listOf(Rule(42, "blue"))
 fun box(): String {
     nestedDirectMatchers()
     mappedEquality()
+    mappedRangeValues()
     mappedPatternNegation()
     mappedTextNegation()
     return "OK"
@@ -98,4 +100,29 @@ private fun mappedTextNegation() {
     check(result.operator == SqlBinaryOperator.And)
     check((result.left as SqlExpr.Like).withNot)
     check((result.right as SqlExpr.Binary).operator == SqlBinaryOperator.LessThan)
+}
+
+/**
+ * One literal and one property bind in each element's local range. SQL must keep
+ * both copies of the lower bound, even though they share one source position.
+ */
+private fun mappedRangeValues() {
+    val ranges = listOf(Rule(8, "first"), Rule(12, "second"))
+    val plan = PredicateItem().select { it.id }.where { row ->
+        ranges.any { row.id >= 3 && row.id < it.number }
+    }.build(CompilerTestDataSourceWrapper).atomicTask
+    val group = (plan.statement as SqlQuery.Select).where as SqlExpr.Binary
+    check(group.operator == SqlBinaryOperator.Or)
+    for (element in listOf(group.left, group.right)) {
+        val range = element as SqlExpr.Binary
+        check(range.operator == SqlBinaryOperator.And)
+        check((range.left as SqlExpr.Binary).operator == SqlBinaryOperator.GreaterThanEqual)
+        check((range.right as SqlExpr.Binary).operator == SqlBinaryOperator.LessThan)
+    }
+    check(plan.parsed().jdbcParamList.toList() == listOf(3, 8, 3, 12))
+
+    val negated = PredicateItem().select { it.id }.where { row ->
+        rules.none { row.id <= it.number }
+    }.toSqlQuery() as SqlQuery.Select
+    check((negated.where as SqlExpr.Binary).operator == SqlBinaryOperator.GreaterThan)
 }

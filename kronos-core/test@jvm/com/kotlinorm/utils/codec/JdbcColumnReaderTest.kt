@@ -276,6 +276,37 @@ class JdbcColumnReaderTest {
         assertEquals("created", error.valueName)
     }
 
+    /**
+     * The driver's runtime representation can vary between rows. Warming a column
+     * with an exact Integer must not bypass width checks, nulls or a later custom codec.
+     */
+    @Test
+    fun exactCursorReadRetainsWidthChecksAndLiveCodecSelection() = withReadPolicy {
+        val column = JdbcColumnDecoder(ResultColumnMetadata(typeOf<Int?>(), columnLabel = "item_id"))
+        fun read(value: Any?) = column.decode(value, DBType.Postgres)
+        assertEquals(1, read(1))
+        assertEquals(2, read(2))
+        assertEquals(null, read(null))
+        assertEquals(3, read(3L))
+        val error = assertFailsWith<ValueMappingException> { read(Long.MAX_VALUE) }
+        assertEquals("item_id", error.valueName)
+        val registration = ValueCodecRegistry.register(valueCodec(
+            supports = { value, _ -> value == 4 },
+            convert = { _, _ -> 40 }
+        ))
+        try {
+            assertEquals(40, read(4))
+            Kronos.codec.mode = CodecMode.CUSTOM_ONLY
+            assertEquals(40, read(4))
+            Kronos.codec.mode = CodecMode.DISABLED
+            assertEquals(4, read(4))
+        } finally {
+            registration.close()
+        }
+        Kronos.codec.mode = CodecMode.STRICT
+        assertEquals(4, read(4))
+    }
+
     /** Keep test policy changes local even when an assertion fails. */
     private fun withReadPolicy(block: () -> Unit) {
         val originalMode = Kronos.codec.mode

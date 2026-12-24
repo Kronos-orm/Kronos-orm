@@ -144,13 +144,14 @@ internal inline fun ResultColumnMetadata.decodeColumn(
     dialect: SqlDialect?,
     valueName: String?,
     dbType: DBType?,
-    resolveReader: () -> DatabaseScalarReader
+    resolveReader: (Any) -> DatabaseScalarReader
 ): Any? {
     // A cached reader may normalize JDBC integer widths. Sample the mode for
     // each value, including reads from the same column on later cursor rows.
     val mode = Kronos.codec.mode
     if (mode.useBuiltIns && value != null && storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
-        val reader = resolveReader()
+        // Cursor readers may accept exact physical classes here, after all live policy checks.
+        val reader = resolveReader(value)
         // Most cells already have the requested physical type. Only classify the
         // conversion capability after a miss, including on mixed wide projections.
         val decoded = ValueCodecRegistry.readColumn(reader, value, mode) { conversion ->

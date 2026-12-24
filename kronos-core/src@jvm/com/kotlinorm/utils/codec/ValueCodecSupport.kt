@@ -119,7 +119,7 @@ private val exactScalars = mapOf<KClass<*>, DatabaseScalarReader>(
  * subclasses must still reach full codec selection.
  */
 private class JvmScalarReader(
-    private val target: Class<*>,
+    val target: Class<*>,
     private val normalizeWidth: Boolean = false
 ) : DatabaseScalarReader {
     /** A width change is valid only for the corresponding checked JDBC integer target. */
@@ -132,6 +132,17 @@ private class JvmScalarReader(
             else -> null
         }
     }
+}
+
+/**
+ * Only an already selected built-in reader may certify a direct boxed value.
+ * Keep temporal conversions, forwarding types and non-scalar declarations on
+ * their normal paths. Decimal subclasses also require their ordinary checks.
+ */
+internal fun DatabaseScalarReader.jdbcIdentityClass(): Class<*>? = when {
+    this is JvmScalarReader -> target
+    this === JdbcBooleanReader -> Boolean::class.javaObjectType
+    else -> null
 }
 
 private inline fun <reified T : Any> exactScalar() = JvmScalarReader(T::class.javaObjectType)

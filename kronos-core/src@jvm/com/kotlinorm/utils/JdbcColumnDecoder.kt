@@ -10,6 +10,7 @@ import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.utils.codec.DatabaseScalarReader
+import com.kotlinorm.utils.codec.jdbcIdentityClass
 
 /**
  * A cursor can read the same descriptor hundreds of times. Keep its stateless
@@ -20,10 +21,20 @@ import com.kotlinorm.utils.codec.DatabaseScalarReader
 @InternalKronosApi
 class JdbcColumnDecoder(private val metadata: ResultColumnMetadata) {
     private var reader: DatabaseScalarReader? = null
+    private var identityClass: Class<*>? = null
 
-    /** Resolve lazily so serialized, null and custom-codec values need no scalar lookup. */
-    fun decode(value: Any?, dbType: DBType): Any? =
-        metadata.decodeColumn(value, null, metadata.columnLabel, dbType) {
-            reader ?: metadata.scalarReader().also { reader = it }
+    /**
+     * Resolve once on the first non-null cell permitted by the current codec policy.
+     * Most later values already have the reader's exact boxed class. A class miss
+     * can still require checked integer conversion, a vendor codec or diagnostics.
+     */
+    fun decode(value: Any?, dbType: DBType): Any? {
+        return metadata.decodeColumn(value, null, metadata.columnLabel, dbType) { cell ->
+            if (cell.javaClass === identityClass) return cell
+            reader ?: metadata.scalarReader().also {
+                reader = it
+                identityClass = it.jdbcIdentityClass()
+            }
         }
+    }
 }

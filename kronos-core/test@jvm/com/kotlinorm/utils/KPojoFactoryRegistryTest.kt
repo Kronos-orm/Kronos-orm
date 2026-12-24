@@ -26,6 +26,8 @@ import com.kotlinorm.exceptions.MissingKPojoFactory
 import com.kotlinorm.exceptions.UnsupportedType
 import com.kotlinorm.interfaces.KPojo
 import java.util.concurrent.CancellationException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClassifier
 import kotlin.reflect.KType
@@ -208,6 +210,40 @@ class KPojoFactoryRegistryTest {
         // The next row must run the ordinary platform type check before consulting any cached factory.
         current = String::class
         assertFailsWith<UnsupportedType> { plan.create() }
+    }
+
+    /**
+     * Competing first lookups may publish equivalent immutable construction metadata.
+     * The factory still constructs each result independently, even for a nullable type.
+     */
+    @Test
+    fun concurrentFirstLookupReturnsFreshRows() {
+        val plan = KPojoConstructionPlan(typeOf<GeneratedUser?>())
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val pending = List(16) { pool.submit<KPojo> { plan.create() } }
+            val rows = pending.map { it.get(10, TimeUnit.SECONDS) }
+            for ((index, row) in rows.withIndex()) {
+                assertEquals(GeneratedUser(), row)
+                for (earlier in 0 until index) assertNotSame(rows[earlier], row)
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    /** A previous unresolved generated constructor cannot mask a newly registered factory. */
+    @Test
+    fun missingGeneratedConstructorStillObservesTemporaryOverride() {
+        val plan = KPojoConstructionPlan(typeOf<MissingUser?>())
+        assertFailsWith<MissingKPojoFactory> { plan.create() }
+        val temporary = registerKPojo { MissingUser(7) }
+        try {
+            assertEquals(MissingUser(7), plan.create())
+        } finally {
+            temporary.close()
+        }
+        assertFailsWith<MissingKPojoFactory> { plan.create() }
     }
 
     @Test

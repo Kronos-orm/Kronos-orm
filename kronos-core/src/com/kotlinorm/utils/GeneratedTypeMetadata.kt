@@ -149,7 +149,11 @@ internal class GeneratedTypeMetadataSnapshot internal constructor(
      * @param type exact KPojo type, with root nullability normalized
      * @return matching generated metadata, or `null` when absent
      */
-    internal fun kPojoFactory(type: KType): GeneratedFactoryEntry? = kPojoFactories[KTypeKey.from(type, ignoreTopLevelNullability = true)]
+    internal fun kPojoFactory(type: KType): GeneratedFactoryEntry? =
+        kPojoFactory(KTypeKey.from(type, ignoreTopLevelNullability = true))
+
+    /** A validated result construction plan already has the normalized lookup key. */
+    internal fun kPojoFactory(key: KTypeKey): GeneratedFactoryEntry? = kPojoFactories[key]
 
     /**
      * Returns generated enum metadata for an exact concrete enum type.

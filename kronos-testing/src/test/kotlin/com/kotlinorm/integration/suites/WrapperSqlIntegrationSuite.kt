@@ -69,8 +69,8 @@ abstract class WrapperSqlIntegrationSuite(
         assertEquals(3, typed.size)
         val physical = raw[1] as Map<*, *>
         if (wrapper.dbType == DBType.Postgres) {
-            assertEquals(java.sql.Date::class.java, physical["d"]?.javaClass)
-            assertEquals(java.sql.Timestamp::class.java, physical["ts"]?.javaClass)
+            assertEquals<Class<*>?>(java.sql.Date::class.java, physical["d"]?.javaClass)
+            assertEquals<Class<*>?>(java.sql.Timestamp::class.java, physical["ts"]?.javaClass)
         }
         assertEquals(0L, (physical["n"] as Number).toLong())
         val second = typed[1] as Map<*, *>

@@ -8,7 +8,9 @@
 package com.kotlinorm.database
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.SqlSlotBinding
 import com.kotlinorm.beans.dsl.SqlSlotBindings
+import com.kotlinorm.beans.parser.IndexedParameters
 import com.kotlinorm.beans.parser.NamedParameterUtils
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.syntax.render.RenderedSql
@@ -72,6 +74,18 @@ private fun SqlStatement.renderCore(
     val ordinary = base.parameters
     if (slots.isEmpty() && scanned == null && (parametersArePrepared || ordinary.isEmpty())) return base
 
+    // A cached scalar write has already proved the exact occurrence order. Bind
+    // fresh values directly into the row used by JDBC. Never reuse a previous row.
+    if (ordered is WriteParameterOrder && slotBindings != null) {
+        val row = Array<Any?>(slots.size) { index ->
+            val occurrence = slots[index]
+            val binding = slotBindings.binding(occurrence.slotRef, occurrence.occurrenceIndex)
+            if (parametersArePrepared) binding.value
+            else binding.convertParameter(dataSource, fieldsMap, occurrence.parameterName, expand = false)
+        }
+        return base.copy(parameters = IndexedParameters(ordered, row))
+    }
+
     // The renderer has read all caller-owned inputs. Reuse its private snapshot when
     // possible and write slot values directly into the same result in binding order.
     val values: LinkedHashMap<String, Any?> = if (ordinary is LinkedHashMap && ordinary !== parameterValues) ordinary
@@ -101,10 +115,8 @@ private fun SqlStatement.renderCore(
             }
             continue
         }
-        values[key] = if (parametersArePrepared) slot.value else convertDatabaseValue(
-            dataSource, slot.field ?: fieldsMap.fieldForParameter(key), key, slot.value,
-            key in expanded, null, slot.sourceType, slot.sourceTypeInfo, slot.elementSourceType, slot.elementSourceTypeInfo
-        )
+        values[key] = if (parametersArePrepared) slot.value
+            else slot.convertParameter(dataSource, fieldsMap, key, key in expanded)
     }
     val names = if (scanned == null || values.size == scanned.used.size) ordered else ordered.filter { it in values }
     if (layout != null) {
@@ -113,3 +125,14 @@ private fun SqlStatement.renderCore(
     return if (values === ordinary && names === base.parameterNames) base
         else base.copy(parameters = values, parameterNames = names)
 }
+
+/** Scalar and expanding parameters share source metadata, field lookup and codec selection. */
+private fun SqlSlotBinding.convertParameter(
+    dataSource: KronosDataSourceWrapper,
+    fieldsMap: Map<String, Field>,
+    key: String,
+    expand: Boolean
+): Any? = convertDatabaseValue(
+    dataSource, field ?: fieldsMap.fieldForParameter(key), key, value,
+    expand, null, sourceType, sourceTypeInfo, elementSourceType, elementSourceTypeInfo
+)

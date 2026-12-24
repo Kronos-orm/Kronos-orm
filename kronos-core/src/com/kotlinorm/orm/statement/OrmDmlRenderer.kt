@@ -45,7 +45,7 @@ internal object OrmDmlRenderer {
             statement = sqlStatement,
             stash = if (context.operationType == KOperationType.UPDATE) {
                 // DELETE never publishes assignment hints, including when implemented as a logical UPDATE.
-                val ordinary = context.jdbcNullParameterTypeHints(renderedSql.parameters.keys)
+                val ordinary = context.jdbcNullParameterTypeHints(renderedSql.parameters)
                 var hints: MutableMap<String, Int>? = null
                 // JDBC consumes renderer-generated placeholder names, including values
                 // converted to null by a codec. Never guess a name from the target field.

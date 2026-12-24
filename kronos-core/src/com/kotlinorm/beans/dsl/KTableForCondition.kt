@@ -198,17 +198,18 @@ open class KTableForCondition<T : KPojo>(
             else -> sourceField.tableName.takeIf { it.isNotBlank() }
         }
         val columnName = sourceBinding?.columnName(sourceField) ?: sourceField.columnName
-        val isNull = value == null
-        val nullEquality = isNull &&
-            (operator == SqlBinaryOperator.Equal || operator == SqlBinaryOperator.NotEqual)
-        val slot = if (nullEquality) null else compiledSqlSlots.availableSlot(SqlParameter.SlotRef(callSiteId, 0)).also {
-            // A function's result type may differ from its input, e.g. length(name) > 5.
-            val target = if (functionName == null) sourceField else Field(functionName, functionName)
-            compiledSqlSlots.bind(it, SqlSlotBinding(value, target, sourceType, sourceTypeInfo))
-        }
-        return CompiledSqlAstCache.scalarComparison(
-            callSiteId, shapeCode, tableName, columnName, operator, slot, isNull, functionName
+        val predicate = CompiledSqlAstCache.scalarComparison(
+            callSiteId, shapeCode, tableName, columnName, operator, value == null, functionName
         )
+        // IS NULL / IS NOT NULL have no runtime argument. For every other shape,
+        // claim the cached placeholder after the preceding conditions in this scope.
+        val parameter = predicate.right as? SqlExpr.Parameter ?: return predicate
+        val original = parameter.parameter as SqlParameter.SlotRef
+        // A function's result type may differ from its input, e.g. length(name) > 5.
+        val target = if (functionName == null) sourceField else Field(functionName, functionName)
+        val binding = SqlSlotBinding(value, target, sourceType, sourceTypeInfo)
+        val slot = compiledSqlSlots.bindDistinct(original, binding)
+        return if (slot === original) predicate else predicate.copy(right = SqlExpr.Parameter(slot))
     }
 
     fun andExpr(children: List<SqlExpr?>): SqlExpr? =

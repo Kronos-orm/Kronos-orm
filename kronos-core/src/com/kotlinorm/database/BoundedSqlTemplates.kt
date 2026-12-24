@@ -90,7 +90,8 @@ private class SqlTemplate(
     private val keys = rendered.parameters.keys.toList()
     private val layout = RenderedSql(
         sql = rendered.sql,
-        parameterNames = buildList { addAll(rendered.parameterNames) },
+        parameterNames = if (query is SqlDmlStatement) rendered.snapshotWriteOrder()
+            else buildList { addAll(rendered.parameterNames) },
         listParameterOccurrences = buildSet { addAll(rendered.listParameterOccurrences) },
         slotOccurrences = buildList { addAll(rendered.slotOccurrences) },
         parameterLayoutComplete = rendered.parameterLayoutComplete

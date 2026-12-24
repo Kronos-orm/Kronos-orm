@@ -61,8 +61,7 @@ internal open class SqlAstCache {
         val alias: String?,
         val functionName: String?,
         val node: SqlNode,
-        val expressionArguments: List<SqlExpr>? = null,
-        val parameterSlot: SqlParameter.SlotRef? = null
+        val expressionArguments: List<SqlExpr>? = null
     )
 
     private val entries = atomicArrayOfNulls<Entry>(SQL_AST_CACHE_SIZE)
@@ -197,32 +196,38 @@ internal open class SqlAstCache {
         }
     }
 
-    /** Build a binary scalar comparison internally on miss to avoid allocating a capturing factory on hits. */
+    /**
+     * A compiled scalar site owns slot zero before import into an execution scope.
+     * Reuse the validated placeholder together with its expression. Importers rebase
+     * collisions locally, so a repeated site cannot evict the canonical entry.
+     */
     fun scalarComparison(
         callSiteId: String,
         shapeCode: Long,
         tableName: String?,
         columnName: String,
         operator: SqlBinaryOperator,
-        slot: SqlParameter.SlotRef?,
         isNull: Boolean,
         functionName: String? = null
-    ): SqlExpr {
-        requireValidCallSiteId(callSiteId)
-        // Only equality changes from a parameter node to an IS NULL node when its value is
-        // null. Ordering predicates keep a parameter slot, including a slot whose value is null.
+    ): SqlExpr.Binary {
+        // Equality alone changes shape for null. Keep all bits of the caller's shape code.
         val nullEquality = isNull && (operator == SqlBinaryOperator.Equal || operator == SqlBinaryOperator.NotEqual)
-        val finalShape = shapeCode or if (nullEquality) Long.MIN_VALUE else 0L
-        val index = index(callSiteId, finalShape, null, tableName, columnName, operator, functionName = functionName)
+        val tag = if (nullEquality) "scalar-null" else "scalar-comparison"
+        val index = index(callSiteId, shapeCode, tag, tableName, columnName, operator, functionName = functionName)
         val current = entries.loadAt(index)
-        if (current != null && current.matches(callSiteId, finalShape, null, tableName, columnName, operator, functionName = functionName, parameterSlot = slot)) {
-            return current.node as SqlExpr
-        }
+        if (current != null && current.matches(
+                callSiteId, shapeCode, tag, tableName, columnName, operator, functionName = functionName
+            )
+        ) return current.node as SqlExpr.Binary
+
+        // Only an exact match can reuse a previously validated identifier.
+        requireValidCallSiteId(callSiteId)
         return missLocks[index % missLocks.size].withLock {
             val afterLock = entries.loadAt(index)
-            if (afterLock != null && afterLock.matches(callSiteId, finalShape, null, tableName, columnName, operator, functionName = functionName, parameterSlot = slot)) {
-                return@withLock afterLock.node as SqlExpr
-            }
+            if (afterLock != null && afterLock.matches(
+                    callSiteId, shapeCode, tag, tableName, columnName, operator, functionName = functionName
+                )
+            ) return@withLock afterLock.node as SqlExpr.Binary
             val column = SqlExpr.Column(tableName = tableName, columnName = columnName)
             val left = functionName?.let { name ->
                 val builtin = SqlBuiltinFunction.fromDslName(name)
@@ -239,9 +244,10 @@ internal open class SqlAstCache {
                     SqlExpr.NullLiteral
                 )
             } else {
-                SqlExpr.Binary(left, operator, SqlExpr.Parameter(requireNotNull(slot)))
+                SqlExpr.Binary(left, operator, SqlExpr.Parameter(SqlParameter.SlotRef(callSiteId, 0)))
             }
-            check(entries.compareAndSetAt(index, afterLock, Entry(callSiteId, finalShape, null, tableName, columnName, operator, null, functionName, node, parameterSlot = slot))) {
+            val entry = Entry(callSiteId, shapeCode, tag, tableName, columnName, operator, null, functionName, node)
+            check(entries.compareAndSetAt(index, afterLock, entry)) {
                 "Compiled SQL AST cache entry changed while its miss lock was held."
             }
             node
@@ -250,7 +256,6 @@ internal open class SqlAstCache {
 
     /** Reuse one immutable assignment placeholder without allocating a closure on the hit path. */
     fun parameterSlot(callSiteId: String, slotId: Int): SqlExpr.Parameter {
-        requireValidCallSiteId(callSiteId)
         require(slotId >= 0) { "A compiled SQL slot id must not be negative." }
         // Distinguish this node kind from every ordinary shape-code entry. Without the
         // tag, getOrBuild(callSiteId, slotId.toLong(), null, null) could publish another
@@ -260,6 +265,7 @@ internal open class SqlAstCache {
         val index = index(callSiteId, shapeCode, shapeTag, null, null)
         val current = entries.loadAt(index)
         if (current != null && current.matches(callSiteId, shapeCode, shapeTag, null, null)) return current.node as SqlExpr.Parameter
+        requireValidCallSiteId(callSiteId)
         return missLocks[index % missLocks.size].withLock {
             val afterLock = entries.loadAt(index)
             if (afterLock != null && afterLock.matches(callSiteId, shapeCode, shapeTag, null, null)) {
@@ -508,12 +514,11 @@ internal open class SqlAstCache {
         operator: SqlBinaryOperator? = null,
         outputName: String? = null,
         functionName: String? = null,
-        expressionArguments: List<SqlExpr>? = null,
-        parameterSlot: SqlParameter.SlotRef? = null
+        expressionArguments: List<SqlExpr>? = null
     ): Boolean = this.callSiteId == callSiteId && this.shapeCode == shapeCode &&
         this.shapeText == shapeText && this.tableName == tableName && this.columnName == columnName &&
         this.operator == operator && this.alias == outputName && this.functionName == functionName &&
-        this.expressionArguments == expressionArguments && this.parameterSlot == parameterSlot
+        this.expressionArguments == expressionArguments
 
     /** Keep compiler-emitted call-site validation identical for every AST node-kind cache path. */
     private fun requireValidCallSiteId(callSiteId: String) {

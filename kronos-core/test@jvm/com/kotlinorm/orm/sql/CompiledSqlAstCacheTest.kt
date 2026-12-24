@@ -6,6 +6,8 @@ import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.functions.compiledCachedFunction
 import com.kotlinorm.functions.compiledProjectExpression
+import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.KTableForCondition
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.statement.SqlSelectItem
@@ -138,32 +140,32 @@ class CompiledSqlAstCacheTest {
         val site = "scalar_comparison_cache_test"
         val slot = SqlParameter.SlotRef(site, 0)
         val equal = CompiledSqlAstCache.scalarComparison(
-            site, 101L, "users", "age", SqlBinaryOperator.Equal, slot, isNull = false
+            site, 101L, "users", "age", SqlBinaryOperator.Equal, isNull = false
         )
         val equalAgain = CompiledSqlAstCache.scalarComparison(
-            site, 101L, "users", "age", SqlBinaryOperator.Equal, slot, isNull = false
+            site, 101L, "users", "age", SqlBinaryOperator.Equal, isNull = false
         )
         val isNull = CompiledSqlAstCache.scalarComparison(
-            site, 101L, "users", "age", SqlBinaryOperator.Equal, null, isNull = true
+            site, 101L, "users", "age", SqlBinaryOperator.Equal, isNull = true
         )
         val otherTable = CompiledSqlAstCache.scalarComparison(
-            site, 101L, "accounts", "age", SqlBinaryOperator.Equal, slot, isNull = false
+            site, 101L, "accounts", "age", SqlBinaryOperator.Equal, isNull = false
         )
         val notEqual = CompiledSqlAstCache.scalarComparison(
-            site, 101L, "users", "age", SqlBinaryOperator.NotEqual, slot, isNull = false
+            site, 101L, "users", "age", SqlBinaryOperator.NotEqual, isNull = false
         )
         val isNotNull = CompiledSqlAstCache.scalarComparison(
-            site, 101L, "users", "age", SqlBinaryOperator.NotEqual, null, isNull = true
+            site, 101L, "users", "age", SqlBinaryOperator.NotEqual, isNull = true
         )
         val lessThanNull = CompiledSqlAstCache.scalarComparison(
-            site, 101L, "users", "age", SqlBinaryOperator.LessThan, slot, isNull = true
+            site, 101L, "users", "age", SqlBinaryOperator.LessThan, isNull = true
         )
         val functionComparison = CompiledSqlAstCache.scalarComparison(
-            site, 101L, "users", "age", SqlBinaryOperator.GreaterThan, slot, isNull = false,
+            site, 101L, "users", "age", SqlBinaryOperator.GreaterThan, isNull = false,
             functionName = "length"
         )
         val anotherFunctionComparison = CompiledSqlAstCache.scalarComparison(
-            site, 101L, "users", "age", SqlBinaryOperator.GreaterThan, slot, isNull = false,
+            site, 101L, "users", "age", SqlBinaryOperator.GreaterThan, isNull = false,
             functionName = "lower"
         )
 
@@ -172,14 +174,55 @@ class CompiledSqlAstCacheTest {
         assertNotSame(equal, otherTable)
         assertNotSame(equal, notEqual)
         assertNotSame(functionComparison, anotherFunctionComparison)
-        assertEquals(SqlExpr.Parameter(slot), (equal as SqlExpr.Binary).right)
-        assertEquals(SqlExpr.NullLiteral, (isNull as SqlExpr.Binary).right)
-        assertEquals(SqlBinaryOperator.Is(withNot = true), (isNotNull as SqlExpr.Binary).operator)
-        assertEquals(SqlExpr.NullLiteral, (isNotNull as SqlExpr.Binary).right)
-        assertEquals(SqlBinaryOperator.LessThan, (lessThanNull as SqlExpr.Binary).operator)
-        assertEquals(SqlExpr.Parameter(slot), (lessThanNull as SqlExpr.Binary).right)
-        assertEquals("LENGTH", (((functionComparison as SqlExpr.Binary).left as SqlExpr.Function).name.last))
-        assertEquals("LOWER", (((anotherFunctionComparison as SqlExpr.Binary).left as SqlExpr.Function).name.last))
+        assertEquals(SqlExpr.Parameter(slot), equal.right)
+        assertEquals(SqlExpr.NullLiteral, isNull.right)
+        assertEquals(SqlBinaryOperator.Is(withNot = true), isNotNull.operator)
+        assertEquals(SqlExpr.NullLiteral, isNotNull.right)
+        assertEquals(SqlBinaryOperator.LessThan, lessThanNull.operator)
+        assertEquals(SqlExpr.Parameter(slot), lessThanNull.right)
+        assertEquals("LENGTH", (functionComparison.left as SqlExpr.Function).name.last)
+        assertEquals("LOWER", (anotherFunctionComparison.left as SqlExpr.Function).name.last)
+    }
+
+    /**
+     * The same comparison can run twice in one callback. Its second use must move
+     * to slot one without modifying the canonical predicate or another scope.
+     */
+    @Test
+    fun repeatedComparisonRebasesOnlyTheLocalPlaceholder() {
+        val field = Field("id", "id")
+        fun KTableForCondition<KPojo>.read(value: Int) = compiledScalarComparison(
+            "range_slot", 1L, SqlBinaryOperator.GreaterThan, field, value, null, null
+        ) as SqlExpr.Binary
+
+        val first = KTableForCondition<KPojo>()
+        val original = first.read(10)
+        val repeated = first.read(20)
+        val next = KTableForCondition<KPojo>()
+        assertSame(original, next.read(30))
+        val slot = (original.right as SqlExpr.Parameter).parameter as SqlParameter.SlotRef
+        val moved = (repeated.right as SqlExpr.Parameter).parameter as SqlParameter.SlotRef
+        assertEquals(0, slot.slotId)
+        assertEquals(slot.copy(slotId = 1), moved)
+        assertSame(slot, next.compiledSqlSlots.snapshot().keys.single())
+        assertEquals(10, first.compiledSqlSlots.binding(slot, 0).value)
+        assertEquals(20, first.compiledSqlSlots.binding(moved, 0).value)
+        assertEquals(30, next.compiledSqlSlots.binding(slot, 0).value)
+    }
+
+    /** Equality to null has no slot, even when the caller uses the sign bit of the shape code. */
+    @Test
+    fun nullComparisonStillChecksTheSiteAndKeepsASeparateShape() {
+        fun predicate(site: String, isNull: Boolean) = CompiledSqlAstCache.scalarComparison(
+            site, Long.MIN_VALUE, "users", "id", SqlBinaryOperator.Equal, isNull
+        )
+        val site = "nullable_slot"
+        val bound = predicate(site, false)
+        val absent = predicate(site, true)
+        assertEquals(SqlExpr.NullLiteral, absent.right)
+        assertEquals(SqlExpr.Parameter(SqlParameter.SlotRef(site, 0)), bound.right)
+        assertFailsWith<IllegalArgumentException> { predicate("invalid-site", true) }
+        assertFailsWith<IllegalArgumentException> { predicate("invalid-site", false) }
     }
 
     @Test

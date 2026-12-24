@@ -207,11 +207,11 @@ internal class OrmContext<T : KPojo>(
      * Allocate type hints only when a rendered null binding has a known JDBC type.
      * Parameters dropped by dialect rendering must not trigger type lookup or leak hints.
      */
-    fun jdbcNullParameterTypeHints(parameterNames: Set<String>): Map<String, Int> {
+    fun jdbcNullParameterTypeHints(rendered: Map<String, Any?>): Map<String, Int> {
         if (named.isNullOrEmpty()) return emptyMap()
         var hints: MutableMap<String, Int>? = null
         for (binding in parameterBindings.values) {
-            if (binding.value != null || binding.name !in parameterNames) continue
+            if (binding.value != null || binding.name !in rendered) continue
             val field = binding.field ?: fieldMap.fieldForParameter(binding.name)
             val type = field?.jdbcNullType() ?: continue
             if (hints == null) hints = linkedMapOf()

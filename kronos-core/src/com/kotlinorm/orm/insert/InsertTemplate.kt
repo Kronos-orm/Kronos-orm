@@ -11,6 +11,7 @@ import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.SqlSlotBinding
 import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.beans.parser.NamedParameterUtils
+import com.kotlinorm.beans.parser.ParameterPositions
 import com.kotlinorm.beans.task.JdbcParameterTypeHints
 import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.beans.task.jdbcNullType
@@ -53,9 +54,12 @@ private var lastInsertTemplate: InsertTemplate? = null
  */
 internal class InsertSlotLayout(
     val statement: SqlDmlStatement.Insert,
-    val positions: Map<String, Int>,
+    override val positions: Map<String, Int>,
     val orderedNames: List<String>
-)
+) : ParameterPositions {
+    // INSERT already holds the parser's frozen order for a bijective layout.
+    override fun matchesOrder(names: List<String>): Boolean = names === orderedNames
+}
 
 /**
  * Plain VALUES inserts contain only scalar placeholders. Compile that shape through the

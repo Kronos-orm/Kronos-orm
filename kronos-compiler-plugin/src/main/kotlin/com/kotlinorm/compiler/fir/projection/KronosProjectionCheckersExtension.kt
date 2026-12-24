@@ -21,7 +21,6 @@ import com.kotlinorm.compiler.utils.KSelectableClassId
 import com.kotlinorm.compiler.utils.SelectExtensionId
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
-import com.kotlinorm.compiler.fir.dsl.condition.KronosConditionDiagnostics
 import com.kotlinorm.compiler.fir.dsl.function.isSqlAggregate
 import com.kotlinorm.compiler.fir.dsl.function.isSqlOver
 import com.kotlinorm.compiler.fir.resolvers.isKronosColumn
@@ -55,17 +54,14 @@ import com.kotlinorm.compiler.utils.GeneratedProjectionFieldIdentifierRegex
 import com.kotlinorm.compiler.utils.InsertFunctionNames
 import com.kotlinorm.compiler.utils.JoinedConstructorSelectClauseClassId
 import com.kotlinorm.compiler.utils.JoinSelectConstructorProjectionCallableId
-import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
 import com.kotlinorm.compiler.utils.KTableForSelectClassId
 import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
-import com.kotlinorm.compiler.utils.SelectClauseClassId
 import com.kotlinorm.compiler.utils.SelectGroupByFunctionName
 import com.kotlinorm.compiler.utils.SelectSortingFunctionNames
 import com.kotlinorm.compiler.utils.SortAscendingFunctionName
 import com.kotlinorm.compiler.utils.SortDescendingFunctionName
 import com.kotlinorm.compiler.utils.SubqueryQuantifierFunctionNames
 import com.kotlinorm.compiler.utils.UnionOperations
-import com.kotlinorm.compiler.utils.UnsafeProjectionOverrideAnnotationClassId
 import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
 import org.jetbrains.kotlin.diagnostics.reportOn
 import org.jetbrains.kotlin.fir.FirElement
@@ -74,8 +70,6 @@ import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
 import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckers
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirFunctionCallChecker
-import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirOptInUsageBaseChecker
-import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirOptInUsageBaseChecker.loadExperimentalityForMarkerAnnotation
 import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
@@ -93,8 +87,6 @@ import org.jetbrains.kotlin.fir.expressions.FirStatement
 import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
 import org.jetbrains.kotlin.fir.references.FirErrorNamedReference
 import org.jetbrains.kotlin.fir.references.FirResolvedErrorReference
-import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
-import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.resolve.toClassSymbol
 import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
@@ -102,7 +94,6 @@ import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
-import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
 import org.jetbrains.kotlin.name.CallableId
@@ -164,7 +155,7 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
             name in PredicateSubqueryFunctionNames -> checkPredicateSubqueryShape(expression)
         }
         if (name in SelectSortingFunctionNames) {
-            checkOrderByProjectionOverride(expression)
+            ProjectionOverrideChecker.checkOrderBy(expression)
         }
     }
 
@@ -298,56 +289,11 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
                     is ProjectionItemResult.Named -> {
                         // The first item claims the name. Report the later item that overrides it.
                         if (!seenNames.add(result.name.asString())) {
-                            reportProjectionOverrideOptIn(item)
+                            ProjectionOverrideChecker.reportOverride(item)
                         }
                     }
                 }
             }
-        }
-    }
-
-    /**
-     * Find ORDER BY references to generated projection properties that shadow source columns.
-     * Only warn on accesses resolved to the active projection context, so a same-named property
-     * from another receiver does not trigger the unsafe override opt-in.
-     */
-    context(context: CheckerContext, reporter: DiagnosticReporter)
-    private fun checkOrderByProjectionOverride(call: FirFunctionCall) {
-        if (!call.isKronosOrderByCall()) return
-        val model = call.contextProjectionModel() ?: return
-        if (model.shadowedSourceNames.isEmpty()) return
-        val lambda = call.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
-        val accesses = mutableListOf<FirPropertyAccessExpression>()
-        lambda.anonymousFunction.dslBody?.accept(
-            ContextProjectionAccessVisitor(
-                model.contextClassId,
-                model.shadowedSourceNames,
-                accesses::add
-            )
-        )
-        accesses.forEach { access -> reportProjectionOverrideOptIn(access) }
-    }
-
-    /**
-     * Resolve the unsafe override marker and pass it to Kotlin's opt-in checker. Reusing the
-     * language's checker allows either a local opt-in or an opted-in enclosing scope to satisfy the
-     * requirement at the offending selection or reference.
-     */
-    context(context: CheckerContext, reporter: DiagnosticReporter)
-    private fun reportProjectionOverrideOptIn(item: FirStatement) {
-        val marker = context.session.symbolProvider
-            .getClassLikeSymbolByClassId(UnsafeProjectionOverrideAnnotationClassId)
-            as? org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
-            ?: return
-        val experimentality = marker.loadExperimentalityForMarkerAnnotation(context.session)
-            ?: return
-        with(FirOptInUsageBaseChecker) {
-            reportNotAcceptedExperimentalities(
-            listOf(experimentality),
-            item,
-            item.source,
-            false
-            )
         }
     }
 
@@ -494,22 +440,6 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         return callableId in ProjectionSymbols.generatedHelpers || callableId.isProjectionEntryPoint()
     }
 
-    private fun FirFunctionCall.isKronosOrderByCall(): Boolean {
-        val callableId = callable()?.callableId ?: return false
-        return callableId.callableName in SelectSortingFunctionNames && (
-            callableId.classId == SelectClauseClassId || callableId.classId == JoinedSelectQueryClassId
-        )
-    }
-
-    context(context: CheckerContext)
-    private fun FirFunctionCall.contextProjectionModel(): KronosProjectionModel? {
-        val receiverType = explicitReceiver?.safeResolvedType() as? ConeClassLikeType ?: return null
-        val contextType = (receiverType.typeArguments.getOrNull(2) as? ConeKotlinTypeProjection)?.type
-            as? ConeClassLikeType
-            ?: return null
-        return KronosProjectionRegistry.find(context.session, contextType.lookupTag.classId)
-    }
-
     /** Inside user.run { select { ... } }, FIR binds the source as an implicit extension receiver. */
     private fun FirFunctionCall.selectSourceType(): ConeKotlinType? {
         val receiverType = effectiveReceiver()?.safeResolvedType() ?: return null
@@ -608,35 +538,6 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
             is Number -> value.toInt()
             else -> null
         }
-    }
-
-
-}
-
-private class ContextProjectionAccessVisitor(
-    private val contextClassId: org.jetbrains.kotlin.name.ClassId,
-    private val shadowedNames: Set<Name>,
-    private val report: (FirPropertyAccessExpression) -> Unit
-) : FirDefaultVisitorVoid() {
-    override fun visitElement(element: FirElement) {
-        element.acceptChildren(this)
-    }
-
-    /**
-     * Report a shadowed field only when the access resolves to the generated projection
-     * context. Keep visiting receivers and children so a shadowed access inside a larger expression
-     * also gets checked.
-     */
-    override fun visitPropertyAccessExpression(propertyAccessExpression: FirPropertyAccessExpression) {
-        val symbol = (propertyAccessExpression.calleeReference as? FirResolvedNamedReference)
-            ?.resolvedSymbol as? FirPropertySymbol
-        if (
-            symbol?.callableId?.classId == contextClassId &&
-            propertyAccessExpression.calleeReference.name in shadowedNames
-        ) {
-            report(propertyAccessExpression)
-        }
-        propertyAccessExpression.acceptChildren(this)
     }
 }
 

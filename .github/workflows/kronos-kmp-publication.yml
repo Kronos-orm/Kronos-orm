@@ -26,7 +26,7 @@ jobs:
         persist-credentials: false
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
       with:
-        distribution: temurin
+        distribution: ${{ runner.os == 'macOS' && 'zulu' || 'temurin' }}
         java-version: '21'
     - uses: ./.github/actions/setup-toolchain
       with:

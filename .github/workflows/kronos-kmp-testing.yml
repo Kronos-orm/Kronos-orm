@@ -114,7 +114,7 @@ jobs:
       group: ios
       runner: macos-26
       publication-artifact: kmp-publication-repository
-      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
+      example-ref: 5875c152c4e64d2bbe4890d2bfc30c1c6e20757f
   native-macos:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -128,7 +128,7 @@ jobs:
       group: macos
       runner: macos-26
       publication-artifact: kmp-publication-repository
-      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
+      example-ref: 5875c152c4e64d2bbe4890d2bfc30c1c6e20757f
   native-tvos:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -142,7 +142,7 @@ jobs:
       group: tvos
       runner: macos-26
       publication-artifact: kmp-publication-repository
-      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
+      example-ref: 5875c152c4e64d2bbe4890d2bfc30c1c6e20757f
   native-watchos:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -156,7 +156,7 @@ jobs:
       group: watchos
       runner: macos-26
       publication-artifact: kmp-publication-repository
-      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
+      example-ref: 5875c152c4e64d2bbe4890d2bfc30c1c6e20757f
   native-linux:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -170,7 +170,7 @@ jobs:
       group: linux
       runner: ubuntu-24.04
       publication-artifact: kmp-publication-repository
-      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
+      example-ref: 5875c152c4e64d2bbe4890d2bfc30c1c6e20757f
   native-windows:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -184,7 +184,7 @@ jobs:
       group: windows
       runner: windows-2025
       publication-artifact: kmp-publication-repository
-      example-ref: f9d538621343b61e1fed66d1f561b5d7cc589c12
+      example-ref: 5875c152c4e64d2bbe4890d2bfc30c1c6e20757f
   native-arm64:
     name: KMP Native (linuxArm64 runtime)
     needs: native-linux

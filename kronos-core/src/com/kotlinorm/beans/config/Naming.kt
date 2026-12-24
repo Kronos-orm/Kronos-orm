@@ -92,7 +92,7 @@ private fun humpToLine(hump: String): String {
     for (i in 1 until str.length) {
         if (str[i] !in 'A'..'Z') continue
         // Use invariant case rules so generated names agree across compiler and runtime locales.
-        val buffer = result ?: StringBuilder(str.length + 4).also { result = it }
+        val buffer = result ?: StringBuilder(str.length + INITIAL_SEPARATOR_ALLOWANCE).also { result = it }
         buffer.append(str.substring(start, i).lowercase()).append('_')
         start = i
     }
@@ -100,3 +100,5 @@ private fun humpToLine(hump: String): String {
     return result?.append(str.substring(start).lowercase())?.toString()
         ?: str.lowercase()
 }
+
+private const val INITIAL_SEPARATOR_ALLOWANCE = 4

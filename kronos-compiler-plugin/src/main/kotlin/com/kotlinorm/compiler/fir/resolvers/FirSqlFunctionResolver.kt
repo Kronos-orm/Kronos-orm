@@ -110,16 +110,26 @@ internal class FirSqlFunctionResolver(private val scalar: FirScalarExpressionRes
      * path until a repeated placeholder can be represented without re-evaluating Kotlin.
      */
     private fun emitFunction(origin: FirExpression, name: String, operands: List<Scalar>): Scalar? {
-        // Dialects can consume independent Kotlin arguments as literal syntax, as in
-        // Oracle repeat("x", times). Keep that path local whenever a value is dynamic.
-        val values = if (operands.none(Scalar::column)) operands else operands.mapIndexed { index, value ->
-            if (index == 1 && name in substringFunctions) value else scalar.capture(value)
-        }
+        val values = captureArguments(name, operands)
         val bound = values.any(Scalar::requiresBindings)
         val site = if (values.all(Scalar::cacheable)) scalar.cacheSite(origin, "function", bound) else null
         val emitted = calls.function(origin, name, values.map(Scalar::expression), site ?: calls.text("")) ?: return null
         val label = if (name in substringFunctions) "substr" else name
         return Scalar(emitted, true, site != null, bound, label)
+    }
+
+    /**
+     * Dialects may consume Kotlin-only arguments as literal syntax, as with Oracle repeat.
+     * For column expressions leave the repeated substring start index unbound.
+     */
+    private fun captureArguments(name: String, operands: List<Scalar>): List<Scalar> {
+        if (operands.none(Scalar::column)) return operands
+        val values = ArrayList<Scalar>(operands.size)
+        for ((index, value) in operands.withIndex()) {
+            val repeatedStart = index == 1 && name in substringFunctions
+            values.add(if (repeatedStart) value else scalar.capture(value))
+        }
+        return values
     }
 
     /**

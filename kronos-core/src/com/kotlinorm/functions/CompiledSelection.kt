@@ -24,7 +24,7 @@ fun compiledProjectNullaryFunction(
     alias: String,
     callSiteId: String
 ): Any? {
-    val item = CompiledSqlAstCache.getOrBuild(callSiteId, 0x0001_0008L, alias, name) {
+    val item = CompiledSqlAstCache.getOrBuild(callSiteId, NULLARY_PROJECTION_SHAPE, alias, name) {
         val output = alias.ifEmpty { name.lowercase() }
         val expression = KronosFunctionExpressions.call(name).expr
         SqlSelectItem.Expr(
@@ -40,3 +40,5 @@ fun compiledProjectNullaryFunction(
     scope.recordSelectItem(item)
     return null
 }
+
+private const val NULLARY_PROJECTION_SHAPE = 0x0001_0008L

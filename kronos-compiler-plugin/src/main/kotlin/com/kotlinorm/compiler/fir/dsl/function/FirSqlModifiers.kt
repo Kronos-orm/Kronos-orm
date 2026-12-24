@@ -81,25 +81,32 @@ internal class FirSqlModifiers(private val scalar: FirScalarExpressionResolver) 
         val start = beginModifiers(call, chain, base) ?: return null
         val ordered = aggregateOrdering(start, chain) ?: return null
         val windowed = windowClauses(ordered, chain.parts[SqlModifier.OVER]) ?: return null
-        // An absent FILTER leaves the chain intact. A malformed FILTER rejects the entire chain.
-        val part = chain.parts[SqlModifier.FILTER]
-        val result = if (part == null) windowed else {
-            // The runtime validates the resolved predicate after binding each invocation.
-            windowed.copy(expression = filter(windowed.expression, part) ?: return null)
-        }
-        val callSiteId = if (result.cacheable) scalar.cacheSite(call, "modifier", result.requiresBindings) else null
+        return finishModifiers(call, windowed, chain.parts[SqlModifier.FILTER])
+    }
+
+    /**
+     * An absent FILTER leaves the expression intact. A malformed FILTER rejects the chain.
+     * Runtime checks the bound predicate for this invocation, but a parent expression must
+     * never cache a filtered subtree on the assumption that the predicate stays constant.
+     */
+    private fun finishModifiers(
+        call: FirFunctionCall,
+        windowed: ModifierExpression,
+        predicate: FirFunctionCall?
+    ): Scalar? {
+        val value = if (predicate == null) windowed.expression else filter(windowed.expression, predicate) ?: return null
+        val site = windowed.cacheSite(call)
+        val expression = calls.emit(call, CompiledHelper.MODIFIED_FUNCTION, value, site ?: calls.text("")) ?: return null
         return Scalar(
-            calls.emit(
-                call,
-                CompiledHelper.MODIFIED_FUNCTION,
-                result.expression,
-                callSiteId ?: calls.text("")
-            ) ?: return null,
-            true,
-            // The surrounding expression cannot assume a dynamic FILTER was safe to share.
-            callSiteId != null && part == null, result.requiresBindings
+            expression, column = true,
+            cacheable = site != null && predicate == null,
+            requiresBindings = windowed.requiresBindings
         )
     }
+
+    /** Ask for a binding-aware site only when every modifier operand is eligible for reuse. */
+    private fun ModifierExpression.cacheSite(call: FirFunctionCall): FirExpression? =
+        if (cacheable) scalar.cacheSite(call, "modifier", requiresBindings) else null
 
     /** Match the whole chain against the same allowed and required clauses used by diagnostics. */
     private fun SqlCallChain<FirFunctionCall>.isSupported(): Boolean {

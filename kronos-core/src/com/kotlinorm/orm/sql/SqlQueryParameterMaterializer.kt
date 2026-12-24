@@ -47,8 +47,9 @@ internal fun SqlQueryPlan.materializeSqlQuery(
 ): SqlQuery {
     val plan = this
     val query = if (plan.compiledSqlSlots != null) {
-        val destination = slotBindings
-            ?: throw IllegalStateException("A compiled-slot subquery requires a parent slot-binding scope.")
+        val destination = checkNotNull(slotBindings) {
+            "A compiled-slot subquery requires a parent slot-binding scope."
+        }
         destination.importQuery(plan.query, plan.compiledSqlSlots)
     } else plan.query
     if (plan.parameters.isEmpty()) return query

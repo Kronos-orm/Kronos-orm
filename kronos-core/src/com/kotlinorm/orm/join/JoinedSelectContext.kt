@@ -549,30 +549,6 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         }
     }
 
-    private fun FromSourceNode.requireCursorSafeSourceTree() {
-        when (this) {
-            is FromSourceNode.Leaf -> require(source.query == null) {
-                "Cursor pagination does not support JOIN derived or union sources because row uniqueness cannot be proven."
-            }
-            is FromSourceNode.Join -> {
-                when (joinType) {
-                    SqlJoinType.Inner,
-                    SqlJoinType.Cross -> Unit
-                    SqlJoinType.Left,
-                    SqlJoinType.Right,
-                    SqlJoinType.Full -> throw IllegalArgumentException(
-                        "Cursor pagination does not support outer JOIN sources because row uniqueness cannot be proven."
-                    )
-                    is SqlJoinType.UnsafeCustom -> throw IllegalArgumentException(
-                        "Cursor pagination does not support custom JOIN sources because row uniqueness cannot be proven."
-                    )
-                }
-                left.requireCursorSafeSourceTree()
-                right.requireCursorSafeSourceTree()
-            }
-        }
-    }
-
     private fun stableCursorKeyCandidates(source: KPojo): List<List<Field>> {
         val metadata = metadataFor(source)
         val candidates = buildList {
@@ -595,13 +571,6 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
     private fun Field.bindCursorSource(source: KPojo): Field =
         copy(tableName = qualifierFor(source))
 
-    private fun List<Field>.fieldByNameOrColumn(name: String): Field? =
-        firstOrNull { it.name == name || it.columnName == name }
-
-    private fun KTableForSelect.ProjectionItem.isAggregateProjection(): Boolean =
-        this is KTableForSelect.ProjectionItem.SelectItemValue &&
-            (item as? SqlSelectItem.Expr)?.metadata?.scope == SqlSelectItemSourceScope.Aggregate
-
     private fun KTableForSort.SortItem.FieldItem.normalizeCursorSelectedField(): KTableForSort.SortItem.FieldItem {
         if (field.tableName.isNotBlank()) return this
         val outputName = field.name.ifBlank { field.columnName }
@@ -616,11 +585,6 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
             columnName = columnName,
             qualifier = qualifierIdentifierFor(table)
         )
-    }
-
-    private fun MutableSet<String>.reserveIgnoreCase(name: String): Boolean {
-        if (any { existing -> existing.equals(name, ignoreCase = true) }) return false
-        return add(name)
     }
 
     private fun Field.resolvedCursorKey(): String = "${qualifierFor(tableName)}.$columnName"
@@ -664,4 +628,46 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
     private companion object {
         val parameterSuffixRegex = Regex("""^(.+)@(\d+)$""")
     }
+}
+
+/**
+ * A joined cursor must distinguish every row on both sides of every join.
+ * Reject derived leaves and joins that cannot guarantee a complete key on each side.
+ */
+private fun FromSourceNode.requireCursorSafeSourceTree() {
+    when (this) {
+        is FromSourceNode.Leaf -> require(source.query == null) {
+            "Cursor pagination does not support JOIN derived or union sources because row uniqueness cannot be proven."
+        }
+        is FromSourceNode.Join -> {
+            when (joinType) {
+                SqlJoinType.Inner,
+                SqlJoinType.Cross -> Unit
+                SqlJoinType.Left,
+                SqlJoinType.Right,
+                SqlJoinType.Full -> throw IllegalArgumentException(
+                    "Cursor pagination does not support outer JOIN sources because row uniqueness cannot be proven."
+                )
+                is SqlJoinType.UnsafeCustom -> throw IllegalArgumentException(
+                    "Cursor pagination does not support custom JOIN sources because row uniqueness cannot be proven."
+                )
+            }
+            left.requireCursorSafeSourceTree()
+            right.requireCursorSafeSourceTree()
+        }
+    }
+}
+
+/** Index declarations may name a Kotlin property or its physical column. */
+private fun List<Field>.fieldByNameOrColumn(name: String): Field? =
+    firstOrNull { it.name == name || it.columnName == name }
+
+private fun KTableForSelect.ProjectionItem.isAggregateProjection(): Boolean =
+    this is KTableForSelect.ProjectionItem.SelectItemValue &&
+        (item as? SqlSelectItem.Expr)?.metadata?.scope == SqlSelectItemSourceScope.Aggregate
+
+/** Cursor labels must be unique even when the driver folds result labels to one case. */
+private fun MutableSet<String>.reserveIgnoreCase(name: String): Boolean {
+    if (any { existing -> existing.equals(name, ignoreCase = true) }) return false
+    return add(name)
 }

@@ -158,9 +158,9 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     private var namedValues: MutableMap<String, Any?>? = null
     private var namedFields: MutableMap<String, Field>? = null
     val parameterValues: MutableMap<String, Any?>
-        get() = namedValues ?: LinkedHashMap<String, Any?>(4).also { namedValues = it }
+        get() = namedValues ?: LinkedHashMap<String, Any?>(INITIAL_NAMED_PARAMETER_CAPACITY).also { namedValues = it }
     val parameterFields: MutableMap<String, Field>
-        get() = namedFields ?: LinkedHashMap<String, Field>(4).also { namedFields = it }
+        get() = namedFields ?: LinkedHashMap<String, Field>(INITIAL_NAMED_PARAMETER_CAPACITY).also { namedFields = it }
     val capturedValues: Map<String, Any?> get() = namedValues.orEmpty()
     val capturedFields: Map<String, Field> get() = namedFields.orEmpty()
     /** Compiled parameter values remain scoped to this query until final SQL binding. */
@@ -860,3 +860,5 @@ internal fun SqlWindow.qualifySource(alias: String): SqlWindow =
     )
 
 internal fun SqlExpr.numberLiteralInt(): Int? = (this as? SqlExpr.NumberLiteral)?.number?.toIntOrNull()
+
+private const val INITIAL_NAMED_PARAMETER_CAPACITY = 4

@@ -36,13 +36,6 @@ import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
 import org.jetbrains.kotlin.name.Name
 
-/** Inherit delegates a column to its entity and a table to the corresponding Kronos default. */
-internal sealed interface EntityNaming {
-    data object Inherit : EntityNaming
-    data class BuiltIn(val strategy: Name) : EntityNaming
-    data class Custom(val strategy: FirRegularClassSymbol) : EntityNaming
-}
-
 /** Preserve the source of the enum entry for diagnostics on named and positional arguments. */
 internal fun FirAnnotation.builtInNamingArgument(): FirExpression? =
     findArgumentByName(EntityNamingSymbols.naming)?.argumentValue()

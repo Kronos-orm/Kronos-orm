@@ -342,7 +342,7 @@ object CascadeSelectClause {
         }
 
         /** Reserve at most one chunk at the standard load factor. SQL follows first occurrence order. */
-        private fun scalarGroups(expected: Int) = LinkedHashMap<Any, ScalarGroup>(expected + (expected + 2) / 3)
+        private fun scalarGroups(expected: Int) = LinkedHashMap<Any, ScalarGroup>(expected + (expected + 2) / HASH_CAPACITY_DIVISOR)
 
         /** Each repeated parent must receive exactly the same list instance as its first occurrence. */
         private fun MutableMap<Any, ScalarGroup>.addParent(key: Any, parent: KPojo) {
@@ -360,7 +360,7 @@ object CascadeSelectClause {
             val field = child.cascadeFields(operation).first { it.name == remoteName }
             val children = fetchScalarChunk(child, field, keys)
             val buckets = arrayOfNulls<MutableList<KPojo>>(keys.size)
-            val capacity = (children.size / keys.size).coerceIn(1, 10)
+            val capacity = (children.size / keys.size).coerceIn(1, MAX_INITIAL_CHILD_CAPACITY)
             val start = keys.first().toLong()
             for (row in children) {
                 val key = row.toDataMap()[remoteName] ?: continue
@@ -382,7 +382,7 @@ object CascadeSelectClause {
          * An unmatched parent still has no buffer, and to-one relations retain one row.
          */
         private fun groupChildren(groups: Map<Any, ScalarGroup>, children: List<KPojo>, remoteName: String) {
-            val capacity = if (collection) (children.size / groups.size).coerceIn(1, 10) else 0
+            val capacity = if (collection) (children.size / groups.size).coerceIn(1, MAX_INITIAL_CHILD_CAPACITY) else 0
             for (row in children) {
                 val key = row.toDataMap()[remoteName] ?: continue
                 groups[key]?.addChild(row, capacity)
@@ -509,3 +509,6 @@ object CascadeSelectClause {
     private fun List<SqlExpr>.orAll(): SqlExpr =
         drop(1).fold(first()) { left, right -> SqlExpr.Binary(left, SqlBinaryOperator.Or, right) }
 }
+
+private const val HASH_CAPACITY_DIVISOR = 3
+private const val MAX_INITIAL_CHILD_CAPACITY = 10

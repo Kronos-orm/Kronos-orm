@@ -29,8 +29,15 @@ import kotlin.concurrent.atomics.atomicArrayOfNulls
  */
 @OptIn(ExperimentalAtomicApi::class)
 internal object SelectQueryCache {
-    private val queries = atomicArrayOfNulls<SqlQuery.Select>(256)
-    private val locks = Array(16) { RuntimeReentrantLock() }
+    // index() uses a mask, so the number of buckets must be a power of two.
+    private const val BUCKET_COUNT = 256
+    private const val LOCK_STRIPE_COUNT = 16
+    private const val MAX_CACHED_SELECT_ITEMS = 32
+    private const val MAX_CACHED_ORDER_ITEMS = 8
+    private const val HASH_MULTIPLIER = 31
+
+    private val queries = atomicArrayOfNulls<SqlQuery.Select>(BUCKET_COUNT)
+    private val locks = Array(LOCK_STRIPE_COUNT) { RuntimeReentrantLock() }
 
     /** Identity is sufficient here because publication requires a detached physical snapshot. */
     fun owns(query: SqlQuery.Select): Boolean {
@@ -60,7 +67,8 @@ internal object SelectQueryCache {
             quantifier, select, listOf(from), where, groupBy, having,
             orderBy = orderBy, limit = limit, lock = lock
         )
-        if (!explicit || lock != null || having != null || select.size !in 1..32 || orderBy.size > 8) return build()
+        if (!explicit || lock != null || having != null) return build()
+        if (select.size !in 1..MAX_CACHED_SELECT_ITEMS || orderBy.size > MAX_CACHED_ORDER_ITEMS) return build()
         if (from !is SqlTable.Ident && from !is SqlTable.Join) return build()
         if (where != null && where !is SqlExpr.Binary && where !is SqlExpr.In && where !is SqlExpr.Between) return build()
 
@@ -95,35 +103,40 @@ internal object SelectQueryCache {
     ): Int {
         val table = (source as? SqlTable.Ident) ?: ((source as? SqlTable.Join)?.left as? SqlTable.Ident)
         var hash = table?.name.hashCode()
-        hash = hash * 31 + select.size
-        hash = hash * 31 + (select.firstOrNull() as? SqlSelectItem.Expr)?.alias.hashCode()
-        hash = hash * 31 + orderBy.size
-        hash = hash * 31 + (groupBy?.items?.size ?: 0)
-        hash = hash * 31 + ((limit?.fetch?.limit as? SqlExpr.NumberLiteral)?.number?.hashCode() ?: 0)
-        hash = hash * 31 + ((limit?.offset as? SqlExpr.NumberLiteral)?.number?.hashCode() ?: 0)
+        hash = hash * HASH_MULTIPLIER + select.size
+        hash = hash * HASH_MULTIPLIER + (select.firstOrNull() as? SqlSelectItem.Expr)?.alias.hashCode()
+        hash = hash * HASH_MULTIPLIER + orderBy.size
+        hash = hash * HASH_MULTIPLIER + (groupBy?.items?.size ?: 0)
+        hash = hash * HASH_MULTIPLIER + ((limit?.fetch?.limit as? SqlExpr.NumberLiteral)?.number?.hashCode() ?: 0)
+        hash = hash * HASH_MULTIPLIER + ((limit?.offset as? SqlExpr.NumberLiteral)?.number?.hashCode() ?: 0)
         // First page, subsequent pages and exact lookups often differ only by predicate.
         // Distribute them across stripes without inspecting a single bound value.
-        hash = hash * 31 + (orderBy.firstOrNull()?.ordering?.ordinal ?: -1)
-        hash = hash * 31 + predicateBucket(where)
+        hash = hash * HASH_MULTIPLIER + (orderBy.firstOrNull()?.ordering?.ordinal ?: -1)
+        hash = hash * HASH_MULTIPLIER + predicateBucket(where).ordinal
         return hash and (queries.size - 1)
+    }
+
+    /** Ordinals only partition this in-memory cache and are never stored in SQL or metadata. */
+    private enum class PredicateBucket {
+        Absent, Membership, Between, Equal, GreaterThan, LessThan, And, Or, OtherBinary, Other
     }
 
     /**
      * The bucket is a cheap discriminator, never a substitute for structural equality.
-     * Keep custom operators and literals opaque: even hashing them can inspect user SQL.
+     * Keep custom operators and literals opaque, since hashing them can inspect user SQL.
      */
-    private fun predicateBucket(where: SqlExpr?): Int = when (where) {
-        null -> 0
-        is SqlExpr.In -> 1
-        is SqlExpr.Between -> 2
+    private fun predicateBucket(where: SqlExpr?): PredicateBucket = when (where) {
+        null -> PredicateBucket.Absent
+        is SqlExpr.In -> PredicateBucket.Membership
+        is SqlExpr.Between -> PredicateBucket.Between
         is SqlExpr.Binary -> when (where.operator) {
-            SqlBinaryOperator.Equal -> 3
-            SqlBinaryOperator.GreaterThan -> 4
-            SqlBinaryOperator.LessThan -> 5
-            SqlBinaryOperator.And -> 6
-            SqlBinaryOperator.Or -> 7
-            else -> 8
+            SqlBinaryOperator.Equal -> PredicateBucket.Equal
+            SqlBinaryOperator.GreaterThan -> PredicateBucket.GreaterThan
+            SqlBinaryOperator.LessThan -> PredicateBucket.LessThan
+            SqlBinaryOperator.And -> PredicateBucket.And
+            SqlBinaryOperator.Or -> PredicateBucket.Or
+            else -> PredicateBucket.OtherBinary
         }
-        else -> 9
+        else -> PredicateBucket.Other
     }
 }

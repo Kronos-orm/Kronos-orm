@@ -180,19 +180,18 @@ private object KronosEntityPropertyChecker : FirPropertyChecker(MppCheckerKind.C
         if (owner !is FirRegularClass) return
         // Other metadata consumers also need the resolved mapping for non-enum fields.
         declaration.captureEntityMapping(context.session)
-        if (!declaration.requiresScalarEnumMetadata(context.session)) return
-        if (!owner.isGeneratedProviderKPojoCandidate(context.session)) return
-        val enumClass = ((declaration.returnTypeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType)
-            ?.toClassSymbol(context.session)
-            ?.fir as? FirRegularClass
-            ?: return
-        if (
-            enumClass.classKind != ClassKind.ENUM_CLASS ||
-            enumClass.isAccessibleFromGeneratedProvider(context.session)
-        ) {
-            return
+        if (declaration.requiresInaccessibleEnum(owner, context.session)) {
+            reporter.reportOn(declaration.source, KronosKPojoDiagnostics.INACCESSIBLE_ENUM_METADATA)
         }
-        reporter.reportOn(declaration.source, KronosKPojoDiagnostics.INACCESSIBLE_ENUM_METADATA)
+    }
+
+    /** Only a provider that must register a scalar enum can violate that enum's visibility. */
+    private fun FirProperty.requiresInaccessibleEnum(owner: FirRegularClass, session: FirSession): Boolean {
+        if (!requiresScalarEnumMetadata(session)) return false
+        if (!owner.isGeneratedProviderKPojoCandidate(session)) return false
+        val type = (returnTypeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType ?: return false
+        val enumClass = type.toClassSymbol(session)?.fir as? FirRegularClass ?: return false
+        return enumClass.classKind == ClassKind.ENUM_CLASS && !enumClass.isAccessibleFromGeneratedProvider(session)
     }
 }
 

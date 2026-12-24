@@ -90,8 +90,9 @@ private fun SqlStatement.renderCore(
     // Consume the slot descriptor once. It supplies the field and source types without
     // constructing a second parameter map or a one-entry field map per placeholder.
     for (occurrence in slots) {
-        val source = slotBindings
-            ?: throw IllegalStateException("Rendered SQL contains compiled slots without execution-local bindings.")
+        val source = checkNotNull(slotBindings) {
+            "Rendered SQL contains compiled slots without execution-local bindings."
+        }
         val slot = source.binding(occurrence.slotRef, occurrence.occurrenceIndex)
         val key = occurrence.parameterName
         if (key in values) {

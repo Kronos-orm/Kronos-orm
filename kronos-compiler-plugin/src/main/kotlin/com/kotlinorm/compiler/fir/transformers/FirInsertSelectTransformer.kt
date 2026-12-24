@@ -85,18 +85,26 @@ internal class FirInsertSelectTransformer(
     /** Expand grouping factories in single-row callbacks while preserving captured lists as values. */
     private fun collectFlat(expr: FirExpression): List<FirFunctionCall>? {
         // Output labels belong to the source query. The insert mapping uses the value by position.
-        expr.insertAliasSourceOrNull()?.let { return collectFlat(it) }
+        val source = expr.insertAliasSourceOrNull()
+        if (source != null) return collectFlat(source)
 
         // Only DSL collection syntax and known collection factories introduce mapping slots.
         // A captured list or a Kotlin lookup can still be a single value for a target column.
         val items = expr.resolvedCollectionArguments(insertScopes, includeKronosFactories = true)
-        if (items != null) return items.flatMap { item ->
-            val value = item.projectionStatementOrNull() as? FirExpression ?: return null
-            collectFlat(value) ?: return null
-        }
+        if (items != null) return collectItems(items)
 
         val value = resolveCell(expr) ?: return null
         return listOf(scalar.calls.emit(expr, CompiledHelper.INSERT, scope(), value) ?: return null)
+    }
+
+    /** Flatten nested groups in source order. Reject the entire mapping if any item fails. */
+    private fun collectItems(items: List<FirExpression>): List<FirFunctionCall>? {
+        val result = ArrayList<FirFunctionCall>(items.size)
+        for (item in items) {
+            val value = item.projectionStatementOrNull() as? FirExpression ?: return null
+            result.addAll(collectFlat(value) ?: return null)
+        }
+        return result
     }
 
     /** Resolve a single SQL expression without evaluating a getter on the placeholder row. */
@@ -117,19 +125,27 @@ internal class FirInsertSelectTransformer(
      */
     private fun cacheCell(origin: FirExpression, resolved: FirExpression): FirExpression? {
         val calls = scalar.calls
-        val symbol = (resolved as? FirFunctionCall)?.callable()
-        // An unbound Other::property is resolved through its owner's provider. Cache the
-        // provider's resolved table and column just as for row::property and row.property.
-        val isColumn = symbol != null && (
-            symbol == calls.resolve(CompiledHelper.COLUMN) ||
-                symbol == calls.resolve(CompiledHelper.QUALIFIED_COLUMN) ||
-                symbol == calls.resolve(CompiledHelper.INSERT_OUTPUT)
-            )
-        if (isColumn) {
+        if (isInsertColumn(resolved)) {
             val site = origin.compiledCallSiteId("insert_column") ?: return null
             return calls.emit(origin, CompiledHelper.INSERT_COLUMN, calls.text(site), resolved)
         }
-        if (origin !== resolved || origin is FirLiteralExpression || !origin.isBindableWriteScalar()) return null
+        if (origin !== resolved) return null
+        return insertSlot(origin)
+    }
+
+    /** Include provider-resolved Other::property alongside row::property and derived labels. */
+    private fun isInsertColumn(resolved: FirExpression): Boolean {
+        val symbol = (resolved as? FirFunctionCall)?.callable() ?: return false
+        val calls = scalar.calls
+        return symbol == calls.resolve(CompiledHelper.COLUMN) ||
+            symbol == calls.resolve(CompiledHelper.QUALIFIED_COLUMN) ||
+            symbol == calls.resolve(CompiledHelper.INSERT_OUTPUT)
+    }
+
+    /** Bind a typed Kotlin value only when it has no dependency on the source row. */
+    private fun insertSlot(origin: FirExpression): FirExpression? {
+        val calls = scalar.calls
+        if (origin is FirLiteralExpression || !origin.isBindableWriteScalar()) return null
         if (origin.referencesRow(scalar.rows)) return null
         val site = origin.compiledCallSiteId("insert_value") ?: return null
         val type = typeOfExpression(calls.session, origin.resolvedType) ?: return null

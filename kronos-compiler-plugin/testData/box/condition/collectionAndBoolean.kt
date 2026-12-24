@@ -51,45 +51,72 @@ fun groupWhere(user: ConditionGroupUser, block: ToFilter<ConditionGroupUser, Boo
     return result ?: CapturedGroupCondition(null, emptyMap())
 }
 
+/** Run the predicate checks in order and report the first failing SQL shape or binding. */
 fun box(): String {
-    with(Kronos) {
-        naming.column = Naming.LINE_HUMP
-        naming.table = Naming.LINE_HUMP
-    }
-
+    Kronos.naming.column = Naming.LINE_HUMP
+    Kronos.naming.table = Naming.LINE_HUMP
     val user = ConditionGroupUser()
+    return checkMembership(user)
+        ?: checkConjunction(user)
+        ?: checkNegatedMembership(user)
+        ?: checkGatedDisjunction(user)
+        ?: checkNestedMembership(user)
+        ?: "OK"
+}
+
+/** Ensure IN keeps the entire collection in a single expandable parameter. */
+private fun checkMembership(user: ConditionGroupUser): String? {
     val ids = [1, 2, 3]
     val capturedInCondition = groupWhere(user) { it.id in ids }
     val inCondition = capturedInCondition.expr as? SqlExpr.In
     val inColumn = inCondition?.expr as? SqlExpr.Column
     val inValues = (inCondition?.`in` as? SqlInRightOperand.Values)?.items
-    if (inColumn?.columnName != "id") return "Fail: in field was ${inColumn?.columnName}"
-    if (inValues != listOf(SqlExpr.Parameter(SqlParameter.Named("idList"), expandAsList = true))) {
-        return "Fail: in values were $inValues"
+    val expected = listOf(SqlExpr.Parameter(SqlParameter.Named("idList"), expandAsList = true))
+    return when {
+        inColumn?.columnName != "id" -> "Fail: in field was ${inColumn?.columnName}"
+        inValues != expected -> "Fail: in values were $inValues"
+        capturedInCondition.parameters != mapOf("idList" to listOf(1, 2, 3)) ->
+            "Fail: in parameters were ${capturedInCondition.parameters}"
+        else -> null
     }
-    if (capturedInCondition.parameters != mapOf("idList" to listOf(1, 2, 3))) {
-        return "Fail: in parameters were ${capturedInCondition.parameters}"
-    }
+}
 
+/** Verify both children survive lowering in their original order. */
+private fun checkConjunction(user: ConditionGroupUser): String? {
     val andCondition = groupWhere(user) { (it.name == "Ada") && (it.age > 18) }.expr as? SqlExpr.Binary
     if (andCondition?.operator != SqlBinaryOperator.And) return "Fail: group operator was ${andCondition?.operator}"
     val firstColumn = (andCondition.left as? SqlExpr.Binary)?.left as? SqlExpr.Column
     val secondColumn = (andCondition.right as? SqlExpr.Binary)?.left as? SqlExpr.Column
-    if (firstColumn?.columnName != "name") return "Fail: first child was ${firstColumn?.columnName}"
-    if (secondColumn?.columnName != "age") return "Fail: second child was ${secondColumn?.columnName}"
+    return when {
+        firstColumn?.columnName != "name" -> "Fail: first child was ${firstColumn?.columnName}"
+        secondColumn?.columnName != "age" -> "Fail: second child was ${secondColumn?.columnName}"
+        else -> null
+    }
+}
 
+/** Negation may share the OR tree, but each execution must bind its own list. */
+private fun checkNegatedMembership(user: ConditionGroupUser): String? {
     // Same site and alias, different list values and cardinality. De Morgan flips both leaves.
-    fun repeatGroup(values: List<Int?>) = groupWhere(user) { !(it.id in values && it.name == null) }
-    val first = repeatGroup(listOf(7))
-    val second = repeatGroup(listOf(8, 9))
+    val first = negatedGroup(user, listOf(7))
+    val second = negatedGroup(user, listOf(8, 9))
     val group = first.expr as? SqlExpr.Binary ?: return "Fail: missing negated group"
-    if (group.operator != SqlBinaryOperator.Or || (group.left as? SqlExpr.In)?.withNot != true) {
-        return "Fail: incorrect negated group $group"
+    return when {
+        !group.isNegatedMembership() -> "Fail: incorrect negated group $group"
+        first.expr !== second.expr -> "Fail: grouped predicate was rebuilt"
+        first.parameters["idList"] != listOf(7) || second.parameters["idList"] != listOf(8, 9) ->
+            "Fail: reused a list binding"
+        else -> null
     }
-    if (first.expr !== second.expr) return "Fail: grouped predicate was rebuilt"
-    if (first.parameters["idList"] != listOf(7) || second.parameters["idList"] != listOf(8, 9)) {
-        return "Fail: reused a list binding"
-    }
+}
+
+private fun negatedGroup(user: ConditionGroupUser, values: List<Int?>) =
+    groupWhere(user) { !(it.id in values && it.name == null) }
+
+private fun SqlExpr.Binary.isNegatedMembership(): Boolean =
+    operator == SqlBinaryOperator.Or && (left as? SqlExpr.In)?.withNot == true
+
+/** Check that temporarily omitting the OR does not retain stale parameters. */
+private fun checkGatedDisjunction(user: ConditionGroupUser): String? {
     // Changing a Kotlin gate must skip both comparisons and their binding side effects.
     fun gated(enabled: Boolean, id: Int) = groupWhere(user) { (it.id == id || it.id == 0).takeIf(enabled) }
     val active = gated(true, 13)
@@ -97,10 +124,16 @@ fun box(): String {
     val resumed = gated(true, 15)
     if ((active.expr as? SqlExpr.Binary)?.operator != SqlBinaryOperator.Or) return "Fail: gated OR ${active.expr}"
     if (omitted.expr != null || omitted.parameters.isNotEmpty()) return "Fail: ignored gate bound $omitted"
+    return checkResumedDisjunction(active, resumed)
+}
+
+private fun checkResumedDisjunction(active: CapturedGroupCondition, resumed: CapturedGroupCondition): String? =
     if (active.expr !== resumed.expr || active.parameters.values.toList() != listOf(13, 0) ||
         resumed.parameters.values.toList() != listOf(15, 0)
-    ) return "Fail: OR tree reuse or bindings $active / $resumed"
+    ) "Fail: OR tree reuse or bindings $active / $resumed" else null
 
+/** Check JDBC binding order and placeholder count when the inner list changes width. */
+private fun checkNestedMembership(user: ConditionGroupUser): String? {
     // Reuse both query shapes across different array widths and values. The nested query
     // must forward list occurrence metadata, including after another outer IN parameter.
     fun nested(ids: Array<Int?>) = user.select().where { outer ->
@@ -113,5 +146,5 @@ fun box(): String {
         if (parsed.jdbcParamList.toList() != expected) return "Fail: nested IN values ${parsed.jdbcParamList.toList()}"
         if (parsed.jdbcSql.count { it == '?' } != expected.size) return "Fail: nested IN SQL ${parsed.jdbcSql}"
     }
-    return "OK"
+    return null
 }

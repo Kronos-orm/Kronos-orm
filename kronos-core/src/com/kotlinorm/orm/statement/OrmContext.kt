@@ -46,7 +46,7 @@ internal class OrmContext<T : KPojo>(
     // A slot-only predicate needs no named bindings and DELETE never needs a SET list.
     private var named: MutableMap<String, ParameterBinding>? = null
     val parameterBindings: MutableMap<String, ParameterBinding>
-        get() = named ?: LinkedHashMap<String, ParameterBinding>(4).also { named = it }
+        get() = named ?: LinkedHashMap<String, ParameterBinding>(INITIAL_BINDING_CAPACITY).also { named = it }
     /** FIR-compiled WHERE slots remain execution-local for this one DML operation. */
     internal val compiledSqlSlots = SqlSlotBindings()
     val sourceBinding = SourceBinding(
@@ -235,3 +235,5 @@ internal enum class ParameterSource {
     Patch,
     Renderer
 }
+
+private const val INITIAL_BINDING_CAPACITY = 4

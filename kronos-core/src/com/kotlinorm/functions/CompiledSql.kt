@@ -127,7 +127,8 @@ fun compiledCachedFunction(callSiteId: String, name: String, vararg values: Any?
     var first: SqlExpr? = null
     var second: SqlExpr? = null
     var third: SqlExpr? = null
-    val tail = if (values.size > 3) ArrayList<SqlExpr>(values.size - 3) else null
+    val extraArguments = values.size - INLINE_FUNCTION_ARGUMENTS
+    val tail = if (extraArguments > 0) ArrayList<SqlExpr>(extraArguments) else null
     for (index in values.indices) {
         val operand = cachedOperand(callSiteId, index, values[index])
             ?: return buildFunction(name, values.map { it.asFunctionArgExpr() })
@@ -204,7 +205,7 @@ private fun cachedOperand(site: String, index: Int, value: Any?): SqlExpr? = whe
         val table = value.tableName.takeIf {
             KronosFunctionExpressions.fieldArgumentsAreQualified() && it.isNotBlank()
         }
-        CompiledSqlAstCache.column(site, 0x0002_0001_0000_0000L + index, table, value.columnName)
+        CompiledSqlAstCache.column(site, FUNCTION_COLUMN_SHAPE_BASE + index, table, value.columnName)
     }
     is KronosFunctionExpr -> value.expr
     is SqlExpr -> when (value) {
@@ -476,3 +477,6 @@ fun <T> compiledAssignment(scope: KTableForSet<*>, field: Field, value: T): T {
     scope.setValue(field, value)
     return value
 }
+
+private const val INLINE_FUNCTION_ARGUMENTS = 3
+private const val FUNCTION_COLUMN_SHAPE_BASE = 0x0002_0001_0000_0000L

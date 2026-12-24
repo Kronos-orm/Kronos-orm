@@ -21,7 +21,8 @@ import com.kotlinorm.utils.StaticTypeVariance
 class DescriptorRow : KPojo {
     // A real nested class must win its name even if the generator wants the same one.
     object KronosColumnTypes {
-        val marker = "user"
+        // A const would inline the value and never access the user's object at runtime.
+        val marker: String get() = "user"
     }
 
     var first: List<Long?> = emptyList()

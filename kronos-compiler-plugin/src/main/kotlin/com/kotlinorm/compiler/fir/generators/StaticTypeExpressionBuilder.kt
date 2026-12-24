@@ -148,30 +148,34 @@ private fun metadataList(session: FirSession, elementId: ClassId, values: List<F
  */
 private fun FirRegularClassSymbol?.declarationVariances(session: FirSession): FirExpression? {
     val entries = this?.fir?.typeParameters.orEmpty().map { parameter ->
-        // The Core enum uses IN and OUT rather than the compiler's IN_VARIANCE and OUT_VARIANCE.
-        val name = when (parameter.symbol.fir.variance) {
-            Variance.INVARIANT -> "INVARIANT"
-            Variance.IN_VARIANCE -> "IN"
-            Variance.OUT_VARIANCE -> "OUT"
-        }
+        val name = parameter.symbol.fir.variance.metadataName()
         enumEntry(session, StaticTypeVarianceClassId, name) ?: return null
     }
     return metadataList(session, StaticTypeVarianceClassId, entries)
 }
 
-/**
- * Encode a stable classifier key and each projected argument. Check locality of the whole
- * ClassId, since even a named nested class is unstable if its enclosing class is local.
- */
+/** Translate FIR declaration variance into the corresponding Core metadata enum name. */
+private fun Variance.metadataName(): String = when (this) {
+    Variance.INVARIANT -> "INVARIANT"
+    Variance.IN_VARIANCE -> "IN"
+    Variance.OUT_VARIANCE -> "OUT"
+}
+
+/** A named class nested inside a local declaration also lacks a stable metadata key. */
 @OptIn(ClassIdBasedLocality::class)
+private fun ConeKotlinType.classifierKey(session: FirSession): String? = when (this) {
+    is ConeErrorType -> null
+    is ConeClassLikeType -> lookupTag.classId.takeUnless { it.isLocal }?.asFqNameString()
+    is ConeTypeParameterType -> (toSymbol(session) as? FirTypeParameterSymbol)?.staticKey()
+    else -> null
+}
+
+/**
+ * Encode the stable classifier key and every projected argument. Reject the whole
+ * descriptor when a nested reference cannot be represented by Core.
+ */
 private fun staticTypeRef(session: FirSession, type: ConeKotlinType): FirExpression? {
-    // Neither errors nor local classes have reusable metadata keys.
-    val key = when (type) {
-        is ConeErrorType -> return null
-        is ConeClassLikeType -> type.lookupTag.classId.takeUnless { it.isLocal }?.asFqNameString()
-        is ConeTypeParameterType -> (type.toSymbol(session) as? FirTypeParameterSymbol)?.staticKey()
-        else -> null
-    } ?: return null
+    val key = type.classifierKey(session) ?: return null
     val parameters = linkedMapOf<String, FirExpression>(
         "key" to stringLiteral(key),
         "nullable" to booleanLiteral(type.isMarkedNullable),

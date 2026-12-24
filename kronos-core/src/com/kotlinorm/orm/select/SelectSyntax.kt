@@ -73,8 +73,8 @@ internal fun orderingItem(expr: SqlExpr, direction: SqlOrdering): SqlOrderingIte
 
 /** Cache pagination literals by their exact numeric pair. A missing offset differs from OFFSET 0. */
 internal fun pageLimit(size: Int, offset: Int? = null): SqlLimit {
-    val shape = (size.toLong() shl 32) or ((offset ?: -1).toLong() and 0xffff_ffffL)
-    return CompiledSqlAstCache.getOrBuild("pageLimit", shape xor (shape ushr 32), null, "") {
+    val shape = (size.toLong() shl Int.SIZE_BITS) or ((offset ?: -1).toLong() and PAGE_OFFSET_MASK)
+    return CompiledSqlAstCache.getOrBuild("pageLimit", shape xor (shape ushr Int.SIZE_BITS), null, "") {
         SqlLimit.limit(size, offset)
     }
 }
@@ -120,3 +120,5 @@ internal fun columnItem(
         userReferenceable = true
     )
 )
+
+private const val PAGE_OFFSET_MASK = 0xffff_ffffL

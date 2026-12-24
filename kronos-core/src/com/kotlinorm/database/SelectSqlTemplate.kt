@@ -79,7 +79,7 @@ private fun SqlLimit.isFixedRowWindow(): Boolean {
 
 /** Restrict numeric literals to the decimal width produced by the pagination API. */
 private fun SqlExpr.isRowCount(): Boolean =
-    this is SqlExpr.NumberLiteral && number.length in 1..19 && number.all { it in '0'..'9' }
+    this is SqlExpr.NumberLiteral && number.length in 1..MAX_ROW_COUNT_DIGITS && number.all { it in '0'..'9' }
 
 /**
  * Snapshot a bounded tree of physical JOINs, keeping the exact nesting, aliases,
@@ -163,3 +163,5 @@ private fun SqlExpr.snapshotProjection(): SqlExpr? {
     val columns = if (args.isEmpty()) emptyList() else listOf(args[0].snapshotReference() ?: return null)
     return SqlExpr.Function(builtin.standardSqlName.snapshotIdentifier(), args = columns, builtinFunction = builtin)
 }
+
+private const val MAX_ROW_COUNT_DIGITS = 19

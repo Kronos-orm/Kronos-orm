@@ -31,7 +31,7 @@ internal fun List<KTableForSelect.ProjectionItem>.withUniqueOutputNames(): List<
     }
     // For small DTOs compare at most 28 label pairs instead of allocating a name list
     // and a hash set. Any collision falls through to the full reservation algorithm.
-    if (size <= 8 && !hasRepeatedLabel()) {
+    if (size <= PAIRWISE_LABEL_LIMIT && !hasRepeatedLabel()) {
         return map { it.withOutputName(it.requestedOutputName()) }
     }
     val requestedNames = map { it.requestedOutputName() }
@@ -115,3 +115,5 @@ private fun SqlSelectItem.withOutputName(outputName: String?): SqlSelectItem =
             metadata = metadata?.copy(outputName = outputName)
         )
     }
+
+private const val PAIRWISE_LABEL_LIMIT = 8

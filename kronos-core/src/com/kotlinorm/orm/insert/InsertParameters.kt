@@ -49,7 +49,7 @@ internal class InsertParameters(
      */
     private fun editable(): MutableMap<String, Any?> {
         val source = indexed ?: return checkNotNull(expanded.load())
-        val candidate = LinkedHashMap<String, Any?>(source.size + (source.size + 2) / 3)
+        val candidate = LinkedHashMap<String, Any?>(source.size + (source.size + 2) / HASH_CAPACITY_DIVISOR)
         for ((name, position) in positions) candidate[name] = source[position]
 
         // Retire the array before returning any live view. A losing observer must also
@@ -75,3 +75,5 @@ internal class InsertParameters(
     override fun remove(key: String): Any? = editable().remove(key)
     override fun clear() = editable().clear()
 }
+
+private const val HASH_CAPACITY_DIVISOR = 3

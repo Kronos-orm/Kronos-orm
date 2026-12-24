@@ -18,6 +18,10 @@ package com.kotlinorm.compiler.fir.transformers
 
 import com.kotlinorm.compiler.fir.dsl.qualifiedColumn
 import com.kotlinorm.compiler.fir.dsl.compiledCallSiteId
+import com.kotlinorm.compiler.fir.dsl.function.CompiledFunctionArguments
+import com.kotlinorm.compiler.fir.dsl.function.columnArguments
+import com.kotlinorm.compiler.fir.dsl.function.columnHelper
+import com.kotlinorm.compiler.fir.dsl.function.compiledFunctionArguments
 import com.kotlinorm.compiler.fir.resolvers.FirReadOperandResolver
 import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
 import com.kotlinorm.compiler.fir.utils.callable
@@ -35,7 +39,6 @@ import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
-import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.name.ClassId
 
@@ -176,37 +179,14 @@ internal class FirSelectionTransformer(
         alias: String?,
         ordering: String?
     ): FirFunctionCall? {
-        val column = item as? FirFunctionCall ?: return null
-        val callable = column.callable()?.callableId ?: return null
-        if (callable.asSingleFqName() != CompiledHelper.COLUMN.fqName) return null
-        val owner = column.argumentList.arguments.getOrNull(0) ?: return null
-        val fieldName = column.argumentList.arguments.getOrNull(1) as? FirLiteralExpression ?: return null
-        val field = fieldName.value as? String ?: return null
-        val callSiteId = origin.compiledCallSiteId() ?: return null
-        val shapeCode = if (ordering == null) 0x0001_0002L else 0x0001_0003L
-        return if (ordering == null) {
-            calls.emit(
-                origin,
-                CompiledHelper.PROJECT_COLUMN,
-                scope(),
-                owner,
-                calls.text(field),
-                calls.text(alias.orEmpty()),
-                calls.text(callSiteId),
-                calls.long(shapeCode)
-            )
-        } else {
-            calls.emit(
-                origin,
-                CompiledHelper.SORT_COLUMN,
-                scope(),
-                owner,
-                calls.text(field),
-                calls.text(ordering),
-                calls.text(callSiteId),
-                calls.long(shapeCode)
-            )
-        }
+        val column = item.columnHelper()?.columnArguments() ?: return null
+        val site = origin.compiledCallSiteId() ?: return null
+        val helper = if (ordering == null) CompiledHelper.PROJECT_COLUMN else CompiledHelper.SORT_COLUMN
+        val shape = if (ordering == null) 0x0001_0002L else 0x0001_0003L
+        return calls.emit(
+            origin, helper, scope(), column.owner,
+            calls.text(column.name), calls.text(ordering ?: alias.orEmpty()), calls.text(site), calls.long(shape)
+        )
     }
 
     /**
@@ -254,56 +234,40 @@ internal class FirSelectionTransformer(
         alias: String?,
         ordering: String?
     ): FirFunctionCall? {
-        val function = item as? FirFunctionCall ?: return null
-        val functionId = function.callable()?.callableId ?: return null
-        // Both helpers use the SQL name resolved by FirSqlFunctionResolver, including
-        // annotation overrides. The cached form has an extra leading call-site argument.
-        val nameIndex = when (functionId.asSingleFqName()) {
-            CompiledHelper.FUNCTION.fqName -> 0
-            CompiledHelper.CACHED_FUNCTION.fqName -> 1
-            else -> return null
-        }
-        val arguments = function.argumentList.arguments
-        val functionName = arguments.getOrNull(nameIndex)?.stringLiteralValue() ?: return null
-        val values = arguments.getOrNull(nameIndex + 1) as? FirVarargArgumentsExpression ?: return null
-        if (values.arguments.isEmpty() && ordering == null) {
+        val arguments = (item as? FirFunctionCall)?.compiledFunctionArguments() ?: return null
+        val functionName = arguments.name.stringLiteralValue() ?: return null
+        if (arguments.values.isEmpty() && ordering == null) {
             val site = origin.compiledCallSiteId() ?: return null
             return calls.emit(
                 origin, CompiledHelper.PROJECT_NULLARY_FUNCTION, scope(),
                 calls.text(functionName), calls.text(alias.orEmpty()), calls.text(site)
             )
         }
-        val column = values.arguments.singleOrNull() as? FirFunctionCall ?: return null
-        if (column.callable()?.callableId?.asSingleFqName() != CompiledHelper.COLUMN.fqName) return null
-        val owner = column.argumentList.arguments.getOrNull(0) ?: return null
-        val fieldName = column.argumentList.arguments.getOrNull(1)?.stringLiteralValue() ?: return null
+        return compiledUnaryFunction(origin, arguments, functionName, alias, ordering)
+    }
+
+    /**
+     * A direct unary projection can read its column owner and label without materializing
+     * an intermediate function expression. A wrapped label keeps the selector literal rules.
+     */
+    private fun compiledUnaryFunction(
+        origin: FirExpression,
+        arguments: CompiledFunctionArguments,
+        functionName: String,
+        alias: String?,
+        ordering: String?
+    ): FirFunctionCall? {
+        val column = arguments.projectionColumn() ?: return null
         val callSite = origin.compiledCallSiteId() ?: return null
+        // Both unary helpers take the same operand layout. The final text argument
+        // carries the SELECT label or the explicit ORDER BY direction.
+        val helper = if (ordering == null) CompiledHelper.PROJECT_FUNCTION else CompiledHelper.SORT_FUNCTION
         val shape = if (ordering == null) 0x0001_0006L else 0x0001_0007L
-        return if (ordering == null) {
-            calls.emit(
-                origin,
-                CompiledHelper.PROJECT_FUNCTION,
-                scope(),
-                owner,
-                calls.text(fieldName),
-                calls.text(functionName),
-                calls.text(alias.orEmpty()),
-                calls.text(callSite),
-                calls.long(shape)
-            )
-        } else {
-            calls.emit(
-                origin,
-                CompiledHelper.SORT_FUNCTION,
-                scope(),
-                owner,
-                calls.text(fieldName),
-                calls.text(functionName),
-                calls.text(ordering),
-                calls.text(callSite),
-                calls.long(shape)
-            )
-        }
+        return calls.emit(
+            origin, helper, scope(), column.owner,
+            calls.text(column.name), calls.text(functionName), calls.text(ordering ?: alias.orEmpty()),
+            calls.text(callSite), calls.long(shape)
+        )
     }
 
 }

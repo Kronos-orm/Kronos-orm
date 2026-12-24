@@ -38,9 +38,6 @@ import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.types.constructClassLikeType
 import org.jetbrains.kotlin.name.ClassIdBasedLocality
 
-/** Only these raw names are subject to the runtime naming strategies. */
-internal data class ColumnTemplateNames(val inheritedTable: Boolean, val inheritedColumns: Set<String>)
-
 /**
  * Emit a private template once and initialize each row with template.newColumns().
  * A single observable field requires the entire eager list: mixing the two paths

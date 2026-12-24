@@ -47,7 +47,7 @@ private fun SqlIdentifier.snapshotIdentifier(): SqlIdentifier = SqlIdentifier(In
 internal fun String.isTemplateName(): Boolean =
     length in 1..MAX_NAME_LENGTH && all { it.isLetterOrDigit() || it == '_' || it == '@' }
 
-private fun SqlIdentifier.simpleParts(): Boolean = parts.size in 1..3 && parts.all { it.isTemplateName() }
+private fun SqlIdentifier.simpleParts(): Boolean = parts.size in 1..MAX_SIMPLE_IDENTIFIER_PARTS && parts.all { it.isTemplateName() }
 
 /** Column alias lists and temporal table expressions require normal statement rendering. */
 internal fun SqlTable.Ident.snapshot(): SqlTable.Ident? {
@@ -135,3 +135,5 @@ private fun SqlExpr.In.snapshotMembership(): SqlExpr.In? {
         `in` = SqlInRightOperand.Values(IndexedSnapshot(parameters))
     )
 }
+
+private const val MAX_SIMPLE_IDENTIFIER_PARTS = 3

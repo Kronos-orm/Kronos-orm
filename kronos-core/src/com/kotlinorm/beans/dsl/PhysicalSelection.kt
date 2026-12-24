@@ -37,12 +37,12 @@ internal class PhysicalSelection {
             0 -> firstItem
             1 -> secondItem
             else -> tail?.get(index - 2)
-        } ?: throw IndexOutOfBoundsException()
+        } ?: throw IndexOutOfBoundsException("Projection column index $index, size $size")
 
         fun append(item: SqlSelectItem.Expr) {
             if (firstItem == null) firstItem = item
             else if (secondItem == null) secondItem = item
-            else (tail ?: ArrayList<SqlSelectItem.Expr>(4).also { tail = it }).add(item)
+            else (tail ?: ArrayList<SqlSelectItem.Expr>(INITIAL_TAIL_CAPACITY).also { tail = it }).add(item)
         }
     }
 
@@ -72,7 +72,7 @@ internal class PhysicalSelection {
      */
     private fun reserve(label: String): Boolean {
         if (fields.size == columns.size) return label !in fields
-        if (columns.size < 8) {
+        if (columns.size < LABEL_INDEX_THRESHOLD) {
             for (index in columns.indices) if (columns[index].metadata?.outputName == label) return false
             return true
         }
@@ -113,3 +113,6 @@ internal class PhysicalSelection {
             else KTableForSelect.ProjectionItem.FieldItem(field, item.expr as SqlExpr.Column, label)
         }
 }
+
+private const val INITIAL_TAIL_CAPACITY = 4
+private const val LABEL_INDEX_THRESHOLD = 8

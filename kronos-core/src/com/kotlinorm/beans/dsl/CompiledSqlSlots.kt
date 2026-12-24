@@ -68,7 +68,7 @@ class SqlSlotBindings {
                 secondValue = value
             }
             else -> {
-                val rest = tail ?: LinkedHashMap<SqlParameter.SlotRef, SqlSlotBinding>(4).also { tail = it }
+                val rest = tail ?: LinkedHashMap<SqlParameter.SlotRef, SqlSlotBinding>(INITIAL_SLOT_OVERFLOW_CAPACITY).also { tail = it }
                 rest[slot] = value
             }
         }
@@ -207,7 +207,7 @@ class SqlSlotBindings {
     internal fun validateOccurrences(occurrences: List<RenderedSqlSlotOccurrence>) {
         // Most statements have a handful of independent slots. Check multiplicity
         // without a temporary map, also catching a repeated slot hiding a missing one.
-        if (occurrences.size <= 4 && occurrences.size == size && repeats.isNullOrEmpty()) {
+        if (occurrences.size <= MAX_DIRECT_SLOT_CHECKS && occurrences.size == size && repeats.isNullOrEmpty()) {
             var unique = true
             for (index in occurrences.indices) {
                 val occurrence = occurrences[index]
@@ -291,3 +291,6 @@ class CompiledSqlSlotOccurrenceMismatchException(
 ) : IllegalStateException(
     "Compiled SQL slot ${slot.callSiteId}/${slot.slotId} has $occurrenceCount rendered occurrence(s) and $bindingCount runtime binding(s)."
 )
+
+private const val INITIAL_SLOT_OVERFLOW_CAPACITY = 4
+private const val MAX_DIRECT_SLOT_CHECKS = 4

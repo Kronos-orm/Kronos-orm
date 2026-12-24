@@ -105,6 +105,7 @@ import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
+import org.jetbrains.kotlin.name.CallableId
 import org.jetbrains.kotlin.name.Name
 
 /**
@@ -137,6 +138,21 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(expression: FirFunctionCall) {
         checkCallbackSubqueries(expression)
+        checkQueryOperands(expression)
+        val symbol = expression.callable()
+        val id = symbol?.callableId
+        if (symbol is FirNamedFunctionSymbol) reportDerivedTable(expression, symbol)
+        if (id in UnionOperations) checkUnionProjection(expression)
+        if (expression.isJoinedConstructorProjection(id)) {
+            expression.checkJoinedConstructorArguments()
+            return
+        }
+        if (expression.isKronosSelectCall()) checkSelectProjection(expression)
+    }
+
+    /** Check operand shape and ordering before checking the names produced by a SELECT. */
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    private fun checkQueryOperands(expression: FirFunctionCall) {
         val inProjection = context.containingDeclarations.filterIsInstance<FirAnonymousFunction>()
             .any { it.receiverClassId() == KTableForSelectClassId }
         checkScalarFirst(expression, inProjection)
@@ -150,26 +166,23 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
         if (name in SelectSortingFunctionNames) {
             checkOrderByProjectionOverride(expression)
         }
-        val symbol = expression.callable()
-        val id = symbol?.callableId
-        // Only the KSelectable overload introduces a FROM subquery. A stored query
-        // has the same symbol as an inline chain, regardless of intervening clauses.
-        if (id == SelectExtensionId && symbol is FirNamedFunctionSymbol &&
-            symbol.projectionReceiverId() == KSelectableClassId && hasProjectionNavigationHost(expression.source)
-        ) {
+    }
+
+    /** Only the KSelectable overload introduces a FROM subquery, including calls on stored queries. */
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    private fun reportDerivedTable(expression: FirFunctionCall, symbol: FirNamedFunctionSymbol) {
+        if (symbol.callableId != SelectExtensionId || symbol.projectionReceiverId() != KSelectableClassId) return
+        if (hasProjectionNavigationHost(expression.source)) {
             reporter.reportOn(expression.calleeReference.source, KronosProjectionDiagnostics.DERIVED_TABLE)
         }
-        if (id in UnionOperations) checkUnionProjection(expression)
-        // Compilation redirects to the helper. IDE navigation keeps the selected member.
-        if (id == JoinSelectConstructorProjectionCallableId ||
-            (id?.isProjectionEntryPoint() == true &&
-                (expression.safeResolvedType() as? ConeClassLikeType)?.lookupTag?.classId == JoinedConstructorSelectClauseClassId)
-        ) {
-            expression.checkJoinedConstructorArguments()
-            return
-        }
-        if (!expression.isKronosSelectCall()) return
-        checkSelectProjection(expression)
+    }
+
+    /** CLI compilation redirects to a helper while editor navigation keeps the public SELECT overload. */
+    private fun FirFunctionCall.isJoinedConstructorProjection(id: CallableId?): Boolean {
+        if (id == JoinSelectConstructorProjectionCallableId) return true
+        if (id?.isProjectionEntryPoint() != true) return false
+        val result = safeResolvedType() as? ConeClassLikeType ?: return false
+        return result.lookupTag.classId == JoinedConstructorSelectClauseClassId
     }
 
     /**

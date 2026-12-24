@@ -54,7 +54,7 @@ open class KTableForSelect<T : KPojo>(
     private var exposedFields: MutableList<Field>? = null
     private var exposedItems: MutableList<SqlSelectItem>? = null
     internal val projectionItems: MutableList<ProjectionItem>
-        get() = records ?: (physicalSelection?.records() ?: ArrayList<ProjectionItem>(4)).also {
+        get() = records ?: (physicalSelection?.records() ?: ArrayList<ProjectionItem>(INITIAL_PROJECTION_CAPACITY)).also {
             records = it
             physicalSelection = null
         }
@@ -433,3 +433,5 @@ internal fun String.toRawSqlExpr(): SqlExpr =
         equals("null", ignoreCase = true) -> SqlExpr.NullLiteral
         else -> SqlExpr.UnsafeRaw(this)
     }
+
+private const val INITIAL_PROJECTION_CAPACITY = 4

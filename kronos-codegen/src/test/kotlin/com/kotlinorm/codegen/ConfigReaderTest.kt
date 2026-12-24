@@ -1,7 +1,6 @@
 package com.kotlinorm.codegen
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.kotlinorm.Kronos
 import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.enums.PrimaryKeyType
 import org.intellij.lang.annotations.Language
@@ -410,45 +409,6 @@ class ConfigReaderTest {
     }
 
     @Test
-    fun identityAndOptimisticLockStrategiesAreReadFromToml() {
-        val configFile = File(tempDir, "identity-and-version.toml").apply {
-            writeTomlContent(
-                """
-                [[table]]
-                name = "tb_user"
-
-                [strategy]
-                optimisticLockStrategy = "revision"
-                primaryKeyStrategy = "user_id"
-
-                [output]
-                targetDir = "./src/main/kotlin/"
-
-                [dataSource]
-                wrapperClassName = "com.kotlinorm.codegen.SampleMysqlJdbcWrapper"
-                url = "jdbc:mysql://localhost:3306/test"
-                username = "root"
-                driverClassName = "com.mysql.cj.jdbc.Driver"
-                """
-            )
-        }
-
-        init(configFile.path)
-
-        val config = assertNotNull(codeGenConfig)
-        assertEquals("tb_user", config.table.single().name)
-        assertEquals(null, config.table.single().className)
-        val version = assertNotNull(config.strategy.optimisticLockStrategy)
-        assertEquals(true, version.enabled)
-        assertEquals("revision", version.field.name)
-        val identity = assertNotNull(config.strategy.primaryKeyStrategy)
-        assertEquals(true, identity.enabled)
-        assertEquals("userId", identity.field.name)
-        assertEquals("user_id", identity.field.columnName)
-        assertEquals(PrimaryKeyType.IDENTITY, identity.field.primaryKey)
-    }
-
-    @Test
     fun missingTableNameReportsTheConfigPathBeforeCreatingADataSource() {
         val configFile = File(tempDir, "missing-table-name.toml").apply {
             writeTomlContent(
@@ -490,4 +450,45 @@ class ConfigReaderTest {
         }
     }
 
+    /** Use distinct SQL column and Kotlin property names to exercise strategy mapping. */
+    private fun identityAndVersionConfig(): File =
+        File(tempDir, "identity-and-version.toml").apply {
+            writeTomlContent(
+                """
+                [[table]]
+                name = "tb_user"
+
+                [strategy]
+                optimisticLockStrategy = "revision"
+                primaryKeyStrategy = "user_id"
+
+                [output]
+                targetDir = "./src/main/kotlin/"
+
+                [dataSource]
+                wrapperClassName = "com.kotlinorm.codegen.SampleMysqlJdbcWrapper"
+                url = "jdbc:mysql://localhost:3306/test"
+                username = "root"
+                driverClassName = "com.mysql.cj.jdbc.Driver"
+                """
+            )
+        }
+
+    @Test
+    fun identityAndOptimisticLockStrategiesAreReadFromToml() {
+        val configFile = identityAndVersionConfig()
+        init(configFile.path)
+
+        val config = assertNotNull(codeGenConfig)
+        assertEquals("tb_user", config.table.single().name)
+        assertEquals(null, config.table.single().className)
+        val version = assertNotNull(config.strategy.optimisticLockStrategy)
+        assertEquals(true, version.enabled)
+        assertEquals("revision", version.field.name)
+        val identity = assertNotNull(config.strategy.primaryKeyStrategy)
+        assertEquals(true, identity.enabled)
+        assertEquals("userId", identity.field.name)
+        assertEquals("user_id", identity.field.columnName)
+        assertEquals(PrimaryKeyType.IDENTITY, identity.field.primaryKey)
+    }
 }

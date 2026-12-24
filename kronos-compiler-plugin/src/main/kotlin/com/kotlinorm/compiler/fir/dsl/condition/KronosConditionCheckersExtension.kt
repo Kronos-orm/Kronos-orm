@@ -75,6 +75,7 @@ import org.jetbrains.kotlin.fir.types.isBooleanOrNullableBoolean
 import org.jetbrains.kotlin.fir.types.classId
 import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
+import org.jetbrains.kotlin.name.CallableId
 
 /**
  * Registers condition diagnostics that must be visible in FIR and the IDE.
@@ -107,15 +108,23 @@ private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerK
             // Follow stored callbacks for mutations without checking unrelated source aliases.
             for ((lambda, reusable) in argument.callbackCandidates()) {
                 if (!lambda.isConditionCallback()) continue
-                if (write) checkWritePredicates(lambda)
-                if (!reusable) checkConditionLambda(lambda)
-                // Generic callers can postpone receiver inference beyond call refinement.
-                // Finish only that pending predicate after checking the original source.
-                if (!lambda.hasCompiledDslBody && context.session.lazyDeclarationResolver === FirDummyCompilerLazyDeclarationResolver) {
-                    FirSqlTransformer(FirRuntimeCalls(context.session)).completePredicate(lambda, reusable, operation)
-                }
+                checkPredicate(lambda, operation, write, reusable)
             }
         }
+    }
+
+    /**
+     * Check mutation safety even for stored predicates. Generic callers may postpone receiver
+     * inference beyond call refinement, so complete pending CLI bodies only after diagnostics.
+     */
+    @OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    private fun checkPredicate(lambda: FirAnonymousFunction, operation: CallableId, write: Boolean, reusable: Boolean) {
+        if (write) checkWritePredicates(lambda)
+        if (!reusable) checkConditionLambda(lambda)
+        if (lambda.hasCompiledDslBody) return
+        if (context.session.lazyDeclarationResolver !== FirDummyCompilerLazyDeclarationResolver) return
+        FirSqlTransformer(FirRuntimeCalls(context.session)).completePredicate(lambda, reusable, operation)
     }
 
     /** Inspect every predicate statement, including explicit and implicit callback returns. */

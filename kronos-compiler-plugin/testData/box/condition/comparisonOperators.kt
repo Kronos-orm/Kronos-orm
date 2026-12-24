@@ -177,16 +177,27 @@ fun assertCompiledScalarSlot(
 ): String? {
     val binary = actual as? SqlExpr.Binary ?: return "compiled equality was ${actual}"
     val column = binary.left as? SqlExpr.Column ?: return "compiled left operand was ${binary.left}"
+    return checkScalarOperands(binary, column, expectedOperator)
+}
+
+/** Inspect the slot only after confirming that the left operand is a column. */
+private fun checkScalarOperands(
+    binary: SqlExpr.Binary,
+    column: SqlExpr.Column,
+    expectedOperator: SqlBinaryOperator
+): String? {
     val parameter = binary.right as? SqlExpr.Parameter ?: return "compiled right operand was ${binary.right}"
     val slot = parameter.parameter as? SqlParameter.SlotRef
         ?: return "captured equality did not use a slot: ${parameter.parameter}"
     return when {
         column.columnName != "age" -> "compiled field was ${column.columnName}"
         binary.operator != expectedOperator -> "compiled operator was ${binary.operator}"
-        slot.callSiteId.isBlank() || slot.slotId != 0 -> "invalid compiled slot $slot"
+        !slot.isFirstScalarSlot() -> "invalid compiled slot $slot"
         else -> null
     }
 }
+
+private fun SqlParameter.SlotRef.isFirstScalarSlot(): Boolean = callSiteId.isNotBlank() && slotId == 0
 
 fun assertLike(
     label: String,

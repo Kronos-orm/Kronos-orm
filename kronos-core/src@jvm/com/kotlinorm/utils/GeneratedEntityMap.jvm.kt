@@ -24,9 +24,9 @@ import java.io.Serializable
  * the ordinary map to bound probing and avoid relying on the caller's size hint.
  */
 internal actual fun newEntitySnapshot(capacity: Int): MutableMap<String, Any?> = when (capacity) {
-    in 1..6 -> CompactEntitySnapshot()
-    in 7..43 -> {
-        val fields = capacity * 3 / 4
+    in 1..SMALL_CAPACITY_LIMIT -> CompactEntitySnapshot()
+    in (SMALL_CAPACITY_LIMIT + 1)..INDEXED_CAPACITY_LIMIT -> {
+        val fields = capacity * LOAD_FACTOR_NUMERATOR / LOAD_FACTOR_DENOMINATOR
         // At most half full, with a power-of-two mask and an empty sentinel.
         val buckets = Integer.highestOneBit(fields * 2 - 1) shl 1
         CompactEntitySnapshot(arrayOfNulls(fields * 2), positions = ByteArray(buckets))
@@ -50,7 +50,7 @@ internal actual fun appendDistinctField(snapshot: MutableMap<String, Any?>, name
  * clients must synchronize concurrent mutations themselves.
  */
 private class CompactEntitySnapshot(
-    @Volatile private var compact: Array<Any?>? = arrayOfNulls(8),
+    @Volatile private var compact: Array<Any?>? = arrayOfNulls(SMALL_ROW_SLOTS),
     private var used: Int = 0,
     private val positions: ByteArray? = null
 ) : AbstractMutableMap<String, Any?>(), CopyableEntitySnapshot, OrderedEntitySnapshot, Serializable {
@@ -157,7 +157,7 @@ private class CompactEntitySnapshot(
      * complete map once and keep the original slots intact for in-flight readers.
      */
     private fun fullMap(): LinkedHashMap<String, Any?> = expanded ?: synchronized(this) {
-        expanded ?: LinkedHashMap<String, Any?>(maxOf(8, used)).also { map ->
+        expanded ?: LinkedHashMap<String, Any?>(maxOf(SMALL_ROW_SLOTS, used)).also { map ->
             val slots = checkNotNull(compact)
             var i = 0
             while (i < used) {
@@ -170,6 +170,16 @@ private class CompactEntitySnapshot(
         }
     }
 
-    /** Retain the standard serialized representation and omit superseded slot values. */
-    private fun writeReplace(): Any = fullMap()
+    /** ObjectOutputStream invokes this hook reflectively. Only the ordered map goes on the wire. */
+    fun writeReplace(): Any = fullMap()
+
+    private companion object {
+        private const val serialVersionUID: Long = 1L
+    }
 }
+
+private const val SMALL_CAPACITY_LIMIT = 6
+private const val INDEXED_CAPACITY_LIMIT = 43
+private const val LOAD_FACTOR_NUMERATOR = 3
+private const val LOAD_FACTOR_DENOMINATOR = 4
+private const val SMALL_ROW_SLOTS = 8

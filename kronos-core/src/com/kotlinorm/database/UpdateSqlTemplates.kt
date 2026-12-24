@@ -18,7 +18,7 @@ internal class UpdateSqlTemplates : BoundedSqlTemplates<SqlDmlStatement.Update>(
      * user functions go through the full renderer without publishing execution state.
      */
     override fun SqlDmlStatement.Update.templateSnapshot(): SqlDmlStatement.Update? {
-        if (returning != null || setPairs.size !in 1..64) return null
+        if (returning != null || setPairs.size !in 1..MAX_CACHED_ASSIGNMENTS) return null
         val targetTable = table.snapshot() ?: return null
         val condition = where?.snapshotPredicate() ?: return null
         val assignments = setPairs.map { pair ->
@@ -31,3 +31,5 @@ internal class UpdateSqlTemplates : BoundedSqlTemplates<SqlDmlStatement.Update>(
         return frozen.takeIf { it == this }
     }
 }
+
+private const val MAX_CACHED_ASSIGNMENTS = 64

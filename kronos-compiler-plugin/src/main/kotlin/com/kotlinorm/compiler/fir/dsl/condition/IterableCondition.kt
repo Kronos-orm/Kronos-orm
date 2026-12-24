@@ -192,9 +192,7 @@ internal class IterableCondition(
         negated: Boolean
     ): FirExpression? {
         val column = rowColumn(comparison.left) ?: return null
-        if (comparison.right.referencesRow(scalar.rows)) return null
-        val value = mapper.capture(comparison.right) ?: return null
-        if (value is FirLiteralExpression && value.value == null) return null
+        val value = mapper.captureComparisonValue(comparison.right) ?: return null
 
         // Negating an ordered comparison uses the negative predicate runtime helper.
         val kind = comparison.predicateKind(negated) ?: return null
@@ -205,6 +203,13 @@ internal class IterableCondition(
             expr, CompiledHelper.CACHED_PREDICATE, scope(), calls.text(site),
             calls.text(kind), column, value, booleanArgument(invert)
         )
+    }
+
+    /** Reject row-dependent operands before capture, and leave null literals to the ordinary null policy. */
+    private fun ConditionElementLambda.captureComparisonValue(operand: FirExpression): FirExpression? {
+        if (operand.referencesRow(scalar.rows)) return null
+        val value = capture(operand) ?: return null
+        return value.takeUnless { it is FirLiteralExpression && it.value == null }
     }
 
     /** Reject unsupported comparison operators rather than converting them to equality. */

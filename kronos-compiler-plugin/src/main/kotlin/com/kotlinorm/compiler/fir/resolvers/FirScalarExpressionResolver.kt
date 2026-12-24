@@ -91,15 +91,25 @@ internal class FirScalarExpressionResolver(
     fun capture(value: Scalar): Scalar {
         val scope = projectionScope ?: return value
         if (value.column || value.cacheable) return value
-        val expression = value.expression
-        val type = expression.coneTypeOrNull as? ConeClassLikeType ?: return value
-        if (type.lookupTag.classId !in bindableProjectionTypes || expression.referencesRow(rows)) return value
-        val site = expression.compiledCallSiteId("capture") ?: return value
-        val sourceType = typeOfExpression(calls.session, type) ?: return value
-        val slot = calls.emit(
-            expression, CompiledHelper.PROJECTION_SLOT, scope(), calls.text(site), expression, sourceType
-        ) ?: return value
+        val slot = projectionSlot(value.expression, scope) ?: return value
         return Scalar(slot, column = false, cacheable = true, requiresBindings = true)
+    }
+
+    /** A slot needs an independent operand, its exact Kotlin type and a stable source location. */
+    private fun projectionSlot(expression: FirExpression, scope: () -> FirExpression): FirExpression? {
+        val type = expression.bindableProjectionType() ?: return null
+        if (expression.referencesRow(rows)) return null
+        val site = expression.compiledCallSiteId("capture") ?: return null
+        val sourceType = typeOfExpression(calls.session, type) ?: return null
+        return calls.emit(
+            expression, CompiledHelper.PROJECTION_SLOT, scope(), calls.text(site), expression, sourceType
+        )
+    }
+
+    /** Only types with a known scalar binder can bypass ordinary Kotlin conversion. */
+    private fun FirExpression.bindableProjectionType(): ConeClassLikeType? {
+        val type = coneTypeOrNull as? ConeClassLikeType ?: return null
+        return type.takeIf { it.lookupTag.classId in bindableProjectionTypes }
     }
 
     /**
@@ -125,6 +135,10 @@ internal class FirScalarExpressionResolver(
             ?: return null
         return value.copy(expression = named, sqlName = null)
     }
+
+    /** Keep purely Kotlin operands out of operations that require a SQL dependency. */
+    private fun readColumnOperand(expr: FirExpression, subject: Scalar? = null): Scalar? =
+        readOperand(expr, subject)?.takeIf { it.column }
 
     /**
      * Interpret a Kotlin expression as a SQL operand. A result can contain an emitted SQL call or a
@@ -167,7 +181,7 @@ internal class FirScalarExpressionResolver(
         val range = membership.closedRangeReceiver() ?: return null
         val operand = membership.argumentList.arguments.singleOrNull() ?: return null
         // Leave ordinary Kotlin membership to the caller. Only row-dependent tests become SQL.
-        val value = readOperand(operand, subject)?.takeIf { it.column } ?: return null
+        val value = readColumnOperand(operand, subject) ?: return null
         return range.emitBetween(expr, value, negated)
     }
 
@@ -193,7 +207,7 @@ internal class FirScalarExpressionResolver(
      * A recognized string or SQL function can otherwise consume the resolved nullable receiver.
      */
     private fun safeCall(expr: FirSafeCallExpression): Scalar? {
-        val receiver = readOperand(expr.receiver)?.takeIf { it.column } ?: return null
+        val receiver = readColumnOperand(expr.receiver) ?: return null
         val selector = expr.selector as? FirQualifiedAccessExpression ?: return null
         if (selector is FirFunctionCall && selector.isStandardLet()) {
             val (kind, other) = letComparison(selector, false) ?: return null
@@ -209,7 +223,7 @@ internal class FirScalarExpressionResolver(
     fun safeLetPredicate(expr: FirSafeCallExpression, negated: Boolean, scope: FirExpression): FirExpression? {
         val call = expr.selector as? FirFunctionCall ?: return null
         if (!call.isStandardLet()) return null
-        val receiver = readOperand(expr.receiver)?.takeIf { it.column } ?: return null
+        val receiver = readColumnOperand(expr.receiver) ?: return null
         val (kind, other) = letComparison(call, negated) ?: return null
         return calls.emit(expr, CompiledHelper.LET_PREDICATE, scope, calls.text(kind), receiver.expression, other)
     }
@@ -302,8 +316,14 @@ internal class FirScalarExpressionResolver(
         val lhs = readOperand(op.left, subject) ?: return null
         val rhs = readOperand(op.right, subject) ?: return null
         if (!lhs.column && (!rhs.column || op.kind == "COALESCE")) return null
-        val left = capture(lhs)
-        val right = capture(rhs)
+        return emitBinary(expr, op, capture(lhs), capture(rhs))
+    }
+
+    /**
+     * Preserve the resolved comparison's null semantics. A binary expression can reuse
+     * its syntax only when both operands are stable and any slots have a binding owner.
+     */
+    private fun emitBinary(expr: FirExpression, op: Comparison, left: Scalar, right: Scalar): Scalar? {
         val bound = left.requiresBindings || right.requiresBindings
         val callSiteId = if (left.cacheable && right.cacheable) {
             cacheSite(expr, "binary", bound)
@@ -342,14 +362,34 @@ internal class FirScalarExpressionResolver(
         subject: Scalar?,
         fallback: Scalar?
     ): Scalar? {
-        if (branch.hasGuard || branch.result.statements.size != 1) return null
-        val result = branch.result.lastExpression() as? FirExpression ?: return null
+        val result = branch.singleCaseResult() ?: return null
         val value = capture(readOperand(result) ?: return null)
         if (branch.condition is FirElseIfTrueCondition) return value
-        val test = readOperand(branch.condition, subject)?.takeIf { it.column } ?: return null
-        val remaining = fallback ?: return null
-        val bound = test.requiresBindings || value.requiresBindings || remaining.requiresBindings
-        val callSiteId = if (test.cacheable && value.cacheable && remaining.cacheable) {
+        val test = readColumnOperand(branch.condition, subject) ?: return null
+        if (fallback == null) return null
+        return emitCase(expr, result, test, value, fallback)
+    }
+
+    /** Only an unguarded single expression is safe to use as a SQL branch result. */
+    private fun FirWhenBranch.singleCaseResult(): FirExpression? {
+        if (hasGuard || result.statements.size != 1) return null
+        return result.lastExpression() as? FirExpression
+    }
+
+    /**
+     * Identify each branch by its original result location, even after capture. Propagate
+     * slot ownership and cache eligibility across the condition and both possible results.
+     */
+    private fun emitCase(
+        expr: FirWhenExpression,
+        result: FirExpression,
+        test: Scalar,
+        value: Scalar,
+        remaining: Scalar
+    ): Scalar? {
+        val operands = listOf(test, value, remaining)
+        val bound = operands.any(Scalar::requiresBindings)
+        val callSiteId = if (operands.all(Scalar::cacheable)) {
             cacheSite(result, "case", bound)
         } else null
         val emitted = calls.emit(

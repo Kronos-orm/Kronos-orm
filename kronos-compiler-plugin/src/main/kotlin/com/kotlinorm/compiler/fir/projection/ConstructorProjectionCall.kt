@@ -45,6 +45,15 @@ import org.jetbrains.kotlin.fir.types.builder.buildTypeProjectionWithVariance
 import org.jetbrains.kotlin.fir.types.constructClassLikeType
 import org.jetbrains.kotlin.types.Variance
 
+/** Resolved constructor information shared by navigation and executable lowering. */
+private class ConstructorProjectionCall(
+    val fields: FirAnonymousFunctionExpression,
+    val constructor: FirFunctionCall,
+    val arguments: FirResolvedArgumentList,
+    val sourceType: ConeKotlinType,
+    val resultType: ConeKotlinType
+)
+
 /**
  * Type `User().select { Summary(it.id, it.name) }` as ConstructorSelectClause<User, Summary>.
  * Wait for completed overload resolution so imported, local and overloaded constructors use
@@ -60,26 +69,38 @@ internal fun FirSession.constructorProjectionCall(
     val join = original.callableId != SelectExtensionId
     val expectedParameters = if (join) 0 else 1
     if (original.typeParameterSymbols.size != expectedParameters) return null
-    val fields = call.argumentList.arguments.singleOrNull()?.argumentValue() as? FirAnonymousFunctionExpression ?: return null
-    val lambda = fields.anonymousFunction
-    val constructor = lambda.dslBody?.lastExpression() as? FirFunctionCall ?: return null
-    if (constructor.callable() !is FirConstructorSymbol || constructor.dispatchReceiver != null ||
-        constructor.contextArguments.isNotEmpty()) return null
-    val mapping = (constructor.argumentList as? FirResolvedArgumentList)?.mapping ?: return null
-    if (mapping.isEmpty() || mapping.values.any { it.isVararg }) return null
-    val sourceType = (lambda.valueParameters.singleOrNull()?.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return null
-    val resultType = constructor.coneTypeOrNull ?: return null
-    if (resultType.isBottomOrErrorType() || resultType.isKPojoLikeType(this)) return null
+    val projection = resolveConstructorProjection(call) ?: return null
     val clause = if (join) JoinedConstructorSelectClauseClassId else ConstructorSelectClauseClassId
-    val query = clause.constructClassLikeType(arrayOf(sourceType, resultType), false)
+    val query = clause.constructClassLikeType(arrayOf(projection.sourceType, projection.resultType), false)
 
     // Keep the original reference for navigation. Compilation additionally needs a real Core callee.
     if (hasProjectionNavigationHost(call.source)) return buildFunctionCallCopy(call) { coneTypeOrNull = query }
+    return lowerConstructorProjection(call, original, transformer, projection, join, query)
+}
+
+/**
+ * Resolve the helper and build the mapper before rewriting the selector. Failure to resolve
+ * any symbol must leave the original callback untouched. Preserve the source and callee
+ * ranges independently for diagnostics on the rewritten expression.
+ */
+private fun FirSession.lowerConstructorProjection(
+    call: FirFunctionCall,
+    original: FirNamedFunctionSymbol,
+    transformer: FirSqlTransformer,
+    projection: ConstructorProjectionCall,
+    join: Boolean,
+    query: ConeClassLikeType
+): FirFunctionCall? {
+    val fields = projection.fields
+    val lambda = fields.anonymousFunction
+    val constructor = projection.constructor
+    val sourceType = projection.sourceType
+    val resultType = projection.resultType
     val helper = constructorProjectionHelper(original, join) ?: return null
     val reader = FirRuntimeCalls(this).resolve(CompiledHelper.CONSTRUCTOR_VALUE) ?: return null
     val mapper = ConstructorRowMapper(this, lambda, reader).build(constructor, resultType) ?: return null
     val receiver = (if (join) call.dispatchReceiver else call.extensionReceiver) ?: return null
-    val arguments = mapping.keys.map { it.argumentValue() }
+    val arguments = projection.arguments.mapping.keys.map { it.argumentValue() }
     if (!transformer.rewriteConstructor(lambda, constructor, arguments)) return null
 
     // Each argument contributes one SQL expression and one read at the same ordinal.
@@ -99,6 +120,38 @@ internal fun FirSession.constructorProjectionCall(
             resolvedSymbol = helper
         }
     }
+}
+
+/**
+ * Resolve the original lambda without mutating it. Only an ordinary constructor with
+ * resolved, non-vararg arguments can map its SQL columns to row positions. The original
+ * argument mapping remains authoritative for named arguments and omitted defaults.
+ */
+private fun FirSession.resolveConstructorProjection(call: FirFunctionCall): ConstructorProjectionCall? {
+    val fields = call.argumentList.arguments.singleOrNull()?.argumentValue() as? FirAnonymousFunctionExpression ?: return null
+    val lambda = fields.anonymousFunction
+    val constructor = lambda.dslBody?.lastExpression() as? FirFunctionCall ?: return null
+    val arguments = constructor.projectionArguments() ?: return null
+    val sourceType = (lambda.valueParameters.singleOrNull()?.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return null
+    val resultType = projectionDtoType(constructor) ?: return null
+    return ConstructorProjectionCall(fields, constructor, arguments, sourceType, resultType)
+}
+
+/** Leave unresolved calls and existing KPojo projections to their normal Kotlin and Kronos paths. */
+private fun FirSession.projectionDtoType(constructor: FirFunctionCall): ConeKotlinType? {
+    val type = constructor.coneTypeOrNull ?: return null
+    return type.takeUnless { it.isBottomOrErrorType() || it.isKPojoLikeType(this) }
+}
+
+/**
+ * A constructor whose invocation requires an outer receiver or context cannot be moved
+ * into the generated row mapper. Each remaining argument must have exactly one position.
+ */
+private fun FirFunctionCall.projectionArguments(): FirResolvedArgumentList? {
+    if (callable() !is FirConstructorSymbol || dispatchReceiver != null || contextArguments.isNotEmpty()) return null
+    val arguments = argumentList as? FirResolvedArgumentList ?: return null
+    val mapping = arguments.mapping
+    return arguments.takeIf { mapping.isNotEmpty() && mapping.values.none { it.isVararg } }
 }
 
 /**

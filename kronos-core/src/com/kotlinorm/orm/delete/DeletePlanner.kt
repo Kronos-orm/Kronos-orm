@@ -34,7 +34,7 @@ internal object DeletePlanner {
 
     /** Refresh all strategy values before checking whether the SQL structure can be reused. */
     private fun buildLogicDeleteUpdate(context: OrmContext<*>, dataSource: KronosDataSourceWrapper): SqlDmlStatement {
-        val updateSetPairs = ArrayList<SqlUpdateSetPair>(3)
+        val updateSetPairs = ArrayList<SqlUpdateSetPair>(LOGICAL_DELETE_ASSIGNMENTS)
 
         fun bindStrategyField(field: Field, value: Any?) {
             val parameterName = "${field.name}New"
@@ -73,3 +73,6 @@ internal object DeletePlanner {
         return DeleteAst.statement(context.tableName, context.where, updateSetPairs, active)
     }
 }
+
+// Timestamp, deletion marker and optimistic version.
+private const val LOGICAL_DELETE_ASSIGNMENTS = 3

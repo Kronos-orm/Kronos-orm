@@ -81,7 +81,7 @@ data class KronosAtomicQueryTask(
  * on failure so several collisions still report the first group in declaration order.
  */
 private fun checkResultLabels(labels: Set<String>) {
-    val seen = HashSet<String>(labels.size + labels.size / 3 + 1)
+    val seen = HashSet<String>(labels.size + labels.size / HASH_CAPACITY_DIVISOR + 1)
     for (label in labels) {
         if (!seen.add(label.lowercase())) {
             val first = labels.groupBy(String::lowercase).values.first { it.size > 1 }
@@ -116,3 +116,6 @@ internal class CheckedResultColumns(fields: List<Field>) : AbstractMap<String, R
     /** Compare captured strings, not mutable field references, before reusing a checked label set. */
     fun matches(fields: List<Field>): Boolean = labels.indices.all { labels[it] == fields[it].name }
 }
+
+// At the default load factor, reserve one extra bucket for every three entries.
+private const val HASH_CAPACITY_DIVISOR = 3

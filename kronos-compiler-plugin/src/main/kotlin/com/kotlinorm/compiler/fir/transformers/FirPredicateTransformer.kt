@@ -18,20 +18,19 @@
 
 package com.kotlinorm.compiler.fir.transformers
 
+import com.kotlinorm.compiler.fir.dsl.condition.FirPredicateEmitter
+import com.kotlinorm.compiler.fir.dsl.condition.FirPredicateEmitter.Companion.equalityNullChecks
+import com.kotlinorm.compiler.fir.dsl.condition.FirPredicateEmitter.Companion.inverse
 import com.kotlinorm.compiler.fir.dsl.condition.booleanArgument
 import com.kotlinorm.compiler.fir.dsl.condition.conditionBranches
 import com.kotlinorm.compiler.fir.dsl.condition.gatedCondition
-import com.kotlinorm.compiler.fir.dsl.condition.logicalPredicate
 import com.kotlinorm.compiler.fir.dsl.condition.nullArgument
-import com.kotlinorm.compiler.fir.dsl.condition.predicateOperator
 import com.kotlinorm.compiler.fir.dsl.compiledCallSiteId
 import com.kotlinorm.compiler.fir.dsl.hasRowCondition
 import com.kotlinorm.compiler.fir.resolvers.FirPredicateCallResolver
 import com.kotlinorm.compiler.fir.resolvers.FirPredicateOperandResolver
 import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
 import com.kotlinorm.compiler.fir.resolvers.Scalar
-import com.kotlinorm.compiler.fir.resolvers.unwrapNamedExpression
-import com.kotlinorm.compiler.fir.generators.typeOfExpression
 import com.kotlinorm.compiler.fir.utils.Comparison
 import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.comparison
@@ -52,16 +51,12 @@ import org.jetbrains.kotlin.fir.expressions.FirSafeCallExpression
 import org.jetbrains.kotlin.fir.expressions.FirSmartCastExpression
 import org.jetbrains.kotlin.fir.expressions.FirWhenExpression
 import org.jetbrains.kotlin.fir.expressions.FirWrappedExpression
-import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.expressions.builder.buildElseIfTrueCondition
 import org.jetbrains.kotlin.fir.expressions.impl.FirElseIfTrueCondition
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.types.isBooleanOrNullableBoolean
 import org.jetbrains.kotlin.fir.types.resolvedType
-import org.jetbrains.kotlin.fir.types.isMarkedNullable
-import org.jetbrains.kotlin.fir.types.ConeClassLikeType
-import org.jetbrains.kotlin.name.StandardClassIds
 import org.jetbrains.kotlin.util.OperatorNameConventions
 
 /**
@@ -85,7 +80,8 @@ internal class FirPredicateTransformer(
 ) {
     private val calls get() = scalar.calls
     private val operands = FirPredicateOperandResolver(scalar)
-    private val callResolver = FirPredicateCallResolver(scalar, scope, operands, ::predicate, ::emit)
+    private val emitter = FirPredicateEmitter(calls, operands, scope)
+    private val callResolver = FirPredicateCallResolver(scalar, scope, operands, ::predicate, emitter::emit)
 
     /** Lower a single predicate, including aggregate filter predicates. */
     fun predicate(expr: FirExpression): FirExpression? = predicate(expr, false)
@@ -108,7 +104,7 @@ internal class FirPredicateTransformer(
 
     /** Never drop an existing guard when the AND helper cannot be resolved. */
     private fun withGuard(expr: FirExpression, guard: FirExpression?, condition: FirExpression): FirExpression? =
-        if (guard == null) condition else emit(expr, "AND", guard, condition)
+        if (guard == null) condition else emitter.emit(expr, "AND", guard, condition)
 
     /**
      * Dispatch resolved syntax while carrying negation to its leaves. This preserves SQL
@@ -138,7 +134,7 @@ internal class FirPredicateTransformer(
     private fun booleanColumn(expr: FirExpression, negated: Boolean): FirExpression? {
         if (!expr.resolvedType.isBooleanOrNullableBoolean) return null
         val value = operands.resolve(expr)?.takeIf { it.column } ?: return null
-        return emit(expr, "EQ", value.expression, booleanArgument(!negated))
+        return emitter.emit(expr, "EQ", value.expression, booleanArgument(!negated))
     }
 
     /**
@@ -148,31 +144,40 @@ internal class FirPredicateTransformer(
     private fun comparison(expr: FirExpression, negated: Boolean): FirExpression? {
         val op = expr.comparison() ?: return null
         if (expr is FirBooleanOperatorExpression) return logicalComparison(expr, op, negated)
-        // NOT (x = ANY (...)) cannot be folded to x <> ANY (...). Keep the outer NOT.
-        if (negated && op.kind in equalityNullChecks && (op.left.isQuantifiedQuery() || op.right.isQuantifiedQuery())) {
-            val site = expr.compiledCallSiteId() ?: return null
-            val reverse = op.left.isQuantifiedQuery()
-            val lhs = operands.resolve(if (reverse) op.right else op.left)?.takeIf { it.column } ?: return null
-            return calls.emit(
-                expr, CompiledHelper.CACHED_PREDICATE, scope(), calls.text(site), calls.text(op.kind),
-                lhs.expression, if (reverse) op.left else op.right, booleanArgument(true)
-            )
-        }
-        // Negate equality once, before either whole-entity expansion or null normalization.
-        val effective = if (negated && op.kind in equalityNullChecks) op.copy(kind = inverse.getValue(op.kind)) else op
+        val effective = if (negated && op.kind in equalityNullChecks) {
+            // NOT (x = ANY (...)) cannot be folded to x <> ANY (...).
+            if (op.left.isQuantifiedQuery() || op.right.isQuantifiedQuery()) return negatedQuantifier(expr, op)
+            op.copy(kind = inverse.getValue(op.kind))
+        } else op
+        return compareOperands(expr, effective, negated)
+    }
+
+    /** Normalize the column to the left but keep NOT around the complete quantified comparison. */
+    private fun negatedQuantifier(expr: FirExpression, op: Comparison): FirExpression? {
+        val site = expr.compiledCallSiteId() ?: return null
+        val reverse = op.left.isQuantifiedQuery()
+        val lhs = operands.resolve(if (reverse) op.right else op.left)?.takeIf { it.column } ?: return null
+        return calls.emit(
+            expr, CompiledHelper.CACHED_PREDICATE, scope(), calls.text(site), calls.text(op.kind),
+            lhs.expression, if (reverse) op.left else op.right, booleanArgument(true)
+        )
+    }
+
+    /** Whole-entity equality requires two row references. Other operands follow scalar SQL rules. */
+    private fun compareOperands(expr: FirExpression, op: Comparison, negated: Boolean): FirExpression? {
         val left = op.left
         val right = op.right
-        if (left is FirPropertyAccessExpression && right is FirPropertyAccessExpression &&
-            isEntityEquality(effective)
-        ) return entityEquality(expr, left, right, effective.kind)
-        return scalarComparison(expr, effective, negated)
+        if (left is FirPropertyAccessExpression && right is FirPropertyAccessExpression && isEntityEquality(op)) {
+            return entityEquality(expr, left, right, op.kind)
+        }
+        return scalarComparison(expr, op, negated)
     }
 
     /** De Morgan's law inverts the operator and passes the negation to both children. */
     private fun logicalComparison(expr: FirExpression, op: Comparison, negated: Boolean): FirExpression? {
         val left = predicate(op.left, negated) ?: return null
         val right = predicate(op.right, negated) ?: return null
-        return emit(expr, op.kind, left, right, negated)
+        return emitter.emit(expr, op.kind, left, right, negated)
     }
 
     /** Nullable join rows and differently typed operands cannot expand into whole-entity equality. */
@@ -329,70 +334,12 @@ internal class FirPredicateTransformer(
         if (value.expression is FirLiteralExpression && value.expression.value == null) {
             // A source null literal denotes an explicit SQL null test in every condition scope.
             val kind = equalityNullChecks[op.kind] ?: return null
-            return emit(expr, kind, column.expression, value.expression)
+            return emitter.emit(expr, kind, column.expression, value.expression)
         }
         if (op.kind in equalityNullChecks) return equality(expr, op, column, value)
         val kind = (if (reverse) reversed[op.kind] else op.kind) ?: return null
-        if (!negated) scalarComparisonCall(expr, kind, column, value)?.let { return it }
-        return emit(expr, kind, column.expression, value.expression, negated)
-    }
-
-    /**
-     * Emit direct-field comparisons against captured Kotlin scalar values through the AST cache.
-     * Runtime values are passed once as an argument to Core, which binds the slot before cache
-     * lookup. Calls, nullable literals, collections, subqueries and other shapes retain the
-     * general lowering so their existing SQL semantics stay intact.
-     */
-    private fun scalarComparisonCall(
-        expr: FirExpression,
-        kind: String,
-        column: Scalar,
-        value: Scalar
-    ): FirExpression? {
-        if (kind !in cachedScalarComparisonKinds || value.column || value.expression is FirLiteralExpression ||
-            value.expression.isQuantifiedQuery() || value.expression.isQuery() || !operands.isKotlinValue(value.expression)
-        ) return null
-        val sourceType = value.expression.resolvedType
-        if (!sourceType.isSimpleScalarType()) return null
-        // Null ordering operands follow each scope's no-value policy, including write safety.
-        if (sourceType.isMarkedNullable && kind !in equalityNullChecks) return null
-        val expressionCall = column.expression.unwrapNamedExpression() as? FirFunctionCall ?: return null
-        val expressionId = expressionCall.callable()?.callableId ?: return null
-        val functionName: String?
-        val fieldCall = when (val id = expressionId.asSingleFqName()) {
-            CompiledHelper.COLUMN.fqName -> {
-                functionName = null
-                expressionCall
-            }
-            CompiledHelper.FUNCTION.fqName, CompiledHelper.CACHED_FUNCTION.fqName -> {
-                // The cached overload prepends its own call-site argument to the function name.
-                val index = if (id == CompiledHelper.CACHED_FUNCTION.fqName) 1 else 0
-                val args = expressionCall.argumentList.arguments
-                functionName = (args.getOrNull(index) as? FirLiteralExpression)?.value as? String ?: return null
-                val values = args.getOrNull(index + 1) as? FirVarargArgumentsExpression ?: return null
-                values.arguments.singleOrNull() as? FirFunctionCall ?: return null
-            }
-            else -> return null
-        }
-        if (fieldCall.callable()?.callableId?.asSingleFqName() != CompiledHelper.COLUMN.fqName) return null
-        val fieldName = fieldCall.argumentList.arguments.getOrNull(1) as? FirLiteralExpression ?: return null
-        val name = fieldName.value as? String ?: return null
-        val owner = fieldCall.argumentList.arguments.firstOrNull() ?: return null
-        val shapeCode = 0x0001_0001L
-        val callSiteId = expr.compiledCallSiteId() ?: return null
-        val sourceKType = typeOfExpression(calls.session, sourceType) ?: return null
-        val operator = calls.predicateOperator(kind) ?: return null
-        return calls.emit(
-            expr, CompiledHelper.SCALAR_COMPARISON, scope(), calls.text(callSiteId),
-            calls.long(shapeCode), operator, owner, calls.text(name), value.expression, sourceKType,
-            nullArgument(), functionName?.let(calls::text) ?: nullArgument()
-        )
-    }
-
-    /** Keep this fast path to non-generic Kotlin scalars whose KType is sufficient for codecs. */
-    private fun org.jetbrains.kotlin.fir.types.ConeKotlinType.isSimpleScalarType(): Boolean {
-        val classId = (this as? ConeClassLikeType)?.lookupTag?.classId ?: return false
-        return classId in simpleScalarTypes
+        if (!negated) emitter.scalarComparisonCall(expr, kind, column, value)?.let { return it }
+        return emitter.emit(expr, kind, column.expression, value.expression, negated)
     }
 
     /**
@@ -402,26 +349,35 @@ internal class FirPredicateTransformer(
      */
     private fun equality(expr: FirExpression, op: Comparison, column: Scalar, value: Scalar): FirExpression? {
         if (value.expression.isQuantifiedQuery() || value.expression.isQuery()) {
-            return emit(expr, op.kind, column.expression, value.expression)
+            return emitter.emit(expr, op.kind, column.expression, value.expression)
         }
         // The same reusable clause may run in WHERE, HAVING or JOIN. It follows SQL
         // equality and the receiving scope decides whether a missing input adds a predicate.
         // Correlation keys match across query levels using ordinary SQL equality, as in JOIN ON.
+        val kind = equalityKind(op)
+        if (bindCapturedNull && !value.column) return capturedEquality(expr, kind, column, value)
+        return emitter.emit(expr, kind, column.expression, value.expression)
+    }
+
+    /** Correlated columns retain normal SQL equality, even when a Kotlin callback compares nullable types. */
+    private fun equalityKind(op: Comparison): String {
         val correlated = scalar.rows.isCorrelatedColumn(op.left) || scalar.rows.isCorrelatedColumn(op.right)
-        val kind = if (kotlinEquality && !correlated) op.sqlKind(scalar.rows, predicate = true) else op.kind
-        // A captured null is data in a source predicate. Handle it before the scope can apply its no-value policy.
-        if (bindCapturedNull && !value.column) {
-            // Non-null literals already have a public parameter name and no missing-value branch.
-            if (value.expression is FirLiteralExpression && value.expression.value != null) {
-                return emit(expr, kind, column.expression, value.expression)
-            }
-            scalarComparisonCall(expr, kind, column, value)?.let { return it }
-            val site = expr.compiledCallSiteId()?.let(calls::text) ?: nullArgument()
-            return calls.emit(
-                expr, CompiledHelper.FILTER_EQUALITY, scope(), calls.text(kind), column.expression, value.expression, site
-            )
+        return if (kotlinEquality && !correlated) op.sqlKind(scalar.rows, predicate = true) else op.kind
+    }
+
+    /**
+     * A captured null is data in a source predicate. Let Core see it before applying
+     * any no-value policy. Non-null literals retain their public parameter names.
+     */
+    private fun capturedEquality(expr: FirExpression, kind: String, column: Scalar, value: Scalar): FirExpression? {
+        if (value.expression is FirLiteralExpression && value.expression.value != null) {
+            return emitter.emit(expr, kind, column.expression, value.expression)
         }
-        return emit(expr, kind, column.expression, value.expression)
+        emitter.scalarComparisonCall(expr, kind, column, value)?.let { return it }
+        val site = expr.compiledCallSiteId()?.let(calls::text) ?: nullArgument()
+        return calls.emit(
+            expr, CompiledHelper.FILTER_EQUALITY, scope(), calls.text(kind), column.expression, value.expression, site
+        )
     }
 
     /**
@@ -451,10 +407,10 @@ internal class FirPredicateTransformer(
     ): FirExpression? {
         val column = operands.resolve(receiver)?.takeIf { it.column } ?: return null
         if (kind == "NULL" || kind == "NOT_NULL") {
-            return emit(access, kind, column.expression, nullArgument(), negated)
+            return emitter.emit(access, kind, column.expression, nullArgument(), negated)
         }
         val source = sourceValue(access, receiver) ?: return null
-        return emit(access, kind, column.expression, source, negated)
+        return emitter.emit(access, kind, column.expression, source, negated)
     }
 
     /** Only a direct field of the bound row has a corresponding value on the source entity. */
@@ -502,73 +458,7 @@ internal class FirPredicateTransformer(
         return row as? FirPropertyAccessExpression
     }
 
-    /**
-     * Send the normalized operator to Core. Operators with an explicit inverse use that inverse.
-     * Others carry a negation flag so Core can preserve both parameter names and its empty-value policy.
-     */
-    private fun emit(
-        origin: FirExpression,
-        kind: String,
-        left: FirExpression,
-        right: FirExpression,
-        negated: Boolean = false
-    ): FirExpression? {
-        val op = if (negated) inverse[kind] else kind
-        // Scalar helpers return a function wrapper. JOIN and HAVING need SqlExpr? instead.
-        val site = origin.compiledCallSiteId()
-        if (site != null && kind in cachedPredicateKinds) {
-            if (op == "AND" || op == "OR") return calls.logicalPredicate(origin, site, op, left, right)
-            fieldPredicate(origin, site, kind, left, right, negated)?.let { return it }
-            return calls.emit(
-                origin, CompiledHelper.CACHED_PREDICATE, scope(), calls.text(site),
-                calls.text(op ?: kind), left, right, booleanArgument(op == null)
-            )
-        }
-        val helper = if (op == null) CompiledHelper.NEGATIVE_PREDICATE else CompiledHelper.PREDICATE
-        return calls.emit(origin, helper, scope(), calls.text(op ?: kind), left, right)
-    }
-
-    /**
-     * A plain field with a collection or non-null Kotlin scalar has a fixed SQL operand
-     * layout. Preserve named parameter conventions for literals and clause callbacks.
-     * Subqueries, nullable operands and function columns need their full scope policy.
-     */
-    private fun fieldPredicate(
-        origin: FirExpression, site: String, kind: String, left: FirExpression, right: FirExpression, negated: Boolean
-    ): FirExpression? {
-        val column = left as? FirFunctionCall ?: return null
-        if (column.callable()?.callableId?.asSingleFqName() != CompiledHelper.COLUMN.fqName) return null
-        if (kind == "IN" && !right.isQuery()) {
-            return calls.emit(origin, CompiledHelper.FIELD_MEMBERSHIP, scope(), calls.text(site), column, right, booleanArgument(negated))
-        }
-        if (negated || kind !in cachedScalarComparisonKinds || right.resolvedType.isMarkedNullable ||
-            !right.resolvedType.isSimpleScalarType() || !operands.isKotlinValue(right)
-        ) return null
-        val operator = calls.predicateOperator(kind) ?: return null
-        return calls.emit(origin, CompiledHelper.FIELD_COMPARISON, scope(), calls.text(site), operator, column, right)
-    }
-
     private companion object {
-        val cachedScalarComparisonKinds = setOf("EQ", "NOT_EQ", "LT", "LT_EQ", "GT", "GT_EQ")
-        val cachedPredicateKinds = cachedScalarComparisonKinds + setOf(
-            "AND", "OR", "NULL", "NOT_NULL", "NULL_SAFE_EQ", "NULL_SAFE_NE", "IN"
-        )
-        val simpleScalarTypes = setOf(
-            StandardClassIds.Boolean,
-            StandardClassIds.Byte,
-            StandardClassIds.Short,
-            StandardClassIds.Int,
-            StandardClassIds.Long,
-            StandardClassIds.Float,
-            StandardClassIds.Double,
-            StandardClassIds.Char,
-            StandardClassIds.String
-        )
-        val inverse = listOf(
-            "AND" to "OR", "NULL" to "NOT_NULL", "EQ" to "NOT_EQ",
-            "LIKE" to "NOT_LIKE", "REGEXP" to "NOT_REGEXP", "BETWEEN" to "NOT_BETWEEN"
-        ).flatMap { (a, b) -> listOf(a to b, b to a) }.toMap()
-        val equalityNullChecks = mapOf("EQ" to "NULL", "NOT_EQ" to "NOT_NULL")
         val shorthandKinds = ComparisonProperty.entries.associate { it.spelling to it.sqlOperator } + mapOf(
             "isNull" to "NULL", "notNull" to "NOT_NULL",
             "like" to "LIKE", "notLike" to "NOT_LIKE", "contains" to "CONTAINS", "regexp" to "REGEXP",

@@ -23,6 +23,12 @@ import kotlin.concurrent.atomics.atomicArrayOfNulls
 
 private const val SQL_AST_CACHE_SIZE = 4096
 private const val SQL_AST_CACHE_STRIPE_COUNT = 64
+private const val MAX_CACHED_SHAPE_LENGTH = 512
+private const val MAX_CALL_SITE_ID_LENGTH = 128
+private const val HASH_MULTIPLIER = 31
+
+/** scalar() passes these operands separately before the optional argument list. */
+private const val DIRECT_SCALAR_ARGUMENT_COUNT = 3
 
 /**
  * A bounded cache with lock-free reads for immutable SQL AST nodes emitted at compiled DSL call sites.
@@ -71,7 +77,7 @@ internal open class SqlAstCache {
     @Suppress("UNCHECKED_CAST")
     fun <T : SqlNode> getOrBuild(callSiteId: String, shapeKey: String, factory: () -> T): T {
         requireValidCallSiteId(callSiteId)
-        if (shapeKey.length > 512) return factory()
+        if (shapeKey.length > MAX_CACHED_SHAPE_LENGTH) return factory()
         val shapeHash = shapeKey.hashCode().toLong()
         val index = index(callSiteId, shapeHash, shapeKey, null, null)
         val current = entries.loadAt(index)
@@ -403,9 +409,9 @@ internal open class SqlAstCache {
         if (callSiteId != site || shapeText != form || functionName != name) return false
         val args = expressionArguments ?: return false
         if (args.getOrNull(0) != first || args.getOrNull(1) != second || args.getOrNull(2) != third) return false
-        if (tail == null) return args.size <= 3
-        if (args.size != tail.size + 3) return false
-        for (index in tail.indices) if (args[index + 3] != tail[index]) return false
+        if (tail == null) return args.size <= DIRECT_SCALAR_ARGUMENT_COUNT
+        if (args.size != tail.size + DIRECT_SCALAR_ARGUMENT_COUNT) return false
+        for (index in tail.indices) if (args[index + DIRECT_SCALAR_ARGUMENT_COUNT] != tail[index]) return false
         return true
     }
 
@@ -483,13 +489,13 @@ internal open class SqlAstCache {
         functionName: String? = null
     ): Int {
         var hash = callSiteId.hashCode().toLong()
-        hash = hash * 31 + shapeCode
-        hash = hash * 31 + (shapeText?.hashCode() ?: 0)
-        hash = hash * 31 + (tableName?.hashCode() ?: 0)
-        hash = hash * 31 + (columnName?.hashCode() ?: 0)
-        hash = hash * 31 + (operator?.hashCode() ?: 0)
-        hash = hash * 31 + (outputName?.hashCode() ?: 0)
-        hash = hash * 31 + (functionName?.hashCode() ?: 0)
+        hash = hash * HASH_MULTIPLIER + shapeCode
+        hash = hash * HASH_MULTIPLIER + (shapeText?.hashCode() ?: 0)
+        hash = hash * HASH_MULTIPLIER + (tableName?.hashCode() ?: 0)
+        hash = hash * HASH_MULTIPLIER + (columnName?.hashCode() ?: 0)
+        hash = hash * HASH_MULTIPLIER + (operator?.hashCode() ?: 0)
+        hash = hash * HASH_MULTIPLIER + (outputName?.hashCode() ?: 0)
+        hash = hash * HASH_MULTIPLIER + (functionName?.hashCode() ?: 0)
         return (hash.toInt() and Int.MAX_VALUE) % SQL_AST_CACHE_SIZE
     }
 
@@ -511,9 +517,9 @@ internal open class SqlAstCache {
 
     /** Keep compiler-emitted call-site validation identical for every AST node-kind cache path. */
     private fun requireValidCallSiteId(callSiteId: String) {
-        require(callSiteId.length in 1..128 && callSiteId.all {
+        require(callSiteId.length in 1..MAX_CALL_SITE_ID_LENGTH && callSiteId.all {
             it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_'
-        }) { "A SQL AST cache call-site id must use 1 to 128 ASCII letters, digits or underscores." }
+        }) { "A SQL AST cache call-site id must use 1 to $MAX_CALL_SITE_ID_LENGTH ASCII letters, digits or underscores." }
     }
 }
 

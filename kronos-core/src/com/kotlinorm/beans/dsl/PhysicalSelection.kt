@@ -56,14 +56,33 @@ internal class PhysicalSelection {
         val label = item.metadata?.outputName ?: return false
         if (label.isBlank() || (field == null && item.alias != label)) return false
         if (!reserve(label)) return false
-        if (field != null) {
-            val index = fields
-            if (index is LinkedHashMap) index[label] = field
-            else if (index.isEmpty()) fields = mapOf(label to field)
-            else fields = LinkedHashMap(index).also { it[label] = field }
-        }
+        if (field != null) indexField(label, field)
         columns.append(item)
         return true
+    }
+
+    /**
+     * A two-column DTO needs neither a hash table nor an array of buckets.
+     * Keep aliases captured separately from mutable fields, promoting to a
+     * full ordered index only when a wider projection requires one.
+     */
+    private fun indexField(label: String, field: Field) {
+        val index = fields
+        when {
+            index is LinkedHashMap -> index[label] = field
+            index.isEmpty() -> fields = mapOf(label to field)
+            index.size == 1 -> {
+                val first = index.entries.first()
+                fields = ProjectionFieldPair(first.key, first.value, label, field)
+            }
+            else -> fields = LinkedHashMap(index).also { it[label] = field }
+        }
+    }
+
+    /** Keep normal equality and deduplication for nonstandard or overlapping fields. */
+    fun selectedFields(): Set<Field> {
+        val pair = fields as? ProjectionFieldPair ?: return fields.values.toSet()
+        return pair.asFieldSet()
     }
 
     /**

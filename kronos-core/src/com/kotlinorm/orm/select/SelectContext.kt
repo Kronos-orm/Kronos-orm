@@ -272,7 +272,7 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         projectionItems = emptyList()
         physicalSelection = selection
         selectedFieldsByOutputName = selection.fields
-        selectedFields = selection.fields.values.toSet()
+        selectedFields = selection.selectedFields()
         cascadeFields = emptySet()
         selectAll = false
     }

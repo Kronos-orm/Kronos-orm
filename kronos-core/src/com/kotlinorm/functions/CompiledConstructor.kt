@@ -7,6 +7,7 @@
 package com.kotlinorm.functions
 
 import com.kotlinorm.interfaces.KronosRow
+import kotlin.reflect.KType
 
 /**
  * Read one constructor argument by its one-based SQL position. The compiler supplies
@@ -14,4 +15,8 @@ import com.kotlinorm.interfaces.KronosRow
  * custom codecs and nullability checks before the constructor runs.
  */
 inline fun <reified T> compiledConstructorValue(row: KronosRow, position: Int): T =
-    row.get<T>(position)
+    row.get(position, constructorArgumentType<T>()) as T
+
+/** Supply the same logical type across a cursor without retaining any query or row. */
+@PublishedApi
+internal expect inline fun <reified T> constructorArgumentType(): KType

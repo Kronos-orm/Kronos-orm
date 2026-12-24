@@ -208,15 +208,28 @@ abstract class KSelectable<Selected : KPojo>(
      */
     @OptIn(InternalKronosApi::class)
     private fun projectionResultColumns(fields: Map<String, Field>): Map<String, ResultColumnMetadata> {
+        if (fields is ProjectionFieldPair) {
+            val first = fields.firstField.resultDescriptor(fields.firstLabel)
+            val second = fields.secondField.resultDescriptor(fields.secondLabel)
+            return when {
+                first != null -> ProjectionResultColumns(first, second)
+                second != null -> ProjectionResultColumns(second, null)
+                else -> emptyMap()
+            }
+        }
         var first: ResultColumnMetadata? = null
         for ((label, field) in fields) {
-            val type = field.kType ?: continue
-            val column = ResultColumnMetadata(type, field, columnLabel = label)
+            val column = field.resultDescriptor(label) ?: continue
             if (first != null) return ProjectionResultColumns(first, column)
             first = column
         }
         return if (first == null) emptyMap() else ProjectionResultColumns(first, null)
     }
+
+    /** A computed expression without a declared field type has no physical descriptor. */
+    @OptIn(InternalKronosApi::class)
+    private fun Field.resultDescriptor(label: String): ResultColumnMetadata? =
+        kType?.let { ResultColumnMetadata(it, this, columnLabel = label) }
 
     /**
      * Merge potentially overlapping declarations only when a cached or single descriptor

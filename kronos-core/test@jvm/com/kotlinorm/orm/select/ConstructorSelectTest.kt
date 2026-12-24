@@ -9,6 +9,7 @@
 package com.kotlinorm.orm.select
 
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
+import com.kotlinorm.functions.constructorArgumentType
 import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
@@ -33,8 +34,52 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.assertSame
 
 class ConstructorSelectTest : MysqlTestBase() {
+    /** Exact scalar descriptors can be reused. Nullable, wrapped and generic results remain distinct. */
+    @Test
+    fun constructorArgumentTypesKeepLogicalIdentity() {
+        assertSame(constructorArgumentType<Int>(), constructorArgumentType<Int>())
+        assertSame(constructorArgumentType<String?>(), constructorArgumentType<String?>())
+        assertEquals(typeOf<Int?>(), constructorArgumentType<Int?>())
+        assertEquals(typeOf<String>(), constructorArgumentType<String>())
+        assertEquals(typeOf<Long>(), constructorArgumentType<Long>())
+        assertEquals(typeOf<Long?>(), constructorArgumentType<Long?>())
+        assertEquals(typeOf<ConstructorKey>(), constructorArgumentType<ConstructorKey>())
+        assertEquals(typeOf<ConstructorKey?>(), constructorArgumentType<ConstructorKey?>())
+        assertEquals(typeOf<List<Int?>?>(), constructorArgumentType<List<Int?>?>())
+        assertEquals(typeOf<Array<Long>>(), constructorArgumentType<Array<Long>>())
+    }
+
+    /** Reuse only the statement shape. Offset, sort direction and bindings follow this invocation. */
+    @Test
+    fun constructorPagesKeepCurrentBoundsAndOrder() {
+        val wrapper = ConstructorWrapper()
+        fun window(first: Int, end: Int, offset: Int) = ReuseParent()
+            .select { ConstructorUser(it.id, it.name) }
+            .where { it.id >= first && it.id < end }
+            .orderByDesc { it.id }.skip(offset).take(100).build(wrapper).atomicTask
+
+        val first = window(10, 200, 50)
+        val second = window(300, 700, 0)
+        assertEquals(listOf<Any?>(10, 200), first.paramMap.values.toList())
+        assertEquals(listOf<Any?>(300, 700), second.paramMap.values.toList())
+        val statement = first.statement as SqlQuery.Select
+        assertEquals(SqlOrdering.Desc, statement.orderBy.single().ordering)
+        assertEquals(pageLimit(100, 50), statement.limit)
+        assertEquals(pageLimit(100, 0), (second.statement as SqlQuery.Select).limit)
+        assertEquals(listOf(typeOf<Int>(), typeOf<String>()), first.resultColumns.values.map { it.type })
+
+        // A forward seek over the same pair must discard both the offset and the second parameter.
+        val seek = ReuseParent().select { ConstructorUser(it.id, it.name) }
+            .where { it.id > 700 }.orderBy { it.id }.take(100).build(wrapper).atomicTask
+        assertEquals(listOf<Any?>(700), seek.paramMap.values.toList())
+        val forward = seek.statement as SqlQuery.Select
+        assertEquals(SqlOrdering.Asc, forward.orderBy.single().ordering)
+        assertEquals(pageLimit(100), forward.limit)
+    }
+
     /**
      * The DTO is an ordinary immutable Kotlin class. Verify the real DSL's inferred
      * type, SQL width and row reads without relying on reflection or entity setters.
@@ -154,6 +199,9 @@ class ConstructorSelectTest : MysqlTestBase() {
         assertFailsWith<UnsupportedOperationException> { query.toList(SampleMysqlJdbcWrapper()) }
     }
 }
+
+@JvmInline
+private value class ConstructorKey(val id: Int)
 
 private data class ConstructorCount(val parentId: Int, val childCount: Long)
 private data class ConstructorUser(val id: Int?, val name: String?)

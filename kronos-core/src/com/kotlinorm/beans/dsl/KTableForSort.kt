@@ -31,7 +31,24 @@ class KTableForSort<T : KPojo>(
     sourceBinding: SourceBinding? = null,
     internal val defaultOrdering: SqlOrdering = SqlOrdering.Asc
 ) : KTableForSelect<T>(sourceBinding) {
-    val sortedItems = mutableListOf<SortItem>()
+    // A single ORDER BY key needs no mutable list unless a callback requests one.
+    internal var singleSortItem: SortItem? = null
+        private set
+    private var items: MutableList<SortItem>? = null
+
+    /** Once exposed, this exact list stays live through further DSL additions and removals. */
+    val sortedItems: MutableList<SortItem>
+        get() = items ?: ArrayList<SortItem>(2).also { list ->
+            singleSortItem?.let(list::add)
+            singleSortItem = null
+            items = list
+        }
+
+    /** Promote the first key only when a second key is appended or the list is inspected. */
+    private fun append(item: SortItem) {
+        if (items == null && singleSortItem == null) singleSortItem = item
+        else sortedItems.add(item)
+    }
 
     /** Public callbacks may pass an explicit pair, a raw SQL string or a bare sort key. */
     fun addSortField(field: Any) {
@@ -61,7 +78,7 @@ class KTableForSort<T : KPojo>(
     ) {
         val sourceField = compiledColumn(owner, name)
         val expression = compiledProjectionColumn(sourceField, callSiteId, shapeCode)
-        sortedItems.add(SortItem.FieldItem(sourceField, ordering, expression))
+        append(SortItem.FieldItem(sourceField, ordering, expression))
     }
 
     /** Cache a unary SQL function node while keeping the selected sort direction local. */
@@ -79,7 +96,7 @@ class KTableForSort<T : KPojo>(
             "asc" -> SqlOrdering.Asc
             else -> defaultOrdering
         }
-        sortedItems.add(SortItem.ExpressionItem(expression, ordering))
+        append(SortItem.ExpressionItem(expression, ordering))
     }
 
     fun addSortExpression(expression: SqlExpr, ordering: SqlOrdering = defaultOrdering) {
@@ -91,15 +108,15 @@ class KTableForSort<T : KPojo>(
     }
 
     private fun addFieldSort(field: Field, ordering: SqlOrdering) {
-        sortedItems.add(SortItem.FieldItem(field, ordering, column(field)))
+        append(SortItem.FieldItem(field, ordering, column(field)))
     }
 
     private fun addExpressionSort(expression: SqlExpr, ordering: SqlOrdering) {
-        sortedItems.add(SortItem.ExpressionItem(expression, ordering))
+        append(SortItem.ExpressionItem(expression, ordering))
     }
 
     private fun addSelectableSort(query: KSelectable<*>, ordering: SqlOrdering) {
-        sortedItems.add(SortItem.SelectableItem(query, ordering))
+        append(SortItem.SelectableItem(query, ordering))
     }
 
     companion object {

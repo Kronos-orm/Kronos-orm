@@ -71,6 +71,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
     override val nullableSelectedType: KType = nullableProjectionType
     internal val context = SelectContext<Source, Selected, Context>(pojo, contextPojo, projectionType)
     private val planner = SelectPlanner(context)
+    private var aggregateFilterBinder: ((SqlExpr?, Map<String, Any?>, Map<String, Field>) -> SqlExpr?)? = null
 
     init {
         if (sourceQuery != null && sourceAlias != null) {
@@ -85,6 +86,17 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
     }
 
     /**
+     * Projection and ordering callbacks have independent item lists but write
+     * into one query's parameter namespace. Share the bound parameter merger
+     * only within this clause. A fresh query or page snapshot owns a new one.
+     */
+    private fun bindProjectionScope(table: KTableForSelect<*>) {
+        val binder = aggregateFilterBinder ?: (context::mergeParameters).also { aggregateFilterBinder = it }
+        table.bindAggregateFilter = binder
+        table.projectionSlots = context.compiledSqlSlots
+    }
+
+    /**
      * Only explicit projections need a selection receiver and aggregate parameter binder.
      * Keep callback dispatch outside construction of ordinary whole-entity queries.
      * A nested query may allocate an alias, so capture outputs before leaving the frame.
@@ -94,8 +106,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
             val binding = context.sourceBinding
             val table = KTableForSelect<Source>(binding)
             if (!binding.requiresRebinding && !binding.derived) table.physicalSelection = PhysicalSelection()
-            table.bindAggregateFilter = context::mergeParameters
-            table.projectionSlots = context.compiledSqlSlots
+            bindProjectionScope(table)
             select.invoke(table, pojo)
             if (!table.hasProjection) throw EmptyFieldsException()
             val physical = table.physicalSelection
@@ -190,25 +201,25 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         someFields ?: throw EmptyFieldsException()
         context.withSourceScope {
             val table = KTableForSort<Context>(context.sourceBinding, defaultOrdering)
-            table.bindAggregateFilter = context::mergeParameters
-            table.projectionSlots = context.compiledSqlSlots
+            bindProjectionScope(table)
             someFields.invoke(table, context.receiverPojo)
 
-            // Copy out the items after the callback, even for a single sort key. A retained
-            // callback receiver can be mutated without changing a previously captured order.
-            val items = table.sortedItems
-            context.orderByItems = when (items.size) {
-                0 -> emptyList()
-                1 -> listOf(bindSortItem(items[0]))
-                else -> bindSortItems(items)
-            }
+            // A retained mutable list may change after the callback. Only the
+            // unexposed one-key case can skip creating that list altogether.
+            val single = table.singleSortItem
+            context.orderByItems = if (single != null) listOf(bindSortItem(single))
+            else bindSortItems(table.sortedItems)
         }
         return this
     }
 
-    /** Keep traversal of multiple, potentially mixed directions out of the single-key callback. */
+    /** Snapshot the actual list after callback edits, including a cleared or replaced first key. */
     private fun bindSortItems(items: List<KTableForSort.SortItem>): List<SelectOrderItem> =
-        items.map { bindSortItem(it) }
+        when (items.size) {
+            0 -> emptyList()
+            1 -> listOf(bindSortItem(items[0]))
+            else -> items.map { bindSortItem(it) }
+        }
 
     /**
      * Resolve each item against the binding in effect after the sort callback.

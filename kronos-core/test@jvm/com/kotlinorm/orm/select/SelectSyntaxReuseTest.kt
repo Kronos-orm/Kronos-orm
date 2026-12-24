@@ -131,6 +131,45 @@ class SelectSyntaxReuseTest : MysqlTestBase() {
         assertEquals(3, selection.records().size)
     }
 
+    /** The sort receiver must keep the exposed list live after promotion and clearing. */
+    @Test
+    fun singleSortKeySurvivesExposingAndEditingTheList() {
+        val source = SubqueryUser()
+        val sort = KTableForSort<SubqueryUser>(source.select().context.sourceBinding, SqlOrdering.Desc)
+        compiledSortColumn(sort, source, "id", "", "firstOrder", 1L)
+        val first = requireNotNull(sort.singleSortItem)
+        assertEquals(SqlOrdering.Desc, first.ordering)
+        val visible = sort.sortedItems
+        assertSame(first, visible.single())
+        assertEquals(null, sort.singleSortItem)
+        visible.clear()
+        compiledSortColumn(sort, source, "name", "asc", "secondOrder", 2L)
+        assertSame(visible, sort.sortedItems)
+        assertEquals(SqlOrdering.Asc, visible.single().ordering)
+        assertEquals("name", (visible.single() as KTableForSort.SortItem.FieldItem).field.name)
+    }
+
+    /** A later physical column promotes the compact pair without losing aliases or field identity. */
+    @Test
+    fun compactFieldsPromoteInOrderAndKeepSnapshots() {
+        val source = SubqueryUser()
+        val scope = KTableForSelect<SubqueryUser>(source.select().context.sourceBinding)
+        val selection = PhysicalSelection()
+        scope.physicalSelection = selection
+        compiledProjectColumn(scope, source, "id", "key", "firstId", 1L)
+        compiledProjectColumn(scope, source, "name", "alias", "secondName", 2L)
+        val pair = selection.fields
+        val selected = selection.selectedFields()
+        assertEquals(listOf("key", "alias"), selected.map { it.name })
+        assertEquals(true, selection.matchesFields(selected))
+        compiledProjectColumn(scope, source, "id", "other", "thirdId", 3L)
+        assertEquals(listOf("key", "alias", "other"), selection.fields.keys.toList())
+        assertEquals(listOf("key", "alias"), pair.keys.toList())
+        assertSame(pair["alias"], selection.fields["alias"])
+        assertEquals(false, selection.matchesFields(selected))
+        assertEquals(true, selection.matchesFields(selection.selectedFields()))
+    }
+
     /** The cached intermediate offset must remain independent of the following row bound. */
     @Test
     fun offsetOnlyDoesNotCaptureFollowingLimit() {

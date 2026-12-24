@@ -84,8 +84,17 @@ AI 编程助手可参考 `.agents/skills/` 下的技能指南获取架构与工�
 
 ## 快速示例
 
+配置好默认数据源后，调用 `runExample()` 创建表并执行增删改查。
+
 ```kotlin
+import com.kotlinorm.Kronos
+import com.kotlinorm.annotations.PrimaryKey
+import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.ddl.schema
+import com.kotlinorm.orm.delete.delete
+import com.kotlinorm.orm.insert.insert
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.update.update
 
 data class User(
     @PrimaryKey(identity = true) val id: Long? = null,
@@ -93,15 +102,15 @@ data class User(
     val age: Int? = null
 ) : KPojo
 
-dataSource.schema.createTable<User>()
-
-val id = User(username = "test", age = 18).insert().withId().execute().lastInsertId
-
-val listOfUser = User().select().where { it.age == 18 }.toList()
-
-User(id = id, age = 19).update().by { it.id }.execute()
-
-User(id = id).delete().by { it.id }.execute()
+fun runExample() {
+    Kronos.dataSource().schema.createTable<User>()
+    val inserted = User(username = "test", age = 18).insert().withId().execute()
+    val id = checkNotNull(inserted.lastInsertId)
+    val users = User().select().where { it.age == 18 }.toList()
+    println(users)
+    User(id = id, age = 19).update().by { it.id }.execute()
+    User(id = id).delete().by { it.id }.execute()
+}
 ```
 
 ## 投影与子查询示例
@@ -132,8 +141,10 @@ val summaries: List<UserSummary> = User()
 用 `qualify` 筛选窗口函数的结果。下面的查询在同一条 SQL 中为每位用户保留最新一笔订单。
 
 ```kotlin
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.orm.select.qualify
+import com.kotlinorm.orm.union.union
 
 val rankedOrders = Order()
     .select {
@@ -170,7 +181,7 @@ val adultUsers = User()
     .where { it.age >= 18 }
 // 投影类型：{ id: Long?, username: String?, age: Int? }
 
-dataSource.schema.createTable(UserArchive(), adultUsers)
+Kronos.dataSource().schema.createTable(UserArchive(), adultUsers)
 
 val currentUsers = User().select { [it.id, it.username] }.where { it.age >= 18 }
 // 投影类型：{ id: Long?, username: String? }
@@ -196,11 +207,11 @@ val users = union(currentUsers, archivedUsers)
 
 在 IntelliJ IDEA 中安装由 [Mr3zee](https://github.com/Mr3zee) 开发的 [Kotlin External FIR Support（KEFS）](https://plugins.jetbrains.com/plugin/26480-kotlin-external-fir-support)，并配置 Kronos 编译器插件组。完整步骤见 [编辑器支持](https://kotlinorm.com/#/documentation/zh-CN/resources/kefs)。
 
-[版本记录](https://kotlinorm.com/#/documentation/zh-CN/resources/release-notes)
-
 --------
 
 ## 安装
+
+[Kronos 0.5.0 迁移指南](https://kotlinorm.com/#/documentation/zh-CN/resources/release-notes#upgrade-040-050)
 
 以下安装配置使用开发中的 `0.5.0`。运行本分支的 `where`、`select` 和 `schema` 示例时，请使用同一提交构建的 `0.5.0` 插件和运行库。
 

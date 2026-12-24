@@ -1,6 +1,8 @@
 {% import "../../../macros/macros-en.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " migration guide"]) }}
+
 Use this page to check setup, SQL generation, and runtime behavior.
 
 ## Kotlin/Native fails to start on an Intel Mac
@@ -72,7 +74,7 @@ User()
     .toList()
 ```
 
-Scalar subqueries used as values need one selected field and `take(1)`.
+Choose one column for a scalar subquery. Inside a projection, use `take(1)` with an alias or `firstOrNull() to "lastAmount"`. Order the rows before taking the latest value. A missing row yields `null`.
 
 ```kotlin group="Projection 2" name="scalar" icon="kotlin"
 User()
@@ -82,6 +84,7 @@ User()
             Order()
                 .select { it.amount }
                 .where { it.userId == user.id }
+                .orderByDesc { it.createTime }
                 .take(1)
                 .alias("lastAmount")
         ]

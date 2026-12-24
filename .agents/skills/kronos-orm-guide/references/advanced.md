@@ -392,7 +392,7 @@ val missing: UserRow? = dataSource.firstOrNull(
 
 ## 表操作、索引和 DDL
 
-表操作从 `Kronos.dataSource().schema` 或某个 `KronosDataSourceWrapper.schema` 进入。
+导入 `com.kotlinorm.orm.ddl.schema`。表操作从 `Kronos.dataSource().schema` 或某个 `KronosDataSourceWrapper.schema` 进入。
 
 ```kotlin
 val table = Kronos.dataSource().schema
@@ -433,7 +433,7 @@ val paidOrders = Order()
 Kronos.dataSource().schema.createTable(OrderArchive(), paidOrders)
 ```
 
-CTAS 的表形态来自查询输出。需要主键、默认值、注释或索引等 KPojo schema 元数据时，先 `createTable(Target())`，再使用 `KSelectable.insert<Target>()` 写入查询结果。`dropTable`、`truncateTable`、`syncTable` 等维护操作建议配合 DataGuard 或发布流程审批。
+CTAS 的表形态来自查询输出。需要主键、默认值、注释或索引等 KPojo schema 元数据时，先 `createTable(Target())`，再使用 `KSelectable.insertInto<Target>()` 写入查询结果。`dropTable`、`truncateTable`、`syncTable` 等维护操作建议配合 DataGuard 或发布流程审批。
 
 `syncTable(instance)` 会根据 KPojo 元数据同步表结构。表不存在时创建表并返回 `false`；表已存在时执行列、注释和索引差异同步并返回 `true`。
 
@@ -548,7 +548,7 @@ val rows = page.records
 
 标量子查询可以作为 select 字段使用。
 
-标量子查询选择一个字段并通常配合 `limit(1)`。Kotlin 需要类型提示时，在 `limit(1)` 后添加类型转换，转换只用于 DSL 类型推断。
+标量子查询只选一列，用 `take(1)` 限制返回行数。需要取最近一条记录时，先按对应字段降序排列。在外层 `select` 的投影中，`User().select { it.name }.firstOrNull() to "username"` 生成可空标量子查询，没有匹配行时结果为 `null`。投影内的 `first()` 会触发编译错误。在投影外，`firstOrNull()` 是执行查询的结果方法。
 
 ```kotlin
 val users = User()
@@ -558,7 +558,8 @@ val users = User()
             Order()
                 .select { order -> order.status }
                 .where { order -> order.userId == user.id }
-                .limit(1)
+                .orderByDesc { order -> order.createTime }
+                .take(1)
                 .alias("lastOrderStatus")
         ]
     }
@@ -591,13 +592,13 @@ val users = User().join(paidOrders) { user, order ->
 }.toList()
 ```
 
-INSERT SELECT 使用 `KSelectable<Selected>.insert<Target>()`。
+INSERT SELECT 使用 `KSelectable<Selected>.insertInto<Target>()`。
 
 ```kotlin
 Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .execute()
 ```
 
@@ -644,13 +645,13 @@ User()
 Upsert 的冲突更新赋值可以使用标量子查询。
 
 ```kotlin
-User(id = 1, name = "seed")
+Order(id = 1, status = 0)
     .upsert()
     .set {
-        it.name = (Order()
+        it.status = (Order()
             .select { order -> order.status }
-            .where { order -> order.status == 1 }
-            .limit(1) as String?)
+            .where { order -> order.userId == 44 }
+            .take(1) as Int?)
     }
     .onConflict()
     .execute()

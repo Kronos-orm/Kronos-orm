@@ -450,6 +450,10 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
         return this.docRoute('getting-started/quick-start');
     }
 
+    get releaseNotesUrl(): string {
+        return this.docRoute('resources/release-notes');
+    }
+
     get databaseOperationUrl(): string {
         return this.docRoute('mutation/insert');
     }

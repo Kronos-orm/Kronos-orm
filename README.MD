@@ -83,8 +83,17 @@ AI coding assistants can use the skill guide under `.agents/skills/` for archite
 
 ## Quick Example
 
+Configure the default data source, then call `runExample()` to create the table and exercise CRUD operations.
+
 ```kotlin
+import com.kotlinorm.Kronos
+import com.kotlinorm.annotations.PrimaryKey
+import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.ddl.schema
+import com.kotlinorm.orm.delete.delete
+import com.kotlinorm.orm.insert.insert
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.update.update
 
 data class User(
     @PrimaryKey(identity = true) val id: Long? = null,
@@ -92,15 +101,15 @@ data class User(
     val age: Int? = null
 ) : KPojo
 
-dataSource.schema.createTable<User>()
-
-val id = User(username = "test", age = 18).insert().withId().execute().lastInsertId
-
-val listOfUser = User().select().where { it.age == 18 }.toList()
-
-User(id = id, age = 19).update().by { it.id }.execute()
-
-User(id = id).delete().by { it.id }.execute()
+fun runExample() {
+    Kronos.dataSource().schema.createTable<User>()
+    val inserted = User(username = "test", age = 18).insert().withId().execute()
+    val id = checkNotNull(inserted.lastInsertId)
+    val users = User().select().where { it.age == 18 }.toList()
+    println(users)
+    User(id = id, age = 19).update().by { it.id }.execute()
+    User(id = id).delete().by { it.id }.execute()
+}
 ```
 
 ## Projection and Subquery Example
@@ -131,8 +140,10 @@ val summaries: List<UserSummary> = User()
 Use `qualify` to filter a window result. This query returns the latest order for each user in one SQL statement.
 
 ```kotlin
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.orm.select.qualify
+import com.kotlinorm.orm.union.union
 
 val rankedOrders = Order()
     .select {
@@ -169,7 +180,7 @@ val adultUsers = User()
     .where { it.age >= 18 }
 // projection: { id: Long?, username: String?, age: Int? }
 
-dataSource.schema.createTable(UserArchive(), adultUsers)
+Kronos.dataSource().schema.createTable(UserArchive(), adultUsers)
 
 val currentUsers = User().select { [it.id, it.username] }.where { it.age >= 18 }
 // projection: { id: Long?, username: String? }
@@ -195,11 +206,11 @@ val users = union(currentUsers, archivedUsers)
 
 For IntelliJ IDEA, install [Kotlin External FIR Support (KEFS)](https://plugins.jetbrains.com/plugin/26480-kotlin-external-fir-support) by [Mr3zee](https://github.com/Mr3zee) and configure the Kronos compiler bundle. See [IDE support](https://kotlinorm.com/#/documentation/en/resources/kefs) for setup.
 
-[Release notes](https://kotlinorm.com/#/documentation/en/resources/release-notes)
-
 --------
 
 ## Installation
+
+[Kronos 0.5.0 migration guide](https://kotlinorm.com/#/documentation/en/resources/release-notes#upgrade-040-050)
 
 The installation snippets below target `0.5.0` (in development). To run the `where`, `select` and `schema` examples on this branch, use the `0.5.0` plugins and runtime built from the same revision.
 

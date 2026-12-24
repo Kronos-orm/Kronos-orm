@@ -12,6 +12,8 @@ Kronos 会分析 Kotlin 表达式，并让常见数据库操作保持接近 Kotl
 
 新读者先从 {{ $.keyword("getting-started/installation", ["安装"]) }} 开始，再按 {{ $.keyword("getting-started/first-query", ["第一条查询"]) }} 完成最小模型、建表、insert 和 select 流程。之后阅读 {{ $.keyword("mapping/kpojo", ["KPojo"]) }} 理解实体映射，阅读 {{ $.keyword("query/select", ["Select"]) }} 理解查询，阅读 {{ $.keyword("mutation/insert", ["Insert"]) }} 理解写入，最后用 {{ $.keyword("database/connect-to-db", ["连接数据库"]) }} 配置生产数据源。
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " 迁移指南"]) }}
+
 ```mermaid
 graph LR
     A[Kronos] --> B[Kronos-core]
@@ -47,6 +49,11 @@ graph LR
 
 ```kotlin name="demo" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.orm.ddl.schema
+import com.kotlinorm.orm.delete.delete
+import com.kotlinorm.orm.insert.insert
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.update.update
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 import org.apache.commons.dbcp2.BasicDataSource
 

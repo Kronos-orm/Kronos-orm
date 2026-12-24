@@ -1,6 +1,8 @@
 {% import "../../../macros/macros-en.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " migration guide"]) }}
+
 ## Prepare the project
 
 Add the ORM runtime, the Kronos compiler plugin, the JDBC wrapper, and the database driver used by this example.
@@ -165,6 +167,7 @@ Mapping rules are covered in {{ $.keyword("mapping/kpojo", ["KPojo"]) }}, {{ $.k
 Call `configureKronos()`, create the tables, insert a director, and read it back with query-by-example.
 
 ```kotlin group="Run 1" name="Main.kt" icon="kotlin"
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 

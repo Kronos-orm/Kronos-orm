@@ -6,7 +6,7 @@ import {AnimateLogoComponent} from "../../../../components/animate-logo.componen
  * @status:primary 0.5.0
  */
 const ChangeLogPage: NgDocPage = {
-    title: `Release Notes`,
+    title: `Release notes and migration guide`,
     mdFile: './index.md',
     route: "release-notes",
     category: ResourcesCategory,

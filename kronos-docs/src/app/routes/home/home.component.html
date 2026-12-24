@@ -232,7 +232,10 @@
                     ? '使用 Kotlin Toolchain、Gradle 或 Maven 配置运行时和编译器插件。'
                     : 'Configure the runtime and compiler plugin with Kotlin Toolchain, Gradle or Maven.' }}
             </p>
-            <a [routerLink]="installationUrl">{{ isZh ? '查看完整安装步骤' : 'Open the installation guide' }}</a>
+            <div class="install-links">
+                <a [routerLink]="installationUrl">{{ isZh ? '查看完整安装步骤' : 'Open the installation guide' }}</a>
+                <a [routerLink]="releaseNotesUrl" fragment="upgrade-040-050">{{ isZh ? '0.5.0 迁移指南' : '0.5.0 migration guide' }}</a>
+            </div>
         </div>
         <div class="install-example">
             <div class="install-tools" role="group" [attr.aria-label]="isZh ? '构建工具' : 'Build tool'">
@@ -256,6 +259,7 @@
         </div>
         <div>
             <a [routerLink]="docsUrl">{{ isZh ? '文档' : 'Docs' }}</a>
+            <a [routerLink]="releaseNotesUrl">{{ isZh ? '版本记录与迁移指南' : 'Release notes and migration' }}</a>
             <a routerLink="/blog">{{ isZh ? '博客' : 'Blog' }}</a>
             <a href="/api/kronos-core/index.html">API</a>
             <a href="https://github.com/Kronos-orm/Kronos-orm" target="_blank" rel="noreferrer">GitHub</a>

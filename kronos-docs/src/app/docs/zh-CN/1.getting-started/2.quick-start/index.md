@@ -1,6 +1,8 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " 迁移指南"]) }}
+
 ## 准备项目
 
 添加 ORM 运行时、Kronos 编译插件、JDBC wrapper 和本示例使用的数据库驱动。
@@ -165,6 +167,7 @@ data class Movie(
 调用 `configureKronos()`，创建表，插入一个导演，再用 query-by-example 查询回来。
 
 ```kotlin group="Run 1" name="Main.kt" icon="kotlin"
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 

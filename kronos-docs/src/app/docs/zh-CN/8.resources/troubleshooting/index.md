@@ -1,6 +1,8 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " 迁移指南"]) }}
+
 安装、SQL 生成或运行结果需要检查时，可以从本页按入口定位。
 
 ## Intel Mac 无法启动 Kotlin/Native
@@ -72,7 +74,7 @@ User()
     .toList()
 ```
 
-标量子查询作为值使用时，选择一个字段并使用 `take(1)`。
+标量子查询只选一列。投影中可以用 `take(1)` 并设置别名，也可以写成 `firstOrNull() to "lastAmount"`。读取最近一笔金额时，先按时间降序排列。没有匹配行时结果为 `null`。
 
 ```kotlin group="Projection 2" name="scalar" icon="kotlin"
 User()
@@ -82,6 +84,7 @@ User()
             Order()
                 .select { it.amount }
                 .where { it.userId == user.id }
+                .orderByDesc { it.createTime }
                 .take(1)
                 .alias("lastAmount")
         ]

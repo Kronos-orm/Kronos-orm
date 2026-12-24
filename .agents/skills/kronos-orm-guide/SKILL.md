@@ -51,6 +51,7 @@ KEFS editor setup is documented at `/documentation/en/resources/kefs` and `/docu
 - 数据库和方言：`database/connect-to-db`、`database/dialect-support`、`database/create-database-dialect`、`database/android-sqlite`。
 - 配置：`configuration/global-config`、`configuration/common-strategy`、`configuration/logging`、`configuration/compiler-plugins`。
 - 修改操作：`mutation/insert`、`mutation/update`、`mutation/delete`、`mutation/upsert`、`mutation/logic-delete`、`mutation/optimistic-lock`、`mutation/last-insert-id`。
+- 版本升级问题指向 [Kronos 0.5.0 迁移指南](https://kotlinorm.com/#/documentation/zh-CN/resources/release-notes#upgrade-040-050) 或 [English migration guide](https://kotlinorm.com/#/documentation/en/resources/release-notes#upgrade-040-050)。普通用法直接给出当前 API，版本差异只在双语版本记录中维护。
 - 工具入口：`resources/database-first`、`resources/codegen`、`resources/kefs`、`resources/troubleshooting`。
 
 ---
@@ -1277,6 +1278,17 @@ val missing: UserRow? = query.firstOrNull<UserRow> { row ->
 
 ## 子查询与投影
 
+返回指定 DTO 时，可在 `select` 中直接调用构造器。查询按构造参数顺序读取列，`where` 仍然使用源实体，`toList()` 推断 DTO 元素类型。DTO 不需要实现 `KPojo`。
+
+```kotlin
+data class UserSummary(val id: Int?, val name: String?)
+
+val users: List<UserSummary> = User()
+    .select { UserSummary(it.id, it.name) }
+    .where { it.age >= 18 }
+    .toList()
+```
+
 `select { ... }` 返回自定义字段列表时，Kronos 会把字段和 alias 暴露为生成投影。直接字段保留字段名，函数、聚合、标量子查询和窗口函数等非直接字段要显式 `.alias("name")`。
 
 显式投影中的 `it` 会展开当前 KPojo 的全部数据库列。`select { it }`、`select { [it] }` 和 `select { listOf(it) }` 都和 `select()` 一样返回源 KPojo 类型；通过 `-` 排除字段，或与 alias/函数/原生 SQL 等其他投影项组合时，才生成投影结果类型：
@@ -1442,7 +1454,7 @@ val nextPage = query
 
 标量子查询可以作为 select 字段或 where 比较值使用。
 
-标量子查询选择一个字段并通常配合 `limit(1)`。Kotlin 需要类型提示时，在 `limit(1)` 后添加类型转换，转换只用于 DSL 类型推断。
+标量子查询只选一列，用 `take(1)` 限制返回行数。需要取最近一条记录时，先按对应字段降序排列。在外层 `select` 的投影中，`User().select { it.name }.firstOrNull() to "username"` 生成可空标量子查询，没有匹配行时结果为 `null`。投影内的 `first()` 会触发编译错误。在投影外，`firstOrNull()` 是执行查询的结果方法。
 
 ```kotlin
 val users = User()
@@ -1453,7 +1465,8 @@ val users = User()
             Order()
                 .select { order -> order.status }
                 .where { order -> order.userId == user.id }
-                .limit(1)
+                .orderByDesc { order -> order.createTime }
+                .take(1)
                 .alias("lastOrderStatus")
         ]
     }
@@ -1505,13 +1518,13 @@ val users = User().join(paidOrders) { user, order ->
 }.toList()
 ```
 
-`KSelectable<Selected>.insert<Target>()` 用于 INSERT SELECT。
+`KSelectable<Selected>.insertInto<Target>()` 用于 INSERT SELECT。
 
 ```kotlin
 Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .execute()
 ```
 
@@ -1524,7 +1537,7 @@ val paidOrders = Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
 
-Kronos.dataSource().table.createTable(OrderArchive(), paidOrders)
+Kronos.dataSource().schema.createTable(OrderArchive(), paidOrders)
 ```
 
 Update 可以使用子查询筛选要更新的行。
@@ -1558,14 +1571,14 @@ User()
 Upsert 的冲突更新赋值可以使用标量子查询。
 
 ```kotlin
-User(id = 1, name = "seed")
+Order(id = 1, status = 0)
     .upsert()
     .on { it.id }
     .set {
-        it.name = (Order()
+        it.status = (Order()
             .select { order -> order.status }
-            .where { order -> order.status == 1 }
-            .limit(1) as String?)
+            .where { order -> order.userId == 44 }
+            .take(1) as Int?)
     }
     .onConflict()
     .execute()
@@ -1627,7 +1640,7 @@ User(id = 1, name = "seed")
         "name" to Order()
             .select { it.status }
             .where { it.status == 15 }
-            .limit(1)
+            .take(1)
     )
     .onConflict()
     .execute()
@@ -1988,6 +2001,8 @@ Kronos.transact(isolation = TransactionIsolation.READ_COMMITTED, timeout = 30) {
 ## 表操作
 
 ```kotlin
+import com.kotlinorm.orm.ddl.schema
+
 val dataSource = Kronos.dataSource()
 
 // 检查表是否存在
@@ -2015,7 +2030,7 @@ dataSource.schema.dropTable(User())
 dataSource.schema.truncateTable("tmp_session", restartIdentity = false)
 ```
 
-`createTable(instance)` 使用 KPojo 的列、主键、默认值、注释和 `@TableIndex` 元数据建表。`createTable(target, query)` 是 CTAS，使用查询输出决定表形态；需要索引、注释、默认值或主键等 KPojo schema 元数据时，先普通建表，再用 `KSelectable.insert<Target>()` 写入数据。
+`createTable(instance)` 使用 KPojo 的列、主键、默认值、注释和 `@TableIndex` 元数据建表。`createTable(target, query)` 是 CTAS，使用查询输出决定表形态；需要索引、注释、默认值或主键等 KPojo schema 元数据时，先普通建表，再用 `KSelectable.insertInto<Target>()` 写入数据。
 
 `syncTable` 会对比当前数据类定义与数据库表结构的差异，执行 ALTER TABLE 添加/修改/删除字段并同步索引。表不存在时会创建表并返回 `false`；表已存在时执行差异同步并返回 `true`。
 
@@ -2052,7 +2067,7 @@ val (sql, params, atomicTasks) = truncateTask
 - 依赖坐标无法解析：检查 `com.kotlinorm:kronos-core:0.5.0`、`com.kotlinorm:kronos-jdbc-wrapper:0.5.0` 和数据库 driver 的当前稳定版。
 - 编译插件未生效：编译声明 `KPojo` 或 Kronos DSL 的模块，确认输出包含 `[Kronos] Kronos compiler plugin K2 initialized`；每个相关 source set 都要加载 Kronos 编译器插件。
 - 检查 KPojo generated members：`__kType`、`__tableName`、`__tableComment`、`__columns`、`__tableIndexes`、`__createTime`、`__updateTime`、`__logicDelete`、`__optimisticLock` 和 `toDataMap()` 依赖编译插件生成；出现 `__tableName must be overridden by the compiler plugin` 时检查 `configuration/compiler-plugins`。
-- projection alias / 标量子查询诊断：函数、聚合、窗口函数、原生 SQL 和标量子查询 select item 使用 `.alias("name")`；标量子查询作为值时选择一个字段并使用 `.limit(1)`。
+- projection alias / 标量子查询诊断：函数、聚合、窗口函数、原生 SQL 和标量子查询 select item 使用 `.alias("name")`；标量子查询作为值时选择一个字段并使用 `.take(1)`。
 - 数据源未配置：设置 `Kronos.dataSource = wrapper`，或在结果方法中传入具体 `KronosDataSourceWrapper`。
 - 方言输出不符合预期：打印 `wrapper.dbType` 与 `wrapper.sqlDialect`。
 - `where()` 没有生成条件：`select()` 本身不读取对象值，空 `where()` 才执行 query-by-example；lambda `where { ... }` 由 lambda 决定本次条件。

@@ -33,6 +33,10 @@ data class User(
 
 ```kotlin group="Wrapper" name="Main.kt" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
+import com.kotlinorm.orm.ddl.schema
+import com.kotlinorm.orm.insert.insert
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 import org.apache.commons.dbcp2.BasicDataSource
 
@@ -45,6 +49,7 @@ val wrapper = KronosJdbcWrapper(
     }
 )
 
+Kronos.naming.column = Naming.LINE_HUMP
 Kronos.dataSource = wrapper
 ```
 

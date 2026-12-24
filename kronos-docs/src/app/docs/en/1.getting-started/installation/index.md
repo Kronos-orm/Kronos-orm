@@ -1,6 +1,8 @@
 {% import "../../../macros/macros-en.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " migration guide"]) }}
+
 ## Kotlin Multiplatform
 
 For shared models, the 12 Native targets, host requirements and version-catalog configuration, see {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}.

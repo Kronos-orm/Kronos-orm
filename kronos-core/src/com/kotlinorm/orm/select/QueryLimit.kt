@@ -7,6 +7,7 @@
 
 package com.kotlinorm.orm.select
 
+import com.kotlinorm.orm.sql.CompiledSqlAstCache
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.limit.SqlFetch
 import com.kotlinorm.syntax.limit.SqlLimit
@@ -31,8 +32,13 @@ internal fun SqlLimit?.taking(count: Int): SqlLimit {
 /** Add an offset without losing an existing row bound. */
 internal fun SqlLimit?.skipping(count: Int): SqlLimit {
     require(count >= 0) { "skip count must be non-negative" }
-    val previous = (this?.offset as? SqlExpr.NumberLiteral)?.number?.toLongOrNull() ?: 0L
+    // skip(n).take(m) used to allocate the offset and its literal on every call,
+    // even when the final pair was already cached. Preserve explicit OFFSET 0.
+    if (this == null) return CompiledSqlAstCache.getOrBuild("pageOffset", count.toLong(), null, "") {
+        SqlLimit(offset = SqlExpr.NumberLiteral(count.toString()))
+    }
+    val previous = (offset as? SqlExpr.NumberLiteral)?.number?.toLongOrNull() ?: 0L
     require(previous <= Long.MAX_VALUE - count.toLong()) { "skip offset exceeds the supported range" }
     val next = previous + count.toLong()
-    return SqlLimit(offset = SqlExpr.NumberLiteral(next.toString()), fetch = this?.fetch)
+    return SqlLimit(offset = SqlExpr.NumberLiteral(next.toString()), fetch = fetch)
 }

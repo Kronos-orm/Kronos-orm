@@ -30,6 +30,7 @@ import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -163,6 +164,11 @@ private class ConstructorWrapper : SampleMysqlJdbcWrapper(), KronosRowMappingDat
 
     override fun <T> toList(task: KAtomicQueryTask, mapper: (KronosRow) -> T): List<T> {
         tasks += task
+        // Forwarding the generated function is safe. A user decorator may retain
+        // a row and must therefore never retain the generated mapper's privileges.
+        assertTrue(mapper.isCompiledConstructorMapper())
+        val decorated: (KronosRow) -> T = { mapper(it) }
+        assertFalse(decorated.isCompiledConstructorMapper())
         if (empty) return emptyList()
         val grouped = task.targetType == typeOf<ConstructorCount>()
         return listOf(mapper(ConstructorRow(0, grouped)), mapper(ConstructorRow(1, grouped)))

@@ -59,28 +59,37 @@ import com.kotlinorm.utils.toLinkedSet
 import kotlin.jvm.JvmName
 import kotlin.reflect.KType
 
-class UpdateClause<T : KPojo>(
+class UpdateClause<T : KPojo> private constructor(
     pojo: T,
     private val targetType: KType,
-    setUpdateFields: ToSelect<T, Any?> = null
+    setUpdateFields: ToSelect<T, Any?>,
+    private var explicitAssignments: Boolean
 ) {
-    private val metadata = pojo.resolveRuntimeMetadata()
-    internal val context = OrmContext(
-        pojo = pojo,
-        kType = metadata.kType,
-        tableName = metadata.tableName,
-        declaredTableName = metadata.allColumns.firstOrNull { it.tableName.isNotBlank() }?.tableName
-            ?: metadata.tableName,
-        operationType = KOperationType.UPDATE,
-        fields = metadata.allColumns,
-        allFields = metadata.allFields.toList(),
-        fieldMap = metadata.fieldMap,
-        createTimeStrategy = metadata.createTimeStrategy,
-        updateTimeStrategy = metadata.updateTimeStrategy,
-        logicDeleteStrategy = metadata.logicDeleteStrategy,
-        optimisticLockStrategy = metadata.optimisticLockStrategy
-    )
-    private var explicitAssignments = setUpdateFields != null
+    constructor(
+        pojo: T,
+        targetType: KType,
+        setUpdateFields: ToSelect<T, Any?> = null
+    ) : this(pojo, targetType, setUpdateFields, setUpdateFields != null)
+
+    internal val context = pojo.resolveRuntimeMetadata().let { metadata ->
+        OrmContext(
+            pojo = pojo,
+            kType = metadata.kType,
+            tableName = metadata.tableName,
+            declaredTableName = metadata.allColumns.firstOrNull { it.tableName.isNotBlank() }?.tableName
+                ?: metadata.tableName,
+            operationType = KOperationType.UPDATE,
+            fields = metadata.allColumns,
+            // Only an implicit SET needs a snapshot of every declaration. Keep the
+            // original order and deduplication there, even with custom column metadata.
+            allFields = if (explicitAssignments) emptyList() else metadata.allFields.toList(),
+            fieldMap = metadata.fieldMap,
+            createTimeStrategy = metadata.createTimeStrategy,
+            updateTimeStrategy = metadata.updateTimeStrategy,
+            logicDeleteStrategy = metadata.logicDeleteStrategy,
+            optimisticLockStrategy = metadata.optimisticLockStrategy
+        )
+    }
     private var hasQueryAssignments = false
     // Keep each scope attached to its own SET pair until policies and patches have run.
     private var firstScope: AssignmentScope? = null
@@ -420,5 +429,11 @@ class UpdateClause<T : KPojo>(
         // Resolve a tenant once for SQL planning, transaction creation and cascade hooks.
         val dataSource = wrapper.orDefault()
         return withUpdateTask(dataSource, single = { it.executeSingleAction(dataSource) }, action = { it.execute(dataSource) })
+    }
+
+    internal companion object {
+        /** A filtered write always supplies SET, so it can never request an implicit full-row update. */
+        fun <T : KPojo> forExplicitSet(pojo: T, type: KType): UpdateClause<T> =
+            UpdateClause(pojo, type, null, explicitAssignments = true)
     }
 }

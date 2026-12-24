@@ -11,6 +11,7 @@ import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.orm.select.ConstructorQuery
+import com.kotlinorm.orm.select.compilerConstructorMapper
 import com.kotlinorm.syntax.statement.SqlLock
 import com.kotlinorm.types.ToFilter
 import com.kotlinorm.types.ToSelect
@@ -70,5 +71,5 @@ internal inline fun <reified T : KPojo, reified R : Any> JoinSource<T, *>.select
         contextPojo = joinState.root,
         fields = requireNotNull(fields)
     )
-    return JoinedConstructorSelectClause(query, typeOf<R>(), mapper)
+    return JoinedConstructorSelectClause(query, typeOf<R>(), compilerConstructorMapper(mapper))
 }

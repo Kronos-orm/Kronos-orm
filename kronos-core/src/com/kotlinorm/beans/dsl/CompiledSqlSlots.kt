@@ -40,7 +40,7 @@ class SqlSlotBindings {
     private var firstValue: SqlSlotBinding? = null
     private var secondSlot: SqlParameter.SlotRef? = null
     private var secondValue: SqlSlotBinding? = null
-    private var tail: LinkedHashMap<SqlParameter.SlotRef, SqlSlotBinding>? = null
+    private var tail: SlotOverflow? = null
     private var repeats: MutableMap<SqlParameter.SlotRef, MutableList<SqlSlotBinding>>? = null
 
     private val size: Int
@@ -68,8 +68,8 @@ class SqlSlotBindings {
                 secondValue = value
             }
             else -> {
-                val rest = tail ?: LinkedHashMap<SqlParameter.SlotRef, SqlSlotBinding>(INITIAL_SLOT_OVERFLOW_CAPACITY).also { tail = it }
-                rest[slot] = value
+                val rest = tail
+                if (rest == null) tail = SlotOverflow(slot, value) else rest.put(slot, value)
             }
         }
     }
@@ -78,7 +78,9 @@ class SqlSlotBindings {
     private inline fun forEachSlot(action: (SqlParameter.SlotRef, SqlSlotBinding) -> Unit) {
         firstSlot?.let { action(it, checkNotNull(firstValue)) } ?: return
         secondSlot?.let { action(it, checkNotNull(secondValue)) } ?: return
-        tail?.let { for ((slot, value) in it) action(slot, value) }
+        val rest = tail ?: return
+        action(rest.first, rest.value)
+        rest.others?.let { for ((slot, value) in it) action(slot, value) }
     }
 
     private var preparedNames: MutableSet<String>? = null
@@ -96,6 +98,16 @@ class SqlSlotBindings {
     }
 
     /**
+     * A distinct assignment never represents another occurrence of a WHERE value.
+     * Reserve its id and install the binding without a second lookup for repeats.
+     */
+    internal fun bindDistinct(slot: SqlParameter.SlotRef, binding: SqlSlotBinding): SqlParameter.SlotRef {
+        val destination = availableSlot(slot)
+        put(destination, binding)
+        return destination
+    }
+
+    /**
      * Reserve child ids before the SQL planner can move one clause ahead of another.
      * Only collisions require a replacement map. The child and any cached trees remain
      * untouched, including when a query is inserted more than once in a UNION.
@@ -108,12 +120,11 @@ class SqlSlotBindings {
         }
         var changes: MutableMap<SqlParameter.SlotRef, SqlParameter.SlotRef>? = null
         source.forEachSlot { slot, value ->
-            val destination = availableSlot(slot)
+            val destination = bindDistinct(slot, value)
             if (destination != slot) {
                 val map = changes ?: mutableMapOf<SqlParameter.SlotRef, SqlParameter.SlotRef>().also { changes = it }
                 map[slot] = destination
             }
-            put(destination, value)
             source.repeats?.get(slot)?.let { repeated(destination).addAll(it) }
         }
         source.preparedNames?.let { names -> preparedNameSet().addAll(names) }
@@ -133,7 +144,7 @@ class SqlSlotBindings {
         copy.firstValue = firstValue
         copy.secondSlot = secondSlot
         copy.secondValue = secondValue
-        copy.tail = tail?.let { LinkedHashMap(it) }
+        copy.tail = tail?.detachedCopy()
         repeats?.forEach { (slot, values) -> copy.repeated(slot).addAll(values) }
         preparedNames?.let { copy.preparedNames = it.toMutableSet() }
     }
@@ -272,6 +283,38 @@ class SqlSlotBindings {
             prepared.preparedNameSet().add(occurrence.parameterName)
         }
         return prepared
+    }
+}
+
+/**
+ * Keep the first overflow entry in the holder itself. A range with one SET value
+ * needs no hash table, and a zero-, one- or two-slot scope stays the same size.
+ * Wider operations retain indexed lookup and insertion order after this entry.
+ */
+private class SlotOverflow(val first: SqlParameter.SlotRef, var value: SqlSlotBinding) {
+    var others: LinkedHashMap<SqlParameter.SlotRef, SqlSlotBinding>? = null
+        private set
+
+    val size: Int get() = 1 + (others?.size ?: 0)
+
+    /** Updating a captured assignment never moves its position relative to other slots. */
+    fun put(slot: SqlParameter.SlotRef, binding: SqlSlotBinding) {
+        if (slot == first) {
+            value = binding
+        } else {
+            val rest = others ?: LinkedHashMap<SqlParameter.SlotRef, SqlSlotBinding>(INITIAL_SLOT_OVERFLOW_CAPACITY)
+                .also { others = it }
+            rest[slot] = binding
+        }
+    }
+
+    /** A nullable SQL argument still has a non-null binding. */
+    operator fun get(slot: SqlParameter.SlotRef): SqlSlotBinding? =
+        if (slot == first) value else others?.get(slot)
+
+    /** A retained builder may replace any binding after its plan has been captured. */
+    fun detachedCopy() = SlotOverflow(first, value).also { copy ->
+        copy.others = others?.let { LinkedHashMap(it) }
     }
 }
 

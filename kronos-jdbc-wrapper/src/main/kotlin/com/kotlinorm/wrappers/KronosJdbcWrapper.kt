@@ -239,8 +239,13 @@ class KronosJdbcWrapper private constructor(
             var failure: Throwable? = null
             var resolved = false
             try {
-                connection.autoCommit = false
-                if (isolation != null) connection.transactionIsolation = isolation.level
+                // A pool may already supply the requested state. Some drivers send a
+                // session command even for an unchanged isolation level. Cleanup still
+                // restores the original values after user SQL or a failed setup.
+                if (originalAutoCommit) connection.autoCommit = false
+                if (isolation != null && originalIsolation != isolation.level) {
+                    connection.transactionIsolation = isolation.level
+                }
                 val result = TransactionScope(connection).block()
                 deadline?.let { checkDeadline(it) }
                 connection.commit()

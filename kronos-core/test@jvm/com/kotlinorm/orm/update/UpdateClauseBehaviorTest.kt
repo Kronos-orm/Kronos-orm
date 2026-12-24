@@ -85,6 +85,22 @@ class UpdateClauseBehaviorTest : MysqlTestBase() {
         assertEquals(first.sql, third.sql)
     }
 
+    /** Only an implicit update may use all entity fields when building its SET list. */
+    @Test
+    fun filteredAssignmentKeepsThePredicateAndOnlyItsDeclaredTarget() {
+        val row = SubqueryOrder()
+        val direct = row.update().where { it.id == 4 }.cascade(false)
+        val filtered = row.where { it.id == 4 }.update { it.status = 9 }.cascade(false)
+
+        // An explicit preview must leave the implicit clause and its metadata untouched.
+        val first = filtered.build().atomicTasks.single()
+        val full = direct.build().atomicTasks.single().statement as SqlDmlStatement.Update
+        assertTrue(full.setPairs.any { it.columnName() == "user_id" })
+        assertEquals(listOf("status"), (first.statement as SqlDmlStatement.Update).setPairs.map { it.columnName() })
+        assertEquals(listOf(9, 4), first.parsed().jdbcParamList.toList())
+        assertEquals(first.sql, filtered.build().atomicTasks.single().sql)
+    }
+
     /** An omitted assignment cannot turn a filtered update into a full-entity write. */
     @Test
     fun skippedAssignmentRejectsEmptySet() {

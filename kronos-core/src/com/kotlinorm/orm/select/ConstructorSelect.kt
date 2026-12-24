@@ -7,6 +7,7 @@
 package com.kotlinorm.orm.select
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.beans.task.KronosQueryTask
 import com.kotlinorm.interfaces.KPojo
@@ -19,6 +20,7 @@ import com.kotlinorm.types.ToSelect
 import com.kotlinorm.types.ToSort
 import com.kotlinorm.utils.DataSourceUtil.orDefault
 import kotlin.jvm.JvmName
+import kotlin.jvm.JvmSynthetic
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
@@ -116,6 +118,25 @@ class ConstructorSelectClause<T : KPojo, R : Any> @PublishedApi internal constru
 }
 
 /**
+ * Only the FIR-generated lambda reads one distinct position per constructor
+ * argument and never exposes the row. Do not mark the query class itself or
+ * arbitrary callbacks passed to its constructor by a wrapper.
+ */
+private class ConstructorArguments<R>(private val read: (KronosRow) -> R) : (KronosRow) -> R {
+    override fun invoke(row: KronosRow): R = read(row)
+}
+
+/** Hide this inline implementation detail from Kotlin and Java source callers. */
+@PublishedApi
+@JvmSynthetic
+internal fun <R> compilerConstructorMapper(mapper: (KronosRow) -> R): (KronosRow) -> R =
+    ConstructorArguments(mapper)
+
+/** A decorating wrapper creates a new function and therefore loses this guarantee. */
+@InternalKronosApi
+fun ((KronosRow) -> Any?).isCompiledConstructorMapper(): Boolean = this is ConstructorArguments<*>
+
+/**
  * Compiler entry for `User().select { UserDto(it.id, it.name) }`. Split projection
  * capture from row mapping. The dynamic KPojo marker keeps implicit entity fields
  * out of metadata so only explicitly captured arguments describe the result.
@@ -127,7 +148,7 @@ internal inline fun <reified T : KPojo, reified R : Any> T.selectConstructorProj
 ): ConstructorSelectClause<T, R> = ConstructorSelectClause(
     SelectClause<T, KPojo, T>(this, requireNotNull(fields), typeOf<KPojo>(), typeOf<KPojo?>()),
     typeOf<R>(),
-    mapper
+    compilerConstructorMapper(mapper)
 )
 
 /** Preserve explicit database routing when an entity is paired with a database name. */
@@ -153,5 +174,5 @@ internal inline fun <reified T : KPojo, reified R : Any> KSelectable<T>.selectCo
         source, requireNotNull(fields), typeOf<KPojo>(), typeOf<KPojo?>(),
         sourceQuery = this, sourceAlias = DerivedQueryAlias
     )
-    return ConstructorSelectClause(query, typeOf<R>(), mapper)
+    return ConstructorSelectClause(query, typeOf<R>(), compilerConstructorMapper(mapper))
 }

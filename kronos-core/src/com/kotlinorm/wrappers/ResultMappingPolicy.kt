@@ -5,6 +5,7 @@ package com.kotlinorm.wrappers
 import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.task.CheckedResultColumns
+import com.kotlinorm.beans.task.ProjectionResultColumns
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.utils.StaticContainerKind
 import com.kotlinorm.utils.StaticTypeInfo
@@ -20,7 +21,8 @@ import kotlin.reflect.KType
  */
 @InternalKronosApi
 fun Map<String, ResultColumnMetadata>.hasFixedResultLabels(): Boolean =
-    this is CheckedResultColumns || this is FixedResultColumns || this === emptyMap<String, ResultColumnMetadata>()
+    this is CheckedResultColumns || this is FixedResultColumns || this is ProjectionResultColumns ||
+        this === emptyMap<String, ResultColumnMetadata>()
 
 /**
  * Finish a projection map before exposing its stable label set to a cursor.

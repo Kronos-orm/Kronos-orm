@@ -35,6 +35,7 @@ import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.utils.Extensions.patchTo
 import com.kotlinorm.utils.LinkedHashSet
 import com.kotlinorm.utils.RuntimeReentrantLock
+import com.kotlinorm.utils.isDynamicKPojoMarker
 import com.kotlinorm.utils.resolveRuntimeFields
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import kotlin.reflect.KType
@@ -352,13 +353,13 @@ object CascadeSelectClause {
 
         /**
          * A dense key range replaces the hash table and per-key ScalarGroup objects.
-         * Only the in-memory lookup changes. Never infer a BETWEEN predicate, reorder
-         * children, coerce numeric types or bypass a custom toDataMap export.
+         * Child key exports and encounter order stay intact even when the database
+         * query can use a closed interval instead of enumerating the keys.
          */
         private fun loadConsecutive(parents: List<KPojo>, keys: List<Int>, remoteName: String) {
             val child = reference.refPojo.patchTo(reference.refPojo.__kType)
             val field = child.cascadeFields(operation).first { it.name == remoteName }
-            val children = fetchScalarChunk(child, field, keys)
+            val children = fetchConsecutiveChildren(child, field, keys)
             val buckets = arrayOfNulls<MutableList<KPojo>>(keys.size)
             val capacity = (children.size / keys.size).coerceIn(1, MAX_INITIAL_CHILD_CAPACITY)
             val start = keys.first().toLong()
@@ -387,6 +388,20 @@ object CascadeSelectClause {
                 val key = row.toDataMap()[remoteName] ?: continue
                 groups[key]?.addChild(row, capacity)
             }
+        }
+
+        /**
+         * Run the ordinary child planner and binder before choosing the physical predicate.
+         * Both paths use the same typed query terminal as SelectClause.toList.
+         */
+        @Suppress("UNCHECKED_CAST")
+        private fun fetchConsecutiveChildren(child: KPojo, field: Field, keys: List<Int>): List<KPojo> {
+            val query = select(child)
+            query.context.andWhereIn(field.columnName, field.name, keys)
+            // A dynamic row can supply different physical metadata on each lookup.
+            if (query.context.kType.isDynamicKPojoMarker()) return query.toList(wrapper)
+            val task = query.build(wrapper).compactCascadeRange(wrapper, field, keys)
+            return task.toList(wrapper, query.selectedType) as List<KPojo>
         }
 
         /** Bind directly in the child query so each chunk starts with its own parameter names. */

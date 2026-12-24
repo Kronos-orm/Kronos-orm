@@ -77,6 +77,16 @@ internal class JdbcEntityColumns(capacity: Int) {
      */
     val isDense: Boolean get() = positions == null
 
+    /** Bind only the selected prefix. Unknown trailing columns remain completely unread. */
+    fun postgresColumns(result: ResultSet, context: KronosStatementContext): Array<PostgresReadColumn>? =
+        result.withPostgresMetadata(context) { driver ->
+            Array(size) { index ->
+                val descriptor = requireNotNull(descriptors[index])
+                val setter = setterNames?.get(index) ?: requireNotNull(descriptor.columnLabel)
+                PostgresReadColumn(setter, index + 1, driver.getColumnType(index + 1), descriptor)
+            }
+        }
+
     /** The caller checks [isDense] before entering this loop. */
     inline fun forEachDense(assign: (Int, String, ResultColumnMetadata) -> Unit) {
         val names = setterNames

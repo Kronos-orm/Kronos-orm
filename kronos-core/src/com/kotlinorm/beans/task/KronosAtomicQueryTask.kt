@@ -64,7 +64,11 @@ data class KronosAtomicQueryTask(
 ) : KAtomicQueryTask {
 
     init {
-        if (resultColumns.size > 1 && resultColumns !is CheckedResultColumns) checkResultLabels(resultColumns.keys)
+        when {
+            resultColumns.size <= 1 || resultColumns is CheckedResultColumns -> Unit
+            resultColumns is ProjectionResultColumns -> resultColumns.checkLabels()
+            else -> checkResultLabels(resultColumns.keys)
+        }
     }
 
     /**
@@ -74,6 +78,40 @@ data class KronosAtomicQueryTask(
      * @return parsed JDBC statement metadata for this query
      */
     override fun parsed() = parseSqlStatement(sql, paramMap, listParameterOccurrences)
+}
+
+/**
+ * A constructor's expression arguments have no entity target to merge. Store
+ * up to two source descriptors directly, keeping labels detached from mutable
+ * fields. JDBC normally reads by exact label and never requests the entries.
+ */
+internal class ProjectionResultColumns(
+    private val first: ResultColumnMetadata,
+    private val second: ResultColumnMetadata?
+) : AbstractMap<String, ResultColumnMetadata>() {
+    private val firstLabel = requireNotNull(first.columnLabel)
+    private val secondLabel = second?.let { requireNotNull(it.columnLabel) }
+
+    override val size: Int get() = if (second == null) 1 else 2
+    override fun containsKey(key: String): Boolean = get(key) != null
+    override fun get(key: String): ResultColumnMetadata? = when (key) {
+        firstLabel -> first
+        secondLabel -> second
+        else -> null
+    }
+
+    // Materialize a read-only ordered view only for explicit map iteration.
+    override val entries get() = buildMap {
+        put(firstLabel, first)
+        if (secondLabel != null && second != null) put(secondLabel, second)
+    }.entries
+
+    /** Keep the same lowercase comparison and exception order as wider projections. */
+    fun checkLabels() {
+        if (secondLabel != null && firstLabel.lowercase() == secondLabel.lowercase()) {
+            throw ConflictingResultColumnLabels(listOf(firstLabel, secondLabel))
+        }
+    }
 }
 
 /**

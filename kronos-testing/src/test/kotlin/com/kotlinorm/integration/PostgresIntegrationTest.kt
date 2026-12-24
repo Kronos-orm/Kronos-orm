@@ -43,7 +43,10 @@ class PostgresUpsertOriginalCaseIntegrationTest :
     PostgresUpsertOriginalCaseIntegrationSuite(postgres, StandardIntegrationScenarioProfile)
 class PostgresUpsertIntegrationTest : UpsertIntegrationSuite(postgres, StandardIntegrationScenarioProfile)
 class PostgresErrorIntegrationTest : ErrorIntegrationSuite(postgres, StandardIntegrationScenarioProfile)
-class PostgresWrapperSqlIntegrationTest : WrapperSqlIntegrationSuite(postgres, StandardIntegrationScenarioProfile)
+class PostgresWrapperSqlIntegrationTest : WrapperSqlIntegrationSuite(postgres, StandardIntegrationScenarioProfile) {
+    @Test
+    fun physicalAndTypedValuesAcrossMultipleRows() = verifyTypedRowReads()
+}
 class PostgresCascadeIntegrationTest : CascadeIntegrationSuite(postgres, StandardIntegrationScenarioProfile)
 class PostgresValueTypeIntegrationTest : ValueTypeIntegrationSuite(postgres, StandardIntegrationScenarioProfile)
 class PostgresTypeDialectDdlCornerIntegrationTest : TypeDialectDdlCornerIntegrationSuite(postgres, StandardIntegrationScenarioProfile) {

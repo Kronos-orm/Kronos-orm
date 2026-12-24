@@ -132,7 +132,7 @@ class FilteredRows<T : KPojo> @PublishedApi internal constructor(
 ) : FilteredQuery<T>(source, selectedType, nullableSelectedType, predicate) {
     /** Reject an omitted predicate or empty SET before either can widen the update. */
     fun update(assignments: KTableForSet<T>.(T) -> Unit): UpdateClause<T> {
-        val clause = UpdateClause(source, selectedType, null).where(predicate)
+        val clause = UpdateClause.forExplicitSet(source, selectedType).where(predicate)
         requireNotNull(clause.context.where) { "UPDATE requires a WHERE predicate" }
         clause.set(assignments)
         // An empty SET otherwise means "write all entity columns" to UpdatePlanner.

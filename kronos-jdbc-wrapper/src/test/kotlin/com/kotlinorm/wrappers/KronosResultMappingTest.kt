@@ -1431,6 +1431,42 @@ class KronosResultMappingTest {
     }
 
     /**
+     * Bind the first exact scalar before adding a codec between two reads.
+     * Re-enter result mapping from the codec with an independent cursor. The
+     * original row remains live during conversion and expires at callback exit.
+     */
+    @Test
+    fun boundMapperRechecksCodecsAndIsolatesNestedRows() {
+        val result = singleColumnResultSet(listOf("one", "two", "three"), "label")
+        val task = KronosAtomicQueryTask("SELECT label", targetType = typeOf<Any?>())
+        var previous: KronosRow? = null
+        var registration: ValueCodecRegistration? = null
+        try {
+            val rows = KronosResultMappers.toList(result, task, genericContext()) { row ->
+                previous?.let { assertFailsWith<IllegalStateException> { it.rowNumber } }
+                previous = row
+                val decoded = row.get<String>(1)
+                if (row.rowNumber == 0) {
+                    registration = Kronos.registerValueCodec(valueCodec(
+                        supports = { value, _ -> value == "two" },
+                        convert = { _, _ ->
+                            val inner = singleColumnResultSet(listOf("inside"), "label")
+                            KronosResultMappers.toList(inner, task, genericContext()) { it.get<String>(1) }.single()
+                        }
+                    ))
+                } else registration?.close()
+                assertEquals(decoded, row.get<String>("label"))
+                decoded
+            }
+            assertEquals(listOf("one", "inside", "three"), rows)
+            assertFailsWith<IllegalStateException> { requireNotNull(previous).get<String>(1) }
+            verify(exactly = 3) { result.getObject(1) }
+        } finally {
+            registration?.close()
+        }
+    }
+
+    /**
      * Project a whole ordered join through positional reads, like a generated
      * DTO mapper. Metadata belongs to the cursor, raw values belong to one
      * row, and a previous callback cannot observe the cursor's next row.

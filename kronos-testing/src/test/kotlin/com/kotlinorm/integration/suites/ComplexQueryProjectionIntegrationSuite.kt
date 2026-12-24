@@ -33,6 +33,9 @@ import java.util.concurrent.CompletableFuture
 import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 abstract class ComplexQueryProjectionIntegrationSuite(
     environment: IntegrationDatabaseEnvironment,
@@ -142,6 +145,50 @@ abstract class ComplexQueryProjectionIntegrationSuite(
         val missing = ComplexCustomer().select { CustomerLabel(it.id, it.name) }
             .where { it.id == 9999 }.firstOrNull()
         assertEquals(null, missing)
+    }
+
+    /**
+     * A wrapper can decorate a generated mapper. Retaining that public row must
+     * never allow access to a later customer, including after JDBC closes.
+     */
+    @Test
+    fun decoratedConstructorKeepsRowLifetime() {
+        recreateComplexTables()
+        val delegate = wrapper as KronosRowMappingDataSourceWrapper
+        var last: KronosRow? = null
+        val decorated = object : KronosRowMappingDataSourceWrapper by delegate {
+            override fun <T> toList(task: KAtomicQueryTask, mapper: (KronosRow) -> T): List<T> =
+                delegate.toList(task) { row ->
+                    last?.let { previous -> assertFailsWith<IllegalStateException> { previous.get<Int?>(1) } }
+                    last = row
+                    mapper(row)
+                }
+        }
+        val query = ComplexCustomer().select { CustomerLabel(it.id, it.name) }
+            .where { it.id <= 4 }.orderBy { it.id }
+        val expected = listOf(
+            CustomerLabel(1, "Ada"), CustomerLabel(2, "Grace"),
+            CustomerLabel(3, "Linus"), CustomerLabel(4, null)
+        )
+        assertEquals(expected, query.toList(decorated))
+        assertFailsWith<IllegalStateException> { requireNotNull(last).rowNumber }
+        assertEquals(expected, query.toList(wrapper))
+    }
+
+    private class CheckedCustomer(val id: Int?) {
+        init {
+            check(id != 2) { "Rejected customer 2" }
+        }
+    }
+
+    /** A constructor failure on the second row must leave a fresh execution usable. */
+    @Test
+    fun failedConstructorDoesNotLeakRowState() {
+        recreateComplexTables()
+        val query = ComplexCustomer().select { CheckedCustomer(it.id) }.orderBy { it.id }
+        val failure = assertFails { query.toList(wrapper) }
+        assertTrue(generateSequence(failure) { it.cause }.any { it.message == "Rejected customer 2" })
+        assertEquals(listOf(1), query.where { it.id == 1 }.toList(wrapper).map { it.id })
     }
 
     /**

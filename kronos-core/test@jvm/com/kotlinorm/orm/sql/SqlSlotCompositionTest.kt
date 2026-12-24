@@ -31,6 +31,30 @@ import kotlin.test.assertTrue
 
 class SqlSlotCompositionTest {
     /**
+     * A SET slot after two WHERE bounds can later acquire more siblings or be
+     * overwritten. Neither mutation may escape into an already detached plan.
+     */
+    @Test
+    fun extendingOrReplacingAnAssignmentPreservesDetachedScopes() {
+        val slots = List(8) { SqlParameter.SlotRef("write", it) }
+        val builder = SqlSlotBindings()
+        for (index in 0..2) builder.bind(slots[index], SqlSlotBinding(index, null))
+        val narrow = builder.detachedCopy()
+        builder.replace(slots[2], SqlSlotBinding(null, null))
+        for (index in 3 until slots.size) builder.bind(slots[index], SqlSlotBinding(index, null))
+        val wide = builder.detachedCopy()
+        builder.replace(slots[2], SqlSlotBinding(20, null))
+        builder.replace(slots[3], SqlSlotBinding(30, null))
+        builder.clear()
+
+        assertEquals(slots.take(3), narrow.snapshot().keys.toList())
+        assertEquals(2, narrow.binding(slots[2], 0).value)
+        assertEquals(slots, wide.snapshot().keys.toList())
+        assertEquals(null, wide.binding(slots[2], 0).value)
+        assertEquals(3, wide.binding(slots[3], 0).value)
+    }
+
+    /**
      * An embedded query can claim both local positions before a new parameter arrives.
      * Import a second copy in reverse SQL order, then change the original and the parent.
      * The detached plan must still deliver each value at its rendered placeholder.

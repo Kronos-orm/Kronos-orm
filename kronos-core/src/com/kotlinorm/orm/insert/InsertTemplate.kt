@@ -175,9 +175,8 @@ internal class InsertTemplate(
         val row = (layout.statement.mode as SqlInsertMode.Values).values.single()
         for (index in row.indices) {
             val original = (row[index] as SqlExpr.Parameter).parameter as SqlParameter.SlotRef
-            val slot = slots.availableSlot(original)
             val field = fields[index]
-            slots.bind(slot, SqlSlotBinding(values[shape.properties[original.slotId]], field))
+            val slot = slots.bindDistinct(original, SqlSlotBinding(values[shape.properties[original.slotId]], field))
             if (slot == original) continue
             val replacement = changed ?: row.toMutableList().also { changed = it }
             replacement[index] = SqlExpr.Parameter(slot)

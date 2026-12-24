@@ -35,6 +35,7 @@ import com.kotlinorm.interfaces.KronosValueCodecs
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.render.SqlDialect
 import com.kotlinorm.utils.codec.DatabaseScalarConversion
+import com.kotlinorm.utils.codec.DatabaseScalarReader
 import com.kotlinorm.utils.codec.PreparedValue
 import com.kotlinorm.utils.codec.PreparedValueKind
 import com.kotlinorm.utils.codec.ValueCodecRegistry
@@ -121,7 +122,7 @@ fun decodeDatabaseValue(
     metadata: ResultColumnMetadata,
     dialect: SqlDialect? = null,
     valueName: String? = metadata.columnLabel
-): Any? = metadata.decodeColumn(value, dialect, valueName, dbType = null)
+): Any? = metadata.decodeColumn(value, dialect, valueName, dbType = null) { metadata.scalarReader() }
 
 /**
  * JDBC supplies a database kind rather than a resolved dialect. Look it up only
@@ -131,7 +132,7 @@ fun decodeDatabaseValue(
  */
 @InternalKronosApi
 fun decodeJdbcValue(value: Any?, metadata: ResultColumnMetadata, dbType: DBType): Any? =
-    metadata.decodeColumn(value, null, metadata.columnLabel, dbType)
+    metadata.decodeColumn(value, null, metadata.columnLabel, dbType) { metadata.scalarReader() }
 
 /**
  * Share a single decode boundary for both forms of dialect lookup. A simple reader
@@ -139,17 +140,18 @@ fun decodeJdbcValue(value: Any?, metadata: ResultColumnMetadata, dbType: DBType)
  * for temporal and Boolean conversions out of that common call site.
  */
 @OptIn(InternalKronosApi::class)
-private fun ResultColumnMetadata.decodeColumn(
+internal inline fun ResultColumnMetadata.decodeColumn(
     value: Any?,
     dialect: SqlDialect?,
     valueName: String?,
-    dbType: DBType?
+    dbType: DBType?,
+    resolveReader: () -> DatabaseScalarReader
 ): Any? {
     // A cached reader may normalize JDBC integer widths. Sample the mode for
     // each value, including reads from the same column on later cursor rows.
     val mode = Kronos.codec.mode
     if (mode.useBuiltIns && value != null && storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
-        val reader = scalarReader()
+        val reader = resolveReader()
         val decoded = if (reader is DatabaseScalarConversion) {
             readConvertible(reader, value, dialect, valueName, dbType, mode)
         } else {

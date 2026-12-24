@@ -119,6 +119,56 @@ class JdbcTransactionSettingsTest {
         verify(exactly = 1) { connection.close() }
     }
 
+    /** Reuse pool defaults at entry but restore both settings after user SQL has run. */
+    @Test
+    fun matchingPoolSettingsDoNotIssueSetupCommands() {
+        every { connection.autoCommit } returns false
+        every { connection.transactionIsolation } returns Connection.TRANSACTION_READ_COMMITTED
+        wrapper.transact(TransactionIsolation.READ_COMMITTED) { 1 }
+        verify(exactly = 1) { connection.autoCommit = false }
+        verify(exactly = 1) { connection.transactionIsolation = Connection.TRANSACTION_READ_COMMITTED }
+        verifyOrder {
+            connection.commit()
+            connection.transactionIsolation = Connection.TRANSACTION_READ_COMMITTED
+            connection.autoCommit = false
+            connection.close()
+        }
+    }
+
+    /**
+     * A range update takes its row count directly from executeUpdate. The wrapper
+     * must not borrow another connection, inspect metadata or request generated keys.
+     */
+    @Test
+    fun rangeUpdateReusesTransactionAndReturnsTheDriverCount() {
+        val sql = "UPDATE t SET name = :name WHERE id >= :lo AND id < :hi"
+        val jdbc = "UPDATE t SET name = ? WHERE id >= ? AND id < ?"
+        val statement = mockk<PreparedStatement>(relaxed = true)
+        every { connection.prepareStatement(jdbc) } returns statement
+        every { statement.executeUpdate() } returns 100
+        every { statement.warnings } returns null
+        val task = KronosAtomicActionTask(sql, mapOf("name" to "changed", "lo" to 10001, "hi" to 10101))
+        assertEquals(100, wrapper.transact { wrapper.update(task) })
+
+        // One connection initializes database identity. Only one more is borrowed.
+        verify(exactly = 2) { pool.connection }
+        verify(exactly = 0) { connection.metaData }
+        verify(exactly = 0) { connection.transactionIsolation }
+        verify(exactly = 0) { statement.parameterMetaData }
+        verify(exactly = 0) { statement.generatedKeys }
+        verify(exactly = 0) { statement.updateCount }
+        verify(exactly = 1) { connection.prepareStatement(jdbc) }
+        verify(exactly = 1) { statement.executeUpdate() }
+        verifyOrder {
+            connection.autoCommit = false
+            statement.executeUpdate()
+            statement.close()
+            connection.commit()
+            connection.autoCommit = true
+            connection.close()
+        }
+    }
+
     /** Read the old isolation once and restore it after rollback before returning to the pool. */
     @Test
     fun `explicit isolation survives a failed write`() {

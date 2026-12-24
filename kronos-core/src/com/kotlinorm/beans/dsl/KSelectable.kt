@@ -18,6 +18,7 @@ package com.kotlinorm.beans.dsl
 
 import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.beans.task.KronosQueryTask
+import com.kotlinorm.beans.task.ProjectionResultColumns
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.cache.DefaultSelectColumns
 import com.kotlinorm.cache.kPojoAllFieldsCache
@@ -186,6 +187,9 @@ abstract class KSelectable<Selected : KPojo>(
     ): Map<String, ResultColumnMetadata> {
         val type = selectedType
         val target = if (type.isDynamicKPojoMarker()) null else kPojoAllFieldsCache[type]
+        if (target == null && defaultColumns.isEmpty() && fieldsByLabel.size <= 2) {
+            return projectionResultColumns(fieldsByLabel)
+        }
         if (defaultColumns is DefaultSelectColumns && fieldsByLabel.isEmpty() && target != null) {
             defaultColumns.resultColumns(target)?.let { return it }
         }
@@ -195,6 +199,23 @@ abstract class KSelectable<Selected : KPojo>(
             singleResultColumn(target.first(), fieldsByLabel)?.let { return it }
         }
         return mergeResultColumns(target, defaultColumns, fieldsByLabel)
+    }
+
+    /**
+     * Only explicit field arguments provide metadata for a constructor. Preserve
+     * the encounter order, omitting untyped fields just as the full merge does.
+     * A computed argument like COUNT has no source descriptor.
+     */
+    @OptIn(InternalKronosApi::class)
+    private fun projectionResultColumns(fields: Map<String, Field>): Map<String, ResultColumnMetadata> {
+        var first: ResultColumnMetadata? = null
+        for ((label, field) in fields) {
+            val type = field.kType ?: continue
+            val column = ResultColumnMetadata(type, field, columnLabel = label)
+            if (first != null) return ProjectionResultColumns(first, column)
+            first = column
+        }
+        return if (first == null) emptyMap() else ProjectionResultColumns(first, null)
     }
 
     /**

@@ -1,5 +1,8 @@
 package com.kotlinorm.integration.suites
 
+import com.kotlinorm.annotations.InternalKronosApi
+import com.kotlinorm.beans.task.KronosAtomicQueryTask
+import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.database.SqlExecutor.batchExecute
 import com.kotlinorm.database.SqlExecutor.query
 import com.kotlinorm.database.SqlExecutor.queryList
@@ -15,6 +18,9 @@ import com.kotlinorm.integration.support.IntegrationSuiteSupport
 import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import java.sql.Statement
+import java.time.LocalDate
+import java.time.LocalDateTime
+import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -30,6 +36,50 @@ abstract class WrapperSqlIntegrationSuite(
     environment: IntegrationDatabaseEnvironment,
     profile: IntegrationScenarioProfile,
 ) : IntegrationSuiteSupport(environment, profile) {
+    /**
+     * PostgreSQL and MySQL use different physical timestamp types. Query both with
+     * and without projections to check nulls, numeric widths and fractional seconds
+     * against the untyped driver representation on each successive row.
+     */
+    @OptIn(InternalKronosApi::class)
+    protected fun verifyTypedRowReads() {
+        requireDatabaseAvailable()
+        configureKronos()
+        val timestamp = if (wrapper.dbType == DBType.Postgres) "TIMESTAMP(6)" else "DATETIME(6)"
+        val sql = """
+            SELECT 1 AS seq, 7 AS n, CAST('2024-02-29' AS DATE) AS d,
+                   CAST('2024-02-29 06:10:11.123456' AS $timestamp) AS ts
+            UNION ALL
+            SELECT 2, 0, CAST('1969-12-31' AS DATE), CAST('1969-12-31 23:59:59.999999' AS $timestamp)
+            UNION ALL
+            SELECT 3, NULL, NULL, NULL
+            ORDER BY seq
+        """.trimIndent()
+        val mapType = typeOf<Map<String, Any?>>()
+        val raw = wrapper.toList(KronosAtomicQueryTask(sql = sql, targetType = mapType))
+        val typed = wrapper.toList(KronosAtomicQueryTask(
+            sql = sql, targetType = mapType, resultColumns = mapOf(
+                "seq" to ResultColumnMetadata(typeOf<Int>(), columnLabel = "seq"),
+                "n" to ResultColumnMetadata(typeOf<Long?>(), columnLabel = "n"),
+                "d" to ResultColumnMetadata(typeOf<LocalDate?>(), columnLabel = "d"),
+                "ts" to ResultColumnMetadata(typeOf<LocalDateTime?>(), columnLabel = "ts")
+            )
+        ))
+        assertEquals(3, raw.size)
+        assertEquals(3, typed.size)
+        val physical = raw[1] as Map<*, *>
+        if (wrapper.dbType == DBType.Postgres) {
+            assertEquals(java.sql.Date::class.java, physical["d"]?.javaClass)
+            assertEquals(java.sql.Timestamp::class.java, physical["ts"]?.javaClass)
+        }
+        assertEquals(0L, (physical["n"] as Number).toLong())
+        val second = typed[1] as Map<*, *>
+        assertEquals(0L, second["n"])
+        assertEquals(LocalDate.of(1969, 12, 31), second["d"])
+        assertEquals(LocalDateTime.of(1969, 12, 31, 23, 59, 59, 999999000), second["ts"])
+        assertEquals(mapOf<String, Any?>("seq" to 3, "n" to null, "d" to null, "ts" to null), typed[2])
+    }
+
     @Test
     fun sqlExecutorBatchListKPojoMapPrimitiveAndNullMappingExecuteAgainstRealDatabase() {
         recreateTables()

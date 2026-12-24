@@ -62,8 +62,7 @@ open class KTableForSet<T : KPojo> {
         /** Reserve the slot after earlier predicates and subqueries have claimed their ids. */
         fun attach(destination: SqlSlotBindings): SqlExpr.Parameter {
             val original = parameter.parameter as SqlParameter.SlotRef
-            val slot = destination.availableSlot(original)
-            destination.bind(slot, binding)
+            val slot = destination.bindDistinct(original, binding)
             return if (slot === original) parameter else SqlExpr.Parameter(slot)
         }
     }

@@ -24,6 +24,7 @@ import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.exceptions.ValueMappingException
 import com.kotlinorm.interfaces.valueCodec
+import com.kotlinorm.utils.JdbcColumnDecoder
 import com.kotlinorm.utils.StaticTypeInfo
 import com.kotlinorm.utils.StaticTypeRef
 import com.kotlinorm.utils.decodeDatabaseValue
@@ -37,6 +38,7 @@ import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.util.TimeZone
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 import kotlin.test.Test
@@ -186,6 +188,66 @@ class JdbcColumnReaderTest {
         assertEquals(false, decodeJdbcValue(false, column, DBType.H2))
         val error = assertFailsWith<ValueMappingException> { decodeJdbcValue(1, column, DBType.H2) }
         assertEquals("enabled", error.valueName)
+    }
+
+    /**
+     * Compare to the driver object's own conversion on both sides of the Unix epoch and DST.
+     * Use fresh objects for the decoder so calling the reference method cannot cache its calendar.
+     */
+    @Test
+    fun wallClockMatchesJdbcAcrossZoneChangesAndGregorianCutover() = withReadPolicy {
+        val original = TimeZone.getDefault()
+        val date = JdbcColumnDecoder(ResultColumnMetadata(typeOf<LocalDate?>()))
+        val stamp = JdbcColumnDecoder(ResultColumnMetadata(typeOf<LocalDateTime?>()))
+        try {
+            for (zone in listOf("UTC", "America/New_York", "Asia/Kathmandu")) {
+                TimeZone.setDefault(TimeZone.getTimeZone(zone))
+                for (text in listOf(
+                    "1500-03-01 00:00:00.012345678", "1969-12-31 23:59:59.999999999",
+                    "2024-03-10 02:30:00.001200300", "2024-11-03 01:30:00.000000001",
+                    "9999-12-31 23:59:59.123456789"
+                )) {
+                    val expected = Timestamp.valueOf(text).toLocalDateTime()
+                    assertEquals(expected, stamp.decode(Timestamp.valueOf(text), DBType.Postgres))
+                    val day = text.substringBefore(' ')
+                    assertEquals(Date.valueOf(day).toLocalDate(), date.decode(Date.valueOf(day), DBType.Postgres))
+                }
+            }
+        } finally {
+            TimeZone.setDefault(original)
+        }
+    }
+
+    /**
+     * A prepared column cannot freeze the JVM conversion policy or bypass a new custom codec.
+     * Keep the alias on failures, including invalid application timezone settings.
+     */
+    @Test
+    fun preparedTimestampObservesRegistrationsAndModeChanges() = withReadPolicy {
+        val column = JdbcColumnDecoder(ResultColumnMetadata(typeOf<LocalDateTime?>(), columnLabel = "created"))
+        val raw = Timestamp.valueOf("2024-02-29 17:30:00.123456789")
+        val custom = LocalDateTime.of(2000, 1, 1, 0, 0)
+        assertEquals(null, column.decode(null, DBType.Postgres))
+        assertEquals(raw.toLocalDateTime(), column.decode(raw, DBType.Postgres))
+        val registration = ValueCodecRegistry.register(valueCodec(
+            supports = { value, _ -> value === raw },
+            convert = { _, _ -> custom }
+        ))
+        try {
+            assertEquals(custom, column.decode(raw, DBType.Postgres))
+            Kronos.codec.mode = CodecMode.CUSTOM_ONLY
+            assertEquals(custom, column.decode(raw, DBType.Postgres))
+            Kronos.codec.mode = CodecMode.DISABLED
+            assertFailsWith<ValueMappingException> { column.decode(raw, DBType.Postgres) }
+        } finally {
+            registration.close()
+        }
+        Kronos.codec.mode = CodecMode.STRICT
+        assertFailsWith<ValueMappingException> { column.decode(raw, DBType.Postgres) }
+        Kronos.codec.mode = CodecMode.AUTO
+        Kronos.timeZone = "Unknown/Invalid"
+        val error = assertFailsWith<ValueMappingException> { column.decode(raw, DBType.Postgres) }
+        assertEquals("created", error.valueName)
     }
 
     /** Keep test policy changes local even when an assertion fails. */

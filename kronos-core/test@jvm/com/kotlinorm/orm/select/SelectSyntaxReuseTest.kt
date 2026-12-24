@@ -131,6 +131,19 @@ class SelectSyntaxReuseTest : MysqlTestBase() {
         assertEquals(3, selection.records().size)
     }
 
+    /** The cached intermediate offset must remain independent of the following row bound. */
+    @Test
+    fun offsetOnlyDoesNotCaptureFollowingLimit() {
+        val initial: SqlLimit? = null
+        val offset = initial.skipping(50)
+        assertSame(offset, initial.skipping(50))
+        assertEquals(null, offset.fetch)
+        assertEquals(pageLimit(100, 50), offset.taking(100))
+        assertEquals(pageLimit(20, 50), offset.taking(20))
+        assertEquals(pageLimit(20, 51), offset.skipping(1).taking(20))
+        assertNotEquals(initial.taking(20), initial.skipping(0).taking(20))
+    }
+
     /**
      * First page, forward seek, reverse seek and exact lookup share one projection.
      * Different comparison shapes should coexist, yet still compare all bound names.

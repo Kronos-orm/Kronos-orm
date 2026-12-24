@@ -216,6 +216,39 @@ class KronosColumnMapperRegistry private constructor(
         return normalizeVendorValue(readers, resultSet, position, value, context)
     }
 
+    /**
+     * A custom registration may inspect the unmodified object or the ResultSet.
+     * Preserve that contract by using ordinary dispatch whenever one is installed.
+     * A driver hook may register another vendor reader during the getter itself,
+     * so the post-read snapshot must still precede any plain-value shortcut.
+     */
+    internal fun readPostgresValue(
+        resultSet: ResultSet,
+        position: Int,
+        context: KronosStatementContext,
+        jdbcType: Int
+    ): Any? {
+        val before = vendorReaders
+        if (physicalReaders !== defaultPhysicalReaders ||
+            (before !== defaultVendorReaders && before !== postgresVendorReaders)
+        ) return readJdbcValue(resultSet, position, context)
+        val value = resultSet.postgresValue(position, jdbcType) ?: return null
+        val readers = vendorReaders
+        // A final primitive wrapper, String or byte array cannot carry a LOB.
+        // Temporal subclasses and unplanned types may still need normalization.
+        if (readers === before && value.isPlainPostgresValue(jdbcType)) return value
+        return normalizeVendorValue(readers, resultSet, position, value, context)
+    }
+
+    /** Avoid a second physical class scan for exact typed getters. */
+    private fun Any.isPlainPostgresValue(jdbcType: Int): Boolean = when (jdbcType) {
+        Types.INTEGER, Types.BIGINT, Types.REAL, Types.DOUBLE, Types.BOOLEAN,
+        Types.VARCHAR, Types.CHAR, Types.BINARY, Types.VARBINARY -> true
+        Types.TIMESTAMP -> javaClass === java.sql.Timestamp::class.java
+        Types.DATE -> javaClass === java.sql.Date::class.java
+        else -> isPlainJdbcValue()
+    }
+
     /** Keep the ordered extension loop off the ordinary scalar path. A handled null ends dispatch. */
     private fun readPhysical(
         readers: Array<KronosPhysicalValueReader>,
@@ -405,7 +438,8 @@ internal object KronosResultMappers {
     /**
      * Bind driver metadata once, only after a successful advance and any
      * Oracle LONG prefetch. Constructor projections and custom mappers share
-     * the cursor layout, but each callback gets a distinct, short-lived row.
+     * the cursor layout. Each user callback gets a distinct, short-lived row.
+     * Only a generated constructor mapper may reuse its private row view.
      */
     fun <T> toList(
         resultSet: ResultSet,
@@ -533,17 +567,7 @@ internal object KronosResultMappers {
             if (resultSet.next()) {
                 estimatedRows(statement)?.let(rows::ensureCapacity)
                 if (bound == null && longColumns.isEmpty()) {
-                    val readers = context.config.columnMappers
-                    val plainTypes = arrayOfNulls<Class<*>>(columns.size)
-                    do {
-                        val values = LinkedHashMap<String, Any?>(capacity)
-                        for (column in columns) {
-                            val raw = readers.readJdbcValue(resultSet, column.position, context, plainTypes)
-                            val descriptor = column.metadata
-                            values[column.label] = if (descriptor == null) raw else raw.convert(descriptor, context)
-                        }
-                        rows.add(values)
-                    } while (resultSet.next())
+                    rows.appendUnboundedMaps(resultSet, context, columns, capacity)
                 } else {
                     // Typed values and Oracle LONG overrides retain their checks.
                     do {
@@ -557,6 +581,41 @@ internal object KronosResultMappers {
         }
         context.returnedRows = rows.size
         return rows
+    }
+
+    /**
+     * The first row already validated unique labels. Reuse the same physical layout for
+     * the remaining rows, retaining a fresh map and current logical codecs on every read.
+     * Raw or mixed maps always keep the generic JDBC representation.
+     */
+    private fun ArrayList<Map<String, Any?>>.appendUnboundedMaps(
+        resultSet: ResultSet,
+        context: KronosStatementContext,
+        columns: Array<JdbcReadColumn>,
+        capacity: Int
+    ) {
+        val postgres = columns.postgresMapColumns(resultSet, context)
+        if (postgres != null) {
+            do {
+                val values = LinkedHashMap<String, Any?>(capacity)
+                for (column in postgres) values[column.label] = column.read(resultSet, context)
+                add(values)
+            } while (resultSet.next())
+            return
+        }
+
+        // Only the built-in readers can reuse an observed ordinary class across rows.
+        val readers = context.config.columnMappers
+        val plainTypes = arrayOfNulls<Class<*>>(columns.size)
+        do {
+            val values = LinkedHashMap<String, Any?>(capacity)
+            for (column in columns) {
+                val raw = readers.readJdbcValue(resultSet, column.position, context, plainTypes)
+                val descriptor = column.metadata
+                values[column.label] = if (descriptor == null) raw else raw.convert(descriptor, context)
+            }
+            add(values)
+        } while (resultSet.next())
     }
 
     /** A raw star or nullable Any accepts every decoded value, including SQL NULL. */
@@ -711,9 +770,11 @@ internal object KronosResultMappers {
             if (maxRows > 1 && resultSet.next()) {
                 if (longColumns.isEmpty() && fields.isDense) {
                     // Dense entity queries share one dispatch for all remaining rows.
-                    val plainTypes = arrayOfNulls<Class<*>>(fields.physicalCount)
+                    val postgres = fields.postgresColumns(resultSet, context)
+                    val plainTypes = if (postgres == null) arrayOfNulls<Class<*>>(fields.physicalCount) else null
                     rows.appendEntities(resultSet, targetType, plan, maxRows, statement, { ordinaryRow }) { _, entity ->
-                        fields.assignDense(entity, resultSet, context, plainTypes)
+                        if (postgres == null) fields.assignDense(entity, resultSet, context, plainTypes)
+                        else for (column in postgres) entity[column.label] = column.read(resultSet, context)
                     }
                 } else {
                     rows.appendEntities(resultSet, targetType, plan, maxRows, statement, {

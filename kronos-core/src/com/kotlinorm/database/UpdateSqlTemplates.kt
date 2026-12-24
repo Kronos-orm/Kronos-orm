@@ -25,7 +25,9 @@ internal class UpdateSqlTemplates : BoundedSqlTemplates<SqlDmlStatement.Update>(
             val target = pair.target as? SqlAssignmentTarget.Column ?: return null
             val column = target.identifier.parts.singleOrNull()?.takeIf { it.isTemplateName() } ?: return null
             val value = pair.value.snapshotPredicate() ?: return null
-            SqlUpdateSetPair(SqlAssignmentTarget.Column(column.snapshotIdentifier()), value)
+            if (target.qualifier != null) return null
+            if (target.identifier.isFrozenLabel(column) && value === pair.value) pair
+            else SqlUpdateSetPair(SqlAssignmentTarget.Column(column.snapshotIdentifier()), value)
         }
         val frozen = SqlDmlStatement.Update(targetTable, IndexedSnapshot(assignments), condition)
         return frozen.takeIf { it == this }

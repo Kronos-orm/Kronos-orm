@@ -8,10 +8,11 @@ package com.kotlinorm.orm.statement
 
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.database.physicalSnapshot
+import com.kotlinorm.database.snapshotColumn
+import com.kotlinorm.database.snapshotIdentifier
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.select.SelectQueryCache
 import com.kotlinorm.orm.sql.CompiledSqlAstCache
-import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlParameter
@@ -25,7 +26,9 @@ import kotlin.concurrent.atomics.atomicArrayOfNulls
 
 /** A routed table is resolved before lookup. Never capture the entity or its metadata. */
 internal fun mutationTable(tableName: String): SqlTable.Ident =
-    CompiledSqlAstCache.getOrBuild("mutation_table", 0L, null, tableName) { SqlTable.Ident(tableName) }
+    CompiledSqlAstCache.getOrBuild("mutation_table", 0L, null, tableName) {
+        SqlTable.Ident(tableName, identifier = tableName.snapshotIdentifier())
+    }
 
 /** Reuse the target and parameter together. A strategy's actual value belongs to OrmContext. */
 internal fun Field.namedAssignment(name: String, increment: Boolean = false): SqlUpdateSetPair =
@@ -43,9 +46,9 @@ internal fun Field.assignment(name: String, operation: SqlBinaryOperator?): SqlU
     return CompiledSqlAstCache.getOrBuild("mutation_assignment", shape, name, column) {
         val parameter = SqlExpr.Parameter(SqlParameter.Named(name))
         val value = if (operation != null) {
-            SqlExpr.Binary(SqlExpr.Column(columnName = column), operation, parameter)
+            SqlExpr.Binary(snapshotColumn(null, column), operation, parameter)
         } else parameter
-        SqlUpdateSetPair(SqlAssignmentTarget.Column(SqlIdentifier.of(column)), value)
+        SqlUpdateSetPair(SqlAssignmentTarget.Column(column.snapshotIdentifier()), value)
     }
 }
 
@@ -54,7 +57,7 @@ internal fun Field.slotAssignment(parameter: SqlExpr.Parameter): SqlUpdateSetPai
     val slot = parameter.parameter as SqlParameter.SlotRef
     val column = columnName
     return CompiledSqlAstCache.getOrBuild("mutation_set_slot", slot.slotId.toLong(), slot.callSiteId, column) {
-        SqlUpdateSetPair(SqlAssignmentTarget.Column(SqlIdentifier.of(column)), parameter)
+        SqlUpdateSetPair(SqlAssignmentTarget.Column(column.snapshotIdentifier()), parameter)
     }
 }
 
@@ -64,7 +67,7 @@ internal fun Field.activeRowPredicate(wrapper: KronosDataSourceWrapper): SqlExpr
     val literal = databaseBooleanLiteral(wrapper, this, false)
     val shape = if (literal is SqlExpr.BooleanLiteral) 1L else 0L
     return CompiledSqlAstCache.getOrBuild("mutation_active_row", shape, null, column) {
-        SqlExpr.Binary(SqlExpr.Column(columnName = column), SqlBinaryOperator.Equal, literal)
+        SqlExpr.Binary(snapshotColumn(null, column), SqlBinaryOperator.Equal, literal)
     }
 }
 
@@ -74,7 +77,7 @@ internal fun Field.mutationKey(): SqlExpr.Binary {
     val column = columnName
     return CompiledSqlAstCache.getOrBuild("mutation_key", 0L, parameter, column) {
         SqlExpr.Binary(
-            SqlExpr.Column(columnName = column),
+            snapshotColumn(null, column),
             SqlBinaryOperator.Equal,
             SqlExpr.Parameter(SqlParameter.Named(parameter))
         )
@@ -85,7 +88,7 @@ internal fun Field.mutationKey(): SqlExpr.Binary {
 internal fun Field.mutationTarget(): SqlAssignmentTarget.Column {
     val column = columnName
     return CompiledSqlAstCache.getOrBuild("mutation_target", 0L, null, column) {
-        SqlAssignmentTarget.Column(SqlIdentifier.of(column))
+        SqlAssignmentTarget.Column(column.snapshotIdentifier())
     }
 }
 

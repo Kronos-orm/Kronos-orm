@@ -215,10 +215,11 @@ class SqlSlotBindings {
      * and does not reserve another occurrence. Duplicate indexes must never reuse a
      * value when a second source use was supposed to bind something different.
      */
-    internal fun validateOccurrences(occurrences: List<RenderedSqlSlotOccurrence>) {
+    internal fun validateOccurrences(occurrences: List<RenderedSqlSlotOccurrence>, uniqueLayout: Boolean = false) {
         // Most statements have a handful of independent slots. Check multiplicity
         // without a temporary map, also catching a repeated slot hiding a missing one.
-        if (occurrences.size <= MAX_DIRECT_SLOT_CHECKS && occurrences.size == size && repeats.isNullOrEmpty()) {
+        val direct = uniqueLayout || occurrences.size <= MAX_DIRECT_SLOT_CHECKS
+        if (direct && occurrences.size == size && repeats.isNullOrEmpty()) {
             var unique = true
             for (index in occurrences.indices) {
                 val occurrence = occurrences[index]
@@ -226,8 +227,12 @@ class SqlSlotBindings {
                     unique = false
                     break
                 }
-                for (prior in 0 until index) {
-                    if (occurrences[prior].slotRef == occurrence.slotRef) unique = false
+                // A frozen scalar DML layout already proved its slot ids are distinct.
+                // Still resolve every id before a codec is allowed to observe any value.
+                if (!uniqueLayout) {
+                    for (prior in 0 until index) {
+                        if (occurrences[prior].slotRef == occurrence.slotRef) unique = false
+                    }
                 }
             }
             if (unique) return

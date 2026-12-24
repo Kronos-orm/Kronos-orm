@@ -8,6 +8,7 @@
 package com.kotlinorm.database
 
 import com.kotlinorm.beans.parser.ParameterPositions
+import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.render.RenderedSql
 
 /**
@@ -35,10 +36,16 @@ internal fun RenderedSql.snapshotWriteOrder(): List<String> {
         names.isEmpty() || names.size != slotOccurrences.size
     ) return names
 
+    // Prove uniqueness once on publication. Repeated source slots and dialect
+    // replays retain occurrence-by-occurrence validation at execution time.
+    val unique = HashSet<SqlParameter.SlotRef>(names.size)
     val positions = buildMap<String, Int>(names.size) {
         for (index in names.indices) {
             val name = names[index]
-            if (name == slotOccurrences[index].parameterName) put(name, index)
+            val occurrence = slotOccurrences[index]
+            if (name == occurrence.parameterName && occurrence.occurrenceIndex == 0 && unique.add(occurrence.slotRef)) {
+                put(name, index)
+            }
         }
     }
     return if (positions.size == names.size) WriteParameterOrder(names, positions) else names

@@ -42,8 +42,23 @@ import com.kotlinorm.syntax.expr.SqlParameter
  * @param T the type of the table
  */
 open class KTableForSet<T : KPojo> {
-    val fields: MutableList<Field> = ArrayList(1)
-    val fieldParamMap: MutableMap<Field, Any?> = LinkedHashMap(2)
+    private var recordedFields: MutableList<Field>? = null
+    private var recordedValues: MutableMap<Field, Any?>? = null
+
+    /** Observing the public recorder exposes the first compiled assignment in declaration order. */
+    val fields: MutableList<Field>
+        get() = recordedFields ?: ArrayList<Field>(1).also { list ->
+            firstSlot?.binding?.field?.let { list.add(it) }
+            recordedFields = list
+        }
+
+    /** The mutable map remains authoritative once exposed, including a replacement with null. */
+    val fieldParamMap: MutableMap<Field, Any?>
+        get() = recordedValues ?: LinkedHashMap<Field, Any?>(2).also { values ->
+            firstSlot?.binding?.let { binding -> values[checkNotNull(binding.field)] = binding.value }
+            recordedValues = values
+        }
+
     // Preserve the mutable recorder API without creating arithmetic lists for a scalar SET.
     private var increments: MutableList<Pair<Field, Number>>? = null
     private var decrements: MutableList<Pair<Field, Number>>? = null
@@ -53,9 +68,13 @@ open class KTableForSet<T : KPojo> {
         get() = decrements ?: ArrayList<Pair<Field, Number>>(1).also { decrements = it }
     internal val hasArithmeticAssignments: Boolean
         get() = !increments.isNullOrEmpty() || !decrements.isNullOrEmpty()
-    // The usual one-column UPDATE needs no second map in addition to fieldParamMap.
+    // A single compiler-produced setter already holds the target and the raw value.
     private var firstSlot: CompiledAssignment? = null
     private var moreSlots: MutableMap<Field, CompiledAssignment>? = null
+
+    /** Any exposed collection could have been edited by the callback. Respect those edits. */
+    internal val singleCompiledAssignment: CompiledAssignment?
+        get() = if (recordedFields == null && recordedValues == null && !hasArithmeticAssignments) firstSlot else null
 
     /** Carry one raw value to its surviving SET assignment in UPDATE or ON CONFLICT. */
     internal class CompiledAssignment(val parameter: SqlExpr.Parameter, val binding: SqlSlotBinding) {
@@ -103,15 +122,25 @@ open class KTableForSet<T : KPojo> {
      * @param value the value to set the Field to
      */
     fun setValue(property: Field, value: Any?) {
-        addField(property) // Add the property to the field list
+        // Materialize the earlier assignment before a replacement retires its slot.
+        addField(property)
+        val values = fieldParamMap
         if (firstSlot?.binding?.field == property) firstSlot = null else moreSlots?.remove(property)
-        fieldParamMap[property] = value
+        values[property] = value
     }
 
     /** The last assignment wins, even when it comes from a different FIR call site. */
     internal fun setCompiledSlot(property: Field, parameter: SqlExpr.Parameter, value: SqlSlotBinding) {
-        setValue(property, value.value)
         val assignment = CompiledAssignment(parameter, value)
+        // A custom Field may implement observable equality or hashing. Preserve its
+        // original map insertion, as well as calls with separately supplied metadata.
+        if (firstSlot == null && recordedFields == null && recordedValues == null &&
+            value.field === property && property::class == Field::class
+        ) {
+            firstSlot = assignment
+            return
+        }
+        setValue(property, value.value)
         if (firstSlot == null) {
             firstSlot = assignment
         } else {

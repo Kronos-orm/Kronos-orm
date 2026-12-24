@@ -17,6 +17,7 @@ import com.kotlinorm.syntax.table.SqlTableAlias
 private const val MAX_MEMBERSHIP_PARAMETERS = 256
 private const val MAX_PREDICATE_DEPTH = 6
 private const val MAX_NAME_LENGTH = 256
+private const val SINGLE_ELEMENT_LIST_HASH_SEED = 31
 
 /**
  * Ordinary list equality allocates iterators for both sides of every identifier, including
@@ -40,7 +41,35 @@ internal class IndexedSnapshot<T>(private val items: List<T>) : AbstractList<T>(
     override fun hashCode(): Int = items.hashCode()
 }
 
-internal fun String.snapshotIdentifier(): SqlIdentifier = SqlIdentifier(IndexedSnapshot(listOf(this)))
+/**
+ * A Kotlin List may be a live view of a mutable backing array. Only this private
+ * representation stores the immutable label itself, so recognizing it never trusts
+ * a caller's list, even when that list currently has just one element.
+ */
+private class FrozenIdentifierPart(val label: String) : AbstractList<String>(), RandomAccess {
+    override val size: Int get() = 1
+
+    // The caller may own a different list implementation. Compare by index without
+    // obtaining a mutable iterator or using a hash as a proxy for equality.
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is List<*> && other.size == 1 && label == other[0])
+
+    override fun hashCode(): Int = SINGLE_ELEMENT_LIST_HASH_SEED + label.hashCode()
+
+    override fun get(index: Int): String {
+        if (index != 0) throw IndexOutOfBoundsException("Identifier part $index")
+        return label
+    }
+}
+
+internal fun String.snapshotIdentifier(): SqlIdentifier = SqlIdentifier(FrozenIdentifierPart(this))
+
+/** Reuse only a label whose parts cannot be edited after the template has been published. */
+internal fun SqlIdentifier.isFrozenLabel(name: String): Boolean = (parts as? FrozenIdentifierPart)?.label == name
+
+/** Create cache-owned column names once when a compiled predicate is first encountered. */
+internal fun snapshotColumn(table: String?, column: String): SqlExpr.Column =
+    SqlExpr.Column(table, column, table?.snapshotIdentifier(), column.snapshotIdentifier())
 
 private fun SqlIdentifier.snapshotIdentifier(): SqlIdentifier = SqlIdentifier(IndexedSnapshot(parts.toList()))
 
@@ -53,6 +82,7 @@ private fun SqlIdentifier.simpleParts(): Boolean = parts.size in 1..MAX_SIMPLE_I
 internal fun SqlTable.Ident.snapshot(): SqlTable.Ident? {
     if (periodForMode != null || matchRecognize != null || sample != null) return null
     if (!identifier.simpleParts()) return null
+    if (alias == null && identifier.isFrozenLabel(name)) return this
     val frozenAlias = alias?.let {
         if (!it.alias.isTemplateName() || !it.identifier.simpleParts()) return null
         SqlTableAlias(it.alias, identifier = it.alias.snapshotIdentifier(), columnIdentifiers = emptyList())
@@ -68,12 +98,9 @@ internal fun SqlTable.Ident.snapshot(): SqlTable.Ident? {
  */
 internal fun SqlExpr.snapshotReference(): SqlExpr? = when (this) {
     is SqlExpr.Column -> if (columnName.isTemplateName() && tableName?.isTemplateName() != false) {
-        SqlExpr.Column(
-            tableName = tableName,
-            columnName = columnName,
-            qualifier = tableName?.snapshotIdentifier(),
-            identifier = columnName.snapshotIdentifier()
-        )
+        val table = tableName
+        val frozenTable = if (table == null) qualifier == null else qualifier?.isFrozenLabel(table) == true
+        if (frozenTable && identifier.isFrozenLabel(columnName)) this else snapshotColumn(table, columnName)
     } else null
     is SqlExpr.SourceColumn -> if (identifier.simpleParts() && qualifier?.simpleParts() != false) {
         SqlExpr.SourceColumn(identifier.snapshotIdentifier(), qualifier?.snapshotIdentifier())
@@ -106,10 +133,11 @@ internal fun SqlExpr.snapshotPredicate(depth: Int = MAX_PREDICATE_DEPTH): SqlExp
         is SqlExpr.NumberLiteral -> takeIf { it == SqlExpr.NumberLiteral("0") }
         is SqlExpr.Binary -> {
             if (operator is SqlBinaryOperator.UnsafeCustom) return null
-            copy(
-                left = left.snapshotPredicate(depth - 1) ?: return null,
-                right = right.snapshotPredicate(depth - 1) ?: return null
-            )
+            // Preserve identity up the tree only when both children proved immutable.
+            // A mutable child still rebuilds every ancestor on its path to the root.
+            val lhs = left.snapshotPredicate(depth - 1) ?: return null
+            val rhs = right.snapshotPredicate(depth - 1) ?: return null
+            if (lhs === left && rhs === right) this else copy(left = lhs, right = rhs)
         }
         is SqlExpr.Between -> copy(
             expr = expr.snapshotReference() ?: return null,

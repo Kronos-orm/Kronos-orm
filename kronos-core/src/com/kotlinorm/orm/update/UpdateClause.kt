@@ -130,6 +130,10 @@ class UpdateClause<T : KPojo> private constructor(
         newValue ?: throw EmptyFieldsException()
         context.pojo.afterSet {
             newValue(it)
+            singleCompiledAssignment?.let { assignment ->
+                assignSlot(checkNotNull(assignment.binding.field), assignment)
+                return@afterSet
+            }
             if (fields.size == 1 && !hasArithmeticAssignments) {
                 val field = fields.single()
                 assignValue(field, fieldParamMap, compiledAssignment(field))
@@ -159,13 +163,17 @@ class UpdateClause<T : KPojo> private constructor(
         return this
     }
 
+    /** Keep the same assignment identity for policy replacement and later cascade binding. */
+    private fun assignSlot(field: Field, compiled: CompiledAssignment) {
+        val pair = field.slotAssignment(compiled.parameter)
+        context.addOrReplaceSetPair(pair)
+        rememberScope(AssignmentScope.Scalar(pair, compiled))
+    }
+
     /** Bind literal values only; a SQL expression or subquery supplies its own parameters. */
     private fun assignValue(field: Field, values: Map<Field, Any?>, compiled: CompiledAssignment?) {
         if (compiled != null && values[field] === compiled.binding.value) {
-            val pair = field.slotAssignment(compiled.parameter)
-            context.addOrReplaceSetPair(pair)
-            rememberScope(AssignmentScope.Scalar(pair, compiled))
-            return
+            return assignSlot(field, compiled)
         }
         val name = "${field.name}New"
         val value = values[field]

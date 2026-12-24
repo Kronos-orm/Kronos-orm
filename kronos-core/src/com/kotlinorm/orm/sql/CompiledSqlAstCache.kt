@@ -7,6 +7,7 @@
 
 package com.kotlinorm.orm.sql
 
+import com.kotlinorm.database.snapshotColumn
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.SqlNode
 import com.kotlinorm.syntax.statement.SqlSelectItem
@@ -185,7 +186,7 @@ internal open class SqlAstCache {
                 return@withLock previous.node as SqlExpr
             }
             // Construct both operands once without acquiring any other cache stripe.
-            val field = SqlExpr.Column(table, column)
+            val field = snapshotColumn(table, column)
             val value = SqlExpr.Parameter(SqlParameter.Named(parameter), expandAsList = operator == null)
             val node = if (operator == null) {
                 SqlExpr.In(field, SqlInRightOperand.Values(listOf(value)), negated)
@@ -228,7 +229,7 @@ internal open class SqlAstCache {
                     callSiteId, shapeCode, tag, tableName, columnName, operator, functionName = functionName
                 )
             ) return@withLock afterLock.node as SqlExpr.Binary
-            val column = SqlExpr.Column(tableName = tableName, columnName = columnName)
+            val column = snapshotColumn(tableName, columnName)
             val left = functionName?.let { name ->
                 val builtin = SqlBuiltinFunction.fromDslName(name)
                 SqlExpr.Function(

@@ -58,7 +58,7 @@ private fun SqlStatement.renderCore(
 ): RenderedSql {
     val dialect = dataSource.sqlDialect
     val base = renderWithDefaultContext(dialect, parameterValues)
-    slotBindings?.validateOccurrences(base.slotOccurrences)
+    slotBindings?.validateOccurrences(base.slotOccurrences, uniqueLayout = base.parameterNames is WriteParameterOrder)
     // Only opaque SQL needs a lexical scan. Structured syntax already supplies the
     // final names, including repeated occurrences introduced by a dialect.
     val layout = if (base.parameterLayoutComplete) null else NamedParameterUtils.dialectLayout(base.sql, dialect)

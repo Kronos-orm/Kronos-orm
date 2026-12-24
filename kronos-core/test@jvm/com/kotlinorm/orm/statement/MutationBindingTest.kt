@@ -7,6 +7,7 @@
 
 package com.kotlinorm.orm.statement
 
+import com.kotlinorm.beans.dsl.KTableForSet
 import com.kotlinorm.beans.task.JdbcParameterTypeHints
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.functions.compiledScalarComparison
@@ -24,6 +25,7 @@ import com.kotlinorm.wrappers.SamplePostgresJdbcWrapper
 import java.sql.Types
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.reflect.typeOf
@@ -236,5 +238,49 @@ class MutationBindingTest : PostgresTestBase() {
         val key = task.paramMap.keys.single { it.startsWith("__kronos_bound_") }
         assertEquals(null, task.paramMap.getValue(key))
         assertEquals(Types.VARCHAR, JdbcParameterTypeHints.from(task.stash)[key])
+    }
+
+    /** Access to either live view must expose the deferred field and disable direct consumption. */
+    @Test
+    fun observingTheFirstAssignmentKeepsTheMutableRecorderAuthoritative() {
+        val row = TestUser()
+        val score = compiledColumn(row, "score")
+        val recorder = KTableForSet<TestUser>()
+        compiledSetSlot(recorder, "first_score", score, 11, typeOf<Int>(), null)
+        assertEquals(11, recorder.singleCompiledAssignment?.binding?.value)
+        val values = recorder.fieldParamMap
+        assertEquals(11, values[score])
+        assertNull(recorder.singleCompiledAssignment)
+        val targets = recorder.fields
+        assertEquals(listOf(score), targets)
+        recorder.setValue(score, 42)
+        assertSame(values, recorder.fieldParamMap)
+        assertSame(targets, recorder.fields)
+        assertEquals(42, values[score])
+        assertEquals(listOf(score, score), targets)
+        assertNull(recorder.compiledAssignment(score))
+    }
+
+    /** A second assignment must materialize the first value before replacing or appending it. */
+    @Test
+    fun addingASecondAssignmentKeepsBothSlotsAndTheirOrder() {
+        val task = TestUser().update().set { row ->
+            compiledSetSlot(this, "first_score", compiledColumn(row, "score"), 12, typeOf<Int>(), null)
+            compiledSetSlot(this, "second_name", compiledColumn(row, "username"), "neo", typeOf<String>(), null)
+        }.cascade(false).build(postgres).atomicTasks.single()
+        assertEquals(listOf<Any?>(12, "neo"), task.parsed().jdbcParamList.take(2))
+    }
+
+    /** A manual edit after a compiler callback must replace the original slot, including nulls. */
+    @Test
+    fun callbackCanOverrideTheFirstCompiledValueWithNull() {
+        val task = TestUser().update().set { row ->
+            val field = compiledColumn(row, "username")
+            compiledSetSlot(this, "replace_me", field, "neo", typeOf<String>(), null)
+            fieldParamMap.put(field, null)
+        }.cascade(false).build(postgres).atomicTasks.single()
+        assertNull(task.paramMap.getValue("usernameNew"))
+        assertTrue(task.paramMap.keys.none { it.startsWith("__kronos_bound_") })
+        assertEquals(Types.VARCHAR, JdbcParameterTypeHints.from(task.stash)["usernameNew"])
     }
 }

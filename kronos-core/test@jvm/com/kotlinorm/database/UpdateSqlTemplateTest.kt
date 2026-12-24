@@ -10,9 +10,12 @@ import com.kotlinorm.beans.dsl.SqlSlotBinding
 import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.beans.parser.OrderedSqlParameters
 import com.kotlinorm.beans.task.KronosAtomicActionTask
+import com.kotlinorm.orm.sql.CompiledSqlAstCache
+import com.kotlinorm.orm.statement.mutationTable
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlInRightOperand
 import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.render.RenderedSql
 import com.kotlinorm.syntax.render.RenderedSqlSlotOccurrence
@@ -28,6 +31,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
@@ -125,12 +129,58 @@ class UpdateSqlTemplateTest {
             sql.copy(listParameterOccurrences = setOf(0)),
             sql.copy(parameterNames = listOf("other")),
             sql.copy(parameterNames = listOf("item", "item")),
-            sql.copy(parameterNames = listOf("item", "item"), slotOccurrences = listOf(slot, slot))
+            sql.copy(parameterNames = listOf("item", "item"), slotOccurrences = listOf(slot, slot)),
+            sql.copy(
+                parameterNames = listOf("item", "other"),
+                slotOccurrences = listOf(slot, slot.copy(parameterName = "other"))
+            ),
+            sql.copy(slotOccurrences = listOf(slot.copy(occurrenceIndex = 1)))
         )
         for (layout in layouts) {
             val frozen = layout.snapshotWriteOrder()
             assertFalse(frozen is WriteParameterOrder)
             assertEquals(layout.parameterNames, frozen)
         }
+    }
+
+    /** A compiler-owned range can cross the planner and renderer without copying its children. */
+    @Test
+    fun frozenScalarRangeKeepsIdentityAcrossTemplateSnapshots() {
+        val low = CompiledSqlAstCache.scalarComparison(
+            "score_low", 1L, "players", "score", SqlBinaryOperator.GreaterThanEqual, false
+        )
+        val high = CompiledSqlAstCache.scalarComparison(
+            "score_high", 1L, "players", "score", SqlBinaryOperator.LessThan, false
+        )
+        val range = SqlExpr.Binary(low, SqlBinaryOperator.And, high)
+        assertSame(range, range.snapshotPredicate())
+        val table = mutationTable("players")
+        assertSame(table, table.snapshot())
+        val ordinary = SqlExpr.Column("players", "score")
+        assertEquals(ordinary, low.left)
+        assertEquals(ordinary.hashCode(), low.left.hashCode())
+    }
+
+    /**
+     * A handwritten branch can mix a frozen sibling with live qualifier and IN lists.
+     * A snapshot must isolate each mutable descendant while sharing its stable sibling.
+     */
+    @Test
+    fun nestedMutablePartsCannotAlterFrozenPredicate() {
+        val parts = mutableListOf("players")
+        val column = snapshotColumn("players", "score").copy(qualifier = SqlIdentifier(parts))
+        val values = mutableListOf(SqlExpr.Parameter(SqlParameter.Named("a")))
+        val membership = SqlExpr.In(column, SqlInRightOperand.Values(values))
+        val fixed = SqlExpr.Binary(snapshotColumn(null, "id"), SqlBinaryOperator.Equal, values.single())
+        val combined = SqlExpr.Binary(fixed, SqlBinaryOperator.And, membership)
+        val frozen = assertIs<SqlExpr.Binary>(combined.snapshotPredicate())
+        assertNotSame(combined, frozen)
+        assertSame(fixed, frozen.left)
+
+        parts[0] = "teams"
+        values[0] = SqlExpr.Parameter(SqlParameter.Named("b"))
+        val saved = assertIs<SqlExpr.In>(frozen.right)
+        assertEquals(SqlExpr.Column("players", "score"), saved.expr)
+        assertEquals(SqlInRightOperand.Values(listOf(fixed.right)), saved.`in`)
     }
 }

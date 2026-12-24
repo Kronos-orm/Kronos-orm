@@ -103,6 +103,46 @@ class KronosResultMappingTest {
         verify(exactly = 0) { resultSet.getObject(1) }
     }
 
+    /**
+     * Exercise the benchmark's entity terminal rather than the constructor callback.
+     * The first row resolves the declaration. From the second row onward the getter
+     * is fixed, but registering a codec in the driver still affects that same row.
+     */
+    @Test
+    fun postgresEntityBindsPhysicalGetterOnceAndKeepsLiveDecoding() {
+        val context = genericContext(KronosJdbcConfig(
+            DBType.Postgres, "PostgreSQL", "jdbc:postgresql:test", "PostgreSQL JDBC Driver"
+        ))
+        val type = typeOf<JdbcMappedPojo>()
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory { JdbcMappedPojo() })
+        var codec: ValueCodecRegistration? = null
+        try {
+            val cursor = singleColumnResultSet(listOf(1, 2, 3), "id")
+            val driver = cursor.metaData
+            every { driver.getColumnType(1) } returns Types.INTEGER
+            var index = 1
+            every { cursor.getInt(1) } answers {
+                if (++index == 2) {
+                    codec = Kronos.registerValueCodec(valueCodec(
+                        supports = { value, declaration -> value == 2 && declaration.targetType == typeOf<Int?>() },
+                        convert = { _, _ -> 22 }
+                    ))
+                } else {
+                    codec?.close()
+                }
+                index
+            }
+            val entities = KronosResultMappers.toList(cursor, type, context)
+            assertEquals(listOf<Int?>(1, 22, 3), entities.map { (it as JdbcMappedPojo).id })
+            verify(exactly = 1) { driver.getColumnType(1) }
+            verify(exactly = 1) { cursor.getObject(1) }
+            verify(exactly = 2) { cursor.getInt(1) }
+        } finally {
+            codec?.close()
+            factory.close()
+        }
+    }
+
     @Test
     fun `explicit KPojo fields retarget Number projection metadata before one JDBC decode`() {
         val number = com.kotlinorm.utils.StaticTypeInfo(com.kotlinorm.utils.StaticTypeRef("kotlin.Number", true))

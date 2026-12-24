@@ -98,19 +98,24 @@ internal enum class JdbcLocalReader(private val target: Class<*>) : DatabaseScal
     override fun normalize(value: Any, timeZone: String?): Any? {
         if (JdbcTypeHolder.types == null) return null
         val source: Class<*> = value.javaClass
-        val expected: Class<*> = when (this) {
-            DATE -> java.sql.Date::class.java
-            TIME -> java.sql.Time::class.java
-            TIMESTAMP -> java.sql.Timestamp::class.java
-        }
-        if (source != expected) return null
-
-        // Preserve timezone failures and Timestamp nanoseconds exactly as the general adapter does.
-        validateJdbcLocalZone(timeZone)
+        // Dispatch just once. Vendor subclasses must reach the full registry
+        // before any zone validation or call to their overridable date methods.
         return when (this) {
-            DATE -> (value as java.sql.Date).localCalendarDate()
-            TIME -> (value as java.sql.Time).toLocalTime()
-            TIMESTAMP -> (value as java.sql.Timestamp).localTimestamp()
+            DATE -> {
+                if (source !== java.sql.Date::class.java) return null
+                validateJdbcLocalZone(timeZone)
+                (value as java.sql.Date).localCalendarDate()
+            }
+            TIME -> {
+                if (source !== java.sql.Time::class.java) return null
+                validateJdbcLocalZone(timeZone)
+                (value as java.sql.Time).toLocalTime()
+            }
+            TIMESTAMP -> {
+                if (source !== java.sql.Timestamp::class.java) return null
+                validateJdbcLocalZone(timeZone)
+                (value as java.sql.Timestamp).localTimestamp()
+            }
         }
     }
 }
@@ -124,6 +129,11 @@ private const val MILLIS_PER_SECOND = 1_000L
 private const val MODERN_START_MILLIS = -11_676_096_000_000L // 1600-01-01 UTC
 private const val MODERN_END_MILLIS = 253_402_300_800_000L // 10000-01-01 UTC
 
+// Keep only the platform implementation class. Class.getClassLoader() can
+// inspect the caller and security context on every cell. An exact class check
+// also excludes application implementations loaded by a platform class loader.
+private val platformTimeZoneClass = TimeZone.getTimeZone("UTC").javaClass
+
 /**
  * Read the offset at this instant, including DST. Never retain the JVM default
  * between rows. Application-defined time zones can override calendar behavior,
@@ -136,7 +146,7 @@ private inline fun <T> java.util.Date.localMillisOrElse(
     val instant = time
     if (instant < MODERN_START_MILLIS || instant >= MODERN_END_MILLIS) return legacy()
     val zone = TimeZone.getDefault()
-    if (zone.javaClass.classLoader != null) return legacy()
+    if (zone.javaClass !== platformTimeZoneClass) return legacy()
     return modern(instant + zone.getOffset(instant))
 }
 

@@ -226,27 +226,21 @@ class KronosColumnMapperRegistry private constructor(
         resultSet: ResultSet,
         position: Int,
         context: KronosStatementContext,
-        jdbcType: Int
+        getter: PostgresGetter
     ): Any? {
         val before = vendorReaders
         if (physicalReaders !== defaultPhysicalReaders ||
             (before !== defaultVendorReaders && before !== postgresVendorReaders)
         ) return readJdbcValue(resultSet, position, context)
-        val value = resultSet.postgresValue(position, jdbcType) ?: return null
+        val value = getter.read(resultSet, position) ?: return null
         val readers = vendorReaders
         // A final primitive wrapper, String or byte array cannot carry a LOB.
         // Temporal subclasses and unplanned types may still need normalization.
-        if (readers === before && value.isPlainPostgresValue(jdbcType)) return value
+        val plainClass = getter.plainClass
+        if (readers === before && (plainClass == null || plainClass === value.javaClass || value.isPlainJdbcValue())) {
+            return value
+        }
         return normalizeVendorValue(readers, resultSet, position, value, context)
-    }
-
-    /** Avoid a second physical class scan for exact typed getters. */
-    private fun Any.isPlainPostgresValue(jdbcType: Int): Boolean = when (jdbcType) {
-        Types.INTEGER, Types.BIGINT, Types.REAL, Types.DOUBLE, Types.BOOLEAN,
-        Types.VARCHAR, Types.CHAR, Types.BINARY, Types.VARBINARY -> true
-        Types.TIMESTAMP -> javaClass === java.sql.Timestamp::class.java
-        Types.DATE -> javaClass === java.sql.Date::class.java
-        else -> isPlainJdbcValue()
     }
 
     /** Keep the ordered extension loop off the ordinary scalar path. A handled null ends dispatch. */

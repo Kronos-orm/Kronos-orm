@@ -91,19 +91,37 @@ class PostgresReadColumnTest {
         }
     }
 
+    /** pgjdbc exposes bool and bit strings under one JDBC code. Only bool permits getBoolean. */
+    @Test
+    fun postgresBooleanReportedAsBitPreservesFalseAndNull() {
+        val result = cursor()
+        val metadata = result.metaData
+        every { metadata.getColumnType(1) } returns Types.BIT
+        every { metadata.getColumnTypeName(1) } returns "bool"
+        every { result.getBoolean(1) } returns false
+        every { result.wasNull() } returnsMany listOf(false, true)
+        val getter = metadata.postgresGetter(1)
+        assertEquals(false, getter.read(result, 1))
+        assertEquals(null, getter.read(result, 1))
+        verify(exactly = 0) { result.getObject(1) }
+    }
+
     /** Preserve physical representation for special values and never retry a failed getter. */
     @Test
     fun exceptionalValuesKeepDriverSemantics() {
         val result = cursor()
         every { result.getObject(1) } returnsMany listOf(Double.NaN, "1010")
-        assertEquals(Double.NaN, result.postgresValue(1, Types.NUMERIC))
-        assertEquals("1010", result.postgresValue(1, Types.BIT))
+        val metadata = result.metaData
+        every { metadata.getColumnType(1) } returnsMany listOf(Types.NUMERIC, Types.BIT, Types.DOUBLE, Types.INTEGER)
+        every { metadata.getColumnTypeName(1) } returns "bit"
+        assertEquals(Double.NaN, metadata.postgresGetter(1).read(result, 1))
+        assertEquals("1010", metadata.postgresGetter(1).read(result, 1))
         every { result.getDouble(1) } returns -0.0
         every { result.wasNull() } returns false
-        assertEquals(-0.0, result.postgresValue(1, Types.DOUBLE))
+        assertEquals(-0.0, metadata.postgresGetter(1).read(result, 1))
         val error = SQLException("broken integer")
         every { result.getInt(1) } throws error
-        assertSame(error, assertFailsWith<SQLException> { result.postgresValue(1, Types.INTEGER) })
+        assertSame(error, assertFailsWith<SQLException> { metadata.postgresGetter(1).read(result, 1) })
         verify(exactly = 2) { result.getObject(1) }
     }
 }

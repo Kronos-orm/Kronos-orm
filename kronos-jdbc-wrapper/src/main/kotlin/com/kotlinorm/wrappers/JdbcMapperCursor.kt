@@ -174,7 +174,7 @@ internal class JdbcMapperCursor(
         private var decoded: Any? = null
         private var additional: MutableMap<KType, Any?>? = null
         private var binding: Binding? = null
-        private var postgresType: Int? = null
+        private var postgresGetter: PostgresGetter? = null
 
         /**
          * FIR gives each explicit argument its own SQL position, even for repeated
@@ -184,10 +184,12 @@ internal class JdbcMapperCursor(
         fun readArgument(row: Row, target: KType): Any? {
             // Bind only after FIR actually requests this position. PostgreSQL
             // has no Oracle LONG prefetch and keeps its registered readers live.
-            if (binding == null) postgresType = resultSet.withPostgresMetadata(context) { it.getColumnType(position) }
-            val type = postgresType
-            val value = if (type == null) row.state.readValue(resultSet, position, context, plainTypes)
-            else context.config.columnMappers.readPostgresValue(resultSet, position, context, type)
+            if (binding == null) {
+                postgresGetter = resultSet.withPostgresMetadata(context) { it.postgresGetter(position) }
+            }
+            val getter = postgresGetter
+            val value = if (getter == null) row.state.readValue(resultSet, position, context, plainTypes)
+            else context.config.columnMappers.readPostgresValue(resultSet, position, context, getter)
             return decodeCurrent(row, target, value)
         }
 

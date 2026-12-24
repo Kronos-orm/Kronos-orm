@@ -83,7 +83,7 @@ internal class JdbcEntityColumns(capacity: Int) {
             Array(size) { index ->
                 val descriptor = requireNotNull(descriptors[index])
                 val setter = setterNames?.get(index) ?: requireNotNull(descriptor.columnLabel)
-                PostgresReadColumn(setter, index + 1, driver.getColumnType(index + 1), descriptor)
+                PostgresReadColumn(setter, index + 1, driver.postgresGetter(index + 1), descriptor)
             }
         }
 

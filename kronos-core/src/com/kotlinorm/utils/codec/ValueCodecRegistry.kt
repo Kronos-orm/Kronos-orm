@@ -212,22 +212,31 @@ internal object ValueCodecRegistry {
     }
 
     /**
-     * Materialize a full request only on failure or when a reader declines the value. A non-strict
-     * adapter is still a built-in conversion and uses the same exception policy as ordinary dispatch.
+     * Accept the reader's exact representation before testing conversion capability.
+     * Invoke the caller's normalization branch only on a miss in a permissive mode.
      */
     internal inline fun readColumn(
         reader: DatabaseScalarReader,
         value: Any,
         mode: CodecMode = Kronos.codec.mode,
-        request: () -> ValueConversionRequest
+        normalize: (DatabaseScalarConversion) -> Any?
     ): Any? {
         // Even read() can normalize integral widths on JDBC columns.
         if (!mode.useBuiltIns) return null
         reader.read(value)?.let { return it }
-        if (reader !is DatabaseScalarConversion || mode == CodecMode.STRICT) return null
-        // A column can outlive a configuration change. Resolve the current zone for this row.
-        return invokeCodec(request, reader.codec, "convert") { reader.normalize(value, Kronos.timeZone) }
+        if (mode == CodecMode.STRICT || reader !is DatabaseScalarConversion) return null
+        return normalize(reader)
     }
+
+    /**
+     * The exact read declined a non-null value in a mode permitting built-in coercion.
+     * Look up the zone for this value and preserve the normal codec error context.
+     */
+    internal inline fun normalizeColumn(
+        reader: DatabaseScalarConversion,
+        value: Any,
+        request: () -> ValueConversionRequest
+    ): Any? = invokeCodec(request, reader.codec, "convert") { reader.normalize(value, Kronos.timeZone) }
 
     /**
      * Allows only the built-in scalar/temporal ENCODE coercions that preserve

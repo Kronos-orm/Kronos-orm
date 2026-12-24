@@ -38,6 +38,7 @@ import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.util.SimpleTimeZone
 import java.util.TimeZone
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
@@ -52,7 +53,9 @@ import kotlin.test.assertTrue
 class JdbcColumnReaderTest {
     private inline fun <reified T> direct(value: Any): Any? {
         val reader = ResultColumnMetadata(typeOf<T>()).scalarReader()
-        return ValueCodecRegistry.readColumn(reader, value) { error("Unexpected diagnostic request") }
+        return ValueCodecRegistry.readColumn(reader, value) { conversion ->
+            ValueCodecRegistry.normalizeColumn(conversion, value) { error("Unexpected diagnostic request") }
+        }
     }
 
     /** Mixed columns share one reader implementation but must retain exact per-column types. */
@@ -211,6 +214,29 @@ class JdbcColumnReaderTest {
                     assertEquals(expected, stamp.decode(Timestamp.valueOf(text), DBType.Postgres))
                     val day = text.substringBefore(' ')
                     assertEquals(Date.valueOf(day).toLocalDate(), date.decode(Date.valueOf(day), DBType.Postgres))
+                }
+            }
+        } finally {
+            TimeZone.setDefault(original)
+        }
+    }
+
+    /**
+     * Getters can change the default zone between cells. A non-platform implementation
+     * and a sub-minute offset must still have the exact wall time reported by JDBC.
+     * Use pgjdbc's infinity sentinel values to exercise the JDK calendar fallback.
+     */
+    @Test
+    fun timestampFollowsLiveDefaultZoneAndPreservesInfinitySentinels() = withReadPolicy {
+        val original = TimeZone.getDefault()
+        val stamp = JdbcColumnDecoder(ResultColumnMetadata(typeOf<LocalDateTime?>()))
+        try {
+            val zones = listOf(TimeZone.getTimeZone("UTC"), SimpleTimeZone(19_425_000, "custom"), original)
+            for (zone in zones) {
+                TimeZone.setDefault(zone)
+                for (millis in listOf(1_702_345_678_123L, 9_223_372_036_825_200_000L, -9_223_372_036_832_400_000L)) {
+                    val expected = Timestamp(millis).toLocalDateTime()
+                    assertEquals(expected, stamp.decode(Timestamp(millis), DBType.Postgres))
                 }
             }
         } finally {

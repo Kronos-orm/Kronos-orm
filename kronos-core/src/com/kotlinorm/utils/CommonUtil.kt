@@ -18,7 +18,6 @@ package com.kotlinorm.utils
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.InternalKronosApi
-import com.kotlinorm.beans.config.CodecMode
 import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.parser.NamedParameterUtils
@@ -152,10 +151,10 @@ internal inline fun ResultColumnMetadata.decodeColumn(
     val mode = Kronos.codec.mode
     if (mode.useBuiltIns && value != null && storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
         val reader = resolveReader()
-        val decoded = if (reader is DatabaseScalarConversion) {
-            readConvertible(reader, value, dialect, valueName, dbType, mode)
-        } else {
-            reader.read(value)
+        // Most cells already have the requested physical type. Only classify the
+        // conversion capability after a miss, including on mixed wide projections.
+        val decoded = ValueCodecRegistry.readColumn(reader, value, mode) { conversion ->
+            normalizeColumn(conversion, value, dialect, valueName, dbType)
         }
         if (decoded != null) return decoded
     }
@@ -164,18 +163,17 @@ internal inline fun ResultColumnMetadata.decodeColumn(
 }
 
 /**
- * Normalizing readers consult strict mode and the current zone only after an
- * exact read declines. The registry constructs diagnostics lazily on failure.
+ * The caller already tried the exact reader and checked the mode. Keep normalization
+ * and failure context out of that hot path, without invoking the same reader twice.
  */
 @OptIn(InternalKronosApi::class)
-private fun ResultColumnMetadata.readConvertible(
+private fun ResultColumnMetadata.normalizeColumn(
     reader: DatabaseScalarConversion,
     value: Any,
     dialect: SqlDialect?,
     valueName: String?,
-    dbType: DBType?,
-    mode: CodecMode
-): Any? = ValueCodecRegistry.readColumn(reader, value, mode) {
+    dbType: DBType?
+): Any? = ValueCodecRegistry.normalizeColumn(reader, value) {
     decodeRequest(value, dialect, valueName, dbType)
 }
 

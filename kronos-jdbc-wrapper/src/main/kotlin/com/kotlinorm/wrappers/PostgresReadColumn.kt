@@ -24,14 +24,14 @@ import java.sql.Types
 internal class PostgresReadColumn(
     val label: String,
     private val position: Int,
-    private val jdbcType: Int,
+    private val getter: PostgresGetter,
     metadata: ResultColumnMetadata
 ) {
     private val decoder = JdbcColumnDecoder(metadata)
 
     /** Always consult the live registry, even for two consecutive values of the same type. */
     fun read(result: ResultSet, context: KronosStatementContext): Any? {
-        val raw = context.config.columnMappers.readPostgresValue(result, position, context, jdbcType)
+        val raw = context.config.columnMappers.readPostgresValue(result, position, context, getter)
         return decoder.decode(raw, context.dbType)
     }
 }
@@ -66,30 +66,61 @@ internal fun Array<JdbcReadColumn>.postgresMapColumns(
         Array(size) { index ->
             val column = this[index]
             PostgresReadColumn(
-                column.label, column.position, driver.getColumnType(column.position), requireNotNull(column.metadata)
+                column.label, column.position, driver.postgresGetter(column.position), requireNotNull(column.metadata)
             )
         }
     }
 }
 
 /**
- * Only physical representations identical to pgjdbc's ordinary getObject result
- * are eligible. In particular NUMERIC can be NaN, BIT can be a bit string and
- * user-defined types can have custom materializers. Those stay on the generic path.
- * SQL NULL can only produce the primitive getter's default value. Inspect wasNull
- * immediately in that case, before invoking any reader or accessing another cell.
+ * Resolve JDBC type codes once per physical column. pgjdbc can expose PostgreSQL
+ * bool as BIT. A real bit string must retain the driver's getObject behavior.
+ * NUMERIC also stays generic because it can contain non-decimal special values.
  */
-internal fun ResultSet.postgresValue(position: Int, jdbcType: Int): Any? = when (jdbcType) {
-    Types.INTEGER -> getInt(position).let { if (it == 0 && wasNull()) null else it }
-    Types.BIGINT -> getLong(position).let { if (it == 0L && wasNull()) null else it }
-    Types.REAL -> getFloat(position).let { if (it == 0f && wasNull()) null else it }
-    Types.DOUBLE -> getDouble(position).let { if (it == 0.0 && wasNull()) null else it }
-    Types.BOOLEAN -> getBoolean(position).let { if (!it && wasNull()) null else it }
-    Types.VARCHAR, Types.CHAR -> getString(position)
-    Types.BINARY, Types.VARBINARY -> getBytes(position)
-    // Keep java.sql types. Reading LocalDateTime directly would change the codec
-    // input, historical date handling and the behavior of STRICT and DISABLED.
-    Types.DATE -> getDate(position)
-    Types.TIMESTAMP -> getTimestamp(position)
-    else -> getObject(position)
+internal fun ResultSetMetaData.postgresGetter(position: Int): PostgresGetter = when (getColumnType(position)) {
+    Types.INTEGER -> PostgresGetter.INT
+    Types.BIGINT -> PostgresGetter.LONG
+    Types.REAL -> PostgresGetter.FLOAT
+    Types.DOUBLE -> PostgresGetter.DOUBLE
+    Types.BOOLEAN -> PostgresGetter.BOOLEAN
+    Types.BIT -> if (getColumnTypeName(position) == "bool") PostgresGetter.BOOLEAN else PostgresGetter.OBJECT
+    Types.VARCHAR, Types.CHAR -> PostgresGetter.STRING
+    Types.BINARY, Types.VARBINARY -> PostgresGetter.BYTES
+    Types.DATE -> PostgresGetter.DATE
+    Types.TIMESTAMP -> PostgresGetter.TIMESTAMP
+    Types.NUMERIC, Types.DECIMAL -> PostgresGetter.NUMERIC
+    else -> PostgresGetter.OBJECT
+}
+
+/**
+ * Primitive wrappers, strings and byte arrays have final runtime classes.
+ * Other getters only recognize an exact ordinary class. Temporal subclasses,
+ * special numbers and arbitrary objects still require vendor classification.
+ */
+internal enum class PostgresGetter(val plainClass: Class<*>? = null) {
+    INT, LONG, FLOAT, DOUBLE, BOOLEAN, STRING, BYTES,
+    DATE(java.sql.Date::class.java),
+    TIMESTAMP(java.sql.Timestamp::class.java),
+    NUMERIC(java.math.BigDecimal::class.java),
+    OBJECT(Any::class.java);
+
+    /**
+     * Read exactly one cell. Inspect wasNull immediately when a primitive getter
+     * returns its default. Preserve JDBC temporal objects as the input to custom
+     * codecs, strict mode and the calendar-aware built-in conversion.
+     */
+    fun read(result: ResultSet, position: Int): Any? = with(result) {
+        when (this@PostgresGetter) {
+            INT -> getInt(position).let { if (it == 0 && wasNull()) null else it }
+            LONG -> getLong(position).let { if (it == 0L && wasNull()) null else it }
+            FLOAT -> getFloat(position).let { if (it == 0f && wasNull()) null else it }
+            DOUBLE -> getDouble(position).let { if (it == 0.0 && wasNull()) null else it }
+            BOOLEAN -> getBoolean(position).let { if (!it && wasNull()) null else it }
+            STRING -> getString(position)
+            BYTES -> getBytes(position)
+            DATE -> getDate(position)
+            TIMESTAMP -> getTimestamp(position)
+            NUMERIC, OBJECT -> getObject(position)
+        }
+    }
 }

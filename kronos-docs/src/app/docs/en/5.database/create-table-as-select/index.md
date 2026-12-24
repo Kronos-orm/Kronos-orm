@@ -19,7 +19,7 @@ data class OrderArchive(
 ) : KPojo
 
 val paidOrders = Order()
-    .map { [it.id, it.userId, it.status] }
+    .select { [it.id, it.userId, it.status] }
     .where { it.status == 16 }
 
 Kronos.dataSource.schema.createTable(OrderArchive(), paidOrders)
@@ -42,7 +42,7 @@ The select list controls the target columns. Use `.alias("name")` for computed v
 
 ```kotlin group="Alias" name="kotlin" icon="kotlin"
 val archiveSource = Order()
-    .map {
+    .select {
         [
             it.id,
             it.userId,
@@ -69,12 +69,12 @@ Scalar subqueries can be part of the CTAS select list when they are aliased.
 
 ```kotlin group="Scalar" name="kotlin" icon="kotlin"
 val source = Order()
-    .map {
+    .select {
         [
             it.id,
             it.userId,
             Order()
-                .map { order -> order.status }
+                .select { order -> order.status }
                 .where { order -> order.status == 38 }
                 .take(1)
                 .alias("latestStatus")

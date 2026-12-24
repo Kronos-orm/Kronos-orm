@@ -16,6 +16,9 @@
 
 package com.kotlinorm.beans.task
 
+import com.kotlinorm.beans.parser.NamedParameterUtils.DialectBindings
+import com.kotlinorm.beans.parser.NamedParameterUtils.groupingLayout
+import com.kotlinorm.beans.parser.ParsedSql
 import com.kotlinorm.interfaces.KAtomicActionTask
 
 /**
@@ -38,6 +41,31 @@ internal fun List<KronosAtomicActionTask>.adjacentActions(): List<KAtomicActionT
 private class ActionGroup(private val first: KronosAtomicActionTask) {
     private val rows = mutableListOf(first.paramMap)
     private var hints = JdbcParameterTypeHints.from(first.stash)
+    private var shape: ParsedSql? = null
+
+    /** Only JDBC type hints may be merged. Other extension state belongs to its own task. */
+    private fun matchesMetadata(task: KronosAtomicActionTask): Boolean {
+        val left = first.stash
+        val right = task.stash
+        if (left == right) return true
+        val hintKey = JdbcParameterTypeHints.STASH_KEY
+        if (hintKey !in left && hintKey !in right) return false
+        val leftSize = left.size - if (hintKey in left) 1 else 0
+        val rightSize = right.size - if (hintKey in right) 1 else 0
+        return leftSize == rightSize && left.all { (key, value) ->
+            key == hintKey || (key in right && right[key] == value)
+        }
+    }
+
+    /** Compare both JDBC text and ordered placeholder names, including dialect-owned layouts. */
+    private fun matchesLayout(task: KronosAtomicActionTask): Boolean {
+        val lists = first.listParameterOccurrences
+        if (lists != task.listParameterOccurrences) return false
+        if (lists.isEmpty() && first.paramMap !is DialectBindings && task.paramMap !is DialectBindings) return true
+        val initial = shape ?: groupingLayout(first.sql, first.paramMap, lists)?.also { shape = it } ?: return false
+        val next = groupingLayout(task.sql, task.paramMap, lists) ?: return false
+        return initial.jdbcSql == next.jdbcSql && initial.jdbcParameterNames == next.jdbcParameterNames
+    }
 
     /**
      * A later NULL may be the first row that knows the JDBC type for a parameter.
@@ -46,7 +74,9 @@ private class ActionGroup(private val first: KronosAtomicActionTask) {
      */
     fun append(task: KronosAtomicActionTask): Boolean {
         if (task.sql != first.sql || task.operationType != first.operationType) return false
-        if (task.listParameterOccurrences != first.listParameterOccurrences) return false
+        // Generated identities must be returned to the originating action and its callbacks.
+        if (first.generatedKeyField != null || task.generatedKeyField != null) return false
+        if (!matchesMetadata(task) || !matchesLayout(task)) return false
         val next = JdbcParameterTypeHints.from(task.stash)
         if (next.isNotEmpty()) {
             if (next.any { (name, type) -> name in hints && hints[name] != type }) return false

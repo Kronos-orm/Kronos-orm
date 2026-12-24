@@ -21,6 +21,7 @@ import com.kotlinorm.annotations.Cascade
 import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.annotations.Serialize
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.DBType
@@ -76,17 +77,17 @@ class KPojoExpansionProjectionWrapper : KronosDataSourceWrapper {
 
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
 
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? = null
+        block: TransactionScope.() -> T
+    ): T = TransactionScope().block()
 }
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val source = KPojoExpansionProjectionUser()

@@ -14,13 +14,13 @@
  * limitations under the License.
  */
 
-// Verifies filter exposes generated window aliases through a derived-query predicate layer.
+// Verifies WHERE exposes generated window aliases through a derived-query predicate layer.
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -37,8 +37,8 @@ data class ProjectionWindowAliasFilterRow(
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val statement = ProjectionWindowAliasFilterRow()
@@ -53,7 +53,7 @@ fun box(): String {
                     .alias("rn")
             ]
         }
-        .filter { it.rn > 1 }
+        .select().where { it.rn > 1 }
         .toSqlQuery() as SqlQuery.Select
 
     val source = statement.from.singleOrNull() as? SqlTable.Subquery

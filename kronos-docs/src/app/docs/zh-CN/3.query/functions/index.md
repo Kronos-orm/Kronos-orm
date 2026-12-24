@@ -13,7 +13,7 @@
 |---|---|---|
 | 数学和字符串 | `MathFunctions`、`StringFunctions` | `abs(it.score)`、`upper(it.name)` |
 | 聚合 | `PolymerizationFunctions` | `sum(it.amount)`、`count()` |
-| 窗口 | `WindowFunctions` | `rowNumber().over { sortedBy(it.id) }` |
+| 窗口 | `WindowFunctions` | `rowNumber().over { orderBy(it.id) }` |
 | PostgreSQL 数组 | `PostgresFunctions` | `it.id == any(ids)` |
 
 `union` 和 `unionAll` 两侧的投影都可推断时，编译器会检查列数，并按位置检查明显不兼容的数字、文本和布尔类型。条件中的标量子查询应只选一列，并用聚合或行数限制保证最多返回一行。
@@ -25,7 +25,7 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
 
 val rows = User()
-    .map {
+    .select {
         [
             it.id,
             length(it.name).alias("nameLength"),
@@ -33,7 +33,7 @@ val rows = User()
         ]
     }
     .where { length(it.name) > 3 && abs(it.score) > 10 }
-    .sortedBy { it.nameLength.desc() }
+    .orderByDesc { it.nameLength }
     .toList()
 ```
 
@@ -47,7 +47,7 @@ WHERE LENGTH(`name`) > :nameLength
 ORDER BY `nameLength` DESC
 ```
 
-函数表达式出现在 `map { ... }` 中时，通常要使用 `.alias("name")`。alias 会成为 `toMapList()` 的 Map key、生成投影的属性名，也可以被同层 `sortedBy` 读取。投影结果形态见 {{ $.keyword("query/projection", ["投影"]) }}。
+函数表达式出现在 `select { ... }` 中时，通常要使用 `.alias("name")`。alias 会成为 `toMapList()` 的 Map key、生成投影的属性名，也可以被同层 `orderBy` 读取。投影结果形态见 {{ $.keyword("query/projection", ["投影"]) }}。
 
 ```kotlin group="Function entry 2" name="consume result" icon="kotlin"
 val first = rows.first()
@@ -59,32 +59,32 @@ val absoluteScore: Number? = first.absoluteScore
 
 ## 函数修饰符
 
-在 `map` 中按表中顺序组合，每个修饰符最多使用一次，最后再加 `alias`。方括号表示可选。
+在 `select` 中按表中顺序组合，每个修饰符最多使用一次，最后再加 `alias`。方括号表示可选。
 
 | 函数 | 允许的调用顺序 |
 |---|---|
 | 标量函数 | 不接受修饰符 |
 | `count`、`sum`、`avgDouble`、`min`、`max` 等普通聚合 | [`filter`] → [`over`] |
-| `groupConcat` | [`sortedBy` / `sortedByDescending`] → [`filter`] |
+| `groupConcat` | [`orderBy` / `orderByDesc`] → [`filter`] |
 | `percentileCont` | `withinGroup` → [`filter`] |
 | `rowNumber` | `over` |
 
-聚合和窗口内，`sortedBy` 默认升序，`sortedByDescending` 默认降序。单个字段显式指定的 `asc()` 或 `desc()` 优先。
+聚合和窗口内，`orderBy` 默认升序，`orderByDesc` 默认降序。单个字段显式指定的 `asc()` 或 `desc()` 优先。
 
-`filter` 只筛选当前聚合的输入行。`sortedBy` 排列拼接值，`withinGroup` 指定计算分位数的排序列，`over` 内的排序决定窗口顺序。编译器会拒绝重复、逆序、缺少必需修饰符或函数不支持的组合，例如 `count().withinGroup(it.id)`。
+`filter` 只筛选当前聚合的输入行。`orderBy` 或 `orderByDesc` 排列拼接值，`withinGroup` 指定计算分位数的排序列，`over` 内的排序决定窗口顺序。编译器会拒绝重复、逆序、缺少必需修饰符或函数不支持的组合，例如 `count().withinGroup(it.id)`。
 
 ```kotlin
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
 
-User().map {
-    count().filter { it.age == 18 }.over { sortedBy(it.id) }.alias("runningCount")
+User().select {
+    count().filter { it.age == 18 }.over { orderBy(it.id) }.alias("runningCount")
 }
-User().map {
-    groupConcat(it.username).sortedByDescending(it.id).alias("names")
+User().select {
+    groupConcat(it.username).orderByDesc(it.id).alias("names")
 }
-User().map {
+User().select {
     percentileCont(0.5).withinGroup(it.age).alias("medianAge")
 }
 ```
@@ -97,7 +97,7 @@ User().map {
 
 ```kotlin group="Aggregate functions" name="kotlin" icon="kotlin"
 val rows = Order()
-    .map {
+    .select {
         [
             it.userId,
             count(it.id).alias("orderCount"),
@@ -143,7 +143,7 @@ val totalAmount: java.math.BigDecimal? = first.totalAmount
 
 ```kotlin group="Math functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .map {
+    .select {
         [
             it.id,
             (it.score + 10).alias("scorePlus"),
@@ -195,7 +195,7 @@ FROM `user`
 
 ```kotlin group="String functions" name="kotlin" icon="kotlin"
 val users = User()
-    .map {
+    .select {
         [
             it.id,
             upper(it.name).alias("upperName"),
@@ -253,7 +253,7 @@ WHERE LENGTH(`name`) > :nameLength
 val name = "Ada"
 
 val users = User()
-    .map()
+    .select()
     .where { it.userName?.lowercase() == name.lowercase() }
     .toList()
 ```
@@ -270,7 +270,7 @@ WHERE LOWER(`user_name`) = :userName
 val name = "Ada"
 
 val users = User()
-    .map()
+    .select()
     .where {
         it.userName?.lowercase().contains(name.lowercase()) ||
             it.userName?.uppercase() like "ADA%"
@@ -289,7 +289,7 @@ WHERE LOWER(`user_name`) LIKE :userName ESCAPE '\\'
 
 ### Kotlin 原生 String 接收者调用
 
-非空 source `String` 字段还可以直接在 `map` 投影、条件和 `KSelectable.insert` 映射中使用这些 Kotlin 调用：
+非空 source `String` 字段还可以直接在 `select` 投影、条件和 `KSelectable.insert` 映射中使用这些 Kotlin 调用：
 
 | Kotlin 调用 | SQL 表达式 |
 |-------------|------------|
@@ -302,7 +302,7 @@ WHERE LOWER(`user_name`) LIKE :userName ESCAPE '\\'
 
 ```kotlin group="Native string receiver functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .map {
+    .select {
         [
             it.name.length.alias("nameLength"),
             it.name.replace("-", " ").alias("displayName"),
@@ -322,13 +322,13 @@ source 字段和普通变量直接使用即可。需要读取 KPojo 属性实际
 
 ## 使用窗口函数
 
-Kronos 当前提供 `rowNumber()` 作为窗口函数入口。需要导入 `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber`，并在 `over { ... }` 中提供 `sortedBy(...)` 或 `sortedByDescending(...)`。
+Kronos 当前提供 `rowNumber()` 作为窗口函数入口。需要导入 `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber`，并在 `over { ... }` 中提供 `orderBy(...)` 或 `orderByDesc(...)`。
 
 ```kotlin group="Window function 1" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 
 val ranked = Order()
-    .map {
+    .select {
         [
             it.id,
             it.userId,
@@ -336,14 +336,14 @@ val ranked = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    sortedByDescending(it.status)
+                    orderByDesc(it.status)
                 }
                 .alias("rn")
         ]
     }
 
 val rows = ranked
-    .sortedBy { it.rn.asc() }
+    .orderBy { it.rn.asc() }
     .toList()
 ```
 
@@ -356,7 +356,7 @@ FROM `order`
 ORDER BY `rn` ASC
 ```
 
-窗口函数 alias 可以在同一层用于排序。谓词需要读取窗口 alias 时，先选出窗口结果，再用 `filter` 通过派生查询进行筛选；示例见 {{ $.keyword("query/subqueries", ["子查询"]) }}。
+窗口函数 alias 可以在同一层用于排序。谓词需要读取窗口 alias 时，先选出窗口结果，再用 `qualify` 通过派生查询进行筛选；示例见 {{ $.keyword("query/subqueries", ["子查询"]) }}。
 
 ```kotlin group="Window function 2" name="consume result" icon="kotlin"
 val first = rows.first()
@@ -364,8 +364,10 @@ val rowNumber: Int? = first.rn
 ```
 
 ```kotlin group="Window function 2" name="filter alias" icon="kotlin"
+import com.kotlinorm.orm.select.qualify
+
 val firstPerUser = ranked
-    .filter { it.rn == 1 }
+    .qualify { it.rn == 1 }
     .toList()
 ```
 
@@ -395,7 +397,7 @@ val acceptedIds = intArrayOf(1, 2, 3)
 val blockedIds = intArrayOf(8, 9)
 
 val rows = User()
-    .map()
+    .select()
     .where {
         it.id == any(acceptedIds) &&
             it.id != all(blockedIds)

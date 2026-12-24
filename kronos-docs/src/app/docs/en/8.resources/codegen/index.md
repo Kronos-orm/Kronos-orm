@@ -125,12 +125,12 @@ Add the matching pool dependency to the script when you switch the pool implemen
 
 `LINE_HUMP` maps underscore names to camel-case Kotlin property names.
 
-The TOML keys `tableNamingStrategy` and `fieldNamingStrategy` accept `"LINE_HUMP"` or `"NONE"`. The equivalent strings `"lineHumpNamingStrategy"` and `"noneNamingStrategy"` also work.
+The TOML keys `tableNaming` and `columnNaming` accept `"LINE_HUMP"` or `"NONE"`.
 
 ```toml group="Strategy 1" name="config.toml"
 [strategy]
-tableNamingStrategy = "LINE_HUMP"
-fieldNamingStrategy = "LINE_HUMP"
+tableNaming = "LINE_HUMP"
+columnNaming = "LINE_HUMP"
 ```
 
 With this strategy, a database column named `create_time` is generated as `createTime`.
@@ -143,8 +143,8 @@ Use `NONE` when the generated name should keep the database metadata name.
 
 ```toml group="Strategy 3" name="keep names"
 [strategy]
-tableNamingStrategy = "NONE"
-fieldNamingStrategy = "NONE"
+tableNaming = "NONE"
+columnNaming = "NONE"
 ```
 
 ```kotlin group="Strategy 3" name="User.kt" icon="kotlin"

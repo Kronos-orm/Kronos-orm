@@ -28,8 +28,33 @@ import com.kotlinorm.syntax.token.SqlUnsafeToken
 open class StandardSqlRenderer(
     protected val dialect: SqlDialect = SqlDialect.Standard
 ) : SqlPrinter {
+    /** Set only by the internal tracked-render entry points created for one call. */
+    private var activeParameterCollector: SqlRenderParameterCollector? = null
+
     /** SQL Server and Oracle require a numeric scalar wherever a predicate supplies a value. */
     protected open val supportsPredicateValues: Boolean = true
+
+    internal fun renderStatementWithMetadata(statement: SqlStatement, context: SqlRenderContext): RenderedSql =
+        renderWithMetadata(context) { renderStatement(statement) }
+
+    internal fun renderExprWithMetadata(expr: SqlExpr, context: SqlRenderContext): RenderedSql =
+        renderWithMetadata(context) { renderExpr(expr) }
+
+    internal fun renderTableWithMetadata(table: SqlTable, context: SqlRenderContext): RenderedSql =
+        renderWithMetadata(context) { renderTable(table) }
+
+    /** Detach the layout before binding values to prevent reentrant map callbacks from appending to it. */
+    private inline fun renderWithMetadata(context: SqlRenderContext, render: () -> String): RenderedSql {
+        val previous = activeParameterCollector
+        val collector = SqlRenderParameterCollector(context.dialect)
+        activeParameterCollector = collector
+        val sql = try {
+            render()
+        } finally {
+            activeParameterCollector = previous
+        }
+        return collector.finish(sql, context)
+    }
 
     override fun renderStatement(statement: SqlStatement): String = when (statement) {
         is SqlQuery -> renderQuery(statement)
@@ -57,7 +82,7 @@ open class StandardSqlRenderer(
         is SqlExpr.IntervalLiteral -> "INTERVAL ${quoteString(expr.value)} ${renderIntervalField(expr.field)}"
         is SqlExpr.Tuple -> expr.items.joinToString(", ", "(", ")") { renderExpr(it) }
         is SqlExpr.Array -> expr.items.joinToString(", ", "ARRAY[", "]") { renderExpr(it) }
-        is SqlExpr.Parameter -> renderParameter(expr.parameter)
+        is SqlExpr.Parameter -> renderParameter(expr.parameter, expr.expandAsList)
         is SqlExpr.Unary -> renderUnary(expr)
         is SqlExpr.Binary -> renderBinary(expr)
         is SqlExpr.JsonTest -> renderJsonTest(expr)
@@ -101,7 +126,10 @@ open class StandardSqlRenderer(
         is SqlExpr.NthValueFunc -> renderNthValue(expr)
         is SqlExpr.MatchPhase -> "${expr.phase.name.uppercase()} ${renderExpr(expr.expr)}"
         is SqlExpr.UnsafeCustom -> expr.tokens.joinToString(" ", "(", ")") { renderUnsafeToken(it) }
-        is SqlExpr.UnsafeRaw -> expr.sql
+        is SqlExpr.UnsafeRaw -> {
+            activeParameterCollector?.recordRaw(expr.sql)
+            expr.sql
+        }
     }
 
     override fun renderPredicate(expr: SqlExpr): String = when (expr) {
@@ -364,8 +392,10 @@ open class StandardSqlRenderer(
 
     protected open fun renderBinary(expr: SqlExpr.Binary): String {
         val left = renderBinaryOperand(expr.left, expr.operator, isRight = false)
+        // A custom operator can emit its own parameters between the two operands.
+        val operator = renderBinaryOperator(expr.operator)
         val right = renderBinaryOperand(expr.right, expr.operator, isRight = true)
-        return "$left ${renderBinaryOperator(expr.operator)} $right"
+        return "$left $operator $right"
     }
 
     private fun renderBinaryOperand(child: SqlExpr, parent: SqlBinaryOperator, isRight: Boolean): String {
@@ -439,12 +469,18 @@ open class StandardSqlRenderer(
         expr.uniquenessMode?.let { append(" ${renderJsonUniquenessMode(it)}") }
     }
 
-    private fun renderIn(expr: SqlExpr.In): String {
-        val right = when (val operand = expr.`in`) {
-            is SqlInRightOperand.Values -> operand.items.joinToString(", ", "(", ")") { renderExpr(it) }
-            is SqlInRightOperand.Subquery -> "(${renderQuery(operand.query)})"
+    /**
+     * A bound left operand precedes both list elements and a nested SELECT. Write the list
+     * into this buffer so a large IN clause needs neither a second string nor a layout pass.
+     */
+    private fun renderIn(expr: SqlExpr.In): String = buildString {
+        append(renderExpr(expr.expr))
+        append(if (expr.withNot) " NOT IN (" else " IN (")
+        when (val operand = expr.`in`) {
+            is SqlInRightOperand.Values -> operand.items.joinTo(this, ", ") { renderExpr(it) }
+            is SqlInRightOperand.Subquery -> append(renderQuery(operand.query))
         }
-        return "${renderExpr(expr.expr)} ${if (expr.withNot) "NOT " else ""}IN $right"
+        append(')')
     }
 
     private fun renderBetween(expr: SqlExpr.Between): String =
@@ -483,7 +519,7 @@ open class StandardSqlRenderer(
 
         // Do not cast arithmetic or ordinary scalar columns to Boolean.
         if (!expr.isPredicateValue()) return null
-        val predicate = renderPredicate(expr)
+        val predicate = renderTwice { renderPredicate(expr) }
         return "CASE WHEN $predicate THEN 1 WHEN NOT ($predicate) THEN 0 ELSE NULL END"
     }
 
@@ -856,6 +892,34 @@ open class StandardSqlRenderer(
         is SqlGroupingItem.Cube -> item.items.joinToString(", ", "CUBE(", ")") { renderExpr(it) }
         is SqlGroupingItem.Rollup -> item.items.joinToString(", ", "ROLLUP(", ")") { renderExpr(it) }
         is SqlGroupingItem.GroupingSets -> item.items.joinToString(", ", "GROUPING SETS(", ")") { renderGroupingItem(it) }
+    }
+
+    /**
+     * Dialect emulation repeats SQL text without evaluating the source twice. Duplicate
+     * lexical parameter events while retaining a single binding for each compiled slot.
+     */
+    private inline fun renderTwice(render: () -> String): String {
+        val collector = activeParameterCollector ?: return render()
+        val start = collector.size
+        val sql = render()
+        collector.repeatFrom(start)
+        return sql
+    }
+
+    /** Call before copying one operand into multiple positions of a dialect-specific AST. */
+    protected fun repeatableOperand(source: SqlExpr): SqlExpr =
+        activeParameterCollector?.repeatableOperand(source) ?: source
+
+    /** MySQL and SQL Server use a second sort key when the requested null rank is non-native. */
+    protected fun renderOrderingWithNullRank(item: SqlOrderingItem): String {
+        val order = item.ordering ?: SqlOrdering.Asc
+        val direction = order.name.uppercase()
+        val nativeRank = if (order == SqlOrdering.Asc) SqlNullsOrdering.First else SqlNullsOrdering.Last
+        if (item.nullsOrdering == null || item.nullsOrdering == nativeRank) {
+            return "${renderExpr(item.expr)} $direction"
+        }
+        val sql = renderTwice { renderExpr(item.expr) }
+        return "CASE WHEN $sql IS NULL THEN 1 ELSE 0 END $direction, $sql $direction"
     }
 
     protected open fun renderOrderingItem(item: SqlOrderingItem): String = buildString {
@@ -1508,9 +1572,13 @@ open class StandardSqlRenderer(
         is SqlQuantifiedComparisonOperator.UnsafeCustom -> operator.tokens.joinToString(" ") { renderUnsafeToken(it) }
     }
 
-    private fun renderParameter(parameter: SqlParameter): String = when (parameter) {
-        is SqlParameter.Named -> ":${parameter.name}"
-        is SqlParameter.Positional -> "?"
+    private fun renderParameter(parameter: SqlParameter, expandAsList: Boolean): String {
+        activeParameterCollector?.let { return it.renderParameter(parameter, expandAsList) }
+        return when (parameter) {
+            is SqlParameter.Named -> ":${parameter.name}"
+            is SqlParameter.Positional -> "?"
+            is SqlParameter.SlotRef -> ":${parameter.renderedBaseName()}"
+        }
     }
 
     private fun renderTimeType(type: SqlTimeType): String = when (type) {
@@ -1552,7 +1620,10 @@ open class StandardSqlRenderer(
     protected fun renderFilter(expr: SqlExpr): String = "FILTER (WHERE ${renderPredicate(expr)})"
 
     protected fun renderUnsafeToken(token: SqlUnsafeToken): String = when (token) {
-        is SqlUnsafeToken.Text -> token.value
+        is SqlUnsafeToken.Text -> {
+            activeParameterCollector?.recordRaw(token.value)
+            token.value
+        }
         is SqlUnsafeToken.Identifier -> quoteIdent(token.value)
         is SqlUnsafeToken.Expr -> renderExpr(token.value)
     }

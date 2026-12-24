@@ -76,7 +76,7 @@ WHERE `id` = :id
 
 ```kotlin group="Visible rows" name="kotlin" icon="kotlin"
 User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .toMapList()
 
 User(id = 1)

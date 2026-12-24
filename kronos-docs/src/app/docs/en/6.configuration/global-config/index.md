@@ -7,13 +7,13 @@ Use this table to choose the global settings to configure first.
 |-------|-----------|-------|
 | Required | Default data source wrapper | [Default Data Source Settings](#default-data-source-settings) |
 | Common | Table and column naming, default date format, temporal time zone, logging | [Global Table Name Strategy](#global-table-name-strategy), [Global Column Naming Strategy](#global-column-naming-strategy), [Default Date Time Format](#default-date-time-format), [Temporal Time Zone](#temporal-time-zone), [Log output path and switch](#log-output-path-and-switch) |
-| Enable by business need | Common field strategies, no-value behavior, JSON serialization, custom value mapping, map value conversion | [Creation Time Strategy](#creation-time-strategy), [Logical Deletion Strategy](#logical-deletion-strategy), [No-value strategy](#no-value-strategy), {{ $.keyword("mapping/serialization", ["Serialization"]) }}, [Custom value mapping](#custom-value-mapping), [Map value conversion](#map-value-conversion) |
+| Enable by business need | Common field strategies, no-value behavior, JSON serialization, custom value mapping, map value conversion | [Creation Time Strategy](#creation-time-strategy), [Logical Deletion Strategy](#logical-deletion-strategy), [No-value strategy](#no-value-strategy), {{ $.keyword("mapping/serialization", ["Serialization"]) }}, [Custom value mapping](#custom-value-mapping), [Map value conversion](#map-value-conversion), [Value conversion modes](#value-conversion-modes) |
 
 Compiler-plugin setup is configured in the build tool. See {{ $.keyword("configuration/compiler-plugins", ["Compiler Plugins"]) }} for source-set and diagnostic checks.
 
 ## Default Data Source Settings
 
-Set `Kronos.dataSource` before running ORM operations. Operations without an explicit wrapper call this function to get the default data source.
+Assign a fixed wrapper with `Kronos.dataSource = wrapper`. Kronos reuses that wrapper while the pool manages individual connections. Wrap a JDBC pool with `KronosJdbcWrapper(pool)` first.
 
 The data source wrapper setup is covered in {{ $.keyword("database/connect-to-db", ["Connect to DB"]) }}.
 
@@ -24,7 +24,7 @@ import org.apache.commons.dbcp2.BasicDataSource
 
 val wrapper = KronosJdbcWrapper(BasicDataSource())
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 ```
 
 > **Warning**
@@ -42,7 +42,7 @@ User(id = 1)
     .execute(archiveWrapper)
 ```
 
-Return different wrappers from `Kronos.dataSource` when the application chooses a data source at runtime.
+For tenant routing, assign a lambda. It runs each time Kronos resolves the default, without caching the selected tenant. A new assignment replaces the previous binding. An explicit wrapper always takes precedence.
 
 ```kotlin group="Data source 3" name="dynamic" icon="kotlin"
 import com.kotlinorm.Kronos
@@ -54,9 +54,9 @@ Kronos.dataSource = {
 
 ## Global Table Name Strategy
 
-`Kronos.tableNamingStrategy` applies when `@Table` specifies neither a nonempty name nor a strategy. See {{ $.keyword("configuration/naming-strategy", ["Naming Strategy"]) }} for column overrides and custom strategies.
+`Kronos.naming.table` applies when `@Table` specifies neither a nonempty name nor a strategy. See {{ $.keyword("configuration/naming-strategy", ["Naming Strategy"]) }} for column overrides and custom strategies.
 
-{{$.params([['tableNamingStrategy', 'Global Table Naming Strategy', 'NamingStrategy', 'Naming.NONE']])}}
+{{$.params([['naming.table', 'Global Table Naming Strategy', 'NamingStrategy', 'Naming.NONE']])}}
 
 ### {{ $.title("Naming.LINE_HUMP") }} table names
 
@@ -64,8 +64,9 @@ This strategy maps `ADataClass` to `a_data_class`. In the reverse direction, it 
 
 ```kotlin group="Naming 1" name="table" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 
-Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
+Kronos.naming.table = Naming.LINE_HUMP
 ```
 
 ```text group="Naming 1" name="result"
@@ -78,8 +79,9 @@ UserProfile -> user_profile
 
 ```kotlin group="Naming 2" name="none" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 
-Kronos.tableNamingStrategy = Kronos.noneNamingStrategy
+Kronos.naming.table = Naming.NONE
 ```
 
 ```text group="Naming 2" name="none result"
@@ -88,16 +90,17 @@ UserProfile -> UserProfile
 
 ## Global Column Naming Strategy
 
-When a column has no explicit name, Kronos checks the strategy on `@Column`, then `@Table`, then `Kronos.fieldNamingStrategy`. An explicit table name has no effect on column naming.
+When a column has no explicit name, Kronos checks the strategy on `@Column`, then `@Table`, then `Kronos.naming.column`. An explicit table name has no effect on column naming.
 
-{{$.params([['fieldNamingStrategy', 'Global Column Name Strategy', 'NamingStrategy', 'Naming.NONE']])}}
+{{$.params([['naming.column', 'Global Column Name Strategy', 'NamingStrategy', 'Naming.NONE']])}}
 
 To convert `userName` to `user_name`, set the column strategy independently.
 
 ```kotlin group="Naming 3" name="field" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 
-Kronos.fieldNamingStrategy = Kronos.lineHumpNamingStrategy
+Kronos.naming.column = Naming.LINE_HUMP
 ```
 
 ```text group="Naming 3" name="field result"
@@ -267,7 +270,7 @@ Use `.takeIf(...)` to keep a predicate when a Kotlin condition is true, or `.tak
 val name: String? = null
 
 val users = User()
-    .map()
+    .select()
     .where { (it.name == name).takeIf(name != null) }
     .toList()
 ```
@@ -283,7 +286,7 @@ Use `== null` or `isNull` when the generated condition should be SQL `IS NULL`.
 
 ```kotlin group="No value 2" name="is null" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.name == null }
     .toList()
 ```
@@ -345,10 +348,28 @@ val updated = User().safeFromMapData<User>(input)
 // User(id = 1, name = "Kronos")
 ```
 
-Set `strictSetValue = true` for an input boundary that receives already-normalized values. With this setting, built-in numeric, boolean, and date/time values are accepted when they match the model property type. Registered custom mappings remain available. For example, `User.id: Int?` accepts an `Int` input and reports a mapping error for a `Long` input.
+## Value conversion modes
+
+`Kronos.codec.mode` applies to all data sources. The table describes ORM parameter binding and result mapping, including JDBC.
+
+| Mapping | `AUTO` (default) | `STRICT` | `CUSTOM_ONLY` | `DISABLED` |
+| --- | --- | --- | --- | --- |
+| Registered codecs | First | First | Enabled | Off |
+| Built-in numbers, booleans and other scalars | Enabled | Limited reads, including lossless database numeric conversions | Off | Off |
+| Built-in enum name or ordinal mapping | Enabled | Enabled | Off | Off |
+| Built-in dates and times | Enabled | Encode on write, require matching types on read | Off | Off |
+| Non-null `@Serialize` values | Matching registered codec required | Matching registered codec required | Matching registered codec required | Error |
+| Ordinary values already matching the target type | Pass through | Pass through | Pass through | Pass through |
+
+Registered codecs are tried newest first and can handle a value even when its type already matches. `AUTO` and `STRICT` try the applicable built-ins only if no registration matches. If a matching codec fails or returns an incompatible type, Kronos reports a mapping error. Changing the mode keeps registrations intact.
+
+For example, when JDBC returns `9L` for an `Int` property, both `AUTO` and `STRICT` can read it as `9` without loss. With no custom codec, `CUSTOM_ONLY` and `DISABLED` require an `Int` input. Only `AUTO` converts `1` from an ordinary numeric column to `Boolean` by default.
+
+All modes enforce nullability, target types and database binding constraints. A non-null `@Serialize` value always needs a matching registered codec, even for a `String` property.
 
 ```kotlin
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.CodecMode
 
-Kronos.strictSetValue = true
+Kronos.codec.mode = CodecMode.STRICT
 ```

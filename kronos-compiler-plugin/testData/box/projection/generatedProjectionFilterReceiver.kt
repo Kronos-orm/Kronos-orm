@@ -14,19 +14,20 @@
  * limitations under the License.
  */
 
-// Verifies filter exposes generated projection aliases and creates a derived-query predicate layer.
+// Verifies WHERE on a derived query sees the generated projection aliases.
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.join.join
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlBuiltinFunction
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.syntax.table.SqlTable
@@ -38,7 +39,7 @@ data class ProjectionFilterReceiverUser(
 ) : KPojo
 
 private fun conditionalQuery(): SqlQuery.Select =
-    ProjectionFilterReceiverUser().map {
+    ProjectionFilterReceiverUser().select {
         [
             (it.username?.lowercase() ?: "guest") to "display",
             (if (it.id == null) 0 else 1).alias("present"),
@@ -48,7 +49,7 @@ private fun conditionalQuery(): SqlQuery.Select =
                 else -> "older"
             }).alias("category"),
         ]
-    }.filter { it.display == "ada" }.toSqlQuery() as SqlQuery.Select
+    }.select().where { it.display == "ada" }.toSqlQuery() as SqlQuery.Select
 
 private fun conditionalProjection(): String? {
     val statement = conditionalQuery()
@@ -77,8 +78,8 @@ private fun conditionalProjection(): String? {
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     checkNullableLetComparison("abc", null)
@@ -89,7 +90,7 @@ fun box(): String {
     conditionalProjection()?.let { return it }
     val statement = ProjectionFilterReceiverUser()
         .select { [it.id.alias("uid"), it.username.alias("displayName")] }
-        .filter { it.uid == 7 }
+        .select().where { it.uid == 7 }
         .toSqlQuery() as SqlQuery.Select
 
     val source = statement.from.singleOrNull() as? SqlTable.Subquery
@@ -128,7 +129,7 @@ inline fun expectProjectionFilter(condition: Boolean, message: () -> String): St
 
 private fun checkSafeStringProjection() {
     // No Kotlin substring can be evaluated against the empty model. Both calls must reach SQL.
-    val statement = ProjectionFilterReceiverUser().map {
+    val statement = ProjectionFilterReceiverUser().select {
         [
             it.username?.substring(0).alias("tail"),
             it.username?.substring(1, 4).alias("part"),
@@ -152,7 +153,7 @@ private fun checkSafeStringProjection() {
 }
 
 private fun checkSubjectProjection() {
-    val statement = ProjectionFilterReceiverUser().map {
+    val statement = ProjectionFilterReceiverUser().select {
         [
             (when (it.id) {
                 null -> "missing"
@@ -173,7 +174,7 @@ private fun checkSubjectProjection() {
 private fun checkJoinedProjection() {
     val joined = ProjectionFilterReceiverUser().join(ProjectionFilterReceiverUser()) { parent, child ->
         val source = leftJoin { parent.id == child.id }
-        source.map { [parent.username.alias("parentName"), child.username.alias("childName")] }
+        source.select { [parent.username.alias("parentName"), child.username.alias("childName")] }
     }
     val statement = joined.toSqlQuery(CompilerTestDataSourceWrapper) as SqlQuery.Select
     val output = statement.select.map { it as SqlSelectItem.Expr }
@@ -184,7 +185,7 @@ private fun checkJoinedProjection() {
 }
 
 private fun checkNullableLetComparison(value: String, missing: String?) {
-    val statement = ProjectionFilterReceiverUser().map { row ->
+    val statement = ProjectionFilterReceiverUser().select { row ->
         [
             row.username?.let { it == value }.alias("matches"),
             row.username?.let { name -> missing == name }.alias("absent"),
@@ -195,8 +196,8 @@ private fun checkNullableLetComparison(value: String, missing: String?) {
     check((expressions[0] as SqlExpr.Binary).operator == SqlBinaryOperator.Equal)
     check((expressions[1] as SqlExpr.Case).default == SqlExpr.BooleanLiteral(false))
     check((expressions[2] as SqlExpr.Case).default == SqlExpr.BooleanLiteral(true))
-    val filtered = ProjectionFilterReceiverUser().filter { row -> row.username?.let { it == value } }
-        .map { it.id }.toSqlQuery() as SqlQuery.Select
+    val filtered = ProjectionFilterReceiverUser().select { it.id }
+        .where { row -> row.username?.let { it == value } }.toSqlQuery() as SqlQuery.Select
     val predicate = filtered.where as SqlExpr.Binary
     check(predicate.operator == SqlBinaryOperator.Equal)
     check(predicate.right is SqlExpr.Parameter)
@@ -207,7 +208,7 @@ private fun checkNullableLetComparison(value: String, missing: String?) {
  * must keep the COALESCE expression, and a negated range must invert only BETWEEN.
  */
 private fun checkClosedRangeProjection(minimum: Int) {
-    val statement = ProjectionFilterReceiverUser().map {
+    val query = ProjectionFilterReceiverUser().select {
         [
             (when (it.id ?: 0) {
                 in minimum..65 -> "adult"
@@ -215,13 +216,18 @@ private fun checkClosedRangeProjection(minimum: Int) {
             }).alias("category"),
             (if ((it.id ?: 0) !in 1..10) 1 else 0).alias("outside"),
         ]
-    }.toSqlQuery() as SqlQuery.Select
+    }
+    val statement = query.toSqlQuery() as SqlQuery.Select
     // Inspect the expression tree to catch an accidental Kotlin evaluation on the model.
     val tests = statement.select.map {
         val branch = (it as SqlSelectItem.Expr).expr as SqlExpr.Case
         branch.branches.single().`when` as SqlExpr.Between
     }
     check(tests.all { it.expr is SqlExpr.Coalesce })
-    check(tests[0] == SqlExpr.Between(tests[0].expr, SqlExpr.NumberLiteral("18"), SqlExpr.NumberLiteral("65")))
+    // The runtime minimum is a binding. Only the source literal 65 belongs to the cached tree.
+    val lower = tests[0].start as SqlExpr.Parameter
+    check(lower.parameter is SqlParameter.SlotRef && !lower.expandAsList)
+    check(tests[0] == SqlExpr.Between(tests[0].expr, lower, SqlExpr.NumberLiteral("65")))
+    check(query.build(CompilerTestDataSourceWrapper).atomicTask.paramMap.values.single() == minimum)
     check(tests[1] == SqlExpr.Between(tests[1].expr, SqlExpr.NumberLiteral("1"), SqlExpr.NumberLiteral("10"), withNot = true))
 }

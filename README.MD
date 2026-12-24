@@ -32,7 +32,7 @@ Kronos is a compiler-plugin-powered ORM framework for Kotlin. Zero reflection, s
 [![CI](https://github.com/Kronos-orm/Kronos-orm/actions/workflows/kronos-kmp-testing.yml/badge.svg)](https://github.com/Kronos-orm/Kronos-orm/actions/workflows/kronos-kmp-testing.yml)
 
 [![Maven Central](https://img.shields.io/maven-central/v/com.kotlinorm/kronos-core.svg?label=Maven%20Central)](https://search.maven.org/search?q=g:com.kotlinorm)
-[![Maven Central Snapshots](https://img.shields.io/badge/Maven%20Central%20Snapshots-v0.4.1--SNAPSHOT-blue?link=https%3A%2F%2Fcentral.sonatype.com%2Fservice%2Frest%2Frepository%2Fbrowse%2Fmaven-snapshots%2Fcom%2Fkotlinorm%2F)](https://central.sonatype.com/service/rest/repository/browse/maven-snapshots/com/kotlinorm/)
+[![Maven Central Snapshots](https://img.shields.io/badge/Maven%20Central%20Snapshots-browse-blue?link=https%3A%2F%2Fcentral.sonatype.com%2Fservice%2Frest%2Frepository%2Fbrowse%2Fmaven-snapshots%2Fcom%2Fkotlinorm%2F)](https://central.sonatype.com/service/rest/repository/browse/maven-snapshots/com/kotlinorm/)
 
 [Official Website](https://www.kotlinorm.com) | [Documentation](https://kotlinorm.com/#/documentation/en/getting-started/quick-start) | [Discord](https://discord.gg/Vn8EzxRX) | [QQ群](https://qm.qq.com/q/V821JzFUcM)
 </div>
@@ -47,7 +47,7 @@ Kronos is a compiler-plugin-powered ORM framework for Kotlin. Zero reflection, s
 
 ## Why Kronos
 
-- **Zero reflection** — Compiler plugin generates all mapping code at build time. No runtime overhead, no GC pressure.
+- **Generated entity access** — The compiler plugin generates field readers and writers for KPojo entities.
 - **Kotlin-native DSL** — Write conditions with `==`, `>`, `<`, `in`, `like` directly. No `.eq()`, `.gt()`, `.lt()` boilerplate.
 - **Multi-database** — Built-in dialects for MySQL, PostgreSQL, SQLite, H2, SQL Server, Oracle, and DM8 (Dameng).
 - **Full-featured** — Transactions, cascading (1:1 / 1:N / M:N), schema sync, serialization, cross-database joins.
@@ -55,8 +55,8 @@ Kronos is a compiler-plugin-powered ORM framework for Kotlin. Zero reflection, s
 - **Framework and platform integration** — Spring Boot, Ktor, Vert.x, Solon, Android/JVM SQLite, and Native SQLite on Apple, Linux and Windows.
 - **Kotlin Multiplatform** — Share models and ORM operations in `commonMain`; see the [KMP guide](https://kotlinorm.com/#/documentation/en/getting-started/kmp).
 - **Coroutine-friendly** — Designed for structured concurrency from the ground up.
-- **Compile-time mappers** — KPojo to/from Map conversion with near-zero overhead.
-- **Compile-time typed projections** — `map`, `join`, and `union` expose generated result types whose fields and aliases are checked by Kotlin.
+- **Compile-time mappers** — Generated methods convert between KPojo and Map.
+- **Compile-time typed projections** — `select`, `join`, and `union` expose generated result types whose fields and aliases are checked by Kotlin.
 - **Composable queries** — Projection types flow through derived subqueries, scalar and predicate subqueries, INSERT SELECT, CTAS, and Union query layers.
 
 ## For Contributors
@@ -96,7 +96,7 @@ dataSource.schema.createTable<User>()
 
 val id = User(username = "test", age = 18).insert().withId().execute().lastInsertId
 
-val listOfUser = User().filter { it.age == 18 }.toList()
+val listOfUser = User().select().where { it.age == 18 }.toList()
 
 User(id = id, age = 19).update().by { it.id }.execute()
 
@@ -110,7 +110,7 @@ Kronos adds compiler-generated projection types to Kotlin queries, so selected a
 The database computes the display name with `COALESCE` and the age indicator with `CASE WHEN`.
 
 ```kotlin
-val profiles = User().map {
+val profiles = User().select {
     [
         (it.username?.lowercase() ?: "guest") to "displayName",
         (if (it.age == null) 0 else 1).alias("hasAge")
@@ -118,9 +118,24 @@ val profiles = User().map {
 }.toList()
 ```
 
+For a named result, call a plain Kotlin data class constructor inside `select`.
+
 ```kotlin
+data class UserSummary(val id: Long?, val username: String?)
+
+val summaries: List<UserSummary> = User()
+    .select { UserSummary(it.id, it.username) }
+    .toList()
+```
+
+Use `qualify` to filter a window result. This query returns the latest order for each user in one SQL statement.
+
+```kotlin
+import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
+import com.kotlinorm.orm.select.qualify
+
 val rankedOrders = Order()
-    .map {
+    .select {
         [
             it.id,
             it.userId,
@@ -128,7 +143,7 @@ val rankedOrders = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    sortedByDescending(it.createTime)
+                    orderByDesc(it.createTime)
                 }
                 .alias("rn")
         ]
@@ -136,13 +151,12 @@ val rankedOrders = Order()
 // projection: { id: Int?, userId: Int?, amount: BigDecimal?, rn: Int? }
 
 val latestOrders = rankedOrders
-    .map { [it.id, it.userId, it.amount] }
-    .where { it.rn == 1 }
+    .qualify { it.rn == 1 }
     .toList()
-// result: List<{ id: Int?, userId: Int?, amount: BigDecimal? }>
+// result: List<{ id: Int?, userId: Int?, amount: BigDecimal?, rn: Int? }>
 
 val orderCounts = Order()
-    .map { [it.userId, count(it.id).alias("orderCount")] }
+    .select { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
 // projection: { userId: Int?, orderCount: Long? }
 
@@ -150,23 +164,23 @@ orderCounts
     .insertInto<UserOrderSummary> { [it.userId, it.orderCount] }
     .execute()
 
-val activeUsers = User()
-    .map { [it.id, it.name, it.status] }
-    .where { it.status == ACTIVE }
-// projection: { id: Long?, name: String?, status: Int? }
+val adultUsers = User()
+    .select { [it.id, it.username, it.age] }
+    .where { it.age >= 18 }
+// projection: { id: Long?, username: String?, age: Int? }
 
-dataSource.schema.createTable(UserArchive(), activeUsers)
+dataSource.schema.createTable(UserArchive(), adultUsers)
 
-val currentUsers = User().map { [it.id, it.name] }.where { it.enabled == true }
-// projection: { id: Long?, name: String? }
+val currentUsers = User().select { [it.id, it.username] }.where { it.age >= 18 }
+// projection: { id: Long?, username: String? }
 
-val archivedUsers = ArchivedUser().map { [it.id, it.name] }
-// projection: { id: Long?, name: String? }
+val archivedUsers = ArchivedUser().select { [it.id, it.username] }
+// projection: { id: Long?, username: String? }
 
 val users = union(currentUsers, archivedUsers)
-    .map { [it.id, it.name] }
+    .select { [it.id, it.username] }
     .toList()
-// result: List<{ id: Long?, name: String? }>
+// result: List<{ id: Long?, username: String? }>
 ```
 
 ## Requirements
@@ -174,7 +188,7 @@ val users = union(currentUsers, archivedUsers)
 | Dependency | Version |
 |------------|---------|
 | JDK | 8+ |
-| Kotlin | 2.5.0+ |
+| Kotlin | 2.5.0 |
 | Kotlin Toolchain | 0.13.0 |
 | Gradle | A version supported by Kotlin 2.5.0 |
 | Maven | 3.9+ |
@@ -187,7 +201,7 @@ For IntelliJ IDEA, install [Kotlin External FIR Support (KEFS)](https://plugins.
 
 ## Installation
 
-The installation snippets below target `0.5.0` (in development). To run the `filter`, `map` and `schema` examples on this branch, use the `0.5.0` plugins and runtime built from the same revision.
+The installation snippets below target `0.5.0` (in development). To run the `where`, `select` and `schema` examples on this branch, use the `0.5.0` plugins and runtime built from the same revision.
 
 <details>
 <summary><b>Kotlin Toolchain</b></summary>
@@ -242,7 +256,7 @@ kotlin {
 dependencies {
     implementation("com.kotlinorm:kronos-core:0.5.0")
     implementation("com.kotlinorm:kronos-jdbc-wrapper:0.5.0")
-    implementation("com.mysql:mysql-connector-j:<latest-stable>")
+    implementation("com.mysql:mysql-connector-j:9.7.0")
 }
 ```
 
@@ -266,7 +280,7 @@ kotlin {
 dependencies {
     implementation 'com.kotlinorm:kronos-core:0.5.0'
     implementation 'com.kotlinorm:kronos-jdbc-wrapper:0.5.0'
-    implementation 'com.mysql:mysql-connector-j:<latest-stable>'
+    implementation 'com.mysql:mysql-connector-j:9.7.0'
 }
 ```
 
@@ -291,7 +305,7 @@ dependencies {
         <dependency>
             <groupId>com.mysql</groupId>
             <artifactId>mysql-connector-j</artifactId>
-            <version>${mysql-connector-j.version}</version>
+            <version>9.7.0</version>
         </dependency>
     </dependencies>
 
@@ -360,13 +374,13 @@ Kronos.connect(
 
 `Kronos.connect(...)` returns a `KronosJdbcWrapper` and registers it as the default data source.
 
-For an application service, add the selected connection-pool and JDBC driver dependencies, then provide its `DataSource` directly:
+For a fixed JDBC pool, create one wrapper during startup. For tenant routing, use `Kronos.dataSource = { currentTenantWrapper() }` to resolve a wrapper per operation.
 
 ```kotlin
 import com.kotlinorm.Kronos
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 
-Kronos.dataSource = { KronosJdbcWrapper(SomeDataSource()) }
+Kronos.dataSource = KronosJdbcWrapper(pool)
 ```
 
 `KronosJdbcWrapper` also accepts `databaseType = DBType.Mysql` and a configuration block. For multiple or dynamic data sources, create independent wrappers with `DriverManagerDataSource`. See [Data Source Wrapper](https://kotlinorm.com/#/documentation/en/database/datasource-wrapper) for examples.
@@ -468,17 +482,15 @@ dataSource.schema.dropTable<Movie>()
 import com.kotlinorm.database.SqlExecutor.query
 
 val users = User()
-    .map { [it.id, it.username] }
+    .select { [it.id, it.username] }
     .where { it.id < 10 && it.age >= 18 }
-    .distinct()
-    .groupBy { it.id }
-    .sortedBy { it.username.desc() }
+    .orderByDesc { it.username }
     .toList()
 // result: List<{ id: Long?, username: String? }>
 
 // Pagination with a named PageResult
 val page = User()
-    .map { [it.id, it.username] }
+    .select { [it.id, it.username] }
     .where { it.id < 10 && it.username like "a%" }
     .page(1, 10)
     .withTotal()
@@ -491,22 +503,21 @@ val totalPages = page.totalPages
 val usersWithRoles = User().join(UserRelation(), UserRole()) { user, relation, role ->
     leftJoin { user.id == relation.userId }
         .leftJoin { user.id == role.userId }
-        .map {
-            [user.id, user.username, relation.id.alias("relationId"),
-                    role.role, count(1).alias("count")]
+        .select {
+            [user.id, user.username, relation.id.alias("relationId"), role.role]
         }
         .where { user.id < 10 }
 }.toList()
-// result: List<{ id: Long?, username: String?, relationId: Long?, role: String?, count: Long? }>
+// result: List<{ id: Long?, username: String?, relationId: Long?, role: String? }>
 
 // Union
 val currentUsers = User()
-    .map { [it.id, it.username] }
-    .where { it.enabled == true }
+    .select { [it.id, it.username] }
+    .where { it.age >= 18 }
 // projection: { id: Long?, username: String? }
 
 val archivedUsers = ArchivedUser()
-    .map { [it.id, it.username] }
+    .select { [it.id, it.username] }
 // projection: { id: Long?, username: String? }
 
 val allUsers = union(currentUsers, archivedUsers).toList()
@@ -529,12 +540,12 @@ listOfUser.insert().execute()
 user.update()
     .set {
         it.username = "123"
-        it.score += 10
+        it.age += 1
     }
     .by { it.id }
     .execute()
 
-user.update { [it.username, it.gender] }
+user.update { [it.username, it.age] }
     .by { it.id }
     .execute()
 ```

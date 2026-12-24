@@ -17,6 +17,18 @@
 package com.kotlinorm.beans.config
 
 import com.kotlinorm.interfaces.NamingStrategy
+import kotlin.concurrent.Volatile
+
+/** Global conventions used only when no explicit name or local convention applies. */
+class KronosNamingConfig internal constructor() {
+    /** Inherited by entities without a table name or a table-level naming convention. */
+    @Volatile
+    var table: NamingStrategy = Naming.NONE
+
+    /** A column can override this default directly or inherit a convention from its entity. */
+    @Volatile
+    var column: NamingStrategy = Naming.NONE
+}
 
 /**
  * Built-in naming strategies are stateless. Custom strategies implement [NamingStrategy]

@@ -131,7 +131,7 @@ Order()
     .update()
     .set {
         it.status = (Order()
-            .map { order -> order.status }
+            .select { order -> order.status }
             .where { order -> order.userId == 44 }
             .take(1) as Int?)
     }
@@ -255,7 +255,7 @@ User(name = "active")
     .update { [it.name] }
     .where {
         it.id in Order()
-            .map { order -> order.userId }
+            .select { order -> order.userId }
             .where { order -> order.status == 1 }
     }
     .execute()
@@ -377,7 +377,7 @@ WHERE "id" = :id
 
 ## {{ $.title("patch") }} Adding Parameters to Custom Update Conditions
 
-In Kronos, we can use the `patch` method to add parameters to custom update conditions.
+Declare raw SQL conditions with `where` before calling `patch`. Keys matching named placeholders bind only those conditions. Other property or column names produce `SET` assignments, as in `user.update().patch("name" to "Ada").by { it.id }`. Unknown keys, empty patches and patches that supply only condition parameters without any update fields fail before execution.
 
 ```kotlin group="Case 3-3" name="kotlin" icon="kotlin" {7-12}
 val user: User = User(
@@ -568,12 +568,12 @@ user
 
 ## Update filtered rows
 
-In `filter { ... }.update { ... }`, assign at least one mapped field on the current row. An empty `update {}` block or an assignment to a captured object causes a compile-time error. The `if` below generates a SQL `CASE` expression. You can assign `label` here even when declared as a `val`. The original object stays unchanged.
+In `where { ... }.update { ... }`, assign at least one mapped field on the current row. An empty `update {}` block or an assignment to a captured object causes a compile-time error. The `if` below generates a SQL `CASE` expression. You can assign `label` here even when declared as a `val`. The original object stays unchanged.
 
 ```kotlin
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 
-User().filter { it.id == 7 }.update {
+User().where { it.id == 7 }.update {
     it.label = if (it.age >= 18) "adult" else "minor"
 }.execute()
 ```

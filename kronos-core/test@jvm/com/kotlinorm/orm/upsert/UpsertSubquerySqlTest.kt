@@ -27,6 +27,20 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class UpsertSubquerySqlTest : MysqlTestBase() {
+    /** The nested status filter shares its column name with the INSERT value. */
+    @Test
+    fun conflictSubqueriesRebindInReverseBuildOrder() {
+        fun task(id: Int, status: Int, filter: Int) = SubqueryOrder(id, 5, status).upsert()
+            .patch("status" to SubqueryOrder().select { it.status }.where { it.status == filter }.take(1))
+            .onConflict().build().atomicTasks.single()
+
+        val first = task(1, 7, 25)
+        val second = task(2, 25, 7)
+        assertEquals(listOf(2, 5, 25, 7), second.parsed().jdbcParamList.toList())
+        assertEquals(listOf(1, 5, 7, 25), first.parsed().jdbcParamList.toList())
+        assertEquals(first.sql, second.sql)
+    }
+
     @Test
     fun `conflict assignment supports scalar subquery`() {
         val (sql, params) = SubqueryUser(id = 1, name = "seed")

@@ -15,6 +15,13 @@ for (const page of pages) {
     assert.equal(document.documentElement.lang, page.locale);
     assert(!/<ng-doc-[a-z-]+\b/i.test(html), `Unrendered NgDoc component ${page.route}`);
     assert.equal(document.querySelectorAll('[onclick]').length, 0, `Unbound interactive control ${page.route}`);
+    if (page.slug === 'benchmark') {
+        assert.equal(document.querySelector('kronos-statistics')?.lang, page.locale);
+        assert(document.querySelector('script[src^="/assets/benchmark/report.js?v="]'));
+        for (const file of ['report.js', 'benchmark.json', `report-${page.locale}.html`]) {
+            assert(existsSync(join(output, 'assets/benchmark', file)));
+        }
+    }
     const generated = literal(readFileSync(page.generated, 'utf8'), 'pageContent');
     assert.equal(document.querySelectorAll('.code-variant').length, [...generated.matchAll(/<ng-doc-tab\b/g)].length,
         `Missing code alternatives ${page.route}`);

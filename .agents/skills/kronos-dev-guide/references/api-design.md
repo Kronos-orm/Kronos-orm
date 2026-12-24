@@ -18,7 +18,7 @@ Do not mix syntax drafts with implementation plans unless the document explicitl
 
 Prefer extending existing concepts over introducing new named APIs.
 
-- Prefer `select { ... }`, `where { ... }`, `having { ... }`, `orderBy { ... }`, `groupBy { ... }`, `join(...)`, `insert<Target> { ... }`, and existing DDL entry points.
+- Prefer `select { ... }`, `where { ... }`, `having { ... }`, `orderBy { ... }`, `orderByDesc { ... }`, `groupBy { ... }`, `join(...)`, `insert<Target> { ... }`, and existing DDL entry points.
 - Avoid adding visible helper APIs such as `asTable`, `createTableAs`, `setSubquery`, `inSubquery`, or manual alias declarations unless there is no natural Kotlin syntax.
 - Keep internal table aliases automatic. Users should not manage derived table names for normal ORM queries.
 - Use `KSelectable` as the conceptual boundary for query-like sources, while keeping user-facing syntax concrete and natural.
@@ -35,7 +35,7 @@ Use Kotlin syntax when it clearly maps to SQL:
 - `[a, b] in query` for row-value tuple `IN`.
 - Do not allow single-element tuple `IN`; use `field in query` for single-column `IN`.
 - Single-item selectors may omit `[]`: `select { it.name }`, `orderBy { it.name.asc() }`.
-- Multiple-item selectors should use `[]`: `select { [it.id, it.name] }`, `orderBy { [it.name.asc(), it.id.desc()] }`.
+- Multiple-item selectors should use `[]`: `select { [it.id, it.name] }`, `orderByDesc { [it.name.asc(), it.id] }`.
 - Keep `[]` as the unified user-side list syntax. The compiler should interpret it by context as a projection list, sort list, window field list, row-value tuple, and similar internal structures.
 - `exists` queries should still enter through `select()`: use `exists(Order().select().where { ... })`, not `Order().where { ... }`.
 
@@ -52,7 +52,7 @@ The source lambda receiver and the query result projection are different concept
 - Users should not write `select<User, UserView>` in the final syntax.
 - `.alias("name")` names a selected result field and should become a property on the generated projection type.
 - After a projected `select { ... }`, same-layer `where { ... }`, `groupBy { ... }`, and `having { ... }` operate on the source DTO.
-- Same-layer `orderBy { ... }` operates on a compiler-generated context class containing source fields plus selected result fields.
+- Same-layer `orderBy { ... }` and `orderByDesc { ... }` operate on a compiler-generated context class containing source fields plus selected result fields.
 - Source-field filters should not require projecting the filtered field because `where/having` still use the source receiver.
 - Filtering selected aliases, aggregate aliases, scalar-subquery aliases, or window outputs must enter the next query layer with `KSelectable.select { ... }.where { ... }`.
 - `having` may use aggregate expressions based on the source receiver, but not the current layer's selected aliases.
@@ -102,7 +102,7 @@ Examples:
 
 - `rowNumber().over(...)`
 - `count().filter { it.enabled == true }.over { orderBy(it.id) }`
-- `groupConcat(it.name).orderBy(it.id.desc())`
+- `groupConcat(it.name).orderByDesc(it.id)`
 - `percentileCont(0.5).withinGroup(it.amount)`
 
 The design should let other functions use the same modifier capability rather than adding one-off parser rules for `rowNumber`.

@@ -7,6 +7,7 @@
 
 package com.kotlinorm.orm.join
 
+import com.kotlinorm.orm.sql.importExpression
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.KTableForSort
@@ -19,7 +20,12 @@ import com.kotlinorm.orm.sql.SqlQueryPlan
 import com.kotlinorm.orm.sql.materializeSqlQuery
 import com.kotlinorm.orm.sql.renameNamedParameters
 import com.kotlinorm.orm.sql.toSqlParameterEq
-import com.kotlinorm.orm.sql.totalCountSelectItem
+import com.kotlinorm.orm.select.SelectQueryCache
+import com.kotlinorm.orm.select.countProjection
+import com.kotlinorm.orm.select.hasSimpleIdentifiers
+import com.kotlinorm.orm.select.orderingItem
+import com.kotlinorm.orm.select.physicalTable
+import com.kotlinorm.orm.select.singleGroup
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -44,6 +50,7 @@ import com.kotlinorm.syntax.table.SqlTable
 import com.kotlinorm.syntax.table.SqlTableAlias
 import com.kotlinorm.utils.databaseBooleanLiteral
 import com.kotlinorm.utils.execute
+import kotlin.concurrent.Volatile
 
 internal class JoinedSelectPlanner(
     private val context: JoinedSelectContext<*, *, *>
@@ -58,14 +65,15 @@ internal class JoinedSelectPlanner(
      * WHERE and ORDER BY. A count omits limits, locks and ordering.
      */
     private fun plan(dataSource: KronosDataSourceWrapper, totalCount: Boolean): SqlQueryPlan {
+        val planSlots = context.compiledSqlSlots.detachedCopy()
         val parameters = linkedMapOf<String, Any?>()
         parameters.putAll(context.parameterValues)
         parameters.putAll(context.patchValues)
         val parameterFields = linkedMapOf<String, Field>()
         parameterFields.putAll(context.parameterFields)
         val parameterCounter = mutableMapOf<String, Int>()
-        val selectItems = selectItems(dataSource, parameters, parameterCounter, parameterFields, totalCount)
-        val sources = FromPlanner(dataSource, parameters, parameterCounter, parameterFields)
+        val selectItems = selectItems(planSlots, dataSource, parameters, parameterCounter, parameterFields, totalCount)
+        val sources = FromPlanner(planSlots, dataSource, parameters, parameterCounter, parameterFields)
         val from = sources.table(context.state.current)
         // CROSS JOIN cannot have ON, so add its filters to WHERE after all leaves are bound.
         val where = where(dataSource, parameters, parameterFields, sources.crossJoinFilters.orEmpty())
@@ -76,22 +84,32 @@ internal class JoinedSelectPlanner(
             emptyList()
         } else {
             sqlServerPageOrderItems(dataSource, limit)
-                ?: orderItems(selectItems, dataSource, parameters, parameterCounter, parameterFields)
+                ?: orderItems(planSlots, selectItems, dataSource, parameters, parameterCounter, parameterFields)
         }
-        val query = SqlQuery.Select(
+        val query = SelectQueryCache.assemble(
+            explicit = !context.selectAll,
             quantifier = if (context.distinct) SqlQuantifier.Distinct else null,
             select = selectItems,
-            from = listOf(from),
+            from = from,
             where = where,
             groupBy = context.groupByFields.takeIf { it.isNotEmpty() }?.let { fields ->
-                SqlGroup(items = fields.map { field -> SqlGroupingItem.Expr(field.toSyntaxExpr()) })
+                if (fields.size == 1) singleGroup(fields.first().toSyntaxExpr())
+                else SqlGroup(items = fields.map { field -> SqlGroupingItem.Expr(field.toSyntaxExpr()) })
             },
             having = having,
             orderBy = orderBy,
             limit = limit,
             lock = context.lock.takeUnless { totalCount }
         )
-        return orderedPlan(query, parameters, parameterFields)
+        // Only the renderer-approved detached list can outlive this query. Avoid writes
+        // entirely on a warm four-thread JOIN, even when each thread owns its builder.
+        if (query.select !== recentColumns && SelectQueryCache.owns(query) &&
+            context.projectionItems.isNotEmpty() &&
+            context.projectionItems.all { it is KTableForSelect.ProjectionItem.FieldItem }
+        ) {
+            recentColumns = query.select
+        }
+        return orderedPlan(query, parameters, parameterFields, planSlots)
     }
 
     /**
@@ -102,9 +120,14 @@ internal class JoinedSelectPlanner(
     private fun orderedPlan(
         query: SqlQuery.Select,
         parameters: Map<String, Any?>,
-        parameterFields: Map<String, Field>
+        parameterFields: Map<String, Field>,
+        compiledSqlSlots: com.kotlinorm.beans.dsl.SqlSlotBindings
     ): SqlQueryPlan {
-        if (parameters.isEmpty()) return SqlQueryPlan(query, emptyMap())
+        if (parameters.isEmpty()) return SqlQueryPlan(
+            query,
+            emptyMap(),
+            compiledSqlSlots = compiledSqlSlots.takeUnless { it.isEmpty }
+        )
         val values = linkedMapOf<String, Any?>()
         val fields = linkedMapOf<String, Field>()
         SqlNodeWalker.walk(query) { node ->
@@ -117,10 +140,41 @@ internal class JoinedSelectPlanner(
                 }
             }
         }
-        return SqlQueryPlan(query, values, fields)
+        return SqlQueryPlan(query, values, fields, compiledSqlSlots.takeUnless { it.isEmpty })
+    }
+
+    /**
+     * A constructor JOIN often projects five physical columns from two tables with
+     * overlapping names. Resolve the runtime aliases once for this uninterrupted set of
+     * simple fields. A correlated query, routed database, or hidden cursor column still
+     * needs the general planner to apply the current binding and identifier boundaries.
+     */
+    private fun physicalColumns(): List<SqlSelectItem>? {
+        val current = context.projectionItems
+        if (current.isEmpty() || context.needsDerivedBinding || context.cursorOnlySelectFields.isNotEmpty()) {
+            return null
+        }
+        var matching = recentColumns?.takeIf { it.size == current.size }
+        for (index in current.indices) {
+            val field = current[index] as? KTableForSelect.ProjectionItem.FieldItem ?: return null
+            val column = field.expr ?: return null
+            if (!field.field.isColumn || field.outputName == null || !column.hasSimpleIdentifiers()) return null
+            // Continue validating the remaining fields after a miss. No node or list is
+            // allocated until every source and label is known to be safe for this path.
+            val item = matching?.get(index) as? SqlSelectItem.Expr
+            if (item == null || item.alias != field.outputName || item.expr != column ||
+                item.metadata?.userReferenceable != true
+            ) matching = null
+        }
+        if (context.runtimeQualifierReplacements().isNotEmpty()) return null
+        return matching ?: current.map { projection ->
+            val field = projection as KTableForSelect.ProjectionItem.FieldItem
+            field.field.toSyntaxSelectItem(field.outputName, field.expr)
+        }
     }
 
     private fun selectItems(
+        planSlots: com.kotlinorm.beans.dsl.SqlSlotBindings,
         dataSource: KronosDataSourceWrapper,
         parameters: MutableMap<String, Any?>,
         parameterCounter: MutableMap<String, Int>,
@@ -131,8 +185,9 @@ internal class JoinedSelectPlanner(
             totalCount && !context.distinct &&
             (context.selectAll || context.projectionItems.all { it is KTableForSelect.ProjectionItem.FieldItem })
         ) {
-            return listOf(totalCountSelectItem())
+            return countProjection
         }
+        if (!context.selectAll) physicalColumns()?.let { return it }
         val visible = if (context.selectAll) {
             context.defaultSelectFields.map { field ->
                 field.toSyntaxSelectItem(exprOverride = field.toSyntaxExpr(context.root))
@@ -156,7 +211,8 @@ internal class JoinedSelectPlanner(
                             parameters,
                             parameterCounter,
                             dataSource,
-                            parameterFields
+                            parameterFields,
+                            planSlots
                         ).let(projection.terminal::applyTo)
                         val expr = SqlExpr.Subquery(query)
                         SqlSelectItem.Expr(
@@ -183,6 +239,7 @@ internal class JoinedSelectPlanner(
      * small and separate from the leaf and ON planners. No state survives a render.
      */
     private inner class FromPlanner(
+        private val planSlots: com.kotlinorm.beans.dsl.SqlSlotBindings,
         private val dataSource: KronosDataSourceWrapper,
         private val parameters: MutableMap<String, Any?>,
         private val parameterCounter: MutableMap<String, Int>,
@@ -203,7 +260,9 @@ internal class JoinedSelectPlanner(
          */
         private fun join(node: FromSourceNode.Join): SqlTable.Join {
             val deletion = logicDeleteExpression(node.right.rootLeaf(), dataSource)
-            val condition = node.condition?.let { bindJoinCondition(it, parameters, parameterFields) }
+            val condition = node.condition?.let {
+                bindJoinCondition(it, parameters, parameterFields, planSlots)
+            }
             val cross = node.joinType == SqlJoinType.Cross
             if (cross && deletion != null) {
                 val filters = crossJoinFilters ?: mutableListOf<SqlExpr>().also { crossJoinFilters = it }
@@ -226,18 +285,15 @@ internal class JoinedSelectPlanner(
         private fun leafTable(leaf: FromSourceLeaf): SqlTable {
             leaf.query?.let { query ->
                 return SqlTable.Subquery(
-                    query = query.materializeSqlQuery(parameters, parameterCounter, dataSource, parameterFields),
+                    query = query.materializeSqlQuery(
+                        parameters, parameterCounter, dataSource, parameterFields, planSlots
+                    ),
                     alias = SqlTableAlias(requireNotNull(context.derivedAliasFor(leaf.pojo)))
                 )
             }
             val table = context.metadataFor(leaf.pojo).tableName
             val database = context.databaseFor(leaf.pojo)
-            val alias = context.sourceAliasFor(leaf.pojo)?.let(::SqlTableAlias)
-            return if (database == null) {
-                SqlTable.Ident(name = table, alias = alias, identifier = SqlIdentifier.of(table))
-            } else {
-                SqlTable.Ident(name = "$database.$table", alias = alias, identifier = SqlIdentifier.of(database, table))
-            }
+            return physicalTable(database, table, context.sourceAliasFor(leaf.pojo))
         }
     }
 
@@ -251,14 +307,15 @@ internal class JoinedSelectPlanner(
             ?.rewriteRuntimeQualifiers()
         if (result == null) {
             val rootValues = context.root.toDataMap()
-            val expressions = context.allFields.mapNotNull { field ->
-                val value = rootValues[field.name] ?: return@mapNotNull null
+            // Fold predicates in metadata order without building a list for an empty example row.
+            for (field in context.allFields) {
+                val value = rootValues[field.name] ?: continue
                 val parameterName = uniqueParameterName(field.name, parameters)
                 parameters[parameterName] = value
                 parameterFields[parameterName] = field
-                field.toSqlParameterEq(parameterName, useTableAlias = true).rewriteRuntimeQualifiers()
+                val predicate = field.toSqlParameterEq(parameterName, useTableAlias = true).rewriteRuntimeQualifiers()
+                result = context.and(result, predicate)
             }
-            result = context.andAll(expressions)
         }
         context.rootLogicDeleteStrategy?.execute(defaultValue = false) { field, _ ->
             result = context.and(result, logicDeleteExpression(context.state.current.rootLeaf(), dataSource, field))
@@ -298,9 +355,11 @@ internal class JoinedSelectPlanner(
     private fun bindJoinCondition(
         snapshot: JoinConditionSnapshot,
         parameters: MutableMap<String, Any?>,
-        parameterFields: MutableMap<String, Field>
+        parameterFields: MutableMap<String, Field>,
+        slotBindings: com.kotlinorm.beans.dsl.SqlSlotBindings
     ): SqlExpr {
-        if (snapshot.parameters.isEmpty()) return context.conditionExpression(snapshot).bindDerivedConditionColumns()
+        val scoped = slotBindings.importExpression(context.conditionExpression(snapshot), snapshot.compiledSqlSlots)
+        if (snapshot.parameters.isEmpty()) return scoped.bindDerivedConditionColumns()
         val renames = linkedMapOf<String, String>()
         snapshot.parameters.forEach { (name, value) ->
             val uniqueName = uniqueParameterName(name, parameters)
@@ -308,32 +367,48 @@ internal class JoinedSelectPlanner(
             snapshot.parameterFields[name]?.let { parameterFields[uniqueName] = it }
             if (uniqueName != name) renames[name] = uniqueName
         }
-        return context.conditionExpression(snapshot)
+        return scoped
             .renameNamedParameters(renames)
             .bindDerivedConditionColumns()
     }
 
     private fun orderItems(
+        planSlots: com.kotlinorm.beans.dsl.SqlSlotBindings,
         selectItems: List<SqlSelectItem>,
         dataSource: KronosDataSourceWrapper,
         parameters: MutableMap<String, Any?>,
         parameterCounter: MutableMap<String, Int>,
         parameterFields: MutableMap<String, Field>
-    ): List<SqlOrderingItem> = context.orderByItems.map { item ->
-        SqlOrderingItem(
-            expr = when (item) {
-                is KTableForSort.SortItem.FieldItem ->
-                    item.expr?.rewriteRuntimeQualifiers()
-                        ?: selectItems.orderAlias(item.field.name)
-                        ?: item.field.toSyntaxExpr()
-                is KTableForSort.SortItem.ExpressionItem -> item.expression.rewriteRuntimeQualifiers()
-                is KTableForSort.SortItem.SelectableItem ->
-                    SqlExpr.Subquery(
-                        item.query.materializeSqlQuery(parameters, parameterCounter, dataSource, parameterFields)
-                    )
-            },
-            ordering = item.ordering
-        )
+    ): List<SqlOrderingItem> {
+        val items = context.orderByItems
+        if (items.isEmpty()) return emptyList()
+        // Scalar subqueries may mutate captured aliases. Only an uninterrupted run of
+        // already-qualified field keys can share the same qualifier resolution.
+        if (items.size > 1 && items.all { it is KTableForSort.SortItem.FieldItem && it.expr != null } &&
+            context.runtimeQualifierReplacements().isEmpty()
+        ) {
+            return items.map { item ->
+                orderingItem(requireNotNull((item as KTableForSort.SortItem.FieldItem).expr), item.ordering)
+            }
+        }
+        return items.map { item ->
+            orderingItem(
+                expr = when (item) {
+                    is KTableForSort.SortItem.FieldItem ->
+                        item.expr?.rewriteRuntimeQualifiers()
+                            ?: selectItems.orderAlias(item.field.name)
+                            ?: item.field.toSyntaxExpr()
+                    is KTableForSort.SortItem.ExpressionItem -> item.expression.rewriteRuntimeQualifiers()
+                    is KTableForSort.SortItem.SelectableItem ->
+                        SqlExpr.Subquery(
+                            item.query.materializeSqlQuery(
+                                parameters, parameterCounter, dataSource, parameterFields, planSlots
+                            )
+                        )
+                },
+                direction = item.ordering
+            )
+        }
     }
 
     private fun cursorCondition(
@@ -507,6 +582,9 @@ internal class JoinedSelectPlanner(
      * Bind derived columns to exported names at this level without entering a nested query.
      */
     private fun SqlExpr.bindDerivedConditionColumns(): SqlExpr {
+        // Physical columns created by FIR already have a structured qualifier. Database
+        // routing and derived sources still need the full boundary-aware rewriter.
+        if (!context.needsDerivedBinding && this is SqlExpr.Column && hasSimpleIdentifiers()) return this
         return object : SqlNodeRewriter {
             override fun rewriteExpr(expr: SqlExpr): SqlExpr = when (expr) {
                 is SqlExpr.Column -> {
@@ -557,9 +635,13 @@ internal class JoinedSelectPlanner(
     }
 
     private fun cursorParameterName(key: String): String =
-        "cursor_${key.replace(Regex("[^A-Za-z0-9_]"), "_")}"
+        "cursor_${key.replace(nonParameterCharacter, "_")}"
 
     private companion object {
+        @Volatile
+        var recentColumns: List<SqlSelectItem>? = null
+
+        val nonParameterCharacter = Regex("[^A-Za-z0-9_]")
         val parameterSuffixRegex = Regex("""^(.+)@(\d+)$""")
     }
 }

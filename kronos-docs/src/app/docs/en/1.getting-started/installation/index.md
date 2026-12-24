@@ -9,7 +9,7 @@ For shared models, the 12 Native targets, host requirements and version-catalog 
 
 Add `kronos-core` for the ORM runtime and the Kronos compiler plugin for compile-time DSL support.
 
-Use matching Kronos `{{ $.kronosVersion() }}` plugins and runtime for the `filter`, `map` and `schema` examples.
+Use matching Kronos `{{ $.kronosVersion() }}` plugins and runtime for the `where`, `select` and `schema` examples.
 
 ## Kotlin Toolchain
 

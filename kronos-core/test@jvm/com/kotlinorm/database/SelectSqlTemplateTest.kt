@@ -12,9 +12,12 @@ import com.kotlinorm.enums.DBType
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.syntax.expr.SqlBuiltinFunction
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlInRightOperand
 import com.kotlinorm.syntax.expr.SqlParameter
+import com.kotlinorm.syntax.group.SqlGroup
+import com.kotlinorm.syntax.group.SqlGroupingItem
 import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.order.SqlOrderingItem
@@ -48,6 +51,93 @@ class SelectSqlTemplateTest {
         where = SqlExpr.Binary(id, SqlBinaryOperator.Equal, value)
     )
 
+    /** Build the same aggregate metadata used by count().alias("total") in a compiled select. */
+    private fun countItem(args: List<SqlExpr> = emptyList()): SqlSelectItem.Expr {
+        val count = SqlExpr.Function(SqlIdentifier.of("COUNT"), args = args, builtinFunction = SqlBuiltinFunction.Count)
+        val label = SqlSelectItemAliasMetadata("total", count, SqlSelectItemSourceScope.Aggregate)
+        return SqlSelectItem.Expr(count, "total", label)
+    }
+
+    /**
+     * Exercise both the single-result COUNT(*) path and the grouped, ordered variant.
+     * Each invocation uses different parameter values. The two shapes must coexist
+     * without retaining those values or dropping the explicit first-row bound.
+     */
+    @Test
+    fun plainAndGroupedCountsReuseSeparateTemplates() {
+        val count = query.copy(select = listOf(countItem()), limit = SqlLimit.limit(1))
+        val grouped = query.copy(
+            select = query.select + countItem(),
+            groupBy = SqlGroup(items = listOf(SqlGroupingItem.Expr(id))),
+            orderBy = listOf(SqlOrderingItem(id, SqlOrdering.Asc))
+        )
+        for (dialect in listOf(SqlDialect.MySql, SqlDialect.PostgreSql)) {
+            val cache = SelectSqlTemplates()
+            val first = mapOf("value" to 1)
+            val second = mapOf("value" to 2)
+            val plainSql = cache.render(count, dialect, first).sql
+            val groupedSql = cache.render(grouped, dialect, first).sql
+            // Compare the whole result including positional names, values and list flags.
+            for ((statement, sql) in listOf(count to plainSql, grouped to groupedSql)) {
+                val warm = cache.render(statement.copy(), dialect, second)
+                assertSame(sql, warm.sql)
+                assertEquals(statement.toRenderedSql(SqlRenderContext(dialect, second)), warm)
+            }
+        }
+    }
+
+    /**
+     * Mutable function arguments and grouping keys may change independently after
+     * publication. Changing either list must invalidate the original query, even
+     * when the other list still refers to the original identifier.
+     */
+    @Test
+    fun mutationsCannotChangePublishedAggregates() {
+        val args = mutableListOf<SqlExpr>(id)
+        val groups = mutableListOf(SqlGroupingItem.Expr(id))
+        val statement = query.copy(select = listOf(countItem(args)), groupBy = SqlGroup(items = groups))
+        val cache = SelectSqlTemplates()
+        val dialect = SqlDialect.MySql
+        val values = mapOf("value" to 3)
+        val original = cache.render(statement, dialect, values)
+        assertSame(original.sql, cache.render(statement, dialect, values).sql)
+        // A caller can change COUNT(id) without changing GROUP BY id.
+        args[0] = SqlExpr.Column("e", "score")
+        val changed = cache.render(statement, dialect, values)
+        assertNotEquals(original.sql, changed.sql)
+        assertEquals(statement.toRenderedSql(SqlRenderContext(dialect, values)), changed)
+        groups[0] = SqlGroupingItem.Expr(args[0])
+        val regrouped = cache.render(statement, dialect, values)
+        assertNotEquals(changed.sql, regrouped.sql)
+        assertEquals(statement.toRenderedSql(SqlRenderContext(dialect, values)), regrouped)
+    }
+
+    /**
+     * A shared simple aggregate must not admit an expression with an untracked
+     * predicate, literal argument or user-defined function. Two unsupported renders
+     * would evict both entries if they were incorrectly treated as cacheable.
+     */
+    @Test
+    fun complexAggregatesDoNotDisplaceSimpleQueries() {
+        val cache = SelectSqlTemplates()
+        val dialect = SqlDialect.PostgreSql
+        val values = mapOf("value" to 4)
+        val count = countItem().expr as SqlExpr.Function
+        val statement = query.copy(select = listOf(countItem()))
+        val original = cache.render(statement, dialect, values)
+        val variants = listOf(
+            count.copy(filter = query.where),
+            count.copy(args = listOf(SqlExpr.NumberLiteral("1"))),
+            count.copy(name = SqlIdentifier.of("my_count"), builtinFunction = null)
+        )
+        for (function in variants) {
+            val changed = query.copy(select = listOf(SqlSelectItem.Expr(function)))
+            val expected = changed.toRenderedSql(SqlRenderContext(dialect, values))
+            assertEquals(expected, cache.render(changed, dialect, values))
+        }
+        assertSame(original.sql, cache.render(statement, dialect, values).sql)
+    }
+
     /**
      * Use an isolated cache so concurrent renderers cannot displace the entry under test.
      * A raw statement must not evict the last safe template. Equivalent fresh ASTs reuse
@@ -68,6 +158,45 @@ class SelectSqlTemplateTest {
         assertEquals(listOf<Any?>(2, 11), second.orderedParameters)
     }
 
+    /** A cold or warm template must never inherit another call's slot-name reservation. */
+    @Test
+    fun reservedParameterNamesDoNotLeakAcrossTemplateHits() {
+        val slot = SqlParameter.SlotRef("same_site", 0)
+        val statement = query.copy(where = SqlExpr.Binary(id, SqlBinaryOperator.Equal, SqlExpr.Parameter(slot)))
+        val dialect = SqlDialect.MySql
+        val normal = statement.toRenderedSql(SqlRenderContext(dialect))
+        val reserved = mapOf(normal.slotOccurrences.single().parameterName to 42)
+        val collision = statement.toRenderedSql(SqlRenderContext(dialect, reserved))
+        assertNotEquals(normal.sql, collision.sql)
+        val cache = SelectSqlTemplates()
+        repeat(2) {
+            assertEquals(collision, cache.render(statement, dialect, reserved))
+            assertEquals(normal, cache.render(statement, dialect, emptyMap()))
+        }
+    }
+
+    /** Cached templates retain compiled slot references and expansion positions per occurrence. */
+    @Test
+    fun compiledSlotsSurviveSelectTemplateCacheHits() {
+        val slot = SqlParameter.SlotRef("select_template_slots", 3)
+        val statement = query.copy(
+            where = SqlExpr.In(
+                id,
+                SqlInRightOperand.Values(listOf(SqlExpr.Parameter(slot, expandAsList = true)))
+            )
+        )
+        val cache = SelectSqlTemplates()
+        val first = cache.render(statement, SqlDialect.MySql, emptyMap())
+        val warm = cache.render(statement.copy(), SqlDialect.MySql, emptyMap())
+
+        assertSame(first.sql, warm.sql)
+        assertEquals(first.slotOccurrences, warm.slotOccurrences)
+        assertEquals(first.listParameterOccurrences, warm.listParameterOccurrences)
+        assertEquals(first.parameterLayoutComplete, warm.parameterLayoutComplete)
+        assertEquals(setOf(0), warm.listParameterOccurrences)
+        assertEquals(listOf(slot), warm.slotOccurrences.map { it.slotRef })
+    }
+
     /** The Core lexer retains the full suffixed name even when syntax also sees its prefix. */
     @Test
     fun suffixedBoundsAreFilteredToLexicalPositionsAfterEachHit() {
@@ -76,6 +205,28 @@ class SelectSqlTemplateTest {
             val row = range.renderPreparedForCore(source, mapOf("value" to low, "value@1" to low + 10))
             assertEquals(listOf("value", "value@1"), row.parameterNames)
             assertEquals(listOf<Any?>(low, low + 10), row.orderedParameters)
+        }
+    }
+
+    /**
+     * A suffixed parameter alone has no base binding. Compare it with a two-ended
+     * range to exercise both lexical filtering and reuse of the converted map.
+     * Reversing the range preserves SQL order even when the input map is unchanged.
+     */
+    @Test
+    fun suffixedBoundsKeepOnlyReferencedKeysAndFollowSqlOrder() {
+        val high = SqlExpr.Parameter(SqlParameter.Named("value@1"))
+        val upperOnly = query.copy(where = SqlExpr.Binary(id, SqlBinaryOperator.LessThan, high))
+        val reversed = query.copy(where = SqlExpr.Between(id, high, value))
+        for (n in 1..2) {
+            val values = mapOf("value" to n, "value@1" to n + 10)
+            val upper = upperOnly.renderForCore(source, values)
+            assertEquals(setOf("value@1"), upper.parameters.keys)
+            assertEquals(listOf<Any?>(n + 10), upper.orderedParameters)
+            // The same keys in a different order still require the lexical order.
+            val range = reversed.renderForCore(source, values)
+            assertEquals(listOf("value@1", "value"), range.parameterNames)
+            assertEquals(listOf<Any?>(n + 10, n), range.orderedParameters)
         }
     }
 

@@ -42,7 +42,7 @@ CTAS can also be built before execution.
 
 ```kotlin group="Dry Run 2" name="ctas task" icon="kotlin"
 val paidOrders = Order()
-    .map { [it.id, it.userId, it.status] }
+    .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
 
 val task = table.buildCreateTableAsSelectTask(OrderArchive(), paidOrders)
@@ -161,7 +161,7 @@ Create a table from a `KSelectable` or `UnionClause` query by passing the target
 
     ```kotlin
     val paidOrders = Order()
-        .map { [it.id, it.userId, it.status] }
+        .select { [it.id, it.userId, it.status] }
         .where { it.status == 1 }
 
     wrapper.schema.createTable(OrderArchive(), paidOrders)

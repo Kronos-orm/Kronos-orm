@@ -22,7 +22,7 @@ import com.kotlinorm.compiler.fir.utils.dslBody
 import com.kotlinorm.compiler.fir.utils.hasCompiledDslBody
 import com.kotlinorm.compiler.fir.utils.lastExpression
 import com.kotlinorm.compiler.fir.utils.projectionSourceValueAccessors
-import com.kotlinorm.compiler.fir.utils.stringLiteralValue
+import com.kotlinorm.compiler.fir.utils.projectionAliasValue
 import com.kotlinorm.compiler.utils.FilteredRowsClassId
 import com.kotlinorm.compiler.utils.PostgresFunctionsClassId
 import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
@@ -286,7 +286,7 @@ private class ColumnVisitor(private val source: ProjectionSourceValueAccessors) 
             return
         }
         if (functionCall.functionSymbol?.name == SelectAliasFunctionNameIdentifier) {
-            functionCall.argumentList.arguments.firstOrNull()?.stringLiteralValue()?.let(outputs::add)
+            functionCall.argumentList.arguments.firstOrNull()?.projectionAliasValue()?.let(outputs::add)
         }
         functionCall.acceptChildren(this)
     }

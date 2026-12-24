@@ -16,8 +16,11 @@
 
 package com.kotlinorm.orm.cascade
 
+import com.kotlinorm.beans.dsl.SqlSlotBindings
+
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.beans.task.KronosActionTask
 import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
 import com.kotlinorm.beans.task.KronosAtomicActionTask
@@ -45,10 +48,11 @@ object CascadeUpdateClause {
         paramMap: Map<String, Any?>,
         toUpdateFields: LinkedHashSet<Field>,
         where: SqlExpr?,
-        rootTask: KronosAtomicActionTask
+        rootTask: KronosAtomicActionTask,
+        whereSlots: SqlSlotBindings? = null
     ) =
         if (cascade) generateTask(
-            cascadeAllowed, pojo, targetType, paramMap, toUpdateFields, where, rootTask
+            cascadeAllowed, pojo, targetType, paramMap, toUpdateFields, where, rootTask, whereSlots
         ) else rootTask.toKronosActionTask()
 
     private fun <T : KPojo> generateTask(
@@ -58,10 +62,10 @@ object CascadeUpdateClause {
         paramMap: Map<String, Any?>,
         toUpdateFields: LinkedHashSet<Field>,
         where: SqlExpr?,
-        rootTask: KronosAtomicActionTask
+        rootTask: KronosAtomicActionTask,
+        whereSlots: SqlSlotBindings?
     ): KronosActionTask {
         val metadata = pojo.resolveRuntimeMetadata()
-        val toUpdateRecords: MutableList<KPojo> = mutableListOf()
         val validCascades = findValidRefs( // 获取有效的引用
             metadata.kType,
             metadata.allFields,
@@ -78,15 +82,13 @@ object CascadeUpdateClause {
                 val inheritedCascadeAllowed = cascadeAllowed
                 val selectClause = pojo.selectWithType(targetType).apply {
                     with(context) {
-                        andWhere(inheritedWhere, inheritedParamMap)
+                        andWhere(inheritedWhere, inheritedParamMap, slots = whereSlots)
                         this.cascadeAllowed = inheritedCascadeAllowed
                         operationType = KOperationType.UPDATE
                         logicDeleteStrategy = null
                     }
                 }
-                toUpdateRecords.addAll(
-                    selectClause.toList(wrapper)
-                )
+                val toUpdateRecords = selectClause.toList(wrapper)
                 if (toUpdateRecords.isEmpty()) return@doBeforeExecute
                 val forest = toUpdateRecords.map { record ->
                     record.toTreeNode(
@@ -118,7 +120,7 @@ object CascadeUpdateClause {
                     }
                     atomicTasks.addAll(
                         list.mapNotNull {
-                            getTask(it, paramMap, targetType)?.atomicTasks
+                            getTask(it, paramMap, targetType, wrapper)?.atomicTasks
                         }.flatten()
                     )
                 }
@@ -129,7 +131,8 @@ object CascadeUpdateClause {
     private fun getTask(
         node: NodeOfKPojo,
         paramMap: Map<String, Any?>,
-        rootTargetType: KType
+        rootTargetType: KType,
+        wrapper: KronosDataSourceWrapper
     ): KronosActionTask? {
         if (null == node.data) return null
         val targetType = node.data.fieldOfParent?.let { field ->
@@ -155,7 +158,7 @@ object CascadeUpdateClause {
             if (patchPairs.isNotEmpty()) {
                 patch(*patchPairs)
             }
-        }.build()
+        }.build(wrapper)
     }
 
 }

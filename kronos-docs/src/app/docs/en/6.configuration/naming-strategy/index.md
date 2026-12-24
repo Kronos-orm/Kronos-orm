@@ -7,7 +7,7 @@
 1. A nonempty `name` fixes that table or column name. For example, `@Table("accounts")` only names the table.
 2. A strategy on `@Column` applies to that property.
 3. A strategy on `@Table` supplies the table name and the default for its columns.
-4. Kronos uses `Kronos.tableNamingStrategy` for remaining table names and `Kronos.fieldNamingStrategy` for remaining column names.
+4. Kronos uses `Kronos.naming.table` for remaining table names and `Kronos.naming.column` for remaining column names.
 
 ## Fix a built-in strategy at compile time
 
@@ -56,16 +56,16 @@ The table is `tenant_AuditLog`. Its columns are `tenant_eventId` and `event_type
 
 ## Set global defaults
 
-Both settings default to `Naming.NONE`. Configure them independently before using your models. This example converts table names to lowercase with underscores and preserves property names.
+Both settings default to `Naming.NONE`. Configure them independently before using your models. This example maps the table name `UserAccount` to `user_account` and the column name `userName` to `user_name`.
 
 ```kotlin
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.config.Naming
 
-Kronos.tableNamingStrategy = Naming.LINE_HUMP
-Kronos.fieldNamingStrategy = Naming.NONE
+Kronos.naming.table = Naming.LINE_HUMP
+Kronos.naming.column = Naming.LINE_HUMP
 ```
 
-`Kronos.lineHumpNamingStrategy` and `Kronos.noneNamingStrategy` refer to `Naming.LINE_HUMP` and `Naming.NONE` respectively.
-
 Entities that inherit global settings read them at creation. Changing a setting affects new instances. Existing instances keep their mappings.
+
+Global settings also accept instances of `NamingStrategy`. For example, `Kronos.naming.table = TenantNaming` sets the global table convention independently of `Kronos.naming.column`.

@@ -20,6 +20,7 @@ package com.kotlinorm.wrappers
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.UnsupportedTypeException
+import com.kotlinorm.beans.config.CodecMode
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.beans.task.ResultColumnMetadata
@@ -32,6 +33,7 @@ import com.kotlinorm.enums.ValueCodecOrigin
 import com.kotlinorm.enums.ValueStorage
 import com.kotlinorm.exceptions.ValueMappingException
 import com.kotlinorm.exceptions.InvalidKPojoFactoryResult
+import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
@@ -53,6 +55,10 @@ import java.sql.Clob
 import java.sql.ResultSet
 import java.sql.ResultSetMetaData
 import java.sql.SQLXML
+import java.sql.SQLException
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.sql.Types
 import java.time.LocalDateTime
 import org.postgresql.util.PGobject
@@ -60,6 +66,8 @@ import kotlin.reflect.KType
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.reflect.typeOf
 
@@ -284,12 +292,47 @@ class KronosResultMappingTest {
         }
     }
 
+    /**
+     * A cursor binds its column layout once. A mode change during a physical
+     * read must affect that row and must never disable the physical reader.
+     */
     @Test
-    fun `scalar enum decoding uses generated metadata in strict and non strict modes`() {
-        val previousStrict = Kronos.strictSetValue
+    fun `codec policy can change between JDBC rows without replacing the cursor`() {
+        val original = Kronos.codec.mode
+        var calls = 0
+        val registration = Kronos.registerValueCodec(valueCodec(
+            supports = { value, context -> value == "raw" && context.targetType == typeOf<String>() },
+            convert = { _, _ ->
+                calls++
+                "converted"
+            }
+        ))
         try {
-            listOf(false, true).forEach { strict ->
-                Kronos.strictSetValue = strict
+            val modes = listOf(CodecMode.CUSTOM_ONLY, CodecMode.DISABLED, CodecMode.AUTO)
+            val cursor = singleColumnResultSet(List(modes.size) { "raw" }, "name")
+            var reads = 0
+            // The same label and physical value have different logical interpretations.
+            every { cursor.getObject(1) } answers {
+                Kronos.codec.mode = modes[reads++]
+                "raw"
+            }
+            val rows = KronosResultMappers.toList(cursor, typeOf<String>(), genericContext())
+            assertEquals(listOf("converted", "raw", "converted"), rows)
+            assertEquals(3, reads)
+            assertEquals(2, calls)
+        } finally {
+            Kronos.codec.mode = original
+            registration.close()
+        }
+    }
+
+    /** Both modes keep built-in enum decoding even when ordinary scalar coercion is restricted. */
+    @Test
+    fun `scalar enum decoding uses generated metadata in strict and auto modes`() {
+        val previousMode = Kronos.codec.mode
+        try {
+            listOf(CodecMode.AUTO, CodecMode.STRICT).forEach { mode ->
+                Kronos.codec.mode = mode
                 val rows = KronosResultMappers.toList(
                     singleColumnResultSet(listOf("READY"), "statusAlias"),
                     typeOf<JdbcStatus>(),
@@ -299,7 +342,7 @@ class KronosResultMappingTest {
                 assertEquals(listOf(JdbcStatus.READY), rows)
             }
         } finally {
-            Kronos.strictSetValue = previousStrict
+            Kronos.codec.mode = previousMode
         }
     }
 
@@ -551,6 +594,7 @@ class KronosResultMappingTest {
         verify(exactly = 0) { resultSet.getObject(1) }
     }
 
+    /** Explicit serialized codecs remain active and receive the full logical result type in strict mode. */
     @Test
     fun `serialized enum list uses field storage and complete KType in strict mode`() {
         var decodedType: KType? = null
@@ -564,9 +608,9 @@ class KronosResultMappingTest {
                     .map { JdbcStatus.valueOf(it.trim()) }
             }
         ))
-        val previousStrict = Kronos.strictSetValue
+        val previousMode = Kronos.codec.mode
         try {
-            Kronos.strictSetValue = true
+            Kronos.codec.mode = CodecMode.STRICT
             val requestedValueType = typeOf<List<JdbcStatus>>()
             val fieldType = typeOf<List<JdbcStatus>?>()
             val field = Field("statuses", "statuses", kType = fieldType, serializable = true)
@@ -590,7 +634,7 @@ class KronosResultMappingTest {
             )
             assertEquals(requestedValueType, decodedType)
         } finally {
-            Kronos.strictSetValue = previousStrict
+            Kronos.codec.mode = previousMode
             registration.close()
         }
     }
@@ -986,6 +1030,52 @@ class KronosResultMappingTest {
         }
     }
 
+    /** A decoded null counts as a returned row. An empty cursor must never resolve labels. */
+    @Test
+    fun firstScalarPreservesPresenceAndNullableValues() {
+        val task = KronosAtomicQueryTask("SELECT id", targetType = typeOf<Int?>())
+        val result = singleColumnResultSet(listOf(null, 2), "id")
+        val context = genericContext()
+        assertEquals(null, KronosResultMappers.first(result, task, context))
+        assertEquals(1, context.returnedRows)
+        verify(exactly = 1) { result.next() }
+        // An empty result must reset the previously observed row count.
+        val empty = mockk<ResultSet>()
+        every { empty.next() } returns false
+        assertEquals(null, KronosResultMappers.first(empty, task, context))
+        assertEquals(0, context.returnedRows)
+        verify(exactly = 0) { empty.metaData }
+    }
+
+    /** The single-row path must invoke exactly one override and leave subsequent rows untouched. */
+    @Test
+    fun firstEntityUsesRegisteredFactoryWithoutReadAhead() {
+        val type = typeOf<JdbcMappedPojo>()
+        val task = KronosAtomicQueryTask("SELECT id", targetType = type)
+        val entity = JdbcMappedPojo()
+        var calls = 0
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory {
+            calls++
+            entity
+        })
+        try {
+            val result = singleColumnResultSet(listOf(12, 13), "id")
+            val context = genericContext()
+            // A cold metadata cache can request a separate prototype before mapping.
+            KronosResultMappers.toKPojoList(result, type, context, maxRows = 0)
+            calls = 0
+            // The registered object receives only the first row's assignment.
+            assertEquals(true, KronosResultMappers.first(result, task, context) === entity)
+            assertEquals(12, entity.id)
+            assertEquals(1, context.returnedRows)
+            assertEquals(1, calls)
+            verify(exactly = 1) { result.next() }
+            verify(exactly = 1) { result.getObject(1) }
+        } finally {
+            factory.close()
+        }
+    }
+
     /** A successful first row must not suppress validation or conversion for subsequent rows. */
     @Test
     fun scalarExactMatchDoesNotDetermineLaterRows() {
@@ -1193,6 +1283,38 @@ class KronosResultMappingTest {
     }
 
     /**
+     * A long cursor promotes its identity checks from direct comparisons to
+     * an index. A duplicate from the initial prefix must still be rejected
+     * before its next physical read, even after the index has grown.
+     */
+    @Test
+    fun entityCursorRejectsReuseAcrossIdentityIndexGrowth() {
+        val type = typeOf<JdbcMappedPojo>()
+        val first = JdbcMappedPojo()
+        var index = 0
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory {
+            when (index++) {
+                0, 300 -> first
+                else -> JdbcMappedPojo()
+            }
+        })
+        try {
+            val result = singleColumnResultSet((1..301).toList(), "id")
+            // Keep row identity independent of cold-cache prototype construction.
+            KronosResultMappers.toKPojoList(result, type, genericContext(), maxRows = 0)
+            index = 0
+            assertFailsWith<InvalidKPojoFactoryResult> {
+                KronosResultMappers.toKPojoList(result, type, genericContext())
+            }
+            // The rejected row cannot overwrite the first instance.
+            assertEquals(1, first.id)
+            verify(exactly = 300) { result.getObject(1) }
+        } finally {
+            factory.close()
+        }
+    }
+
+    /**
      * Row three reuses row one's instance after an intervening different object.
      * Rejection must happen before a third ordinary JDBC read could overwrite it.
      */
@@ -1306,6 +1428,371 @@ class KronosResultMappingTest {
         )
         verify(exactly = 2) { resultSet.getBigDecimal(1) }
         verify(exactly = 2) { resultSet.getObject(2) }
+    }
+
+    /**
+     * Project a whole ordered join through positional reads, like a generated
+     * DTO mapper. Metadata belongs to the cursor, raw values belong to one
+     * row, and a previous callback cannot observe the cursor's next row.
+     */
+    @Test
+    fun constructorMapperReadsEachJoinLabelOnceAndEachCellInOrder() {
+        val labels = listOf("id", "name", "childId", "parentId", "childName")
+        val result = singleRowResultSet(*labels.map { it to 0 }.toTypedArray())
+        val metadata = result.metaData
+        val task = KronosAtomicQueryTask("SELECT projection", targetType = typeOf<Any?>())
+        val context = genericContext()
+        var row = 0
+        var reads = 0
+        every { result.next() } answers { ++row <= 400 }
+        for (position in 1..5) {
+            every { result.getObject(position) } answers {
+                assertEquals(reads++ % 5 + 1, position)
+                when (position) {
+                    1, 4 -> (row - 1) / 4 + 1
+                    2 -> "parent-${(row - 1) / 4 + 1}"
+                    3 -> row
+                    else -> "child-$row"
+                }
+            }
+        }
+        var retained: KronosRow? = null
+        val values = KronosResultMappers.toList(result, task, context) { view ->
+            if (view.rowNumber == 0) retained = view
+            if (view.rowNumber == 1) assertFailsWith<IllegalStateException> { retained!!.get<Int>(1) }
+            // A second read via an alias must find the same physical value.
+            val id = view.get<Int>(1)
+            val name = view.get<String>(2)
+            val child = view.get<Int>(3)
+            assertEquals(id, view.get<Int>(4))
+            assertEquals("child-$child", view.get<String>(5))
+            assertEquals(child, view.get<Int>("CHILDID"))
+            name to child
+        }
+        assertEquals((1..400).map { "parent-${(it - 1) / 4 + 1}" to it }, values)
+        assertEquals(400, context.returnedRows)
+        assertEquals(2000, reads)
+        for (position in 1..5) verify(exactly = 1) { metadata.getColumnLabel(position) }
+    }
+
+    /**
+     * Two target types can read one physical value. Force the secondary cache
+     * through a skipped row and a SQL NULL and check that no conversion escapes
+     * its row, including a decoded null, which is still a valid cache hit.
+     */
+    @Test
+    fun typedMapperSharesPhysicalReadsWithoutReusingPreviousValues() {
+        val task = KronosAtomicQueryTask("SELECT marker", targetType = typeOf<Any?>())
+        val result = singleColumnResultSet(listOf("one", null, "three"), "marker")
+        var conversions = 0
+        val registration = markerCodec { conversions++ }
+        try {
+            // The unused second cursor row must not consume a physical value.
+            every { result.next() } returnsMany listOf(true, true, true, true, false)
+            val rows = KronosResultMappers.toList(result, task, genericContext()) { view ->
+                if (view.rowNumber == 1) return@toList "skipped"
+                val raw = view.get<String?>(1)
+                assertEquals(raw, view.get<String?>("marker"))
+                if (raw != null) {
+                    val marker = view.get<DatabaseMarker>(1)
+                    assertEquals(DatabaseMarker(raw), marker)
+                    assertEquals(marker, view.get<DatabaseMarker>("marker"))
+                }
+                raw
+            }
+            assertEquals(listOf("one", "skipped", null, "three"), rows)
+            assertEquals(2, conversions)
+            verify(exactly = 3) { result.getObject(1) }
+        } finally {
+            registration.close()
+        }
+    }
+
+    /**
+     * The cursor may cache a physical label, but a mutable projection can
+     * start and stop declaring a codec target while the mapper is running.
+     * Changing the map in place exercises absent, present and removed keys.
+     */
+    @Test
+    fun mapperRechecksMutableDescriptorsEvenForRepeatedLabels() {
+        val columns = mutableMapOf<String, ResultColumnMetadata>()
+        val task = KronosAtomicQueryTask("SELECT marker", targetType = typeOf<Any?>(), resultColumns = columns)
+        val result = singleColumnResultSet(listOf("a", "b", "c"), "marker")
+        val codec = markerCodec()
+        try {
+            val rows = KronosResultMappers.toList(result, task, genericContext()) { row ->
+                val value = row.get<Any?>("MARKER")
+                if (row.rowNumber == 0) {
+                    columns["marker"] = ResultColumnMetadata(typeOf<DatabaseMarker>())
+                } else {
+                    columns.clear()
+                }
+                value
+            }
+            assertEquals(listOf<Any?>("a", DatabaseMarker("b"), "c"), rows)
+            verify(exactly = 3) { result.getObject(1) }
+        } finally {
+            codec.close()
+        }
+    }
+
+    /** Both scalar and constructor projections must consume the real cursor even for a stale limit. */
+    @Test
+    fun projectionCapacityDoesNotRestrictCursorReads() {
+        val expected = (1..100).toList()
+        for (limit in listOf(1, Int.MAX_VALUE)) {
+            val task = KronosAtomicQueryTask(
+                sql = "SELECT id",
+                statement = SqlQuery.Select(limit = SqlLimit.limit(limit)),
+                targetType = typeOf<Int>()
+            )
+            val scalar = singleColumnResultSet(expected, "id")
+            val projection = singleColumnResultSet(expected, "id")
+            assertEquals<List<Any?>>(expected, KronosResultMappers.toList(scalar, task, genericContext()))
+            val mapped = KronosResultMappers.toList(projection, task, genericContext()) { it.get<Int>("id") }
+            assertEquals(expected, mapped)
+            verify(exactly = 101) { scalar.next() }
+            verify(exactly = 101) { projection.next() }
+        }
+    }
+
+    /** Extension state is allocated on demand and stays private to a single statement. */
+    @Test
+    fun statementCollectionsRemainStableAndIndependent() {
+        val first = genericContext()
+        val other = genericContext()
+        val marker = Any()
+        first.attributes["plugin"] = marker
+        first.generatedKeys.add(10L)
+        val warning = java.sql.SQLWarning("driver")
+        first.warnings.add(warning)
+        assertSame(marker, first.attributes["plugin"])
+        assertEquals(10L, first.generatedKeys.single())
+        assertSame(warning, first.warnings.single())
+        assertEquals(true, other.attributes.isEmpty())
+        assertEquals(true, other.generatedKeys.isEmpty())
+        assertEquals(true, other.warnings.isEmpty())
+    }
+
+    /** The first-row path must share the raw value across distinct declared Kotlin types. */
+    @Test
+    fun singleConstructorRowRetainsMultipleTargetConversions() {
+        val task = KronosAtomicQueryTask("SELECT marker", targetType = typeOf<Any?>())
+        val result = singleColumnResultSet(listOf("value", "unused"), "marker")
+        var conversions = 0
+        val registration = markerCodec { conversions++ }
+        try {
+            val mapped = KronosResultMappers.first(result, task, genericContext()) { row ->
+                val marker = row.get<DatabaseMarker>(1)
+                assertSame(marker, row.get<DatabaseMarker>("marker"))
+                assertEquals("value", row.get<String>(1))
+                marker
+            }
+            assertEquals(KronosRowFirstResult.Present(DatabaseMarker("value")), mapped)
+            assertEquals(1, conversions)
+            verify(exactly = 1) { result.next() }
+            verify(exactly = 1) { result.getObject(1) }
+        } finally {
+            registration.close()
+        }
+    }
+
+    /**
+     * A new cursor row can fail conversion after a successful previous
+     * row. Retrying the same target must neither return stale data nor
+     * re-read the driver, and a subsequent nullable read must see SQL NULL.
+     */
+    @Test
+    fun constructorMapperDoesNotReuseSuccessfulConversionAfterFailure() {
+        val task = KronosAtomicQueryTask("SELECT id", targetType = typeOf<Any?>())
+        val result = singleColumnResultSet(listOf(1, null, 3), "id")
+        val rows = KronosResultMappers.toList(result, task, genericContext()) { row ->
+            if (row.rowNumber == 1) {
+                assertFails { row.get<Any>(1) }
+                assertFails { row.get<Any>("id") }
+                row.get<Any?>(1)
+            } else {
+                row.get<Any>(1)
+            }
+        }
+        assertEquals(listOf<Any?>(1, null, 3), rows)
+        verify(exactly = 3) { result.getObject(1) }
+    }
+
+    /**
+     * Dense assignment binds its layout once but must observe changes
+     * to physical readers inside the cursor, including a handled NULL.
+     * A hundred rows cross the duplicate-detection threshold as well.
+     */
+    @Test
+    fun denseEntityReadHonorsNewPhysicalReaderAfterTheFirstRow() {
+        val type = typeOf<JdbcMappedPojo>()
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory { JdbcMappedPojo() })
+        try {
+            val context = genericContext()
+            val result = singleColumnResultSet((1..100).toList(), "id")
+            var index = 0
+            every { result.next() } answers {
+                index++
+                if (index == 2) {
+                    context.config.columnMappers.register(KronosPhysicalValueReader { _, _, _ ->
+                        KronosPhysicalReadResult.Handled(if (index == 2) null else index * 2)
+                    })
+                }
+                index <= 100
+            }
+            val rows = KronosResultMappers.toKPojoList(result, type, context)
+            assertEquals(listOf(1, null) + (3..100).map { it * 2 }, rows.map { (it as JdbcMappedPojo).id })
+            assertEquals(100, context.returnedRows)
+            verify(exactly = 1) { result.getObject(1) }
+        } finally {
+            factory.close()
+        }
+    }
+
+    /** A failed getObject has no physical result to reuse. A successful retry must be shared. */
+    @Test
+    fun mapperRetriesPhysicalFailureWithoutReturningPreviousRow() {
+        val task = KronosAtomicQueryTask("SELECT id", targetType = typeOf<Any?>())
+        val result = singleColumnResultSet(listOf(10, 20), "id")
+        var reads = 0
+        every { result.getObject(1) } answers {
+            when (++reads) {
+                1 -> 10
+                2 -> throw SQLException("temporary read failure")
+                else -> 20
+            }
+        }
+        val values = KronosResultMappers.toList(result, task, genericContext()) { row ->
+            if (row.rowNumber == 1) assertFailsWith<SQLException> { row.get<Int>(1) }
+            val value = row.get<Int>(1)
+            assertEquals(value, row.get<Int>("id"))
+            value
+        }
+        assertEquals(listOf(10, 20), values)
+        assertEquals(3, reads)
+    }
+
+    /** A task may provide a new descriptor map on every row, even if the first map is empty. */
+    @Test
+    fun customTaskCanReplaceProjectionMetadataBetweenRows() {
+        val base = KronosAtomicQueryTask("SELECT marker", targetType = typeOf<Any?>())
+        var calls = 0
+        val task = object : KAtomicQueryTask by base {
+            override val resultColumns: Map<String, ResultColumnMetadata>
+                get() = if (++calls == 2) mapOf("marker" to ResultColumnMetadata(typeOf<DatabaseMarker>()))
+                else emptyMap()
+        }
+        val registration = markerCodec()
+        try {
+            val result = singleColumnResultSet(listOf("a", "b", "c"), "marker")
+            val values = KronosResultMappers.toList(result, task, genericContext()) { it.get<Any?>(1) }
+            assertEquals(listOf<Any?>("a", DatabaseMarker("b"), "c"), values)
+            assertEquals(3, calls)
+        } finally {
+            registration.close()
+        }
+    }
+
+    /**
+     * The same positional mapper must work for a primary-key hit and miss.
+     * Ignore hidden sort columns and never inspect a second physical row.
+     */
+    @Test
+    fun lookupHitAndMissConsumeOnlyTheFirstVisibleProjection() {
+        val task = KronosAtomicQueryTask("SELECT id, name, hidden", targetType = typeOf<Any?>())
+        val hit = singleRowResultSet("id" to 11, "name" to "eleven", "hidden" to 42)
+        every { hit.next() } returnsMany listOf(true, true, false)
+        val miss = mockk<ResultSet>()
+        every { miss.next() } returns false
+        val mapper: (KronosRow) -> Pair<Int, String> = { it.get<Int>(1) to it.get<String>(2) }
+        val context = genericContext()
+        assertEquals(KronosRowFirstResult.Present(11 to "eleven"), KronosResultMappers.first(hit, task, context, mapper))
+        assertEquals(1, context.returnedRows)
+        assertEquals(KronosRowFirstResult.Empty, KronosResultMappers.first(miss, task, context, mapper))
+        assertEquals(0, context.returnedRows)
+        verify(exactly = 1) { hit.next() }
+        verify(exactly = 0) { hit.getObject(3) }
+        verify(exactly = 1) { miss.next() }
+        verify(exactly = 0) { miss.metaData }
+    }
+
+    /** SQL COUNT produces one non-null row even when no source record matches. Preserve BIGINT width. */
+    @Test
+    fun countReadsExactlyOneLongEvenForZeroAndLargeValues() {
+        val task = KronosAtomicQueryTask("SELECT COUNT(*)", targetType = typeOf<Long>())
+        for (expected in listOf(0L, Int.MAX_VALUE.toLong() + 1)) {
+            val result = singleColumnResultSet(listOf(expected, -1L), "childCount")
+            val context = genericContext()
+            assertEquals(expected, KronosResultMappers.first(result, task, context))
+            assertEquals(1, context.returnedRows)
+            verify(exactly = 1) { result.next() }
+            verify(exactly = 1) { result.getObject(1) }
+        }
+    }
+
+    /**
+     * Share only the task. All four cursors overlap while their first row is
+     * live and read distinct ranges. Positional reads must leave the extra
+     * cursor key untouched and must preserve the ordered groups of children.
+     */
+    @Test
+    fun concurrentJoinCursorsKeepIndependentPhysicalValues() {
+        val task = KronosAtomicQueryTask("SELECT joined", targetType = typeOf<Any?>())
+        val barrier = CyclicBarrier(4)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            // Configure mocks before scheduling workers to keep recording outside concurrent calls.
+            val fixtures = List(4) { worker ->
+                val result = singleRowResultSet(
+                    "id" to 0, "name" to "", "childId" to 0, "parentId" to 0, "childName" to "", "hidden" to 0
+                )
+                var index = -1
+                every { result.next() } answers { ++index < 400 }
+                every { result.getObject(1) } answers { worker * 100 + index / 4 }
+                every { result.getObject(2) } answers { "parent-${worker * 100 + index / 4}" }
+                every { result.getObject(3) } answers { worker * 400 + index }
+                every { result.getObject(4) } answers { worker * 100 + index / 4 }
+                every { result.getObject(5) } answers { "child-${worker * 400 + index}" }
+                result
+            }
+            val futures = fixtures.map { result ->
+                pool.submit<List<Pair<Int, Int>>> {
+                    KronosResultMappers.toList(result, task, genericContext()) { row ->
+                        val parent = row.get<Int>(1)
+                        if (row.rowNumber == 0) barrier.await(30, TimeUnit.SECONDS)
+                        assertEquals("parent-$parent", row.get<String>(2))
+                        val child = row.get<Int>(3)
+                        assertEquals(parent, row.get<Int>(4))
+                        assertEquals("child-$child", row.get<String>(5))
+                        parent to child
+                    }
+                }
+            }
+            futures.forEachIndexed { worker, future ->
+                val rows = future.get(60, TimeUnit.SECONDS)
+                assertEquals(List(400) { (worker * 100 + it / 4) to (worker * 400 + it) }, rows)
+                val result = fixtures[worker]
+                for (position in 1..5) verify(exactly = 400) { result.getObject(position) }
+                verify(exactly = 0) { result.getObject(6) }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    /** Matching must prefer exact case while duplicate labels remain readable by position. */
+    @Test
+    fun typedMapperPreservesExactLabelsAndReportsAmbiguousFallbacks() {
+        val task = KronosAtomicQueryTask("SELECT aliases", targetType = typeOf<Any?>())
+        val result = singleRowResultSet("id" to 1, "id" to 2, "ID" to 3)
+        val row = KronosResultMappers.first(result, task, genericContext()) {
+            assertFailsWith<IllegalArgumentException> { it.get<Int>("id") }
+            assertFailsWith<IllegalArgumentException> { it.get<Int>("Id") }
+            it.get<Int>("ID") to it.get<Int>(2)
+        }
+        assertEquals(KronosRowFirstResult.Present(3 to 2), row)
+        verify(exactly = 0) { result.getObject(1) }
     }
 
     @Test
@@ -1621,6 +2108,66 @@ class KronosResultMappingTest {
         val values = KronosResultMappers.toList(result, typeOf<String>(), context)
         assertEquals(listOf("first", "second", "custom:third"), values)
         assertEquals("original", config.columnMappers.readJdbcValue(singleRowResultSet("name" to "original"), 1, context))
+    }
+
+    /** A distinct JDBC string only affects the setter label, not the physical position. */
+    @Test
+    fun denseLayoutPreservesSetterIdentityBeforeAndAfterAlias() {
+        val columns = JdbcEntityColumns(3)
+        val names = listOf("id", "name", "age")
+        val labels = listOf("id", String("name".toCharArray()), "age")
+        for (i in names.indices) {
+            columns.bind(i + 1, names[i], ResultColumnMetadata(typeOf<String?>(), columnLabel = labels[i]))
+        }
+        assertEquals(true, columns.isDense)
+        var visited = 0
+        columns.forEachDense { position, setter, descriptor ->
+            assertEquals(++visited, position)
+            assertSame(names[position - 1], setter)
+            assertSame(labels[position - 1], descriptor.columnLabel)
+        }
+        assertEquals(3, visited)
+    }
+
+    /** A repeated runtime type does not authorize skipping the logical map descriptor. */
+    @Test
+    fun mapCursorKeepsDecodingAfterRepeatedPhysicalClasses() {
+        val result = singleColumnResultSet(listOf(1, 2, 3, null, 5), "id")
+        val task = KronosAtomicQueryTask(
+            sql = "SELECT id FROM people",
+            targetType = typeOf<Map<String, Any?>>(),
+            resultColumns = mapOf("id" to ResultColumnMetadata(typeOf<Long?>(), columnLabel = "id"))
+        )
+        val rows = KronosResultMappers.toList(result, task, genericContext())
+        assertEquals(listOf(1L, 2L, 3L, null, 5L), rows.map { (it as Map<*, *>)["id"] })
+        verify(exactly = 5) { result.getObject(1) }
+    }
+
+    /** Recheck both the runtime class and reader registrations after every driver call. */
+    @Test
+    fun mapCursorDistinguishesTimestampSubclassAndLateReader() {
+        val xml = mockk<SQLXML>()
+        every { xml.string } returns "<payload/>"
+        val timestamp = java.sql.Timestamp(0L)
+        val subclass = object : java.sql.Timestamp(0L), SQLXML by xml {}
+        val context = genericContext()
+        val result = singleColumnResultSet(List(6) { timestamp }, "payload")
+        var count = 0
+        every { result.getObject(1) } answers {
+            when (++count) {
+                4 -> subclass
+                5 -> null
+                6 -> {
+                    context.config.columnMappers.registerVendorReader({ _, _, _, _ -> "registered" }, prepend = false)
+                    timestamp
+                }
+                else -> timestamp
+            }
+        }
+        val rows = KronosResultMappers.toList(result, typeOf<Map<String, Any?>>(), context)
+        val values = rows.map { (it as Map<*, *>)["payload"] }
+        assertEquals(listOf(timestamp, timestamp, timestamp, "<payload/>", null, "registered"), values)
+        assertEquals(6, count)
     }
 
     /** On an explicitly supplied registry the plugin must still prepend PGobject handling. */

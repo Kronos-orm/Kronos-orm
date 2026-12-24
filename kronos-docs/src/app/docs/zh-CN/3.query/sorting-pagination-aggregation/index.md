@@ -3,20 +3,21 @@
 
 ## 排序、分页与聚合
 
-Kronos 在查询构建器上提供排序、分页、分组、聚合函数和聚合过滤。这些 API 可用于普通 `map()`、生成投影和 join 查询。
+Kronos 在查询构建器上提供排序、分页、分组、聚合函数和聚合过滤。这些 API 可用于普通 `select()`、生成投影和 join 查询。
 
 投影 alias 和生成结果形态见 {{ $.keyword("query/projection", ["投影"]) }}。函数细节见 {{ $.keyword("query/functions", ["内置函数"]) }}。
 
-## 使用 {{ $.title("sortedBy") }} 排序
+## 使用 {{ $.title("orderBy") }} 排序
 
-使用 `sortedBy { ... }` 配合 `asc()` 或 `desc()` 排序。多个排序项使用 `[]`。
-裸字段需要默认降序时使用 `sortedByDescending { ... }`。每个排序项显式指定的 `asc()` 或 `desc()` 仍优先。
+未指定方向的字段在 `orderBy` 中按升序排列，在 `orderByDesc` 中按降序排列。使用 `[]` 指定多个排序字段。单个字段上的 `asc()` 或 `desc()` 优先于默认方向。
+
+下面先按年龄降序排列，年龄相同时按姓名升序排列。
 
 ```kotlin group="Sort 1" name="kotlin" icon="kotlin"
 val users = User()
-    .map { [it.id, it.name, it.age] }
+    .select { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
-    .sortedBy { [it.age.desc(), it.name.asc()] }
+    .orderByDesc { [it.age, it.name.asc()] }
     .toList()
 ```
 
@@ -27,23 +28,23 @@ WHERE `user`.`age` >= :ageMin
 ORDER BY `age` DESC, `name` ASC
 ```
 
-字段没有调用方向方法时，按升序排序。
+`orderBy { it.id }` 等价于 `orderBy { it.id.asc() }`。
 
 ```kotlin group="Sort 2" name="default asc" icon="kotlin"
 User()
-    .map()
-    .sortedBy { it.id }
+    .select()
+    .orderBy { it.id }
     .toList()
 ```
 
 ## 按选中 alias 排序
 
-`sortedBy { ... }` 可以读取当前查询 context，包括已经选中的 alias。
+`orderBy { ... }` 可以读取当前查询 context，包括已经选中的 alias。
 
 ```kotlin group="Alias sort" name="kotlin" icon="kotlin"
 val rows = User()
-    .map { [it.id, length(it.name).alias("nameLength")] }
-    .sortedBy { it.nameLength.desc() }
+    .select { [it.id, length(it.name).alias("nameLength")] }
+    .orderByDesc { it.nameLength }
     .toList()
 ```
 
@@ -53,7 +54,7 @@ FROM `user`
 ORDER BY `nameLength` DESC
 ```
 
-谓词需要读取 selected alias 时，使用 `filter` 建立派生查询，见 {{ $.keyword("query/subqueries", ["子查询"]) }}。
+谓词需要读取 selected alias 时，使用 `select().where` 建立派生查询，见 {{ $.keyword("query/subqueries", ["子查询"]) }}。
 
 ## 按窗口函数 alias 排序
 
@@ -61,19 +62,19 @@ ORDER BY `nameLength` DESC
 
 ```kotlin group="Window sort" name="kotlin" icon="kotlin"
 val rows = Order()
-    .map {
+    .select {
         [
             it.id,
             it.userId,
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    sortedBy(it.status.desc())
+                    orderByDesc(it.status)
                 }
                 .alias("rn")
         ]
     }
-    .sortedBy { it.rn.asc() }
+    .orderBy { it.rn.asc() }
     .toList()
 ```
 
@@ -85,7 +86,7 @@ FROM `order`
 ORDER BY `rn` ASC
 ```
 
-过滤窗口 alias 时使用 `filter` 建立派生查询，见 {{ $.keyword("query/subqueries", ["子查询"]) }}。函数入口见 {{ $.keyword("query/functions", ["内置函数"]) }}。
+过滤窗口 alias 时使用 `qualify` 建立派生查询，见 {{ $.keyword("query/subqueries", ["子查询"]) }}。函数入口见 {{ $.keyword("query/functions", ["内置函数"]) }}。
 
 ## 限制返回行数
 
@@ -93,8 +94,8 @@ ORDER BY `rn` ASC
 
 ```kotlin group="Limit" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
-    .sortedBy { it.id.asc() }
+    .select()
+    .orderBy { it.id.asc() }
     .take(10)
     .toList()
 ```
@@ -114,9 +115,9 @@ LIMIT 10
 
 ```kotlin group="Page 1" name="kotlin" icon="kotlin"
 val query = User()
-    .map()
+    .select()
     .where { it.age >= 18 }
-    .sortedBy { it.id.asc() }
+    .orderBy { it.id.asc() }
 
 val rows: List<User> = query
     .page(pageIndex = 2, pageSize = 20)
@@ -159,7 +160,7 @@ offset page 仍是有限的 `KSelectable`，可以保留内层 LIMIT/OFFSET 并�
 val finiteSource = query.page(pageIndex = 2, pageSize = 20)
 
 val outerRows = finiteSource
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .where { it.name != null }
     .toList()
 ```
@@ -170,9 +171,9 @@ val outerRows = finiteSource
 
 ```kotlin group="Cursor" name="kotlin" icon="kotlin"
 val query = User()
-    .map { [it.id, it.name, it.age] }
+    .select { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
-    .sortedBy { it.id.asc() }
+    .orderBy { it.id.asc() }
 
 val firstPage: CursorResult<User> = query
     .cursor(pageSize = 20)
@@ -195,11 +196,11 @@ LIMIT 21
 
 ## 选择聚合值
 
-在 `map { ... }` 中使用聚合函数。返回多个值或需要命名属性时，为聚合表达式添加 alias。
+在 `select { ... }` 中使用聚合函数。返回多个值或需要命名属性时，为聚合表达式添加 alias。
 
 ```kotlin group="Aggregate" name="kotlin" icon="kotlin"
 val rows = User()
-    .map {
+    .select {
         [
             count(1).alias("count"),
             sum(it.score).alias("scoreSum"),
@@ -236,7 +237,7 @@ data class UserScoreStats(
 
 ```kotlin group="Group having 1" name="kotlin" icon="kotlin"
 val rows = User()
-    .map {
+    .select {
         [
             it.gender,
             count(1).alias("count"),
@@ -245,7 +246,7 @@ val rows = User()
     }
     .groupBy { it.gender }
     .having { count(1) > 5 && avg(it.score) > 50 }
-    .sortedBy { it.scoreAvg.desc() }
+    .orderByDesc { it.scoreAvg }
     .toList()
 ```
 
@@ -268,11 +269,11 @@ listOf(
 )
 ```
 
-下一步谓词需要读取聚合 alias，而不是在同层 `having` 中重复聚合表达式时，使用 `filter`。
+下一步谓词需要读取聚合 alias，而不是在同层 `having` 中重复聚合表达式时，使用 `select().where`。
 
 ```kotlin group="Aggregate result filter" name="kotlin" icon="kotlin"
 val scoredGroups = User()
-    .map {
+    .select {
         [
             it.gender,
             count(1).alias("count"),
@@ -283,7 +284,7 @@ val scoredGroups = User()
     .having { count(1) > 5 }
 
 val rows = scoredGroups
-    .filter { it.scoreAvg > 80 }
+    .select().where { it.scoreAvg > 80 }
     .toList()
 ```
 
@@ -300,25 +301,25 @@ FROM (
 WHERE `q`.`scoreAvg` > :scoreAvgMin
 ```
 
-`having` 在内层聚合查询中筛选分组，`filter` 始终建立外层派生查询。它的 receiver 只暴露 `scoredGroups` 的 `Selected` 字段：`gender`、`count` 和 `scoreAvg`。与 query-by-example 的 `where()` 不同，`filter` 没有无参形式，必须传入 predicate lambda。
+`having` 筛选内层聚合结果。调用 `scoredGroups.select()` 后，外层 `where` 只能读取内层选出的 `gender`、`count` 和 `scoreAvg`。
 
 多个分组键使用 `[]`。
 
 ```kotlin group="Group having 3" name="multiple keys" icon="kotlin"
 User()
-    .map { [it.gender, it.age, count(1).alias("count")] }
+    .select { [it.gender, it.age, count(1).alias("count")] }
     .groupBy { [it.gender, it.age] }
     .toMapList()
 ```
 
 ## 在 join 后使用相同 API
 
-JOIN 调用 `map` 后，可以使用同样的 `sortedBy`、`page`、`withTotal`、`groupBy` 和 `having` API。
+JOIN 调用 `select` 后，可以使用同样的 `orderBy`、`orderByDesc`、`page`、`withTotal`、`groupBy` 和 `having` API。
 
 ```kotlin group="Join aggregate" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .map {
+        .select {
             [
                 user.id.alias("userId"),
                 count(order.id).alias("orderCount")
@@ -326,7 +327,7 @@ val rows = User().join(Order()) { user, order ->
         }
         .groupBy { user.id }
         .having { count(order.id) > 0 }
-        .sortedBy { it.userId.asc() }
+        .orderBy { it.userId.asc() }
 }.page(1, 20).withTotal().toMapList().records
 ```
 
@@ -344,4 +345,4 @@ LIMIT 20 OFFSET 0
 
 ## 跳过记录并限制返回行数
 
-用 `User().map().sortedBy { it.id.asc() }.skip(20).take(10).toList()` 按编号读取第 21 到 30 行。两个参数都必须非负。`take(0)` 返回空结果。
+用 `User().select().orderBy { it.id.asc() }.skip(20).take(10).toList()` 按编号读取第 21 到 30 行。两个参数都必须非负。`take(0)` 返回空结果。

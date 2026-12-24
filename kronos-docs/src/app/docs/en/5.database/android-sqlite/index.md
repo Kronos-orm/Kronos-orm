@@ -80,7 +80,7 @@ class NotesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         database = AndroidSQLiteDataSourceWrapper(this)
-        Kronos.dataSource = { database }
+        Kronos.dataSource = database
         schemaReady = schemaExecutor.submit {
             database.schema.syncTable<Note>()
         }
@@ -135,7 +135,7 @@ import android.util.Log
 import com.kotlinorm.Kronos
 import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import java.util.concurrent.Executors
 
 class NotesActivity : Activity() {
@@ -170,7 +170,7 @@ class NotesActivity : Activity() {
                     ?: error("SQLite did not return the generated note id")
 
                 Note()
-                    .map()
+                    .select()
                     .where { it.id == id }
                     .first()
             },

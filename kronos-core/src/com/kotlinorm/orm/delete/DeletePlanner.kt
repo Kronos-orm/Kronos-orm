@@ -8,73 +8,46 @@
 package com.kotlinorm.orm.delete
 
 import com.kotlinorm.beans.dsl.Field
-import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
-import com.kotlinorm.orm.sql.toSqlExpr
+import com.kotlinorm.orm.statement.namedAssignment
+import com.kotlinorm.orm.statement.activeRowPredicate
 import com.kotlinorm.orm.statement.OrmContext
 import com.kotlinorm.orm.statement.ParameterSource
 import com.kotlinorm.syntax.SqlIdentifier
-import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
-import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.statement.SqlAssignmentTarget
 import com.kotlinorm.syntax.statement.SqlDmlStatement
 import com.kotlinorm.syntax.statement.SqlUpdateSetPair
-import com.kotlinorm.syntax.table.SqlTable
-import com.kotlinorm.utils.databaseBooleanLiteral
 import com.kotlinorm.utils.execute
 import com.kotlinorm.utils.codec.PreparedValue
 import com.kotlinorm.utils.codec.PreparedValueKind
 import kotlin.reflect.typeOf
 
-internal class DeletePlanner<T : KPojo>(
-    private val context: OrmContext<T>
-) {
-    private val logicDeleteStrategy = context.logicDeleteStrategy
-    private val updateTimeStrategy = context.updateTimeStrategy
-    private val optimisticStrategy = context.optimisticLockStrategy
-
-    fun usesLogicDelete(): Boolean =
-        context.logicEnabled ?: (logicDeleteStrategy?.enabled ?: false)
-
-    fun plan(dataSource: KronosDataSourceWrapper): SqlDmlStatement =
-        if (usesLogicDelete()) {
-            buildLogicDeleteUpdate(dataSource)
+/** Stateless planning keeps strategy decisions local to the current mutation and preview. */
+internal object DeletePlanner {
+    fun plan(context: OrmContext<*>, dataSource: KronosDataSourceWrapper): SqlDmlStatement =
+        if (context.logicEnabled ?: (context.logicDeleteStrategy?.enabled == true)) {
+            buildLogicDeleteUpdate(context, dataSource)
         } else {
-            SqlDmlStatement.Delete(
-                table = table(),
-                where = context.where
-            )
+            DeleteAst.statement(context.tableName, context.where)
         }
 
-    private fun table(): SqlTable.Ident =
-        SqlTable.Ident(
-            name = context.tableName,
-            identifier = SqlIdentifier.of(context.tableName)
-        )
-
-    private fun buildLogicDeleteUpdate(dataSource: KronosDataSourceWrapper): SqlDmlStatement.Update {
-        val updateSetPairs = mutableListOf<SqlUpdateSetPair>()
-
-        fun addSetPair(field: Field, value: SqlExpr) {
-            updateSetPairs += SqlUpdateSetPair(
-                SqlAssignmentTarget.Column(SqlIdentifier.of(field.columnName)),
-                value
-            )
-        }
+    /** Refresh all strategy values before checking whether the SQL structure can be reused. */
+    private fun buildLogicDeleteUpdate(context: OrmContext<*>, dataSource: KronosDataSourceWrapper): SqlDmlStatement {
+        val updateSetPairs = ArrayList<SqlUpdateSetPair>(3)
 
         fun bindStrategyField(field: Field, value: Any?) {
             val parameterName = "${field.name}New"
             context.bind(parameterName, value, field, ParameterSource.Strategy)
-            addSetPair(field, SqlExpr.Parameter(SqlParameter.Named(parameterName)))
+            updateSetPairs += field.namedAssignment(parameterName)
         }
 
-        updateTimeStrategy?.execute(true) { field, value -> bindStrategyField(field, value) }
-        logicDeleteStrategy?.execute(defaultValue = true) { field, _ ->
+        context.updateTimeStrategy?.execute(true) { field, value -> bindStrategyField(field, value) }
+        context.logicDeleteStrategy?.execute(defaultValue = true) { field, _ ->
             bindStrategyField(field, true)
         }
 
-        optimisticStrategy?.execute { field, _ ->
+        context.optimisticLockStrategy?.execute { field, _ ->
             val targetName = SqlIdentifier.of(field.columnName).canonical
             if (updateSetPairs.any { (it.target as? SqlAssignmentTarget.Column)?.identifier?.canonical == targetName }) {
                 throw IllegalArgumentException("The version field cannot be updated manually.")
@@ -90,31 +63,13 @@ internal class DeletePlanner<T : KPojo>(
                 field,
                 ParameterSource.Strategy
             )
-            addSetPair(
-                field,
-                SqlExpr.Binary(
-                    field.toSqlExpr(false),
-                    SqlBinaryOperator.Plus,
-                    SqlExpr.Parameter(SqlParameter.Named(parameterName))
-                )
-            )
+            updateSetPairs += field.namedAssignment(parameterName, increment = true)
         }
 
-        var where = context.where
-        logicDeleteStrategy?.execute(defaultValue = false) { field, _ ->
-            val logicDeleteExpression = SqlExpr.Binary(
-                field.toSqlExpr(false),
-                SqlBinaryOperator.Equal,
-                databaseBooleanLiteral(dataSource, field, false)
-            )
-            where = where?.let { SqlExpr.Binary(it, SqlBinaryOperator.And, logicDeleteExpression) }
-                ?: logicDeleteExpression
+        var active: SqlExpr? = null
+        context.logicDeleteStrategy?.execute(defaultValue = false) { field, _ ->
+            active = field.activeRowPredicate(dataSource)
         }
-
-        return SqlDmlStatement.Update(
-            table = table(),
-            setPairs = updateSetPairs,
-            where = where
-        )
+        return DeleteAst.statement(context.tableName, context.where, updateSetPairs, active)
     }
 }

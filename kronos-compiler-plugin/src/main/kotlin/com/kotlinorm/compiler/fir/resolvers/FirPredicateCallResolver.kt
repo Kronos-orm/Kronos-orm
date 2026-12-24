@@ -20,6 +20,7 @@ package com.kotlinorm.compiler.fir.resolvers
 
 import com.kotlinorm.compiler.fir.dsl.condition.IterableCondition
 import com.kotlinorm.compiler.fir.dsl.condition.gatedCondition
+import com.kotlinorm.compiler.fir.dsl.compiledCallSiteId
 import com.kotlinorm.compiler.fir.dsl.referencesRow
 import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.closedRangeReceiver
@@ -85,7 +86,8 @@ internal class FirPredicateCallResolver(
     private fun existence(call: FirFunctionCall, negated: Boolean): FirExpression? {
         val query = call.argumentList.arguments.singleOrNull() ?: return null
         val operator = calls.text(if (negated) "NOT_EXISTS" else "EXISTS")
-        return calls.emit(call, CompiledHelper.EXISTS, scope(), query, operator)
+        val site = call.compiledCallSiteId() ?: return calls.emit(call, CompiledHelper.EXISTS, scope(), query, operator)
+        return calls.emit(call, CompiledHelper.EXISTS, scope(), query, operator, calls.text(site))
     }
 
     /**
@@ -232,7 +234,8 @@ internal class FirPredicateCallResolver(
         }
         val args = calls.varargs(CompiledHelper.TUPLE_MEMBERSHIP, fields) ?: return null
         val kind = calls.text(if (negated) "NOT_IN" else "IN")
-        return calls.emit(call, CompiledHelper.TUPLE_MEMBERSHIP, scope(), receiver, kind, args)
+        val site = calls.text(call.compiledCallSiteId().orEmpty())
+        return calls.emit(call, CompiledHelper.TUPLE_MEMBERSHIP, scope(), receiver, kind, site, args)
     }
 
     private fun patternArgument(id: CallableId, args: List<FirExpression>): FirExpression? {

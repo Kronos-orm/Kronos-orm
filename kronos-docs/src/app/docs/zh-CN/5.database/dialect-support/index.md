@@ -8,7 +8,7 @@ Kronos 会通过 `KronosDataSourceWrapper.dbType` 选择 SQL 方言和表结构�
 ```kotlin
 val wrapper = KronosJdbcWrapper(dataSource)
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 
 println(wrapper.dbType)
 println(wrapper.sqlDialect)
@@ -51,7 +51,7 @@ println(wrapper.sqlDialect)
 
 ```kotlin group="Identifier Quote" name="kotlin" icon="kotlin"
 val users = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .toList()
 ```
 
@@ -86,8 +86,8 @@ FROM "USER"
 
 ```kotlin group="Pagination" name="kotlin" icon="kotlin"
 val page = User()
-    .map { [it.id, it.name] }
-    .sortedBy { it.id.asc() }
+    .select { [it.id, it.name] }
+    .orderBy { it.id.asc() }
     .page(2, 20)
     .withTotal()
     .toList()
@@ -254,7 +254,7 @@ changed == true   // Kronos 按差异同步已有表
 
 ```kotlin group="Functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .map { rand().alias("rand") }
+    .select { rand().alias("rand") }
     .toList()
 ```
 

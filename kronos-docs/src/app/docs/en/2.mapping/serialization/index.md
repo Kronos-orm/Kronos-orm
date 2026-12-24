@@ -4,6 +4,8 @@
 
 Use {{ $.annotation("Serialize") }} for a property that should be stored as JSON text, such as a settings object or a list. The JSON library encodes the property into one string, and Kronos writes that string as a JDBC parameter; query results restore the property's Kotlin type. Choose the model tab that matches the JSON library and configure it when the application starts.
 
+`@Serialize` uses a registered codec. The registrations below work in `AUTO`, `STRICT` and `CUSTOM_ONLY`. `DISABLED` skips them, so non-null serialized values cannot be read or written. See {{ $.keyword("configuration/global-config", ["Global Configuration"]) }} for the full comparison.
+
 ```kotlin group="JSON model" name="Gson" icon="kotlin"
 import com.kotlinorm.annotations.Serialize
 import com.kotlinorm.annotations.Table
@@ -133,7 +135,7 @@ val profile = UserProfile(
 profile.insert().execute()
 
 val loaded = UserProfile()
-    .map()
+    .select()
     .where { it.id == 1 }
     .first()
 

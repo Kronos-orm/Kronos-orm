@@ -16,8 +16,8 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -43,9 +43,9 @@ fun box(): String {
  */
 private fun nestedDirectMatchers() {
     val terms = listOf("east", "west")
-    val query = PredicateItem().filter { row ->
+    val query = PredicateItem().select { it.id }.where { row ->
         terms.any { term -> !(row.label.startsWith(term, false) || row.label.endsWith(term, false)) }
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     val group = query.where as SqlExpr.Binary
     check(group.operator == SqlBinaryOperator.Or)
     // Inner negation leaves the outer any connector intact for both elements.
@@ -61,12 +61,12 @@ private fun nestedDirectMatchers() {
  * quantifier grouping out of the resulting SQL so the leaf operators are visible.
  */
 private fun mappedEquality() {
-    val positive = PredicateItem().filter { row ->
+    val positive = PredicateItem().select { it.id }.where { row ->
         rules.all { row.id == it.number || row.id != it.number }
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
-    val negative = PredicateItem().filter { row ->
+    }.toSqlQuery() as SqlQuery.Select
+    val negative = PredicateItem().select { it.id }.where { row ->
         rules.none { row.id == it.number || row.id != it.number }
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     // Inverting the group must invert both equality leaves, but only once.
     val match = positive.where as SqlExpr.Binary
     check(match.operator == SqlBinaryOperator.Or)
@@ -80,9 +80,9 @@ private fun mappedEquality() {
 
 /** LIKE and REGEXP have dedicated negative SQL operators, unlike text helpers. */
 private fun mappedPatternNegation() {
-    val query = PredicateItem().filter { row ->
+    val query = PredicateItem().select { it.id }.where { row ->
         rules.none { (row.label like it.term) && (row.label regexp it.term) }
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     val result = query.where as SqlExpr.Binary
     check(result.operator == SqlBinaryOperator.Or)
     check((result.left as SqlExpr.Like).withNot)
@@ -91,9 +91,9 @@ private fun mappedPatternNegation() {
 
 /** A nested not must invert text and ordering predicates before combining the mapper results. */
 private fun mappedTextNegation() {
-    val query = PredicateItem().filter { row ->
+    val query = PredicateItem().select { it.id }.where { row ->
         rules.any { !(row.label.contains(it.term) || row.id >= it.number) }
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     val result = query.where as SqlExpr.Binary
     check(result.operator == SqlBinaryOperator.And)
     check((result.left as SqlExpr.Like).withNot)

@@ -20,13 +20,14 @@ import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.beans.task.KronosActionTask
 import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
+import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.beans.task.KronosOperationResult
+import com.kotlinorm.beans.task.executeSingleAction
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.exceptions.EmptyFieldsException
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.cascade.CascadeDeleteClause
-import com.kotlinorm.orm.sql.toSqlParameterEq
 import com.kotlinorm.orm.statement.OrmContext
 import com.kotlinorm.orm.statement.OrmDmlRenderer
 import com.kotlinorm.orm.statement.ParameterSource
@@ -37,6 +38,7 @@ import com.kotlinorm.types.ToSelect
 import com.kotlinorm.utils.DataSourceUtil.orDefault
 import com.kotlinorm.utils.execute
 import com.kotlinorm.utils.resolveRuntimeMetadata
+import kotlin.jvm.JvmName
 import kotlin.reflect.KType
 
 class DeleteClause<T : KPojo>(pojo: T, private val targetType: KType) {
@@ -49,13 +51,11 @@ class DeleteClause<T : KPojo>(pojo: T, private val targetType: KType) {
             ?: metadata.tableName,
         operationType = KOperationType.DELETE,
         fields = metadata.allColumns,
-        allFields = metadata.allFields.toList(),
         fieldMap = metadata.fieldMap,
         updateTimeStrategy = metadata.updateTimeStrategy,
         logicDeleteStrategy = metadata.logicDeleteStrategy,
         optimisticLockStrategy = metadata.optimisticLockStrategy
     )
-    private val planner = DeletePlanner(context)
 
     fun logic(enabled: Boolean = true): DeleteClause<T> {
         context.logicEnabled = enabled
@@ -79,10 +79,7 @@ class DeleteClause<T : KPojo>(pojo: T, private val targetType: KType) {
                 throw EmptyFieldsException()
             }
 
-            context.andWhereAll(fields.map { field ->
-                context.bind(field.name, context.sourceValues[field.name], field, ParameterSource.Condition)
-                field.toSqlParameterEq(field.name)
-            })
+            context.bindKeys(fields)
         }
         return this
     }
@@ -128,15 +125,27 @@ class DeleteClause<T : KPojo>(pojo: T, private val targetType: KType) {
         return this
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("buildInContext")
+    fun build(): KronosActionTask = build(wrapper)
+
+    /** An explicit build must expose a mutable task to callers adding hooks or merging statements. */
+    fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask =
+        withDeleteTask(wrapper.orDefault(), single = { it.toKronosActionTask() }, action = { it })
+
     /**
-     * Render the physical or logical delete once. A standalone action still needs
-     * the ordinary task wrapper for transaction handling, logging and execution hooks.
-     * Cascade discovery additionally needs the final predicate, including logic guards.
+     * Share the same physical or logical delete plan between preview and immediate execution.
+     * Only the cascade planner can attach child queries and mutations here. When cascades are
+     * disabled, the single atomic task already has the final SQL, parameter values and guards.
      */
-    fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask {
-        val sqlStatement = planner.plan(wrapper.orDefault())
-        val rootTask = OrmDmlRenderer.render(context, wrapper, sqlStatement)
-        if (!context.cascadeEnabled) return rootTask.toKronosActionTask()
+    private inline fun <R> withDeleteTask(
+        dataSource: KronosDataSourceWrapper,
+        single: (KronosAtomicActionTask) -> R,
+        action: (KronosActionTask) -> R
+    ): R {
+        val sqlStatement = DeletePlanner.plan(context, dataSource)
+        val rootTask = OrmDmlRenderer.render(context, dataSource, sqlStatement)
+        if (!context.cascadeEnabled) return single(rootTask)
 
         // A logical delete adds its own predicate during planning.
         val where = when (sqlStatement) {
@@ -144,27 +153,28 @@ class DeleteClause<T : KPojo>(pojo: T, private val targetType: KType) {
             is SqlDmlStatement.Update -> sqlStatement.where
             else -> null
         }
-        return CascadeDeleteClause.build(
+        val cascade = CascadeDeleteClause.build(
             context.cascadeEnabled,
             context.cascadeAllowed,
             targetType,
             context.pojo,
             where,
-            rootTask.paramMap,
+            context.parameterValues(),
             sqlStatement is SqlDmlStatement.Update,
-            rootTask
+            rootTask,
+            context.compiledSqlSlots.takeUnless { it.isEmpty }?.detachedCopy()
         )
+        return action(cascade)
     }
 
-    /**
-     * 执行Kronos操作的函数。
-     *
-     * @param wrapper 可选参数，KronosDataSourceWrapper的实例，用于提供数据源配置和上下文。
-     *                如果为null，函数将使用默认配置执行操作。
-     * @return 返回KronosOperationResult对象，包含操作的结果信息。
-     */
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("executeInContext")
+    fun execute(): KronosOperationResult = execute(wrapper)
+
+    /** Both execution paths enter the wrapper transaction and dispatch normal action events. */
     fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult {
-        // 构建并执行Kronos操作，根据提供的wrapper配置执行，如果没有提供则使用默认配置
-        return build(wrapper).execute(wrapper)
+        // Resolve a tenant once for SQL planning, transaction creation and cascade hooks.
+        val dataSource = wrapper.orDefault()
+        return withDeleteTask(dataSource, single = { it.executeSingleAction(dataSource) }, action = { it.execute(dataSource) })
     }
 }

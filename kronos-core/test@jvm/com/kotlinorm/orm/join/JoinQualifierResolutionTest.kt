@@ -10,7 +10,7 @@ package com.kotlinorm.orm.join
 import com.kotlinorm.beans.dsl.SourceIdentityScope
 import com.kotlinorm.beans.subquery.SubqueryOrder
 import com.kotlinorm.beans.subquery.SubqueryUser
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.table.SqlJoinType
 import com.kotlinorm.testutils.MysqlTestBase
@@ -30,12 +30,18 @@ class JoinQualifierResolutionTest : MysqlTestBase() {
         val first = SourceIdentityCustomer()
         val second = SourceIdentityCustomer()
         val context = first.join(second) { a, b ->
-            innerJoin { a.id == b.id }.map { [a.name, b.id] }
+            innerJoin { a.id == b.id }.select { [a.name, b.id] }
         }.context
         val left = SourceQualifierSnapshot(first, "old")
         val right = SourceQualifierSnapshot(second, "old")
         val expr = SqlExpr.Column("old", "id")
-        val snapshot = JoinConditionSnapshot(expr, emptyMap(), emptyMap(), listOf(left, right, left))
+        val snapshot = JoinConditionSnapshot(
+            expr,
+            emptyMap(),
+            emptyMap(),
+            com.kotlinorm.beans.dsl.SqlSlotBindings(),
+            listOf(left, right, left)
+        )
 
         // The data-class values are equal, yet their identity aliases must differ.
         assertNotEquals(context.qualifierFor(first), context.qualifierFor(second))
@@ -50,7 +56,7 @@ class JoinQualifierResolutionTest : MysqlTestBase() {
         val user = SubqueryUser()
         val order = SubqueryOrder()
         val context = user.join(order) { a, b ->
-            innerJoin { a.id == b.userId }.map { [a.name, b.status] }
+            innerJoin { a.id == b.userId }.select { [a.name, b.status] }
         }.context
         assertTrue(context.runtimeQualifierReplacements().isEmpty())
         context.setDatabase(order, "west")
@@ -63,10 +69,10 @@ class JoinQualifierResolutionTest : MysqlTestBase() {
     /** Derived input numbering is independent of the receiver values in the joined query. */
     @Test
     fun derivedAliasesFollowLeafOrder() {
-        val users = SubqueryUser().map()
-        val orders = SubqueryOrder().map()
+        val users = SubqueryUser().select()
+        val orders = SubqueryOrder().select()
         val context = users.join(orders) { a, b ->
-            innerJoin { a.id == b.userId }.map { [a.name, b.status] }
+            innerJoin { a.id == b.userId }.select { [a.name, b.status] }
         }.context
         assertEquals(listOf("q", "q_2"), context.state.sources.map { context.derivedAliasFor(it) })
     }
@@ -81,7 +87,7 @@ class JoinQualifierResolutionTest : MysqlTestBase() {
         val root = SourceIdentityCustomer()
         val label = RequiredJoinedLabel(1, "example")
         val context = root.join(label) { a, b ->
-            innerJoin { a.id == b.id }.map { [a.name] }
+            innerJoin { a.id == b.id }.select { [a.name] }
         }.context
         val leftName = context.metadataFor(root).allColumns.single { it.name == "name" }
         val rightName = context.metadataFor(label).allColumns.single { it.name == "name" }

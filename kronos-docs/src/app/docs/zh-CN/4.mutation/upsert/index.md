@@ -282,7 +282,7 @@ Order(id = 1, status = 0)
   .upsert()
   .set {
       it.status = (Order()
-          .map { order -> order.status }
+          .select { order -> order.status }
           .where { order -> order.userId == 44 }
           .take(1) as Int?)
   }
@@ -363,7 +363,7 @@ User(id = 1, name = "seed")
   .upsert()
   .patch(
       "name" to Order()
-          .map { it.status }
+          .select { it.status }
           .where { it.status == 15 }
           .take(1)
   )

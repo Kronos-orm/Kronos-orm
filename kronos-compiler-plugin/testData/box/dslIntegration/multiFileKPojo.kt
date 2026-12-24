@@ -10,13 +10,14 @@ data class MultiB(var id: Int? = null, var aId: Int? = null) : KPojo
 
 // FILE: box.kt
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.statement.SqlQuery
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val a = MultiA(1, "Ada")

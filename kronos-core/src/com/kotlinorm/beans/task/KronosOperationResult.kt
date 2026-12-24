@@ -29,6 +29,12 @@ data class KronosOperationResult(
     val affectedRows: Int = 0,
     val lastInsertId: Long? = null
 ) {
+    /** Successful batch entries for which the driver could not report a row count. */
+    var unknownRowCountEntries: Int = 0
+        internal set
+
+    internal var batchElapsedMillis: Long? = null
+
     /** Mutable operation-local output shared with action completion hooks. */
     val stash = mutableMapOf<String, Any?>()
 }

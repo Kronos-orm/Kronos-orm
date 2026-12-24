@@ -28,8 +28,13 @@ import com.kotlinorm.database.SqlManager.renderStatement
 import com.kotlinorm.database.SqlManager.statementsOf
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
+import kotlin.jvm.JvmName
 import kotlin.reflect.typeOf
 
+
+context(dataSource: KronosDataSourceWrapper)
+@JvmName("queryTableExistenceInContext")
+fun queryTableExistence(tableName: String): Boolean = queryTableExistence(tableName, dataSource)
 
 /**
  * 查询数据库中指定表是否存在。
@@ -42,10 +47,18 @@ fun queryTableExistence(tableName: String, dataSource: KronosDataSourceWrapper):
     (dataSource.first(metadataTask(dataSource, tableName, statementsOf(dataSource.dbType).tableExists(), typeOf<Int>()))
         as Int) > 0
 
+context(dataSource: KronosDataSourceWrapper)
+@JvmName("queryTableCommentInContext")
+fun queryTableComment(tableName: String): String = queryTableComment(tableName, dataSource)
+
 fun queryTableComment(tableName: String, dataSource: KronosDataSourceWrapper): String {
     val statement = statementsOf(dataSource.dbType).tableComment() ?: return ""
     return dataSource.first(metadataTask(dataSource, tableName, statement, typeOf<String?>())) as String? ?: ""
 }
+
+context(dataSource: KronosDataSourceWrapper)
+@JvmName("queryTableColumnsInContext")
+fun queryTableColumns(tableName: String): List<Field> = queryTableColumns(tableName, dataSource)
 
 fun queryTableColumns(tableName: String, dataSource: KronosDataSourceWrapper): List<Field> {
     val statements = statementsOf(dataSource.dbType)
@@ -55,6 +68,10 @@ fun queryTableColumns(tableName: String, dataSource: KronosDataSourceWrapper): L
     ) as List<Map<String, Any>>
     return statements.mapColumns(tableName, rows)
 }
+
+context(dataSource: KronosDataSourceWrapper)
+@JvmName("queryTableIndexesInContext")
+fun queryTableIndexes(tableName: String): List<KTableIndex> = queryTableIndexes(tableName, dataSource)
 
 fun queryTableIndexes(tableName: String, dataSource: KronosDataSourceWrapper): List<KTableIndex> {
     val statements = statementsOf(dataSource.dbType)

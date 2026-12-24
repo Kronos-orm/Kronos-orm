@@ -3,7 +3,7 @@
 
 ## 查询结果方法
 
-`map` 和 `join` 查询使用同一组终端方法。根据需要接收的结果形态选择方法。
+`select` 和 `join` 查询使用同一组终端方法。根据需要接收的结果形态选择方法。
 
 投影字段和 alias 见 {{ $.keyword("query/projection", ["投影"]) }}。命名分页结果见 {{ $.keyword("query/sorting-pagination-aggregation", ["排序、分页与聚合"]) }}。
 
@@ -13,7 +13,7 @@
 
 ```kotlin group="toMapList" name="kotlin" icon="kotlin"
 val rows: List<Map<String, Any?>> = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .where { it.age >= 18 }
     .toMapList()
 ```
@@ -39,7 +39,7 @@ listOf(
 
 ```kotlin group="toList" name="kotlin" icon="kotlin"
 val users: List<User> = User()
-    .map()
+    .select()
     .where { it.age >= 18 }
     .toList()
 ```
@@ -54,11 +54,11 @@ WHERE `user`.`age` >= :ageMin
 
 ```kotlin group="toList generic" name="kotlin" icon="kotlin"
 val ids: List<Int> = User()
-    .map { it.id }
+    .select { it.id }
     .toList<Int>()
 
 val rows: List<UserSummary> = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .toList<UserSummary>()
 ```
 
@@ -66,22 +66,25 @@ val rows: List<UserSummary> = User()
 
 ```kotlin group="toList projection 1" name="kotlin" icon="kotlin"
 val rows = User()
-    .map { [it.id, length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val firstLength = rows.first().nameLength
 ```
 
-上面的无参调用返回编译器生成的投影类型。业务代码中需要命名 DTO 时，使用 `map(UserSummary::class) { ... }`。
+上面的无参调用返回编译器生成的投影类型。使用 `select { UserDTO(it.id, it.name) }.toList()` 时，结果类型推断为 `List<UserDTO>`。对实现了 `KPojo` 的 DTO，也可以使用 `select<User, UserSummary> { ... }`。
 
 ```kotlin group="toList projection 2" name="dto" icon="kotlin"
+import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.select
+
 data class UserSummary(
     var id: Int? = null,
     var nameLength: Int? = null
 ) : KPojo
 
 val summaries: List<UserSummary> = User()
-    .map(UserSummary::class) {
+    .select<User, UserSummary> {
         [it.id, length(it.name).alias("nameLength")]
     }
     .toList()
@@ -95,7 +98,7 @@ val summaries: List<UserSummary> = User()
 
 ```kotlin group="toMap" name="kotlin" icon="kotlin"
 val row: Map<String, Any?> = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .where { it.id == 1 }
     .toMap()
 ```
@@ -119,7 +122,7 @@ mapOf("id" to 1, "name" to "Ada")
 
 ```kotlin group="toMapOrNull" name="kotlin" icon="kotlin"
 val row: Map<String, Any?>? = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .where { it.id == 404 }
     .toMapOrNull()
 ```
@@ -134,7 +137,7 @@ null
 
 ```kotlin group="first" name="kotlin" icon="kotlin"
 val user: User = User()
-    .map()
+    .select()
     .where { it.id == 1 }
     .first()
 ```
@@ -150,7 +153,7 @@ LIMIT 1
 
 ```kotlin group="first generic" name="kotlin" icon="kotlin"
 val name: String = User()
-    .map { it.name }
+    .select { it.name }
     .where { it.id == 1 }
     .first<String>()
 ```
@@ -159,7 +162,7 @@ val name: String = User()
 
 ```kotlin group="first projection" name="kotlin" icon="kotlin"
 val row = User()
-    .map { [it.id, it.name.alias("username")] }
+    .select { [it.id, it.name.alias("username")] }
     .where { it.id == 1 }
     .first()
 
@@ -174,7 +177,7 @@ val username = row.username
 
 ```kotlin group="firstOrNull" name="kotlin" icon="kotlin"
 val user: User? = User()
-    .map()
+    .select()
     .where { it.id == 404 }
     .firstOrNull()
 ```
@@ -190,7 +193,7 @@ data class UserRow(
 )
 
 val query = User()
-    .map { [it.id, it.name.alias("displayName")] }
+    .select { [it.id, it.name.alias("displayName")] }
     .where { it.age >= 18 }
 
 val users: List<UserRow> = query.toList<UserRow> { row ->
@@ -213,12 +216,12 @@ val missing: UserRow? = query.firstOrNull<UserRow> { row ->
 
 ## 在 join 后使用结果方法
 
-Join 查询使用和 `map` 相同的结果方法。
+Join 查询使用和 `select` 相同的结果方法。
 
 ```kotlin group="Join result" name="kotlin" icon="kotlin"
 val rows: List<UserOrderRow> = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .map { [user.id, user.name, order.status] }
+        .select { [user.id, user.name, order.status] }
 }.toList<UserOrderRow>()
 ```
 
@@ -235,13 +238,13 @@ ON `user`.`id` = `order`.`user_id`
 
 ```kotlin group="Page query" name="kotlin" icon="kotlin"
 val mapPage: PageResult<Map<String, Any?>> = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .page(1, 20)
     .withTotal()
     .toMapList()
 
 val typedPage: PageResult<User> = User()
-    .map()
+    .select()
     .page(1, 20)
     .withTotal()
     .toList()
@@ -254,8 +257,8 @@ val total = typedPage.total
 
 ```kotlin group="Cursor query" name="kotlin" icon="kotlin"
 val cursorPage: CursorResult<User> = User()
-    .map()
-    .sortedBy { it.id.asc() }
+    .select()
+    .orderBy { it.id.asc() }
     .cursor(pageSize = 20)
     .toList()
 ```
@@ -268,7 +271,7 @@ val cursorPage: CursorResult<User> = User()
 val customWrapper = CustomWrapper()
 
 val users: List<User> = User()
-    .map()
+    .select()
     .where { it.age >= 18 }
     .toList(customWrapper)
 ```
@@ -277,11 +280,11 @@ Wrapper 配置见 {{ $.keyword("database/datasource-wrapper", ["Kronos Data Sour
 
 ## 查找首个匹配行
 
-`take(n)` 和 `skip(n)` 只构造查询。`find { ... }` 在查询末尾按投影字段过滤并执行，返回首行或 `null`。在 `map` 里给单列查询的 `firstOrNull()` 或 `find { ... }` 加上别名，外层查询执行时才读取该值。
+`take(n)` 和 `skip(n)` 只构造查询。`find { ... }` 在查询末尾按投影字段过滤并执行，返回首行或 `null`。在 `select` 里给单列查询的 `firstOrNull()` 或 `find { ... }` 加上别名，外层查询执行时才读取该值。
 
 导入 `com.kotlinorm.orm.select.find`。在下面的查询中，`find` 的参数只能访问投影中的 `id` 和 `name`。
 
 ```kotlin
-val user = User().map { [it.id, it.name] }.find { it.id == 42 }
+val user = User().select { [it.id, it.name] }.find { it.id == 42 }
 val name = user?.name
 ```

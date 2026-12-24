@@ -28,6 +28,89 @@ import kotlin.test.assertTrue
 
 class GeneratedEntityMapTest {
     /**
+     * Exercise the largest compact snapshot with 32 distinct equal-hash keys. The
+     * insertion order fast path and a reordered lookup must return the same values.
+     * Once a view escapes, map edits override even the original ordinal.
+     */
+    @Test
+    fun wideSnapshotHandlesHashCollisionsReorderingAndLiveViews() {
+        val names = List(32) { key ->
+            (0 until 5).joinToString("") { bit -> if (key and (1 shl bit) == 0) "Aa" else "BB" }
+        }
+        assertEquals(1, names.map { it.hashCode() }.distinct().size)
+        val row = generatedEntityMap(43)
+        val ordered = row as OrderedEntitySnapshot
+        names.forEachIndexed { index, name -> appendGeneratedEntityField(row, name, index.takeUnless { it == 8 }) }
+        val copy = row.copySourceValues()
+        for ((index, name) in names.withIndex()) {
+            val expected = index.takeUnless { it == 8 }
+            assertEquals(expected, ordered.valueAtOrByName(index, name))
+            assertEquals(expected, ordered.valueAtOrByName(31 - index, name))
+            assertTrue(row.containsKey(name))
+            assertEquals(expected, copy[name])
+        }
+        assertFalse(row.containsKey("missing"))
+        assertEquals(31, row.put(names.last(), 42))
+        assertEquals(31, copy[names.last()])
+        row["extra"] = 99
+        assertEquals(names + "extra", row.keys.toList())
+        row.entries.first().setValue(51)
+        assertEquals(51, ordered.valueAtOrByName(0, names.first()))
+        assertEquals(0, copy[names.first()])
+    }
+
+    /** Concurrent readers may force view expansion without invalidating positional reads. */
+    @Test
+    fun wideSnapshotSupportsConcurrentReadOnlyViews() {
+        val row = generatedEntityMap(24)
+        repeat(18) { appendGeneratedEntityField(row, "field$it", it) }
+        val ordered = row as OrderedEntitySnapshot
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val ready = java.util.concurrent.CyclicBarrier(4)
+            val readers = List(4) { reader ->
+                pool.submit<Int> {
+                    ready.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    when (reader) {
+                        0 -> row.entries.sumOf { it.value as Int }
+                        1 -> row.copySourceValues().values.sumOf { it as Int }
+                        else -> (0 until 18).sumOf { ordered.valueAtOrByName(17 - it, "field$it") as Int }
+                    }
+                }
+            }
+            for (reader in readers) assertEquals(153, reader.get(15, java.util.concurrent.TimeUnit.SECONDS))
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    /**
+     * A mutation condition can replace values or expose a mutable entry view.
+     * Later conditions must always see the entity's original snapshot, even after
+     * the source or the copy switches from compact slots to an ordered map.
+     */
+    @Test
+    fun conditionSnapshotsAreIndependentBeforeAndAfterIteration() {
+        val row = generatedEntityMap(6)
+        row["id"] = 13
+        row["nullable"] = null
+        val first = row.copySourceValues()
+        first["id"] = 42
+        first.entries.first().setValue(99)
+        first.remove("nullable")
+        // Taking a view of the copy may not materialize its contents into the source.
+        assertEquals(13, row["id"])
+        assertTrue(row.containsKey("nullable"))
+        row.entries.first().setValue(22)
+        val second = row.copySourceValues()
+        row.clear()
+        assertEquals(listOf("id", "nullable"), second.keys.toList())
+        assertEquals(22, second["id"])
+        assertEquals(99, first["id"])
+        assertFalse(first.containsKey("nullable"))
+    }
+
+    /**
      * Reproduce the generated sequence, then mutate through the public map interface.
      * A present null still has a key, replacement returns the old value, and growing
      * beyond the compact layout keeps the original order and every mutation.

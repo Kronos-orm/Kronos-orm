@@ -250,7 +250,7 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
         {
             label: 'CRUD',
             title: {zh: '数据库操作', en: 'Database operation'},
-            copy: {zh: '表操作、命名参数 SQL、insert、delete、update、upsert、map、join 和事务。', en: 'Table operations, named-argument SQL, insert, delete, update, upsert, map, join and transactions.'},
+            copy: {zh: '表操作、命名参数 SQL、insert、delete、update、upsert、select、join 和事务。', en: 'Table operations, named-argument SQL, insert, delete, update, upsert, select, join and transactions.'},
             action: {zh: '查看章节', en: 'View chapter'},
             docPath: 'mutation/insert'
         },

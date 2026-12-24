@@ -18,37 +18,82 @@ package com.kotlinorm.utils
 
 import java.io.Serializable
 
-/** FIR rounds up by 4/3, so a capacity of six covers four exported properties. */
-internal actual fun newEntitySnapshot(capacity: Int): MutableMap<String, Any?> =
-    if (capacity in 1..6) SmallEntitySnapshot() else LinkedHashMap(capacity)
+/**
+ * FIR passes ceil(4 * fieldCount / 3). Keep the four-field layout for small rows.
+ * Up to 32 properties fit a compact row with a byte index. Larger exports retain
+ * the ordinary map to bound probing and avoid relying on the caller's size hint.
+ */
+internal actual fun newEntitySnapshot(capacity: Int): MutableMap<String, Any?> = when (capacity) {
+    in 1..6 -> CompactEntitySnapshot()
+    in 7..43 -> {
+        val fields = capacity * 3 / 4
+        // At most half full, with a power-of-two mask and an empty sentinel.
+        val buckets = Integer.highestOneBit(fields * 2 - 1) shl 1
+        CompactEntitySnapshot(arrayOfNulls(fields * 2), positions = ByteArray(buckets))
+    }
+    else -> LinkedHashMap(capacity)
+}
 
 /** Only the compiler's private, fresh snapshot has a proven distinct field sequence. */
 internal actual fun appendDistinctField(snapshot: MutableMap<String, Any?>, name: String, value: Any?) {
-    if (snapshot is SmallEntitySnapshot) snapshot.appendDistinct(name, value)
+    if (snapshot is CompactEntitySnapshot) snapshot.appendDistinct(name, value)
     else snapshot[name] = value
 }
 
 /**
- * Cascade loading reads a single key from each child snapshot. Store up to four
- * name/value pairs in order and avoid one hash node per field for this common use.
+ * Store key/value pairs in declaration order without a hash node per field.
+ * Small cascade snapshots need no index. Wider rows can also bind out of order.
  * All fields are still exported eagerly, including nulls and ignored-key omissions.
  *
  * On iteration or growth, switch permanently to one LinkedHashMap. Its live views,
  * entry setters and iterator removals then see all later writes. As with LinkedHashMap,
  * clients must synchronize concurrent mutations themselves.
  */
-private class SmallEntitySnapshot : AbstractMutableMap<String, Any?>(), Serializable {
-    @Volatile private var compact: Array<Any?>? = arrayOfNulls(8)
-    private var used = 0
+private class CompactEntitySnapshot(
+    @Volatile private var compact: Array<Any?>? = arrayOfNulls(8),
+    private var used: Int = 0,
+    private val positions: ByteArray? = null
+) : AbstractMutableMap<String, Any?>(), CopyableEntitySnapshot, OrderedEntitySnapshot, Serializable {
     @Volatile private var expanded: LinkedHashMap<String, Any?>? = null
+
+    /**
+     * Keep compact name/value slots private to each write predicate. Copying the slots preserves
+     * insertion order and explicit nulls without expanding either side. Once a live view exists,
+     * copy the current ordered map so entry updates and removals remain visible to later predicates.
+     */
+    override fun mutableCopy(): MutableMap<String, Any?> {
+        val slots = compact ?: return LinkedHashMap(fullMap())
+        return CompactEntitySnapshot(slots.copyOf(), used, positions?.copyOf())
+    }
 
     override val size: Int get() = expanded?.size ?: used / 2
 
     override val entries: MutableSet<MutableMap.MutableEntry<String, Any?>>
         get() = fullMap().entries
 
-    /** Only compare keys in the occupied prefix. Values may be null. */
+    /** Validate the property name before using the ordinal, including for explicit nulls. */
+    override fun valueAtOrByName(index: Int, name: String): Any? {
+        val slots = compact ?: return fullMap()[name]
+        if (index in 0 until used / 2 && slots[index * 2] == name) return slots[index * 2 + 1]
+        return get(name)
+    }
+
+    /**
+     * Bucket zero means absent, otherwise it stores the key offset plus one (1..63).
+     * Compare the actual name on collisions. Compact rows only append or replace,
+     * so probes terminate at the first unused bucket without deletion markers.
+     */
     private fun Array<Any?>.indexOfKey(key: String): Int {
+        val index = positions
+        if (index != null) {
+            val mask = index.size - 1
+            var bucket = key.hashCode() and mask
+            while (true) {
+                val offset = index[bucket].toInt() - 1
+                if (offset < 0 || this[offset] == key) return offset
+                bucket = (bucket + 1) and mask
+            }
+        }
         var i = 0
         while (i < used) {
             if (this[i] == key) return i
@@ -66,6 +111,17 @@ private class SmallEntitySnapshot : AbstractMutableMap<String, Any?>(), Serializ
         if (slots == null || used == slots.size) {
             fullMap()[name] = value
             return
+        }
+        append(slots, name, value)
+    }
+
+    /** Both generated and ordinary insertions register the key before exposing its value. */
+    private fun append(slots: Array<Any?>, name: String, value: Any?) {
+        positions?.let { index ->
+            val mask = index.size - 1
+            var bucket = name.hashCode() and mask
+            while (index[bucket].toInt() != 0) bucket = (bucket + 1) and mask
+            index[bucket] = (used + 1).toByte()
         }
         slots[used++] = name
         slots[used++] = value
@@ -92,8 +148,7 @@ private class SmallEntitySnapshot : AbstractMutableMap<String, Any?>(), Serializ
             return old
         }
         if (used == slots.size) return fullMap().put(key, value)
-        slots[used++] = key
-        slots[used++] = value
+        append(slots, key, value)
         return null
     }
 
@@ -102,7 +157,7 @@ private class SmallEntitySnapshot : AbstractMutableMap<String, Any?>(), Serializ
      * complete map once and keep the original slots intact for in-flight readers.
      */
     private fun fullMap(): LinkedHashMap<String, Any?> = expanded ?: synchronized(this) {
-        expanded ?: LinkedHashMap<String, Any?>(8).also { map ->
+        expanded ?: LinkedHashMap<String, Any?>(maxOf(8, used)).also { map ->
             val slots = checkNotNull(compact)
             var i = 0
             while (i < used) {

@@ -62,12 +62,12 @@ maxTotal = 10
 
 下划线表名或列名需要生成驼峰 Kotlin 名称时，使用 `LINE_HUMP`。策略字段匹配到数据库列时，会生成 Kronos 注解。
 
-TOML 中的 `tableNamingStrategy` 和 `fieldNamingStrategy` 都可以填 `"LINE_HUMP"` 或 `"NONE"`，也支持对应的 `"lineHumpNamingStrategy"` 和 `"noneNamingStrategy"`。
+TOML 中的 `tableNaming` 和 `columnNaming` 都可以填 `"LINE_HUMP"` 或 `"NONE"`。
 
 ```toml group="Strategy 1" name="config.toml"
 [strategy]
-tableNamingStrategy = "LINE_HUMP"
-fieldNamingStrategy = "LINE_HUMP"
+tableNaming = "LINE_HUMP"
+columnNaming = "LINE_HUMP"
 primaryKeyStrategy = "id"
 createTimeStrategy = "create_time"
 updateTimeStrategy = "update_time"

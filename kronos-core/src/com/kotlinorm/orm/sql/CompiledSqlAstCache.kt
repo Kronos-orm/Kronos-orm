@@ -1,0 +1,531 @@
+/*
+ * Copyright 2022-2026 kronos-orm
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ */
+
+package com.kotlinorm.orm.sql
+
+import com.kotlinorm.syntax.SqlIdentifier
+import com.kotlinorm.syntax.SqlNode
+import com.kotlinorm.syntax.statement.SqlSelectItem
+import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
+import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
+import com.kotlinorm.syntax.expr.SqlBuiltinFunction
+import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlInRightOperand
+import com.kotlinorm.syntax.expr.SqlParameter
+import com.kotlinorm.utils.RuntimeReentrantLock
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.atomicArrayOfNulls
+
+private const val SQL_AST_CACHE_SIZE = 4096
+private const val SQL_AST_CACHE_STRIPE_COUNT = 64
+
+/**
+ * A bounded cache with lock-free reads for immutable SQL AST nodes emitted at compiled DSL call sites.
+ *
+ * The cache stores the existing [SqlNode] directly. It does not wrap or retain parameter values,
+ * fields, wrappers, query scopes or other execution state. The shape key must include every
+ * runtime choice that changes the node tree. A collision only replaces a cache entry and never
+ * affects the returned SQL expression.
+ *
+ * One direct-mapped slot per hash keeps memory bounded. Contending or unrelated call sites can
+ * evict one another, which affects hit rate only. Reads are lock-free. Striped miss locks and a
+ * second lookup guarantee one construction for a live entry while unrelated misses can proceed.
+ * Eviction permits later reconstruction.
+ */
+@OptIn(ExperimentalAtomicApi::class)
+internal object CompiledSqlAstCache : SqlAstCache()
+
+/** Keep user-provided site ids and factories out of the compiler's node namespace. */
+private val applicationCache by lazy { SqlAstCache() }
+
+@OptIn(ExperimentalAtomicApi::class)
+internal open class SqlAstCache {
+    private data class Entry(
+        val callSiteId: String,
+        val shapeCode: Long,
+        val shapeText: String?,
+        val tableName: String?,
+        val columnName: String?,
+        val operator: SqlBinaryOperator?,
+        val alias: String?,
+        val functionName: String?,
+        val node: SqlNode,
+        val expressionArguments: List<SqlExpr>? = null,
+        val parameterSlot: SqlParameter.SlotRef? = null
+    )
+
+    private val entries = atomicArrayOfNulls<Entry>(SQL_AST_CACHE_SIZE)
+    private val missLocks = Array(SQL_AST_CACHE_STRIPE_COUNT) { RuntimeReentrantLock() }
+
+    /**
+     * Return the cached node for an exact call-site and runtime-shape pair, building it on miss.
+     *
+     * Equality checks use every key component rather than their array index hash. Generated code
+     * must use one static node type for each call-site and shape pair.
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : SqlNode> getOrBuild(callSiteId: String, shapeKey: String, factory: () -> T): T {
+        requireValidCallSiteId(callSiteId)
+        if (shapeKey.length > 512) return factory()
+        val shapeHash = shapeKey.hashCode().toLong()
+        val index = index(callSiteId, shapeHash, shapeKey, null, null)
+        val current = entries.loadAt(index)
+        if (current != null && current.matches(callSiteId, shapeHash, shapeKey, null, null)) return current.node as T
+
+        return missLocks[index % missLocks.size].withLock {
+            val afterLock = entries.loadAt(index)
+            if (afterLock != null && afterLock.matches(callSiteId, shapeHash, shapeKey, null, null)) return@withLock afterLock.node as T
+
+            val created = factory()
+            val replacement = Entry(callSiteId, shapeHash, shapeKey, null, null, null, null, null, created)
+            check(entries.compareAndSetAt(index, afterLock, replacement)) {
+                "Compiled SQL AST cache entry changed while its miss lock was held."
+            }
+            created
+        }
+    }
+
+    /**
+     * Cache a compact compiler-known shape plus existing dynamic identifier strings without
+     * concatenating a key on the query hot path. Equality still checks every key component.
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : SqlNode> getOrBuild(
+        callSiteId: String,
+        shapeCode: Long,
+        tableName: String?,
+        columnName: String,
+        factory: () -> T
+    ): T {
+        requireValidCallSiteId(callSiteId)
+        val index = index(callSiteId, shapeCode, "generic", tableName, columnName)
+        val current = entries.loadAt(index)
+        if (current != null && current.matches(callSiteId, shapeCode, "generic", tableName, columnName)) return current.node as T
+
+        return missLocks[index % missLocks.size].withLock {
+            val afterLock = entries.loadAt(index)
+            if (afterLock != null && afterLock.matches(callSiteId, shapeCode, "generic", tableName, columnName)) {
+                return@withLock afterLock.node as T
+            }
+            val created = factory()
+            val replacement = Entry(callSiteId, shapeCode, "generic", tableName, columnName, null, null, null, created)
+            check(entries.compareAndSetAt(index, afterLock, replacement)) {
+                "Compiled SQL AST cache entry changed while its miss lock was held."
+            }
+            created
+        }
+    }
+
+    /**
+     * Match a logical parent against both complete child nodes. Index by the call site
+     * and operator, avoiding a recursive hash of every subtree on every execution.
+     * Cached children usually match by identity. New children still need structural
+     * comparison so a changed alias, slot, list name or dynamic branch cannot be lost.
+     */
+    fun logicalPredicate(
+        site: String, operator: SqlBinaryOperator, left: SqlExpr, right: SqlExpr,
+        canRetain: (SqlExpr) -> Boolean
+    ): SqlExpr.Binary {
+        val tag = "logical-predicate"
+        val index = index(site, 0L, tag, null, null, operator)
+        val hit = entries.loadAt(index)
+        hit?.matchingPredicate(site, operator, left, right)?.let { return it }
+        requireValidCallSiteId(site)
+        // Never execute a traversal under a shared stripe lock or retain raw SQL values.
+        if (!canRetain(left) || !canRetain(right)) return SqlExpr.Binary(left, operator, right)
+        return missLocks[index % missLocks.size].withLock {
+            val previous = entries.loadAt(index)
+            previous?.matchingPredicate(site, operator, left, right)?.let { return@withLock it }
+            val node = SqlExpr.Binary(left, operator, right)
+            val entry = Entry(site, 0L, tag, null, null, operator, null, null, node)
+            check(entries.compareAndSetAt(index, previous, entry))
+            node
+        }
+    }
+
+    /** Only the logical namespace admits operands without their own entry metadata. */
+    private fun Entry.matchingPredicate(
+        site: String, op: SqlBinaryOperator, left: SqlExpr, right: SqlExpr
+    ): SqlExpr.Binary? {
+        if (shapeText != "logical-predicate" || callSiteId != site || operator !== op) return null
+        val predicate = node as SqlExpr.Binary
+        return predicate.takeIf { it.left == left && it.right == right }
+    }
+
+    /**
+     * A field and a named placeholder determine a complete comparison or IN predicate.
+     * A null operator denotes list expansion. Keep the allocated parameter suffix in the
+     * key, while the parser independently handles cardinality for each execution.
+     */
+    fun fieldPredicate(
+        site: String, table: String?, column: String, parameter: String,
+        operator: SqlBinaryOperator?, negated: Boolean
+    ): SqlExpr {
+        val shape = if (negated) 1L else 0L
+        val tag = "field-predicate"
+        val index = index(site, shape, tag, table, column, operator, outputName = parameter)
+        val hit = entries.loadAt(index)
+        if (hit != null && hit.matches(site, shape, tag, table, column, operator, outputName = parameter)) {
+            return hit.node as SqlExpr
+        }
+        requireValidCallSiteId(site)
+        return missLocks[index % missLocks.size].withLock {
+            val previous = entries.loadAt(index)
+            if (previous != null && previous.matches(site, shape, tag, table, column, operator, outputName = parameter)) {
+                return@withLock previous.node as SqlExpr
+            }
+            // Construct both operands once without acquiring any other cache stripe.
+            val field = SqlExpr.Column(table, column)
+            val value = SqlExpr.Parameter(SqlParameter.Named(parameter), expandAsList = operator == null)
+            val node = if (operator == null) {
+                SqlExpr.In(field, SqlInRightOperand.Values(listOf(value)), negated)
+            } else SqlExpr.Binary(field, operator, value)
+            val entry = Entry(site, shape, tag, table, column, operator, parameter, null, node)
+            check(entries.compareAndSetAt(index, previous, entry))
+            node
+        }
+    }
+
+    /** Build a binary scalar comparison internally on miss to avoid allocating a capturing factory on hits. */
+    fun scalarComparison(
+        callSiteId: String,
+        shapeCode: Long,
+        tableName: String?,
+        columnName: String,
+        operator: SqlBinaryOperator,
+        slot: SqlParameter.SlotRef?,
+        isNull: Boolean,
+        functionName: String? = null
+    ): SqlExpr {
+        requireValidCallSiteId(callSiteId)
+        // Only equality changes from a parameter node to an IS NULL node when its value is
+        // null. Ordering predicates keep a parameter slot, including a slot whose value is null.
+        val nullEquality = isNull && (operator == SqlBinaryOperator.Equal || operator == SqlBinaryOperator.NotEqual)
+        val finalShape = shapeCode or if (nullEquality) Long.MIN_VALUE else 0L
+        val index = index(callSiteId, finalShape, null, tableName, columnName, operator, functionName = functionName)
+        val current = entries.loadAt(index)
+        if (current != null && current.matches(callSiteId, finalShape, null, tableName, columnName, operator, functionName = functionName, parameterSlot = slot)) {
+            return current.node as SqlExpr
+        }
+        return missLocks[index % missLocks.size].withLock {
+            val afterLock = entries.loadAt(index)
+            if (afterLock != null && afterLock.matches(callSiteId, finalShape, null, tableName, columnName, operator, functionName = functionName, parameterSlot = slot)) {
+                return@withLock afterLock.node as SqlExpr
+            }
+            val column = SqlExpr.Column(tableName = tableName, columnName = columnName)
+            val left = functionName?.let { name ->
+                val builtin = SqlBuiltinFunction.fromDslName(name)
+                SqlExpr.Function(
+                    name = SqlIdentifier.of(builtin?.standardSqlName ?: name),
+                    args = listOf(column),
+                    builtinFunction = builtin
+                )
+            } ?: column
+            val node = if (nullEquality) {
+                SqlExpr.Binary(
+                    left,
+                    SqlBinaryOperator.Is(withNot = operator == SqlBinaryOperator.NotEqual),
+                    SqlExpr.NullLiteral
+                )
+            } else {
+                SqlExpr.Binary(left, operator, SqlExpr.Parameter(requireNotNull(slot)))
+            }
+            check(entries.compareAndSetAt(index, afterLock, Entry(callSiteId, finalShape, null, tableName, columnName, operator, null, functionName, node, parameterSlot = slot))) {
+                "Compiled SQL AST cache entry changed while its miss lock was held."
+            }
+            node
+        }
+    }
+
+    /** Reuse one immutable assignment placeholder without allocating a closure on the hit path. */
+    fun parameterSlot(callSiteId: String, slotId: Int): SqlExpr.Parameter {
+        requireValidCallSiteId(callSiteId)
+        require(slotId >= 0) { "A compiled SQL slot id must not be negative." }
+        // Distinguish this node kind from every ordinary shape-code entry. Without the
+        // tag, getOrBuild(callSiteId, slotId.toLong(), null, null) could publish another
+        // SqlNode at the same key and the unchecked Parameter cast below would fail.
+        val shapeCode = slotId.toLong()
+        val shapeTag = "compiled-parameter-slot"
+        val index = index(callSiteId, shapeCode, shapeTag, null, null)
+        val current = entries.loadAt(index)
+        if (current != null && current.matches(callSiteId, shapeCode, shapeTag, null, null)) return current.node as SqlExpr.Parameter
+        return missLocks[index % missLocks.size].withLock {
+            val afterLock = entries.loadAt(index)
+            if (afterLock != null && afterLock.matches(callSiteId, shapeCode, shapeTag, null, null)) {
+                return@withLock afterLock.node as SqlExpr.Parameter
+            }
+            val parameter = SqlExpr.Parameter(SqlParameter.SlotRef(callSiteId, slotId))
+            check(entries.compareAndSetAt(index, afterLock, Entry(callSiteId, shapeCode, shapeTag, null, null, null, null, null, parameter))) {
+                "Compiled SQL AST cache entry changed while its miss lock was held."
+            }
+            parameter
+        }
+    }
+
+    /** Build a source-bound projection/order column only on a shape-cache miss. */
+    fun column(
+        callSiteId: String,
+        shapeCode: Long,
+        tableName: String?,
+        columnName: String
+    ): SqlExpr.Column {
+        requireValidCallSiteId(callSiteId)
+        val index = index(callSiteId, shapeCode, null, tableName, columnName)
+        val current = entries.loadAt(index)
+        if (current != null && current.matches(callSiteId, shapeCode, null, tableName, columnName)) {
+            return current.node as SqlExpr.Column
+        }
+        return missLocks[index % missLocks.size].withLock {
+            val afterLock = entries.loadAt(index)
+            if (afterLock != null && afterLock.matches(callSiteId, shapeCode, null, tableName, columnName)) {
+                return@withLock afterLock.node as SqlExpr.Column
+            }
+            val node = SqlExpr.Column(tableName = tableName, columnName = columnName)
+            check(entries.compareAndSetAt(index, afterLock, Entry(callSiteId, shapeCode, null, tableName, columnName, null, null, null, node))) {
+                "Compiled SQL AST cache entry changed while its miss lock was held."
+            }
+            node
+        }
+    }
+
+    /** Ordering only consumes the unlabelled expression. */
+    fun function(
+        callSiteId: String, shapeCode: Long, tableName: String?, columnName: String, functionName: String
+    ): SqlExpr.Function =
+        unaryNode(callSiteId, shapeCode, tableName, columnName, functionName, null) as SqlExpr.Function
+
+    /** Share both the function and its output metadata when the final label is known. */
+    fun projectedFunction(
+        callSiteId: String, shapeCode: Long, tableName: String?, columnName: String,
+        functionName: String, alias: String
+    ): SqlSelectItem.Expr =
+        unaryNode(callSiteId, shapeCode, tableName, columnName, functionName, alias) as SqlSelectItem.Expr
+
+    /**
+     * The alias names the projection only. Keep the function and its latest labelled
+     * projection in one slot so changing a label never rebuilds the expression. A
+     * different label replaces the immutable item without mutating any earlier query.
+     * Ordering can read the expression from either representation without locking.
+     */
+    private fun unaryNode(
+        site: String, shape: Long, table: String?, column: String, name: String, alias: String?
+    ): SqlNode {
+        requireValidCallSiteId(site)
+        val bucket = index(site, shape, "unary", table, column, functionName = name)
+        val current = entries.loadAt(bucket)
+        if (current != null && current.matches(site, shape, "unary", table, column, functionName = name)) {
+            if (alias == null) return current.unaryExpression()
+            if (current.node is SqlSelectItem.Expr && current.node.alias == alias) return current.node
+        }
+        return missLocks[bucket % missLocks.size].withLock {
+            val previous = entries.loadAt(bucket)
+            // Another writer may have installed a matching projection or replaced the source.
+            val expression = if (previous != null && previous.matches(
+                    site, shape, "unary", table, column, functionName = name
+                )
+            ) {
+                if (alias == null) return@withLock previous.unaryExpression()
+                if (previous.node is SqlSelectItem.Expr && previous.node.alias == alias) return@withLock previous.node
+                previous.unaryExpression()
+            } else {
+                val builtin = SqlBuiltinFunction.fromDslName(name)
+                SqlExpr.Function(
+                    name = SqlIdentifier.of(builtin?.standardSqlName ?: name),
+                    args = listOf(SqlExpr.Column(tableName = table, columnName = column)),
+                    builtinFunction = builtin
+                )
+            }
+            val node = if (alias == null) expression else SqlSelectItem.Expr(
+                expression, alias, SqlSelectItemAliasMetadata(alias, expression, SqlSelectItemSourceScope.Aggregate)
+            )
+            val entry = Entry(site, shape, "unary", table, column, null, null, name, node)
+            check(entries.compareAndSetAt(bucket, previous, entry))
+            node
+        }
+    }
+
+    /** Both unary entry forms retain the same unlabelled function. */
+    private fun Entry.unaryExpression(): SqlExpr.Function =
+        (if (node is SqlSelectItem.Expr) node.expr else node) as SqlExpr.Function
+
+    /**
+     * Store only the SQL node and its immutable operands in the existing bounded
+     * table. Most calls have zero to three operands. Compare those directly against the
+     * saved list, allocating a list only on misses or for the tail of a wider function.
+     * A missing operand is Kotlin null. A SQL null is always SqlExpr.NullLiteral.
+     */
+    fun scalar(
+        site: String,
+        form: String,
+        name: String,
+        first: SqlExpr?,
+        second: SqlExpr?,
+        third: SqlExpr?,
+        tail: List<SqlExpr>?,
+        build: (String, List<SqlExpr>) -> SqlExpr
+    ): SqlExpr {
+        requireValidCallSiteId(site)
+        // A compiler site usually has one shape. Avoid recursively hashing its entire
+        // nested AST on each lookup. Exact comparison below also handles changed sources.
+        val bucket = index(site, 0L, form, null, null, functionName = name)
+        val current = entries.loadAt(bucket)
+        if (current != null && current.matchesScalar(site, form, name, first, second, third, tail)) {
+            return current.node as SqlExpr
+        }
+        return missLocks[bucket % missLocks.size].withLock {
+            val previous = entries.loadAt(bucket)
+            if (previous != null && previous.matchesScalar(site, form, name, first, second, third, tail)) {
+                return@withLock previous.node as SqlExpr
+            }
+            val arguments = buildList<SqlExpr> {
+                if (first != null) add(first)
+                if (second != null) add(second)
+                if (third != null) add(third)
+                if (tail != null) addAll(tail)
+            }
+            val result = build(name, arguments)
+            val entry = Entry(site, 0L, form, null, null, null, null, name, result, arguments)
+            check(entries.compareAndSetAt(bucket, previous, entry))
+            result
+        }
+    }
+
+    /** Identical nested operands hit by reference. Equivalent reconstructed leaves use structural equality. */
+    private fun Entry.matchesScalar(
+        site: String, form: String, name: String,
+        first: SqlExpr?, second: SqlExpr?, third: SqlExpr?, tail: List<SqlExpr>?
+    ): Boolean {
+        if (callSiteId != site || shapeText != form || functionName != name) return false
+        val args = expressionArguments ?: return false
+        if (args.getOrNull(0) != first || args.getOrNull(1) != second || args.getOrNull(2) != third) return false
+        if (tail == null) return args.size <= 3
+        if (args.size != tail.size + 3) return false
+        for (index in tail.indices) if (args[index + 3] != tail[index]) return false
+        return true
+    }
+
+    /**
+     * Reuse a complete function/operator subtree whose operands are already value-free
+     * syntax nodes. The operand list is part of the equality key, so nested calls, changed
+     * source columns and overloaded SQL functions can never share an incompatible tree.
+     */
+    fun functionExpression(
+        callSiteId: String,
+        functionName: String,
+        arguments: List<SqlExpr>,
+        canRetain: ((List<SqlExpr>) -> Boolean)? = null,
+        factory: () -> SqlExpr
+    ): SqlExpr {
+        requireValidCallSiteId(callSiteId)
+        val shapeTag = "compiled-function-expression-v1"
+        val shapeCode = arguments.hashCode().toLong()
+        val index = index(
+            callSiteId,
+            shapeCode,
+            shapeTag,
+            null,
+            null,
+            functionName = functionName
+        )
+        val current = entries.loadAt(index)
+        if (current != null && current.matches(
+                callSiteId, shapeCode, shapeTag, null, null,
+                functionName = functionName, expressionArguments = arguments
+            )
+        ) return current.node as SqlExpr
+
+        // A hit returns an already validated node and retains no new arguments. Walk
+        // dynamic subqueries only on misses and before taking the shared stripe lock.
+        if (canRetain != null && !canRetain(arguments)) return factory()
+
+        return missLocks[index % missLocks.size].withLock {
+            val afterLock = entries.loadAt(index)
+            if (afterLock != null && afterLock.matches(
+                    callSiteId, shapeCode, shapeTag, null, null,
+                    functionName = functionName, expressionArguments = arguments
+                )
+            ) return@withLock afterLock.node as SqlExpr
+
+            val node = factory()
+            check(entries.compareAndSetAt(
+                index,
+                afterLock,
+                Entry(
+                    callSiteId,
+                    shapeCode,
+                    shapeTag,
+                    null,
+                    null,
+                    null,
+                    null,
+                    functionName,
+                    node,
+                    arguments.toList()
+                )
+            )) { "Compiled SQL AST cache entry changed while its miss lock was held." }
+            node
+        }
+    }
+
+    private fun index(
+        callSiteId: String,
+        shapeCode: Long,
+        shapeText: String?,
+        tableName: String?,
+        columnName: String?,
+        operator: SqlBinaryOperator? = null,
+        outputName: String? = null,
+        functionName: String? = null
+    ): Int {
+        var hash = callSiteId.hashCode().toLong()
+        hash = hash * 31 + shapeCode
+        hash = hash * 31 + (shapeText?.hashCode() ?: 0)
+        hash = hash * 31 + (tableName?.hashCode() ?: 0)
+        hash = hash * 31 + (columnName?.hashCode() ?: 0)
+        hash = hash * 31 + (operator?.hashCode() ?: 0)
+        hash = hash * 31 + (outputName?.hashCode() ?: 0)
+        hash = hash * 31 + (functionName?.hashCode() ?: 0)
+        return (hash.toInt() and Int.MAX_VALUE) % SQL_AST_CACHE_SIZE
+    }
+
+    private fun Entry.matches(
+        callSiteId: String,
+        shapeCode: Long,
+        shapeText: String?,
+        tableName: String?,
+        columnName: String?,
+        operator: SqlBinaryOperator? = null,
+        outputName: String? = null,
+        functionName: String? = null,
+        expressionArguments: List<SqlExpr>? = null,
+        parameterSlot: SqlParameter.SlotRef? = null
+    ): Boolean = this.callSiteId == callSiteId && this.shapeCode == shapeCode &&
+        this.shapeText == shapeText && this.tableName == tableName && this.columnName == columnName &&
+        this.operator == operator && this.alias == outputName && this.functionName == functionName &&
+        this.expressionArguments == expressionArguments && this.parameterSlot == parameterSlot
+
+    /** Keep compiler-emitted call-site validation identical for every AST node-kind cache path. */
+    private fun requireValidCallSiteId(callSiteId: String) {
+        require(callSiteId.length in 1..128 && callSiteId.all {
+            it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_'
+        }) { "A SQL AST cache call-site id must use 1 to 128 ASCII letters, digits or underscores." }
+    }
+}
+
+/** Return an existing syntax node from the bounded call-site cache, building it on a miss. */
+fun <T : SqlNode> compiledSqlAst(callSiteId: String, shapeKey: String, factory: () -> T): T =
+    applicationCache.getOrBuild(callSiteId, shapeKey, factory)
+
+/** Reuse a fixed-shape AST while comparing dynamic SQL identifiers without building a key string. */
+fun <T : SqlNode> compiledSqlAst(
+    callSiteId: String,
+    shapeCode: Long,
+    tableName: String?,
+    columnName: String,
+    factory: () -> T
+): T = applicationCache.getOrBuild(callSiteId, shapeCode, tableName, columnName, factory)

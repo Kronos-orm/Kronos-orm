@@ -273,7 +273,7 @@ data class User(
 val user = User().fromMapData<User>(mapOf("id" to 1, "localState" to "draft"))
 ```
 
-`IgnoreAction.SELECT` 会让 `map()` 的默认字段列表跳过该属性。
+`IgnoreAction.SELECT` 会让 `select()` 的默认字段列表跳过该属性。
 
 ```kotlin group="Ignore 4" name="select" icon="kotlin"
 @Table("tb_user")

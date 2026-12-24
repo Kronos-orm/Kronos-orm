@@ -73,6 +73,7 @@ internal class KronosJdbcHandle(
         returnGeneratedKeys: Boolean,
         generatedKeyColumn: String? = null
     ): PreparedStatement {
+        transactionDeadlineMillis?.let { checkDeadline(it) }
         val statement = if (returnGeneratedKeys) {
             generatedKeyColumn?.let { column ->
                 connection.prepareStatement(context.jdbcSql, arrayOf(column))
@@ -94,8 +95,14 @@ internal class KronosJdbcHandle(
                 connection.prepareStatement(context.jdbcSql)
             }
         }
-        configureStatement(statement, context)
-        return statement
+        // The caller cannot enter use() until configuration succeeds.
+        try {
+            configureStatement(statement, context)
+            return statement
+        } catch (error: Throwable) {
+            runCatching { statement.close() }.exceptionOrNull()?.let(error::addSuppressed)
+            throw error
+        }
     }
 
     /**
@@ -131,9 +138,11 @@ internal class KronosJdbcHandle(
 
     private fun queryTimeout(context: KronosStatementContext): Int? {
         val configured = config.statement.queryTimeoutSeconds
+        // Non-transactional reads have no deadline and need no clock sample.
+        if (context.transactionDeadlineMillis == null) return configured
         val transaction = context.remainingTransactionTimeoutSeconds()
         return when {
-            configured == null -> transaction
+            configured == null || configured == 0 -> transaction ?: configured
             transaction == null -> configured
             else -> minOf(configured, transaction)
         }

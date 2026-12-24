@@ -273,7 +273,7 @@ data class User(
 val user = User().fromMapData<User>(mapOf("id" to 1, "localState" to "draft"))
 ```
 
-`IgnoreAction.SELECT` skips the property in the default `map()` field list.
+`IgnoreAction.SELECT` skips the property in the default `select()` field list.
 
 ```kotlin group="Ignore 4" name="select" icon="kotlin"
 @Table("tb_user")

@@ -111,7 +111,7 @@ data class User(
 ) : KPojo
 
 val task = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .where { it.email like "%@example.com" }
     .build()
 

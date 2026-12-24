@@ -18,7 +18,7 @@ import com.kotlinorm.annotations.Table
 import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.join.join
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
@@ -43,7 +43,7 @@ fun box(): String {
  */
 private fun verifyJoinedOwners() {
     val joined = Receipt().join(Shipment()) { receipt, shipment ->
-        leftJoin { receipt.id == shipment.receipt }.map {
+        leftJoin { receipt.id == shipment.receipt }.select {
             [receipt.code to "receiptCode", shipment.code to "shipmentCode"]
         }
     }
@@ -64,7 +64,7 @@ private inline fun <reified T> inferred(@Suppress("UNUSED_PARAMETER") read: () -
  */
 private fun verifyExplicitReceiver() {
     val result = Receipt().run original@{
-        map { row ->
+        select { row ->
             [row.minus(other = row.code) - Receipt::revision, this@original.code to "previousCode"]
         }
     }

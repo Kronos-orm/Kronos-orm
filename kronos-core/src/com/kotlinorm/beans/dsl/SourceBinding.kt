@@ -41,12 +41,17 @@ data class SourceBinding(
             field.columnName
         }
 
-    fun column(field: Field, fallbackTableName: String? = field.tableName): SqlExpr.Column {
+    /** Return the resolved source qualifier without allocating a SQL column node. */
+    fun columnTableName(field: Field, fallbackTableName: String? = field.tableName): String? {
         val boundField = bindField(field)
         val sourceName = alias ?: boundField.tableName.ifBlank { tableName ?: fallbackTableName.orEmpty() }
+        return sourceName.takeIf { it.isNotBlank() }
+    }
+
+    fun column(field: Field, fallbackTableName: String? = field.tableName): SqlExpr.Column {
         return SqlExpr.Column(
-            tableName = sourceName.takeIf { it.isNotBlank() },
-            columnName = columnName(boundField)
+            tableName = columnTableName(field, fallbackTableName),
+            columnName = columnName(bindField(field))
         )
     }
 

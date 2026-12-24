@@ -2,7 +2,7 @@
 name: kronos-orm-guide
 description: >
   Kronos ORM 使用指南。当用户询问如何使用 Kronos ORM 进行数据库操作时触发此技能，包括：
-  定义数据类(KPojo)、CRUD操作(select/insert/update/delete/upsert)、条件DSL(where/having/filter/on)、
+  定义数据类(KPojo)、CRUD操作(select/insert/update/delete/upsert)、条件DSL(where/having/on)、
   联表查询(join)、表操作(DDL)、事务、级联(cascade)、逻辑删除、乐观锁、内置函数、Codegen等。
   当用户提到 Kronos、KPojo、kronos-core、kronos-orm 或相关数据库操作时，务必使用此技能。
 ---
@@ -191,7 +191,7 @@ Place portable KPojo models and queries in shared sources (`src/` for Toolchain,
 
 Use an Apple Silicon Mac with Xcode 16 or newer for Apple builds. Kotlin/Native 2.5.0 cannot use an Intel Mac as a build host. JVM builds and applications still work there. Keep `iosX64` as an iOS simulator target.
 
-Call `com.kotlinorm.utils.initializeKronosMetadata()` in the final Kotlin application/framework before database operations. Connect an application-owned `KronosExecutionDataSource` through `com.kotlinorm.wrappers.KronosExecutionWrapper`, then set `Kronos.dataSource = { wrapper }`. The Native reference application supplies SQLite drivers; its AndroidX Apple/Linux and SQLite C API Windows adapters belong to the application.
+Call `com.kotlinorm.utils.initializeKronosMetadata()` in the final Kotlin application/framework before database operations. Connect an application-owned `KronosExecutionDataSource` through `com.kotlinorm.wrappers.KronosExecutionWrapper`, then set `Kronos.dataSource = wrapper`. The Native reference application supplies SQLite drivers; its AndroidX Apple/Linux and SQLite C API Windows adapters belong to the application.
 
 Use Kotlin primitives, enums, byte arrays and `kotlin.time.Instant` in portable models. Keep Java types and JDBC in JVM source sets. Use `avgDouble(number)` for a portable SQL AVG scalar; the JVM `avg(...)` decimal API remains available in JVM code. Shared `Kronos.timeZone` accepts an IANA string.
 
@@ -453,12 +453,14 @@ Kronos.registerValueCodec(
 
 配置优先级：
 
-- 必须：`Kronos.dataSource = { wrapper }`，没有显式 wrapper 的 `execute()`、`toList()`、`first()` 等终端方法会读取它。
-- 常用：`tableNamingStrategy`、`fieldNamingStrategy`、`defaultDateFormat`、`timeZone`、`logging.path`。
-- 按业务启用：`createTimeStrategy`、`updateTimeStrategy`、`logicDeleteStrategy`、`optimisticLockStrategy`、`strictSetValue`；自定义转换通过 `Kronos.registerValueCodec` 注册。
+- 数据源解析顺序为显式传入的包装器、调用处的 Kotlin 上下文参数、全局 `Kronos.dataSource`。固定数据源直接赋值，动态路由使用 lambda。
+- `with(wrapper)` 内可直接调用 `toList()`、`execute()`、`Kronos.transact { ... }`。需要传递上下文的业务函数要声明 `context(_: KronosConnector)`，普通函数仍走全局配置。
+- 常用：`naming.table`、`naming.column`、`defaultDateFormat`、`timeZone`、`logging.path`。
+- 按业务启用：`createTimeStrategy`、`updateTimeStrategy`、`logicDeleteStrategy`、`optimisticLockStrategy`、`Kronos.codec.mode`；自定义转换通过 `Kronos.registerValueCodec` 注册。
 
 ```kotlin
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
@@ -472,10 +474,11 @@ val wrapper by lazy {
     }.let { KronosJdbcWrapper(it) }
 }
 
+Kronos.naming.table = Naming.LINE_HUMP
+Kronos.naming.column = Naming.LINE_HUMP
+
 with(Kronos) {
-    dataSource = { wrapper }
-    tableNamingStrategy = lineHumpNamingStrategy  // userName -> user_name
-    fieldNamingStrategy = lineHumpNamingStrategy
+    dataSource = wrapper
     createTimeStrategy = KronosCommonStrategy(enabled = true, field = Field("create_time", "createTime"))
     updateTimeStrategy = KronosCommonStrategy(enabled = true, field = Field("update_time", "updateTime"))
     logicDeleteStrategy = KronosCommonStrategy(enabled = true, field = Field("deleted"))
@@ -706,8 +709,8 @@ maxTotal = 10
 
 ```toml
 [strategy]
-tableNamingStrategy = "lineHumpNamingStrategy"
-fieldNamingStrategy = "lineHumpNamingStrategy"
+tableNaming = "LINE_HUMP"
+columnNaming = "LINE_HUMP"
 primaryKeyStrategy = "id"
 createTimeStrategy = "create_time"
 updateTimeStrategy = "update_time"
@@ -790,7 +793,7 @@ val wrapper = KronosJdbcWrapper(
     databaseType = DBType.DM8
 )
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 ```
 
 H2 使用 `DBType.H2`，JDBC metadata 会自动识别 H2 产品名和 URL；需要显式声明时可传入 `databaseType = DBType.H2`。H2 支持内存和文件 URL，常用的内存数据源配置如下：
@@ -846,7 +849,7 @@ val reportingWrapper = KronosJdbcWrapper(
 ```kotlin
 val wrapper = KronosJdbcWrapper(dataSource)
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 
 println(wrapper.dbType)
 println(wrapper.sqlDialect)
@@ -935,7 +938,7 @@ fun toList(task: KAtomicQueryTask): List<Any?>
 fun first(task: KAtomicQueryTask): Any?
 fun update(task: KAtomicActionTask): Int
 fun batchUpdate(task: KronosAtomicBatchTask): IntArray
-fun transact(isolation: TransactionIsolation? = null, timeout: Int? = null, block: TransactionScope.() -> Any?): Any?
+fun <T> transact(isolation: TransactionIsolation? = null, timeout: Int? = null, block: TransactionScope.() -> T): T
 ```
 
 手写 wrapper 对接命名参数框架时使用 `task.sql` 和 `task.paramMap`；对接顺序参数框架时使用 `task.parsed()` 或 `KronosAtomicBatchTask.parsedArr()`：
@@ -1118,6 +1121,8 @@ User(id = 1, name = "Kronos").delete().by { it.id }.execute()
 
 ## Update
 
+在 `update()` 中，先用 `where` 声明原生 SQL 条件，再用 `patch` 绑定其中的命名参数。与占位符同名的键只用于条件。其他键按属性名或列名生成 `SET` 赋值，例如 `user.update().patch("name" to "Ada").by { it.id }`。未知键、空补丁或仅传条件参数却没有指定更新字段时，执行前会抛出异常。
+
 ```kotlin
 // 使用 set DSL 更新，where() 按对象非空字段生成条件
 User(id = 1).update().set { it.name = "New Name" }.where().execute()
@@ -1158,20 +1163,20 @@ val page = User().select()
     .toList()
 val users = page.records
 
-// having 筛选同层聚合；filter 通过派生查询筛选聚合 alias
+// having 筛选同层聚合；select().where 通过派生查询筛选聚合 alias
 val grouped = User().select { [it.age, count(it.id).alias("userCount")] }
     .groupBy { it.age }
     .having { count(it.id) > 5 }
 
 val result = grouped
-    .filter { it.userCount > 10 }
+    .select().where { it.userCount > 10 }
     .toList()
 
 // 去重
 User().select { it.name }.distinct().toList()
 ```
 
-`having` 的 receiver 使用当前聚合层的 Source 表达式；`filter` 的 receiver 只有 `grouped` 的 `Selected` 字段 `age` 和 `userCount`，并始终建立外层派生查询。`filter` 没有无参 query-by-example 形式，必须传入 predicate lambda。
+`having` 使用当前聚合层的源字段。调用 `grouped.select()` 后，外层 `where` 只能读取投影中的 `age` 和 `userCount`。
 
 在查询 DSL 中直接调用已导入的内置函数。函数表达式用于投影结果时要使用 `.alias("name")`，alias 会成为 `toMapList()` 的 Map key 和生成投影属性名。常用数学函数包括 `abs(...)`、`ceil(...)`、`round(...)`、`trunc(...)`；向上取整和截断分别使用 `ceil`、`trunc` 这两个函数名。
 
@@ -1193,7 +1198,7 @@ val ranked = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    orderBy(it.status.desc())
+                    orderByDesc(it.status)
                 }
                 .alias("rn")
         ]
@@ -1204,13 +1209,15 @@ val rows = ranked
     .toList()
 
 val firstPerUser = ranked
-    .filter { it.rn == 1 }
+    .select().where { it.rn == 1 }
     .toList()
 
 val rowNumber: Int? = rows.first().rn
 ```
 
-窗口 alias 可以在同层 `orderBy` 中使用。谓词需要读取窗口 alias 时，先生成投影，再使用 `filter` 建立派生查询；`filter` 的 receiver 只有当前 `Selected` 字段。
+`select { … }.where { … }` 在同一层筛选原表。实体上的 `where { … }.select { … }` 等价于 `select().where { … }.select { … }`，与连续 `select` 一样，IDEA 在创建派生表的 `select` 上提供信息级提示。用 `qualify { it.rn == 1 }` 筛选已选的窗口别名，等价于 `select().where { it.rn == 1 }`。
+
+窗口 alias 可以在同层 `orderBy` 中使用。谓词需要读取窗口 alias 时，先生成投影，再使用 `select().where` 建立派生查询；`select().where` 的 receiver 只有当前 `Selected` 字段。
 
 ### 结果方法
 
@@ -1313,13 +1320,23 @@ val generatedRows = nameLengths.toList()
 val firstLength: Int? = generatedRows.first().nameLength
 
 val rows = nameLengths
-    .filter { it.nameLength > 8 }
+    .select().where { it.nameLength > 8 }
     .toList()
 ```
 
-`KSelectable<Selected>.filter { ... }` 始终建立派生查询边界，并保持 `Selected` 作为结果类型。上例的 receiver 只暴露 `id` 和 `nameLength`，不暴露未选中的 `User` 字段；它等价于 `nameLengths.select().where { it.nameLength > 8 }`。外层还需要改变输出字段时，继续使用显式 `select { ... }.where { ... }`。
+`nameLengths.select()` 把上一层投影作为查询源。外层 `where` 只能访问 `id` 和 `nameLength`。若需改变输出字段，使用 `select { ... }.where { ... }`。
 
-无参 `toList()` / `first()` 会返回编译器生成的投影类型，运行时类名是内部 `KronosSelectResult_...`，使用时按选中的字段和 alias 访问属性。需要在业务代码中命名结果类型时，定义 DTO 并传给 `select(...)`：
+字段列表投影的无参 `toList()` 和 `first()` 返回生成投影。业务代码需要命名结果时，可直接调用普通数据类的构造器，无需实现 `KPojo` 或提供默认参数。
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+data class UserDTO(val id: Int?, val name: String?)
+
+val users = User().select { UserDTO(it.id, it.name) }.toList() // List<UserDTO>
+```
+
+已有实现 `KPojo` 的 DTO 也可以指定源类型和结果类型，按列名或别名填充属性。
 
 ```kotlin
 data class UserSummary(
@@ -1328,7 +1345,7 @@ data class UserSummary(
 ) : KPojo
 
 val summaries: List<UserSummary> = User()
-    .select(UserSummary::class) {
+    .select<User, UserSummary> {
         [it.id, length(it.name).alias("nameLength")]
     }
     .toList()
@@ -1348,7 +1365,7 @@ val total = rows.first()["total"]
 
 `"count(*)".alias("total")` 会保留 `count(*)` 作为 SQL 表达式，并使用 `total` 作为结果名。需要绑定值时，把参数放在 `where { ... }` 和 `patch(...)` 中。
 
-窗口函数结果也是投影字段。需要过滤窗口排名时，先在第一层 select 中给窗口表达式 alias，再使用 `filter`：
+窗口函数结果也是投影字段。需要过滤窗口排名时，先在第一层 select 中给窗口表达式 alias，再使用 `select().where`：
 
 ```kotlin
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
@@ -1369,7 +1386,7 @@ val ranked = Order()
     }
 
 val firstOrders = ranked
-    .filter { it.rn == 1 }
+    .select().where { it.rn == 1 }
     .toList()
 ```
 
@@ -1382,7 +1399,7 @@ val activeUsers = User()
     .having { count(it.id) > 0 }
 
 val page = activeUsers
-    .orderBy { it.orderCount.desc() }
+    .orderByDesc { it.orderCount }
     .page(1, 20)
     .withTotal()
     .toList()
@@ -1390,13 +1407,13 @@ val page = activeUsers
 val rows = page.records
 ```
 
-排序使用 `orderBy { ... }`，只限制行数使用 `limit(size)`。`page(pageIndex, pageSize).toList()` 返回当前页记录；需要总数时使用 `page(...).withTotal().toList()`，返回包含 `total`、`records`、`totalPages`、`pageIndex` 和 `pageSize` 的 `PageResult`。
+`orderBy` 默认升序，`orderByDesc` 默认降序。单个字段的 `asc()` 或 `desc()` 优先，例如 `orderByDesc { [it.age, it.name.asc()] }` 先按年龄降序，再按姓名升序。只限制行数使用 `take(size)`。`page(pageIndex, pageSize).toList()` 返回当前页记录；需要总数时使用 `page(...).withTotal().toList()`，返回包含 `total`、`records`、`totalPages`、`pageIndex` 和 `pageSize` 的 `PageResult`。
 
 ```kotlin
 val page = User()
     .select { [it.id, it.name] }
     .where { it.age > 18 }
-    .orderBy { it.id.desc() }
+    .orderByDesc { it.id }
     .page(1, 20)
     .withTotal()
     .toList<User>()
@@ -1404,7 +1421,7 @@ val page = User()
 val users = page.records
 ```
 
-游标分页使用 `cursor(pageSize, after)`。第一次省略 `after`，下一次把返回的 `nextCursor` 传回。游标分页要求 `orderBy` 使用已选字段，返回包含 `hasNext`、`nextCursor` 和 `records` 的 `CursorResult`。
+游标分页使用 `cursor(pageSize, after)`。第一次省略 `after`，下一次把返回的 `nextCursor` 传回。游标分页要求 `orderBy` 或 `orderByDesc` 使用已选字段，返回包含 `hasNext`、`nextCursor` 和 `records` 的 `CursorResult`。
 
 ```kotlin
 val query = User()
@@ -1622,6 +1639,8 @@ User(id = 1, name = "seed")
 
 ## 批量操作
 
+直接构建批任务时，各项展开后的 SQL 和参数顺序必须一致。内置执行器在写入前校验整批，并按行数、绑定数量和估算的载荷大小分块执行。自动合批只合并相邻的兼容任务。`KronosOperationResult.affectedRows` 汇总已知行数，`unknownRowCountEntries` 记录成功但行数未知的条目数。
+
 同一条 SQL 需要用多组参数执行时，使用 `SqlExecutor.batchExecute` 或直接创建 `KronosAtomicBatchTask`。
 
 ```kotlin
@@ -1700,7 +1719,7 @@ Product(id = 1, version = 3)
 
 ## 条件DSL
 
-Kronos 使用 Kotlin 原生语法构建条件，支持 `where`、`having`、`filter`、`on` 子句。`where` 筛选当前 SQL 层的 Source，`having` 筛选分组后的 source 表达式和聚合结果，`filter` 筛选 `KSelectable<Selected>` 的查询结果并建立外层派生查询：
+`where` 筛选当前 SQL 层的源字段，`having` 使用源字段与聚合表达式筛选分组，`on` 描述连接条件。筛选投影中的别名时，用 `select()` 建立外层查询，再调用 `where`。
 
 ```kotlin
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
@@ -1714,10 +1733,10 @@ val rankedOrders = Order()
                 .alias("rn")
         ]
     }
-    .filter { it.rn > 1 }
+    .select().where { it.rn > 1 }
 ```
 
-`filter` receiver 只暴露 `Selected` 中的 `id` 和 `rn`，不使用 `orderBy` 的更宽 Context，也不暴露未选中的 `Order` 字段。该调用等价于在已选查询上显式调用 `select().where { it.rn > 1 }`。
+外层 `where` 只能读取内层选出的 `id` 和 `rn`，不能访问其他 `Order` 字段。
 
 普通 Source 条件继续使用 `where`：
 
@@ -1931,6 +1950,8 @@ val page = query.page(1, 20).withTotal().toList()
 
 ## 事务
 
+协程在 `withContext(Dispatchers.IO)` 内调用 `with(wrapper) { Kronos.transact { ... } }`，整个 JDBC 事务同步执行。Spring 声明式事务使用同一数据源的 `TransactionAwareDataSourceProxy`，嵌套 Kronos 事务需通过 `TransactionTemplate` 交给 Spring 管理。
+
 ```kotlin
 // 基本事务
 Kronos.transact {
@@ -1941,7 +1962,7 @@ Kronos.transact {
 
 // 指定数据源的事务
 Kronos.transact(wrapper) {
-    user.insert().execute()
+    user.insert().execute(wrapper)
 }
 ```
 
@@ -2032,7 +2053,7 @@ val (sql, params, atomicTasks) = truncateTask
 - 编译插件未生效：编译声明 `KPojo` 或 Kronos DSL 的模块，确认输出包含 `[Kronos] Kronos compiler plugin K2 initialized`；每个相关 source set 都要加载 Kronos 编译器插件。
 - 检查 KPojo generated members：`__kType`、`__tableName`、`__tableComment`、`__columns`、`__tableIndexes`、`__createTime`、`__updateTime`、`__logicDelete`、`__optimisticLock` 和 `toDataMap()` 依赖编译插件生成；出现 `__tableName must be overridden by the compiler plugin` 时检查 `configuration/compiler-plugins`。
 - projection alias / 标量子查询诊断：函数、聚合、窗口函数、原生 SQL 和标量子查询 select item 使用 `.alias("name")`；标量子查询作为值时选择一个字段并使用 `.limit(1)`。
-- 数据源未配置：设置 `Kronos.dataSource = { wrapper }`，或在结果方法中传入具体 `KronosDataSourceWrapper`。
+- 数据源未配置：设置 `Kronos.dataSource = wrapper`，或在结果方法中传入具体 `KronosDataSourceWrapper`。
 - 方言输出不符合预期：打印 `wrapper.dbType` 与 `wrapper.sqlDialect`。
 - `where()` 没有生成条件：`select()` 本身不读取对象值，空 `where()` 才执行 query-by-example；lambda `where { ... }` 由 lambda 决定本次条件。
 - DataGuard 拦截：为写入加条件，或对维护表配置 allow 规则。

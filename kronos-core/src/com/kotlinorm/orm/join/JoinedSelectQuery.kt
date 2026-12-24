@@ -38,7 +38,7 @@ import com.kotlinorm.orm.select.skipping
 import com.kotlinorm.orm.select.taking
 import com.kotlinorm.orm.sql.SqlQueryPlan
 import com.kotlinorm.orm.sql.toSqlParameterEq
-import com.kotlinorm.syntax.limit.SqlLimit
+import com.kotlinorm.orm.select.pageLimit
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlLock
@@ -76,9 +76,11 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
             context.withSourceScope {
                 pojo.afterSelect {
                     bindAggregateFilter = context::mergeParameters
+                    projectionSlots = context.compiledSqlSlots
                     withQualifiedFieldArgs { fields.invoke(this@afterSelect, pojo) }
-                    if (this.fields.isEmpty() && selectItems.isEmpty()) throw EmptyFieldsException()
-                    context.registerProjectionItems(projectionItems.toList(), this.fields)
+                    if (!hasProjection) throw EmptyFieldsException()
+                    // registerProjectionItems allocates unique names into a fresh list.
+                    context.registerProjectionItems(projectionItems, fieldOverrides)
                 }
             }
         }
@@ -98,7 +100,8 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
             dataSource,
             plan.query,
             plan.parameters,
-            context.bindingFields(plan.parameterFields)
+            context.bindingFields(plan.parameterFields),
+            plan.compiledSqlSlots
         )
         return KronosQueryTask(
             KronosAtomicQueryTask(
@@ -109,7 +112,9 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
                 targetType = typeOf<Int>(),
                 listParameterOccurrences = rendered.listParameterOccurrences
             )
-        )
+        ).also { task ->
+            task.preparedSqlSlots = plan.compiledSqlSlots?.preparedFor(rendered)
+        }
     }
 
     fun single(): JoinedSelectQuery<Source, Selected, Context> = take(1)
@@ -137,16 +142,20 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
     }
 
     /** Apply ordering using the joined projection context. */
-    fun sortedBy(fields: ToSort<Context, Any?>): JoinedSelectQuery<Source, Selected, Context> {
+    fun orderBy(fields: ToSort<Context, Any?>): JoinedSelectQuery<Source, Selected, Context> {
         return applySort(fields, SqlOrdering.Asc)
     }
 
     /** Sort bare joined fields descending while honoring explicit asc()/desc() directions. */
-    fun sortedByDescending(fields: ToSort<Context, Any?>): JoinedSelectQuery<Source, Selected, Context> {
+    fun orderByDesc(fields: ToSort<Context, Any?>): JoinedSelectQuery<Source, Selected, Context> {
         return applySort(fields, SqlOrdering.Desc)
     }
 
-    /** Resolve joined sort expressions in the source scope and persist their qualified items. */
+    /**
+     * Evaluate each sort callback in the joined source scope. The current call supplies
+     * the direction for bare fields, so reusing a callback across orderBy and orderByDesc
+     * preserves both explicit directions and the selected table qualifiers.
+     */
     private fun applySort(
         fields: ToSort<Context, Any?>,
         defaultOrdering: SqlOrdering
@@ -155,17 +164,14 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
         context.withSourceScope {
             context.receiverPojo.afterSort(defaultOrdering) {
                 bindAggregateFilter = context::mergeParameters
+                projectionSlots = context.compiledSqlSlots
                 withQualifiedFieldArgs { fields.invoke(this@afterSort, context.receiverPojo) }
+                // A callback may retain its receiver. Keep its later edits out of this query.
                 context.orderByItems = sortedItems.toList()
             }
         }
         return this
     }
-
-    /** @deprecated Use [sortedBy] to name the operation as a Kotlin query transform. */
-    @Deprecated("Use sortedBy", ReplaceWith("sortedBy(fields)"))
-    fun orderBy(fields: ToSort<Context, Any?>): JoinedSelectQuery<Source, Selected, Context> =
-        sortedBy(fields)
 
     fun groupBy(fields: ToSelect<Source, Any?>): JoinedSelectQuery<Source, Selected, Context> {
         fields ?: throw EmptyFieldsException()
@@ -185,7 +191,7 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
     }
 
     private fun applyOffsetPage(offset: Int, pageSize: Int) {
-        context.limit = SqlLimit.limit(pageSize, offset)
+        context.limit = pageLimit(pageSize, offset)
     }
 
     fun page(pageIndex: Int, pageSize: Int): OffsetPageQuery<Selected> {
@@ -203,7 +209,7 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
         val query = paginationSnapshot()
         query.context.cursorSpec = CursorSpec(after, pageSize)
         query.context.prepareCursorOrder()
-        query.context.limit = SqlLimit.limit(fetchSize)
+        query.context.limit = pageLimit(fetchSize)
         val fields = query.context.orderByItems.map { item ->
             require(item is KTableForSort.SortItem.FieldItem) {
                 "Cursor pagination requires field-based orderBy items."
@@ -268,7 +274,7 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
                 sourceValues = context.sourceValues
                 operationType = context.operationType
                 withQualifiedFieldArgs { condition.invoke(this@afterFilter, pojo) }
-                context.andWhere(sqlExpr, parameterValues, parameterFields)
+                context.andWhere(sqlExpr, parameterValues, parameterFields, compiledSqlSlots)
             }
         }
         return this
@@ -281,7 +287,7 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
                 sourceValues = context.sourceValues
                 operationType = context.operationType
                 withQualifiedFieldArgs { condition.invoke(this@afterFilter, pojo) }
-                context.andHaving(sqlExpr, parameterValues, parameterFields)
+                context.andHaving(sqlExpr, parameterValues, parameterFields, compiledSqlSlots)
             }
         }
         return this
@@ -298,19 +304,24 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
         return this
     }
 
+    /** Expose the regular joined projection type to hooks unless a DTO mapper owns the result. */
+    override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask =
+        buildForResult(wrapper, selectedType)
+
     /**
      * Render and snapshot the projection before deciding whether to attach cascade
      * loaders. Plain joins still get all column descriptors and normal task hooks,
      * without creating a mutable field copy and a source list just to discard them.
      */
-    override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask {
+    internal fun buildForResult(wrapper: KronosDataSourceWrapper?, resultType: KType): KronosQueryTask {
         val dataSource = wrapper.orDefault()
         val plan = toSqlQueryPlan(dataSource)
         val rendered = renderStatement(
             dataSource,
             plan.query,
             plan.parameters,
-            context.bindingFields(plan.parameterFields)
+            context.bindingFields(plan.parameterFields),
+            plan.compiledSqlSlots
         )
         val resultFieldsByLabel = if (context.selectAll) {
             context.defaultSelectFields.associateBy { it.name }
@@ -322,7 +333,7 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
             paramMap = rendered.parameters,
             operationType = KOperationType.SELECT,
             statement = plan.query,
-            targetType = selectedType,
+            targetType = resultType,
             resultColumns = resultColumns(resultFieldsByLabel),
             listParameterOccurrences = rendered.listParameterOccurrences
         )
@@ -339,29 +350,61 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
         )
     }
 
-    fun toMapList(wrapper: KronosDataSourceWrapper? = null): List<Map<String, Any?>> =
-        build(wrapper).toMapList(wrapper)
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapListInContext")
+    fun toMapList(): List<Map<String, Any?>> = toMapList(wrapper)
+
+    fun toMapList(wrapper: KronosDataSourceWrapper? = null): List<Map<String, Any?>> {
+        val dataSource = wrapper.orDefault()
+        return build(dataSource).toMapList(dataSource)
+    }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @kotlin.internal.LowPriorityInOverloadResolution
+    inline fun <reified T> toList(targetTypeInfo: StaticTypeInfo? = null): List<T> =
+        toList<T>(wrapper, targetTypeInfo)
 
     @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
     @kotlin.internal.LowPriorityInOverloadResolution
     inline fun <reified T> toList(
         wrapper: KronosDataSourceWrapper? = null,
         targetTypeInfo: StaticTypeInfo? = null
-    ): List<T> = build(wrapper).toList<T>(wrapper, targetTypeInfo)
+    ): List<T> {
+        val dataSource = wrapper.orDefault()
+        return build(dataSource).toList<T>(dataSource, targetTypeInfo)
+    }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    fun toList(): List<Selected> = toList(wrapper)
 
     @JvmName("toProjectionList")
     @Suppress("UNCHECKED_CAST")
-    fun toList(wrapper: KronosDataSourceWrapper? = null): List<Selected> =
-        build(wrapper).toList(wrapper, selectedType) as List<Selected>
+    fun toList(wrapper: KronosDataSourceWrapper? = null): List<Selected> {
+        val dataSource = wrapper.orDefault()
+        return build(dataSource).toList(dataSource, selectedType) as List<Selected>
+    }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapInContext")
+    fun toMap(): Map<String, Any?> = toMap(wrapper)
 
     fun toMap(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?> {
         take(1)
-        return build(wrapper).toMap(wrapper)
+        val dataSource = wrapper.orDefault()
+        return build(dataSource).toMap(dataSource)
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapOrNullInContext")
+    fun toMapOrNull(): Map<String, Any?>? = toMapOrNull(wrapper)
 
     fun toMapOrNull(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?>? {
         take(1)
-        return build(wrapper).toMapOrNull(wrapper)
+        val dataSource = wrapper.orDefault()
+        return build(dataSource).toMapOrNull(dataSource)
     }
 
 }

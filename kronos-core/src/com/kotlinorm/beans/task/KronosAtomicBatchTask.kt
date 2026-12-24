@@ -17,7 +17,10 @@
 package com.kotlinorm.beans.task
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.parser.NamedParameterUtils.DialectBindings
+import com.kotlinorm.beans.parser.NamedParameterUtils.buildValueArray
 import com.kotlinorm.beans.parser.NamedParameterUtils.parseBatch
+import com.kotlinorm.beans.parser.NamedParameterUtils.parseSqlStatement
 import com.kotlinorm.beans.parser.ParsedSql
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.interfaces.KAtomicActionTask
@@ -64,6 +67,78 @@ data class KronosAtomicBatchTask(
     override fun parsed(): ParsedSql {
         throw UnsupportedOperationException("Please use `parsedArr()` instead of `parsed()`")
     }
+
+    internal companion object {
+        private const val MAX_UTF8_BYTES_PER_CHAR = 4L
+        private const val ESTIMATED_SCALAR_BYTES = 16L
+        const val MAX_ROWS = 512
+        const val MAX_BINDINGS = 8192
+        const val MAX_ESTIMATED_BYTES = 4L * 1024 * 1024
+    }
+
+    /**
+     * Validate all binding layouts before the first driver call. Chunk limits bound the
+     * adapter's working set. A single oversized row stays intact. Scalar rows share the
+     * lexical layout, while dialect-specific offsets and list widths need a per-row check.
+     */
+    fun planBatch(): BatchPlan? {
+        val entries = paramMapArr?.takeIf { it.isNotEmpty() } ?: return null
+        val first = parseSqlStatement(sql, entries.first(), listParameterOccurrences)
+        val names = first.jdbcParameterNames
+        val ordinary = listParameterOccurrences.isEmpty() && entries.first() !is DialectBindings
+        var snapshots: MutableMap<Int, Array<Any?>>? = null
+
+        // Only retain rows whose input cannot be traversed again at driver binding time.
+        fun valuesAt(index: Int): Array<Any?> {
+            if (index == 0) return first.jdbcParamList
+            // Only ordinary scalar rows share a layout without comparing their parsed offsets.
+            if (ordinary && entries[index] !is DialectBindings) return buildValueArray(first, entries[index])
+            snapshots?.get(index)?.let { return it }
+            val parsed = parseSqlStatement(sql, entries[index], listParameterOccurrences)
+            require(parsed.jdbcSql == first.jdbcSql && parsed.jdbcParameterNames == names) {
+                "Batch entry $index must have the same expanded SQL and binding shape as entry 0"
+            }
+            val values = parsed.jdbcParamList
+            if (parsed.hasIterableSnapshot) {
+                val saved = snapshots ?: mutableMapOf<Int, Array<Any?>>().also { snapshots = it }
+                saved[index] = values
+            }
+            return values
+        }
+
+        val chunks = mutableListOf<IntRange>()
+        var start = 0
+        var bytes = 0L
+        for (index in entries.indices) {
+            val values = valuesAt(index)
+            val size = values.sumOf { value ->
+                when (value) {
+                    is ByteArray -> value.size.toLong()
+                    is String -> value.length * MAX_UTF8_BYTES_PER_CHAR
+                    else -> ESTIMATED_SCALAR_BYTES
+                }
+            }
+            val rows = index - start
+            val full = rows >= MAX_ROWS || (rows + 1L) * names.size > MAX_BINDINGS || bytes + size > MAX_ESTIMATED_BYTES
+            if (rows > 0 && full) {
+                chunks += start until index
+                start = index
+                bytes = 0
+            }
+            bytes += size
+        }
+        chunks += start..entries.lastIndex
+        return BatchPlan(first.jdbcSql, names, chunks, entries.size, ::valuesAt)
+    }
+
+    /** Values bind on demand except for single-pass iterables retained during shape validation. */
+    class BatchPlan internal constructor(
+        val jdbcSql: String,
+        val names: List<String>,
+        val chunks: List<IntRange>,
+        val size: Int,
+        val values: (Int) -> Array<Any?>
+    )
 
     /**
      * Returns the legacy batch representation of shared JDBC SQL and ordered value arrays.

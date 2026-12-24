@@ -267,7 +267,15 @@ fun native(target: String, linkOnly: Boolean) {
                     passed.toSet().size == passed.size &&
                     !Regex("(?m)^\\[  FAILED  \\]").containsMatchIn(result.output)
             ) {
-                "Native test summary does not match successful completed test cases: $module"
+                val failed = result.output.lineSequence()
+                    .filter { it.startsWith("[  FAILED  ]") }
+                    .distinct().take(5).joinToString(" | ")
+                val lastTest = result.output.lineSequence().lastOrNull { it.startsWith("[ RUN") }
+                val diagnostic = (result.output.lineSequence() + stderr.lineSequence())
+                    .firstOrNull { "Exception:" in it || "Error:" in it || "Expected <" in it }
+                "Native test summary mismatch for $module on $target (exit=${result.exitCode}, " +
+                    "passed=${passed.size}, distinct=${passed.distinct().size}, summaries=$summaries). " +
+                    failed.ifEmpty { lastTest.orEmpty() } + " " + diagnostic.orEmpty().take(500)
             }
             results +=
                 mapOf(

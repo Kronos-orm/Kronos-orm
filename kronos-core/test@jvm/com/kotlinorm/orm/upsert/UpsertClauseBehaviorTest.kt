@@ -30,6 +30,10 @@ import com.kotlinorm.beans.dsl.KronosFunctionExpr
 import com.kotlinorm.beans.generator.customIdGenerator
 import com.kotlinorm.testfixtures.cascade.onetoone.CarDetails
 import com.kotlinorm.beans.task.TransactionScope
+import com.kotlinorm.beans.task.KronosActionTask.Companion.merge
+import com.kotlinorm.beans.task.JdbcParameterTypeHints
+import com.kotlinorm.orm.update.update
+import java.sql.Types
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.PrimaryKeyType
 import com.kotlinorm.enums.TransactionIsolation
@@ -57,6 +61,109 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class UpsertClauseBehaviorTest : MysqlTestBase() {
+
+    /** A batched probe without explicit on fields must use each row's own primary key. */
+    @Test
+    fun batchProbeInfersEachRowsPrimaryKey() {
+        val wrapper = UpsertMatchWrapper(rowExists = true)
+        val tasks = listOf(9, 10).map { id ->
+            UpsertBehaviorUser(id, "row-$id").upsert { it.name }.cascade(false).build(wrapper)
+        }
+        val merged = tasks.merge()
+        merged.execute(wrapper)
+        assertEquals(listOf(9, 10), wrapper.queries.map { it.params["id"] })
+        assertTrue(wrapper.queries.all { "WHERE `id` = :id" in it.sql })
+        assertEquals(listOf(9, 10), merged.atomicTasks.map { it.paramMap["id"] })
+        assertTrue(merged.atomicTasks.all { "WHERE `id` = :id" in it.sql })
+    }
+
+    /** A unique index can stand in for an absent identity only when all components are known. */
+    @Test
+    fun implicitProbeRequiresCompleteCompositeKey() {
+        val wrapper = UpsertMatchWrapper(rowExists = true)
+        val partial = UpsertTenantUser(tenantId = 7, name = "missing email")
+        assertFailsWith<IllegalArgumentException> { partial.upsert { it.name }.build(wrapper) }
+        assertTrue(wrapper.shapes().isEmpty())
+
+        val complete = UpsertTenantUser(tenantId = 7, email = "a@example.com", name = "after")
+        complete.upsert { it.name }.cascade(false).execute(wrapper)
+        val predicate = "WHERE `tenant_id` = :tenantId AND `email` = :email"
+        assertTrue(predicate in wrapper.queries.single().sql)
+        assertTrue(predicate in wrapper.actions.single().sql)
+    }
+
+    /** Never issue a probe that could lead to an unfiltered fallback UPDATE. */
+    @Test
+    fun missingProbeTargetCannotUpdateAllRows() {
+        val wrapper = UpsertMatchWrapper(rowExists = true)
+        assertFailsWith<IllegalArgumentException> {
+            UpsertBehaviorUser(name = "no-key").upsert().execute(wrapper)
+        }
+        assertTrue(wrapper.shapes().isEmpty())
+    }
+
+    /** Deferring the match probe must not make a previously built update see a later patch. */
+    @Test
+    fun deferredProbeRetainsItsOriginalAssignments() {
+        val wrapper = UpsertMatchWrapper(rowExists = true)
+        val clause = UpsertBehaviorUser(id = 2).upsert { it.name }.on { it.id }.cascade(false)
+        val first = clause.patch("name" to "first").build(wrapper)
+        val second = clause.patch("name" to "second").build(wrapper)
+        second.execute(wrapper)
+        first.execute(wrapper)
+        assertEquals(listOf("second", "first"), wrapper.actions.map { it.params["nameNew"] })
+        assertEquals(listOf(2, 2), wrapper.queries.map { it.params["id"] })
+    }
+
+    /** The incoming row and the nullable conflict RHS use separate JDBC placeholders. */
+    @Test
+    fun capturedConflictValueNeverReplacesInsertValue() {
+        fun task(id: Int, replacement: String?) = UpsertBehaviorUser(id, "seed", 5)
+            .upsert().onConflict { it.id }.update { current, _ -> current.name = replacement }
+            .build().atomicTasks.single()
+
+        val first = task(7, "after")
+        val second = task(9, null)
+        assertEquals(listOf(9, "seed", 5, null), second.parsed().jdbcParamList.toList())
+        assertEquals(listOf(7, "seed", 5, "after"), first.parsed().jdbcParamList.toList())
+        val nullable = second.paramMap.entries.single { it.value == null }.key
+        assertEquals(Types.VARCHAR, JdbcParameterTypeHints.from(second.stash)[nullable])
+        assertEquals("seed", second.paramMap["name"])
+    }
+
+    /** A lock request and creation-time filtering belong only to this statement. */
+    @Test
+    fun conflictPoliciesLeaveCachedEntityMetadataIntact() {
+        val row = UpsertStrategyUser(id = 15, name = "original")
+        val clause = row.upsert().lock().onConflict()
+        val original = clause.allFields.map { it.name }
+        val first = clause.build().atomicTasks.single()
+        val second = clause.build().atomicTasks.single()
+        assertEquals(first.sql, second.sql)
+        assertEquals(original, clause.allFields.map { it.name })
+        assertTrue("createdAt" in original)
+        val independent = UpsertStrategyUser(id = 17).update().context
+        assertTrue(independent.optimisticLockStrategy?.enabled == true)
+        assertTrue(independent.allFields.any { it.name == "createdAt" })
+    }
+
+    /** A shared insert and conflict layout must never carry the previous row's values. */
+    @Test
+    fun repeatedUpsertsRebindInsertAndConflictParameters() {
+        fun plan(id: Int, name: String) = UpsertBehaviorUser(id, name, 2)
+            .upsert { it.name }.onConflict().build().atomicTasks.single()
+
+        val first = plan(2, "before")
+        val next = plan(3, "after")
+        val firstStatement = first.statement as SqlDmlStatement.Upsert
+        val nextStatement = next.statement as SqlDmlStatement.Upsert
+        assertEquals(firstStatement.values, nextStatement.values)
+        assertEquals(firstStatement.action, nextStatement.action)
+        assertEquals("before", first.paramMap["name"])
+        assertEquals("after", next.paramMap["name"])
+        assertEquals(3, next.paramMap["id"])
+    }
+
 
     @Test
     fun incompleteCompositeUniqueKeyCannotBecomeAConflictTarget() {
@@ -544,7 +651,7 @@ private class UpsertMatchWrapper(
         return 1
     }
 
-    override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? {
+    override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T {
         return TransactionScope().block()
     }
 

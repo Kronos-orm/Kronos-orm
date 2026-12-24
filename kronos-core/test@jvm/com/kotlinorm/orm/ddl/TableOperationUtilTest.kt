@@ -8,7 +8,7 @@ import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableIndex
 import com.kotlinorm.beans.subquery.SubqueryOrder
 import com.kotlinorm.beans.subquery.SubqueryOrderArchive
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.union.union
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.TransactionScope
@@ -166,7 +166,7 @@ class TableOperationUtilTest {
     @Test
     fun createTableFromSingleQueryPreservesItsParameters() {
         val wrapper = RecordingWrapper(DBType.Mysql)
-        val source = SubqueryOrder().map { it.id }.where { it.status == 8 }
+        val source = SubqueryOrder().select { it.id }.where { it.status == 8 }
         val bindings = mutableMapOf<String, Any?>()
         val plan = wrapper.schema.buildCreateTableAsSelectStatement<SubqueryOrderArchive>(
             query = source, parameterValues = bindings
@@ -185,8 +185,8 @@ class TableOperationUtilTest {
     fun createTableFromUnionExecutesThePreviewWithIndependentBindings() {
         val wrapper = RecordingWrapper(DBType.Mysql)
         val source = union(
-            SubqueryOrder().map { it.id }.where { it.status == 8 },
-            SubqueryOrder().map { it.id }.where { it.status == 9 }
+            SubqueryOrder().select { it.id }.where { it.status == 8 },
+            SubqueryOrder().select { it.id }.where { it.status == 9 }
         )
         val bindings = mutableMapOf<String, Any?>()
         val plan = wrapper.schema.buildCreateTableAsSelectStatement<SubqueryOrderArchive>(
@@ -1271,7 +1271,7 @@ class TableOperationUtilTest {
             batchActions += task
             return IntArray(task.paramMapArr?.size ?: 0) { 1 }
         }
-        override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? {
+        override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T {
             transactionCount++
             return TransactionScope().block()
         }

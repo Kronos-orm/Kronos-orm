@@ -20,6 +20,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.DBType
@@ -62,11 +63,11 @@ class LocalProjectionWrapper : KronosDataSourceWrapper {
 
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
 
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? = null
+        block: TransactionScope.() -> T
+    ): T = TransactionScope().block()
 }
 
 fun box(): String {
@@ -85,8 +86,8 @@ fun box(): String {
 
     with(Kronos) {
         dataSource = { wrapper }
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val rows = LocalProjectionSource()

@@ -71,8 +71,8 @@ class GeneratedColumnTemplate(
      * evaluate every dynamic name immediately, in constructor argument order.
      */
     private fun columnsForRow(relationTypes: Array<out KType>?): MutableList<Field> {
-        val columns = if (inheritsColumns) Kronos.fieldNamingStrategy else Naming.NONE
-        val table = if (inheritedTable) Kronos.tableNamingStrategy else Naming.NONE
+        val columns = if (inheritsColumns) Kronos.naming.column else Naming.NONE
+        val table = if (inheritedTable) Kronos.naming.table else Naming.NONE
         return if (columns is Naming && table is Naming) {
             DeferredColumns(this, columns, table, relationTypes)
         } else {
@@ -108,7 +108,7 @@ class GeneratedColumnTemplate(
         val columnName = seed.columnName(columns)
         val tableName = when {
             !inheritedTable -> seed.field.tableName
-            table == null -> Kronos.tableNamingStrategy.k2db(seed.field.tableName)
+            table == null -> Kronos.naming.table.k2db(seed.field.tableName)
             table == Naming.LINE_HUMP -> snakeTable
             else -> seed.field.tableName
         }
@@ -135,7 +135,7 @@ class GeneratedColumnTemplate(
         /** Literal names bypass both global strategies, even when the spelling matches the Kotlin property. */
         fun columnName(strategy: Naming?): String = when {
             !inherited -> field.columnName
-            strategy == null -> Kronos.fieldNamingStrategy.k2db(field.name)
+            strategy == null -> Kronos.naming.column.k2db(field.name)
             strategy == Naming.LINE_HUMP -> snakeName
             else -> field.name
         }

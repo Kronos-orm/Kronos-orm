@@ -59,7 +59,7 @@ object NoneDataSourceWrapper : KronosDataSourceWrapper {
         throw NoDataSourceException(noDataSourceMessage)
     }
 
-    override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? {
+    override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T {
         throw NoDataSourceException(noDataSourceMessage)
     }
 }

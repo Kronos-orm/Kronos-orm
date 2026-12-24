@@ -20,6 +20,9 @@ import com.kotlinorm.cache.namedSqlCache
 import com.kotlinorm.exceptions.InvalidDataAccessApiUsageException
 import com.kotlinorm.exceptions.InvalidParameterException
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.syntax.render.SqlDialect
+import com.kotlinorm.syntax.render.SqlDialectFamily
+import com.kotlinorm.syntax.render.sqlQuotedEnd
 
 /**
  * SQL 命名参数解析工具
@@ -46,15 +49,6 @@ import com.kotlinorm.interfaces.KPojo
  * @since 1.0.0
  */
 object NamedParameterUtils {
-    /** SQL 中的引号和注释配对 */
-    private val QUOTE_PAIRS = [
-        "'" to "'",      // 单引号字符串
-        "\"" to "\"",    // 双引号字符串
-        "--" to "\n",    // 单行注释
-        "/*" to "*/",    // 多行注释
-        "`" to "`"       // 反引号标识符
-    ]
-
     /** 参数分隔符字符集 */
     private const val PARAMETER_SEPARATORS = "\"':&,;()|=+-*%/\\<>^"
     
@@ -93,16 +87,68 @@ object NamedParameterUtils {
         sql: String,
         paramMap: Map<String, Any?> = emptyMap(),
         listParameterOccurrences: Set<Int> = emptySet()
-    ): ParsedSql = statement(sql).bind(paramMap, listParameterOccurrences)
+    ): ParsedSql = layoutFor(sql, paramMap).bind(paramMap, listParameterOccurrences)
+
+    /** SQL hooks may replace the original SQL. Never apply the old offsets to edited text. */
+    private fun layoutFor(sql: String, parameters: Map<String, Any?>): ParsedSql =
+        if (parameters is DialectBindings && parameters.sql == sql) parameters.layout else statement(sql)
+
+    /**
+     * Only opaque SQL containing dialect-specific delimiters needs the exact JDBC offsets
+     * carried past rendering. Ordinary statements keep the existing shared lexical cache.
+     * These layouts are private to this execution and never enter the SQL-only cache.
+     */
+    internal fun dialectLayout(sql: String, dialect: SqlDialect): ParsedSql? {
+        val ambiguous = (!dialect.standardEscapeStrings && '\\' in sql) ||
+            (dialect.family == SqlDialectFamily.PostgreSql && '\\' in sql) ||
+            ((dialect.family == SqlDialectFamily.PostgreSql || dialect.family == SqlDialectFamily.SqlServer) && "/*" in sql) ||
+            (dialect.family == SqlDialectFamily.MySql && '#' in sql) || '[' in sql || '$' in sql
+        return if (ambiguous) parseLayout(sql, dialect) else null
+    }
+
+    /** Carry only the detached lexical ranges and this execution's prepared parameters. */
+    internal class DialectBindings(
+        val sql: String,
+        val layout: ParsedSql,
+        private val delegate: MutableMap<String, Any?>
+    ) : MutableMap<String, Any?> by delegate {
+        override fun equals(other: Any?): Boolean = delegate == other
+        override fun hashCode(): Int = delegate.hashCode()
+        override fun toString(): String = delegate.toString()
+    }
 
     /** Raw occurrence names for renderers. A list parameter still occupies one lexical position. */
     internal fun parameterNames(sql: String): SqlParameterNames = statement(sql).lexicalParameters
 
-    /** Resolve the SQL once for a batch but retain per-row list expansion and lazy value capture. */
+    /**
+     * Inspect only a repeatable layout when considering adjacent actions for batching.
+     * A stream-like iterable must survive until its action actually runs. Keep that
+     * action separate instead of consuming a binding just to find a group boundary.
+     */
+    internal fun groupingLayout(sql: String, row: Map<String, Any?>, lists: Set<Int>): ParsedSql? {
+        val layout = layoutFor(sql, row)
+        for (position in lists) {
+            val name = layout.lexicalParameters.ordered.getOrNull(position) ?: continue
+            val input = getValueFromMap(row, name)
+            if (input is Iterable<*> && input !is Collection<*>) return null
+        }
+        return layout.bind(row, lists)
+    }
+
+    /**
+     * Reuse the ordinary layout within a batch and preserve dialect-specific offsets
+     * only on rows furnished by the renderer. Each row still owns its expansion values.
+     */
     internal fun parseBatch(sql: String, rows: Array<Map<String, Any?>>, lists: Set<Int>): List<ParsedSql> {
         if (rows.isEmpty()) return emptyList()
-        val parsed = statement(sql)
-        return rows.map { parsed.bind(it, lists) }
+        // Dialect-aware rows retain the renderer's layout. All other batch rows
+        // share one ordinary lexical parse, including caller-seeded cache entries.
+        var common: ParsedSql? = null
+        return rows.map { row ->
+            val parsed = if (row is DialectBindings) layoutFor(sql, row)
+                else common ?: statement(sql).also { common = it }
+            parsed.bind(row, lists)
+        }
     }
 
     /**
@@ -112,7 +158,12 @@ object NamedParameterUtils {
      */
     private fun statement(sql: String): ParsedSql {
         namedSqlCache.getByCacheKey(sql, sql)?.let { return it.cacheSnapshot(sql) }
-        val context = ParseContext(sql)
+        return parseLayout(sql, null).also { namedSqlCache[sql] = it }
+    }
+
+    /** Use Syntax's quote and comment boundaries, retaining Core's JDBC operators and paths. */
+    private fun parseLayout(sql: String, dialect: SqlDialect?): ParsedSql {
+        val context = ParseContext(sql, dialect)
         parseStatementIterative(context)
 
         // Keep the original string when no escape sequence changed the offsets.
@@ -123,7 +174,6 @@ object NamedParameterUtils {
             unnamedParameterCount = context.unnamedParameterCount
             totalParameterCount = context.totalParameterCount
             prepareLayout(sql)
-            namedSqlCache[sql] = this
         }
     }
 
@@ -143,6 +193,7 @@ object NamedParameterUtils {
      */
     private data class ParseContext(
         val originalSql: String,
+        val dialect: SqlDialect?,
         val statement: CharArray = originalSql.toCharArray(),
         val sqlToUse: StringBuilder = StringBuilder(originalSql),
         val namedParameters: MutableSet<String> = mutableSetOf(),
@@ -173,7 +224,7 @@ object NamedParameterUtils {
         
         while (position < context.statement.size) {
             // 跳过注释和引号内容
-            val nextPos = skipCommentsAndQuotes(context.statement, position)
+            val nextPos = sqlQuotedEnd(context.originalSql, position, context.dialect)
             if (nextPos != position) {
                 position = nextPos
                 continue
@@ -222,6 +273,14 @@ object NamedParameterUtils {
         // 跳过 Postgres 的 :: 类型转换操作符
         if (prefix == ':' && next < context.statement.size && context.statement[next] == ':') {
             return start + 2
+        }
+
+        // A numeric slice delimiter in a[1:2] does not bind a JDBC value. Preserve
+        // numeric names outside subscripts and ARRAY[:name] in dialect-free SQL.
+        if (prefix == ':' && context.statement.getOrNull(next)?.isDigit() == true) {
+            var lower = start - 1
+            while (lower >= 0 && context.statement[lower].isDigit()) lower--
+            if (lower >= 0 && context.statement[lower] == '[') return next
         }
 
         val (paramName, endPos) = when {
@@ -351,58 +410,6 @@ object NamedParameterUtils {
     }
 
     /**
-     * 跳过 SQL 中的注释和引号内容
-     * 
-     * @param statement SQL 字符数组
-     * @param position 当前位置
-     * @return 跳过后的位置
-     */
-    private fun skipCommentsAndQuotes(statement: CharArray, position: Int): Int {
-        if (position >= statement.size) return position
-
-        for ((start, end) in QUOTE_PAIRS) {
-            if (matchesPattern(statement, position, start)) {
-                return findPatternEndIterative(statement, position + start.length, end)
-            }
-        }
-        return position
-    }
-
-    /**
-     * 匹配字符串模式
-     * 
-     * @param statement SQL 字符数组
-     * @param position 起始位置
-     * @param pattern 要匹配的模式
-     * @return 是否匹配
-     */
-    private fun matchesPattern(statement: CharArray, position: Int, pattern: String): Boolean {
-        if (position + pattern.length > statement.size) return false
-        return pattern.indices.all { statement[position + it] == pattern[it] }
-    }
-
-    /**
-     * 查找模式结束位置（迭代实现）
-     * 
-     * @param statement SQL 字符数组
-     * @param startPos 搜索起始位置
-     * @param pattern 结束模式
-     * @return 模式结束位置
-     */
-    private fun findPatternEndIterative(statement: CharArray, startPos: Int, pattern: String): Int {
-        var position = startPos
-        
-        while (position < statement.size) {
-            if (matchesPattern(statement, position, pattern)) {
-                return position + pattern.length
-            }
-            position++
-        }
-        
-        return statement.size
-    }
-
-    /**
      * 判断字符是否为参数分隔符
      * 
      * @param char 要判断的字符
@@ -443,7 +450,7 @@ object NamedParameterUtils {
                 val (startIndex, endIndex) = parsedSql.bindingIndexes[i]
                 append(parsedSql.originalSql, lastIndex, startIndex)
                 
-                val placeholders = generatePlaceholders(paramSource, paramName, i in parsedSql.listParameterOccurrences)
+                val placeholders = generatePlaceholders(parsedSql, paramSource, paramName, i in parsedSql.listParameterOccurrences)
                 append(placeholders)
                 
                 lastIndex = endIndex
@@ -465,16 +472,59 @@ object NamedParameterUtils {
      * @return 占位符字符串
      */
     private fun generatePlaceholders(
+        parsed: ParsedSql,
         paramSource: Map<String, Any?>?,
         paramName: String,
         expandAsList: Boolean
     ): String {
         if (!expandAsList || paramSource == null) return "?"
         val value = getValueFromMap(paramSource, paramName)
-        val list = value.asListValue()
-        validateListParameterNotEmpty(paramName, list)
+        return listPlaceholders(parsed.expansionValue(value).expansionWidth(paramName))
+    }
 
-        return list.joinToString(", ") { "?" }
+    /** List expansion always uses the same JDBC separator, regardless of source dialect. */
+    internal fun listPlaceholders(width: Int): String = if (width == 1) "?" else "?, ".repeat(width - 1) + "?"
+
+    /**
+     * SQL and typed-null hints only need a count. Do not copy a set or box each primitive
+     * element just to compute it. A plain iterable has no size, so retain its snapshot only
+     * in the current parsed row and consume it again only if the caller replaced the source.
+     */
+    internal fun singleListWidth(parsed: ParsedSql, source: Map<String, Any?>): Int? {
+        if (parsed.bindingNames.size != 1 || 0 !in parsed.listParameterOccurrences) return null
+        val name = parsed.bindingNames[0]
+        val value = if (parsed.simpleNames) source[name] else getValueFromMap(source, name)
+        return parsed.expansionValue(value).expansionWidth(name)
+    }
+
+    /** Preserve the scalar and null singleton interpretation of explicit raw list occurrences. */
+    private fun Any?.expansionWidth(name: String): Int {
+        val width = when (this) {
+            is Collection<*> -> size
+            is Array<*> -> size
+            is IntArray -> size
+            is LongArray -> size
+            is ShortArray -> size
+            is ByteArray -> size
+            is CharArray -> size
+            is DoubleArray -> size
+            is FloatArray -> size
+            is BooleanArray -> size
+            is Iterable<*> -> count()
+            else -> 1
+        }
+        if (width == 0) emptyListParameter(name)
+        return width
+    }
+
+    /** A single list occurrence needs no intermediate accumulator or scalar offset arithmetic. */
+    internal fun singleList(parsed: ParsedSql, source: Map<String, Any?>): List<Any?>? {
+        if (parsed.bindingNames.size != 1 || 0 !in parsed.listParameterOccurrences) return null
+        val name = parsed.bindingNames[0]
+        val value = if (parsed.simpleNames) source[name] else getValueFromMap(source, name)
+        val values = parsed.expansionValue(value).asListValue()
+        validateListParameterNotEmpty(name, values)
+        return values
     }
 
     /**
@@ -511,11 +561,12 @@ object NamedParameterUtils {
             }
             return Array(names.size) { getValueFromMap(paramSource, names[it]) }
         }
+        singleList(parsedSql, paramSource)?.let { return it.toTypedArray() }
         return buildList {
             parsedSql.bindingNames.forEachIndexed { index, paramName ->
                 val value = getValueFromMap(paramSource, paramName)
                 if (index in parsedSql.listParameterOccurrences) {
-                    val list = value.asListValue()
+                    val list = parsedSql.expansionValue(value).asListValue()
                     validateListParameterNotEmpty(paramName, list)
                     addAll(list)
                 } else {
@@ -535,12 +586,14 @@ object NamedParameterUtils {
         if (parsedSql.listParameterOccurrences.isEmpty()) {
             parsedSql.scalarNames?.let { return it }
         }
+        singleListWidth(parsedSql, paramSource)?.let { width ->
+            return RepeatedParameterName(parsedSql.bindingNames[0], width)
+        }
         return buildList {
             parsedSql.bindingNames.forEachIndexed { index, paramName ->
                 if (index in parsedSql.listParameterOccurrences) {
-                    val list = getValueFromMap(paramSource, paramName).asListValue()
-                    validateListParameterNotEmpty(paramName, list)
-                    repeat(list.size) { add(paramName) }
+                    val width = parsedSql.expansionValue(getValueFromMap(paramSource, paramName)).expansionWidth(paramName)
+                    repeat(width) { add(paramName) }
                 } else {
                     add(paramName)
                 }
@@ -548,13 +601,24 @@ object NamedParameterUtils {
         }
     }
 
-    private fun validateListParameterNotEmpty(paramName: String, values: List<Any?>) {
-        if (values.isEmpty()) {
-            throw InvalidDataAccessApiUsageException(
-                "SQL list parameter occurrence '$paramName' must contain at least one value. " +
-                "Handle empty lists before binding list parameters."
-            )
+    /** Immutable positional null hints for IN (:ids), without a repeated array of names. */
+    private class RepeatedParameterName(val name: String, override val size: Int) : AbstractList<String>() {
+        override fun get(index: Int): String {
+            if (index !in 0 until size) throw IndexOutOfBoundsException("Index $index, size $size")
+            return name
         }
+    }
+
+    private fun validateListParameterNotEmpty(paramName: String, values: List<Any?>) {
+        if (values.isEmpty()) emptyListParameter(paramName)
+    }
+
+    /** Fail at the same boundary for an empty collection, array or expanded iterable. */
+    private fun emptyListParameter(paramName: String): Nothing {
+        throw InvalidDataAccessApiUsageException(
+            "SQL list parameter occurrence '$paramName' must contain at least one value. " +
+            "Handle empty lists before binding list parameters."
+        )
     }
 
     /**
@@ -646,16 +710,17 @@ object NamedParameterUtils {
      */
     private fun Any?.asListValue(): List<Any?> = when (this) {
         null -> [null]
+        is List<*> -> this
         is Iterable<*> -> this.toList()
-        is Array<*> -> this.toList()
-        is IntArray -> this.toList()
-        is LongArray -> this.toList()
-        is ShortArray -> this.toList()
-        is ByteArray -> this.toList()
-        is CharArray -> this.toList()
-        is DoubleArray -> this.toList()
-        is FloatArray -> this.toList()
-        is BooleanArray -> this.toList()
+        is Array<*> -> this.asList()
+        is IntArray -> this.asList()
+        is LongArray -> this.asList()
+        is ShortArray -> this.asList()
+        is ByteArray -> this.asList()
+        is CharArray -> this.asList()
+        is DoubleArray -> this.asList()
+        is FloatArray -> this.asList()
+        is BooleanArray -> this.asList()
         else -> [this]
     }
 }

@@ -32,7 +32,7 @@ object StringFunctions {
     fun SqlScalarScope.reverse(x: String?): Any? = null
 
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
-    fun SqlScalarScope.trim(x: String?): Any? = null
+    fun SqlScalarScope.trim(x: String?): String? = null
 
     @Suppress("unused", "UnusedReceiverParameter", "UNUSED_PARAMETER")
     fun SqlScalarScope.ltrim(x: String?): Any? = null

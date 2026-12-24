@@ -40,6 +40,7 @@ import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.receiverType
 import org.jetbrains.kotlin.fir.types.resolvedType
+import org.jetbrains.kotlin.name.StandardClassIds
 
 /**
  * Resolves operands in write callbacks. For example, a captured nextAge is a runtime argument,
@@ -122,3 +123,14 @@ internal class FirWriteValueResolver(private val scalar: FirScalarExpressionReso
         return scalar.calls.emit(ref, scalar.columnReader(owner), owner, scalar.calls.text(property.name.asString()))
     }
 }
+
+/** These concrete types carry all scalar codec information in their declared Kotlin type. */
+private val writeScalarTypes = setOf(
+    StandardClassIds.Boolean, StandardClassIds.Byte, StandardClassIds.Short,
+    StandardClassIds.Int, StandardClassIds.Long, StandardClassIds.Float,
+    StandardClassIds.Double, StandardClassIds.Char, StandardClassIds.String
+)
+
+/** Preserve generic and custom values on the metadata-aware path. */
+internal fun FirExpression.isBindableWriteScalar(): Boolean =
+    (resolvedType as? ConeClassLikeType)?.lookupTag?.classId?.let { it in writeScalarTypes } == true

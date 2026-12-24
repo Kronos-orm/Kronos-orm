@@ -16,7 +16,6 @@
 
 package com.kotlinorm.wrappers
 
-import com.kotlinorm.beans.parser.ParsedSql
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.DBType
@@ -28,11 +27,15 @@ import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper
+import com.kotlinorm.utils.knownAffectedRows
 import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.SQLException
 import javax.sql.DataSource
+
+/** Kotlin shorthand for [KronosJdbcWrapper]. */
+typealias KronosJdbcConnector = KronosJdbcWrapper
 
 /**
  * JDBC implementation of the Kronos data-source wrapper.
@@ -124,6 +127,8 @@ class KronosJdbcWrapper private constructor(
      * @return JDBC-reported affected-row count
      */
     override fun update(task: KAtomicActionTask): Int {
+        task.lastInsertId = null
+        task.generatedKeys.clear()
         val parsed = task.parsed()
         return withHandle { handle ->
             val context = handle.context(
@@ -141,6 +146,8 @@ class KronosJdbcWrapper private constructor(
                     ?.uppercase()
                 handle.prepareStatement(context, returnGeneratedKeys, generatedKeyColumn).use { statement ->
                     context.config.arguments.bind(statement, parsed.jdbcParamList, context)
+                    // Binding may run custom code after statement preparation.
+                    context.transactionDeadlineMillis?.let { checkDeadline(it) }
                     val start = System.nanoTime()
                     val affected = statement.executeUpdate()
                     context.elapsedNanos = System.nanoTime() - start
@@ -157,49 +164,50 @@ class KronosJdbcWrapper private constructor(
     }
 
     /**
-     * Executes all parameter maps in a batch task using one prepared statement.
+     * Validate the complete batch before sending any chunk. Multiple statements share a transaction.
      *
      * @return one JDBC update count per batch entry; empty when the task has no entries
      */
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray {
-        val parsedSqls = task.parsedSqlArr()
-        val first = parsedSqls.firstOrNull() ?: return IntArray(0)
-        val sql = first.jdbcSql
-        // Validate before opening a statement. A shorter IN list must never inherit
-        // parameter values from the preceding row of the same prepared statement.
-        val paramLists = parsedSqls.mapIndexed { index, row ->
-            require(row.jdbcSql == sql && row.jdbcParameterNames == first.jdbcParameterNames) {
-                "Batch row $index has a different JDBC parameter layout"
-            }
-            row.jdbcParamList
-        }
-        return withHandle { handle ->
-            val context = handle.context(
-                originalSql = task.sql,
-                jdbcSql = sql,
-                params = emptyArray(),
-                parameterNames = first.jdbcParameterNames,
-                operationType = task.operationType,
-                stash = task.stash
-            )
-            context.attributes["batchSize"] = paramLists.size
-            executeWithTranslation(context) {
-                handle.prepareStatement(context, returnGeneratedKeys = false).use { statement ->
-                    paramLists.forEach { params ->
-                        context.config.arguments.bind(statement, params, context)
-                        statement.addBatch()
-                    }
-                    val start = System.nanoTime()
-                    val counts = statement.executeBatch()
-                    context.elapsedNanos = System.nanoTime() - start
-                    context.affectedRows = counts.sumOf { if (it > 0) it else 0 }
-                    handle.collectWarnings(context, statement.warnings)
-                    statement.clearWarnings()
-                    counts
-                }
-            }
-        }
+        task.lastInsertId = null
+        task.generatedKeys.clear()
+        val plan = task.planBatch() ?: return IntArray(0)
+        if (plan.chunks.size == 1) return executeBatch(task, plan)
+        return transact { executeBatch(task, plan) }
     }
+
+    /**
+     * Bind each chunk with a fresh statement and preserve driver counts in source order.
+     * A failed or incomplete batch aborts the transaction before reporting success.
+     */
+    private fun executeBatch(task: KronosAtomicBatchTask, plan: KronosAtomicBatchTask.BatchPlan): IntArray =
+        withHandle { handle ->
+            val context = handle.context(task.sql, plan.jdbcSql, emptyArray(), plan.names, task.operationType, task.stash)
+            context.attributes["batchSize"] = plan.size
+            executeWithTranslation(context) {
+                val counts = IntArray(plan.size)
+                val start = System.nanoTime()
+                var known = 0
+                for (chunk in plan.chunks) {
+                    handle.prepareStatement(context, returnGeneratedKeys = false).use { statement ->
+                        for (index in chunk) {
+                            context.config.arguments.bind(statement, plan.values(index), context)
+                            statement.addBatch()
+                        }
+                        context.transactionDeadlineMillis?.let { checkDeadline(it) }
+                        val results = statement.executeBatch()
+                        check(results.size == chunk.count()) { "Incomplete JDBC batch result" }
+                        known += results.knownAffectedRows()
+                        results.copyInto(counts, chunk.first)
+                        handle.collectWarnings(context, statement.warnings)
+                        statement.clearWarnings()
+                    }
+                }
+                context.elapsedNanos = System.nanoTime() - start
+                context.affectedRows = known
+                counts
+            }
+        }
 
     /**
      * Runs [block] inside a transaction with optional isolation and timeout settings.
@@ -213,41 +221,68 @@ class KronosJdbcWrapper private constructor(
      * @param block transaction-scoped operations
      * @return the value returned by [block]
      */
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? {
+        block: TransactionScope.() -> T
+    ): T {
         transactionContext.get()?.let { active ->
             return TransactionScope(active.connection).block()
         }
 
-        val connection = dataSource.connection
-        try {
-            // Some drivers query the server for isolation. Read it only if we need to restore it.
+        require(timeout == null || timeout >= 0) { "Transaction timeout must be non-negative" }
+        return dataSource.connection.use { connection ->
             val originalAutoCommit = connection.autoCommit
             val originalIsolation = isolation?.let { connection.transactionIsolation }
             val deadline = timeout?.let { System.currentTimeMillis() + it * 1000L }
             transactionContext.set(KronosJdbcTransaction(connection, deadline))
+            var failure: Throwable? = null
+            var resolved = false
             try {
                 connection.autoCommit = false
                 if (isolation != null) connection.transactionIsolation = isolation.level
                 val result = TransactionScope(connection).block()
+                deadline?.let { checkDeadline(it) }
                 connection.commit()
-                return result
-            } catch (throwable: Throwable) {
-                runCatching { connection.rollback() }.exceptionOrNull()?.let { throwable.addSuppressed(it) }
-                throw throwable
+                resolved = true
+                result
+            } catch (error: Throwable) {
+                failure = error
+                try {
+                    connection.rollback()
+                    resolved = true
+                } catch (rollback: Throwable) {
+                    error.addSuppressed(rollback)
+                    // A pending transaction may commit on any state reset. Evict it first.
+                    runCatching { config.discardConnection(connection) }.exceptionOrNull()?.let(error::addSuppressed)
+                }
+                throw error
             } finally {
                 transactionContext.remove()
-                // A failed isolation reset must not prevent the auto-commit reset.
-                if (originalIsolation != null) runCatching { connection.transactionIsolation = originalIsolation }
-                runCatching { connection.autoCommit = originalAutoCommit }
+                if (resolved) {
+                    restoreConnection(connection, originalIsolation, originalAutoCommit, failure)
+                }
             }
-        } finally {
-            // Close even when a pooled connection fails before the transaction starts.
-            runCatching { connection.close() }
         }
+    }
+
+    /**
+     * Reset only after commit or rollback succeeded. Try both settings independently
+     * and retain cleanup errors on the original failure when one exists.
+     */
+    private fun restoreConnection(connection: Connection, isolation: Int?, autoCommit: Boolean, failure: Throwable?) {
+        var primary = failure
+        try {
+            if (isolation != null) connection.transactionIsolation = isolation
+        } catch (cleanup: Throwable) {
+            if (primary == null) primary = cleanup else primary.addSuppressed(cleanup)
+        }
+        try {
+            connection.autoCommit = autoCommit
+        } catch (cleanup: Throwable) {
+            if (primary == null) primary = cleanup else primary.addSuppressed(cleanup)
+        }
+        if (failure == null && primary != null) throw primary
     }
 
     /**
@@ -302,6 +337,7 @@ class KronosJdbcWrapper private constructor(
         context: KronosStatementContext,
         mapper: (ResultSet, KronosStatementContext) -> T
     ): T {
+        context.transactionDeadlineMillis?.let { checkDeadline(it) }
         val start = System.nanoTime()
         return statement.executeQuery().use { resultSet ->
             val value = mapper(resultSet, context)
@@ -317,10 +353,11 @@ class KronosJdbcWrapper private constructor(
 
     private inline fun <T> withHandle(block: (KronosJdbcHandle) -> T): T {
         val activeTransaction = transactionContext.get()
+        val settings = config.snapshot()
         val connection = activeTransaction?.connection ?: dataSource.connection
         val handle = KronosJdbcHandle(
             connection = connection,
-            config = config.snapshot(),
+            config = settings,
             shouldClose = activeTransaction == null,
             transactionDeadlineMillis = activeTransaction?.deadlineMillis
         )
@@ -351,7 +388,6 @@ class KronosJdbcWrapper private constructor(
         }
         if (context.generatedKeys.isEmpty()) return
 
-        task.generatedKeys.clear()
         task.generatedKeys.addAll(context.generatedKeys)
         val firstKey = context.generatedKeys.first()
         val lastInsertId = when (firstKey) {

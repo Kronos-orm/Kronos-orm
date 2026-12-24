@@ -76,38 +76,38 @@ data class ValidCascade(
  * @param allowAll A boolean flag indicating whether not specifying any allowed columns means all columns are allowed.
  * @return A list of [ValidCascade] objects representing valid cascades for the specified operation type.
  */
-@Suppress("UNCHECKED_CAST")
 fun findValidRefs(
     sourceType: KType, columns: Collection<Field>, operationType: KOperationType, allowed: Set<String>?, allowAll: Boolean
 ): List<ValidCascade> {
-    //columns 为的非数据库列、有关联注解且用于删除操作的Field
-    return columns.asSequence().mapNotNull { col ->
-        val targetType = col.elementKType ?: col.kType ?: return@mapNotNull null
-        if (col.isColumn || (allowed != null && col.name !in allowed && !allowAll)) return@mapNotNull null
-        //如果是Select并且该列有Ignore[cascadeSelect] ，且没有明确指定允许当前列，直接返回空
-        if (CASCADE_SELECT in col.ignoreRules && allowAll && operationType == KOperationType.SELECT) {
-            return@mapNotNull []
+    val references = ArrayList<ValidCascade>(1)
+    for (field in columns) {
+        if (field.isColumn || (!allowAll && allowed != null && field.name !in allowed)) continue
+        if (allowAll && operationType == KOperationType.SELECT && CASCADE_SELECT in field.ignoreRules) continue
+        val targetType = field.elementKType ?: field.kType ?: continue
+
+        // SELECT can follow either direction. A delete must never travel up the owning edge.
+        val direct = field.cascade
+        if (direct != null && (operationType == KOperationType.SELECT || field.refUseFor(operationType))) {
+            if (operationType != KOperationType.DELETE) {
+                references.add(ValidCascade(field, direct, createKPojo(targetType), field.tableName))
+            }
+            continue
         }
 
-        //否则首先判断该列是否是维护级联映射的，如果是，直接返回引用 / SELECT时不区分是否为维护端，需要用户手动指定Ignore或者cascade的属性
-        return@mapNotNull if ((col.cascade != null && col.refUseFor(operationType)) || (operationType == KOperationType.SELECT && col.cascade != null)) {
-            if (operationType == KOperationType.DELETE) return@mapNotNull [] // 插入操作不允许子级向上级级联
-            val ref = createKPojo(targetType) // 通过工厂创建引用的类的POJO，支持类型为KPojo/Collections<KPojo>
-            [
-                ValidCascade(col, col.cascade, ref, col.tableName)
-            ] // 若有级联映射，返回引用
-        } else {
-            val ref = createKPojo(targetType) // 通过工厂创建引用的类的POJO，支持类型为KPojo/Collections<KPojo>
-            val refMetadata = ref.resolveRuntimeMetadata()
-            val tableName = refMetadata.tableName // 获取引用所在的表名
-            refMetadata.allFields.asSequence().filter {
-                it.cascade != null && it.tableName == tableName && it.refUseFor(operationType) &&
-                    (it.elementKType ?: it.kType)?.sameDeclaredTypeAs(sourceType) == true
-            }.map {
-                ValidCascade(col, it.cascade!!, ref, tableName, false)
-            }.toList() // 若没有级联映射，返回引用的所有关于本表级联映射
+        // Reverse references must match the complete generic type. Keep declaration order
+        // when several child fields point to the same parent, sharing one factory result.
+        val target = createKPojo(targetType)
+        val metadata = target.resolveRuntimeMetadata()
+        for (backlink in metadata.allFields) {
+            val cascade = backlink.cascade ?: continue
+            if (backlink.tableName != metadata.tableName || !backlink.refUseFor(operationType)) continue
+            val owner = backlink.elementKType ?: backlink.kType ?: continue
+            if (owner.sameDeclaredTypeAs(sourceType)) {
+                references.add(ValidCascade(field, cascade, target, metadata.tableName, mapperByThis = false))
+            }
         }
-    }.toList().flatten()
+    }
+    return references
 }
 
 private fun KType.sameDeclaredTypeAs(other: KType): Boolean =

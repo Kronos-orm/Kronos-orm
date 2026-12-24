@@ -36,7 +36,6 @@ import com.kotlinorm.compiler.fir.utils.isConditionCallback
 import com.kotlinorm.compiler.fir.utils.receiverClassId
 import com.kotlinorm.compiler.fir.utils.rowBindings
 import com.kotlinorm.compiler.utils.DslReceiverClassIds
-import com.kotlinorm.compiler.utils.FilterFunctionName
 import com.kotlinorm.compiler.utils.KTableForConditionClassId
 import com.kotlinorm.compiler.utils.KTableForInsertSelectClassId
 import com.kotlinorm.compiler.utils.KTableForReferenceClassId
@@ -45,9 +44,11 @@ import com.kotlinorm.compiler.utils.KTableForSetClassId
 import com.kotlinorm.compiler.utils.KTableForSortClassId
 import com.kotlinorm.compiler.utils.KotlinStdlib
 import com.kotlinorm.compiler.utils.UpdateFunctionName
+import com.kotlinorm.compiler.utils.WhereExtensionId
 import com.kotlinorm.compiler.utils.isJoinSourceClassId
 import com.kotlinorm.compiler.utils.isOrmOperation
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
+import org.jetbrains.kotlin.fir.declarations.FirReceiverParameter
 import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
 import org.jetbrains.kotlin.fir.expressions.FirBlock
 import org.jetbrains.kotlin.fir.expressions.FirExpression
@@ -68,14 +69,14 @@ import org.jetbrains.kotlin.name.ClassId
  * Dispatches a resolved DSL lambda by its table receiver and installs the completed body.
  *
  * ```kotlin
- * User().filter { it.age >= 18 }.map { [it.id] }
+ * User().select { [it.id] }.where { it.age >= 18 }
  * ```
  *
  * Dispatch by resolved receiver
  *
  * ```text
- * filter → KTableForCondition → FirPredicateTransformer
- * map    → KTableForSelect    → FirSelectionTransformer
+ * where  → KTableForCondition → FirPredicateTransformer
+ * select → KTableForSelect    → FirSelectionTransformer
  * ```
  *
  * Each callback is replaced as a unit. Keep the original body for source diagnostics and IDE
@@ -130,7 +131,7 @@ internal class FirSqlTransformer(private val calls: FirRuntimeCalls) {
     }
 
     /**
-     * Use the selected callable to separate filter and update semantics from a general callback.
+     * Use the selected callable to separate source predicates and update semantics from a general callback.
      * A predicate passed by reference can have multiple consumers, so preserve its declared contract.
      */
     fun rewrite(call: FirFunctionCall, original: FirNamedFunctionSymbol) {
@@ -145,8 +146,53 @@ internal class FirSqlTransformer(private val calls: FirRuntimeCalls) {
         }
     }
 
-    /** A direct invoke has no enclosing clause from which to infer filter or update semantics. */
+    /**
+     * A generic consumer such as `consume(user.where { it.age == age })` may finish inference
+     * after call refinement. Keep the owning clause's null and JOIN policy, while leaving
+     * other callbacks on this call (including previously lowered projections) untouched.
+     */
+    fun completePredicate(lambda: FirAnonymousFunction, reusable: Boolean, operation: CallableId) {
+        if (lambda.hasCompiledDslBody || !lambda.isConditionCallback()) return
+        rewrite(lambda, if (reusable) CallbackMode.REUSABLE else operation.callbackMode())
+    }
+
+    /** A direct invoke has no enclosing clause from which to infer predicate or update semantics. */
     fun rewrite(lambda: FirAnonymousFunction) = rewrite(lambda, CallbackMode.REUSABLE)
+
+    /**
+     * Compile just the constructor's supplied operands. For `select { Dto(it.name) }`,
+     * the field callback records one SQL expression and a separate mapper invokes Dto.
+     * Reject any other return path so a row cannot be decoded with a different layout.
+     */
+    fun rewriteConstructor(
+        lambda: FirAnonymousFunction,
+        constructor: FirFunctionCall,
+        arguments: List<FirExpression>
+    ): Boolean {
+        bindNestedCallbacks(lambda, CallbackMode.CLAUSE)
+        val type = rewriteReceiverType(lambda) ?: return false
+        val receiver = lambda.receiverParameter ?: return false
+        val result = (lambda.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return false
+        val body = lambda.dslBody ?: return false
+        val scalar = FirScalarExpressionResolver(calls, lambda.rowBindings(isUpdate = false), insertSelect = false) {
+            receiver.scope(type)
+        }
+        val fields = FirSelectionTransformer(scalar, { receiver.scope(type) }, lambda.valueParameters.singleOrNull())
+        // Publish only a complete rewrite, keeping the source body available to checkers.
+        val rewritten = FirCallbackFlow(lambda, result, scalar, condition = false) { expression, _ ->
+            if (expression === constructor) fields.constructorArguments(arguments) else null
+        }.rewrite(body) ?: return false
+        lambda.installDslBody(rewritten)
+        correlatedRowsAtRewrite[lambda] = lambda.correlatedRows.orEmpty()
+        return true
+    }
+
+    /** Each SQL recorder call owns a fresh reference to the original extension receiver. */
+    private fun FirReceiverParameter.scope(type: ConeClassLikeType) = buildThisReceiverExpression {
+        coneTypeOrNull = type
+        isImplicit = true
+        calleeReference = buildImplicitThisReference { boundSymbol = this@scope.symbol }
+    }
 
     /**
      * Replace the callback after its receiver, body and complete lowering are available.
@@ -158,13 +204,7 @@ internal class FirSqlTransformer(private val calls: FirRuntimeCalls) {
         val type = rewriteReceiverType(lambda) ?: return
         val receiver = lambda.receiverParameter ?: return
         val body = lambda.dslBody ?: return
-        // Each emitted call needs a distinct this expression bound to the original receiver.
-        fun scope() = buildThisReceiverExpression {
-            coneTypeOrNull = type
-            isImplicit = true
-            calleeReference = buildImplicitThisReference { boundSymbol = receiver.symbol }
-        }
-        val rewritten = rewriteBody(lambda, type.lookupTag.classId, body, mode, ::scope)
+        val rewritten = rewriteBody(lambda, type.lookupTag.classId, body, mode) { receiver.scope(type) }
             ?: return
         lambda.installDslBody(rewritten)
         correlatedRowsAtRewrite[lambda] = lambda.correlatedRows.orEmpty()
@@ -207,7 +247,9 @@ internal class FirSqlTransformer(private val calls: FirRuntimeCalls) {
     ): FirBlock? {
         val isUpdate = receiver == KTableForSetClassId && mode == CallbackMode.UPDATE
         val scalar = FirScalarExpressionResolver(
-            calls, lambda.rowBindings(isUpdate), insertSelect = receiver == KTableForInsertSelectClassId
+            calls, lambda.rowBindings(isUpdate), insertSelect = receiver == KTableForInsertSelectClassId,
+            // Outer ORDER BY can be removed from count plans. Its bindings need an independent owner.
+            projectionScope = if (receiver == KTableForSelectClassId) scope else null
         )
         // An assignment records a write at its original position, even when it is not a return value.
         if (receiver == KTableForSetClassId) {
@@ -227,7 +269,7 @@ internal class FirSqlTransformer(private val calls: FirRuntimeCalls) {
             KTableForConditionClassId ->
                 FirPredicateTransformer(
                     scalar, scope,
-                    kotlinFilter = mode == CallbackMode.FILTER,
+                    bindCapturedNull = mode == CallbackMode.SOURCE_WHERE,
                     kotlinEquality = mode != CallbackMode.REUSABLE && mode != CallbackMode.JOIN_ON
                 )::collect
             else -> return null
@@ -249,14 +291,15 @@ private enum class CallbackMode {
     REUSABLE,
     CLAUSE,
     JOIN_ON,
-    FILTER,
+    /** Top-level where binds a captured null. Clause members consult the configured no-value policy. */
+    SOURCE_WHERE,
     UPDATE
 }
 
 private fun CallableId.callbackMode(): CallbackMode = when {
     !isOrmOperation() -> CallbackMode.REUSABLE
     isJoinPredicate() -> CallbackMode.JOIN_ON
-    callableName == FilterFunctionName -> CallbackMode.FILTER
+    this == WhereExtensionId -> CallbackMode.SOURCE_WHERE
     callableName == UpdateFunctionName -> CallbackMode.UPDATE
     else -> CallbackMode.CLAUSE
 }

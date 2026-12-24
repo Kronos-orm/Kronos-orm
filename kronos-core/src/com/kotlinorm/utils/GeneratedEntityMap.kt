@@ -25,6 +25,24 @@ fun generatedEntityMap(capacity: Int): MutableMap<String, Any?> = newEntitySnaps
 
 internal expect fun newEntitySnapshot(capacity: Int): MutableMap<String, Any?>
 
+/** Platform snapshots can isolate a callback's writes without materializing map entries. */
+internal interface CopyableEntitySnapshot {
+    fun mutableCopy(): MutableMap<String, Any?>
+}
+
+/**
+ * A generated entity exports properties in declaration order. INSERT may ask for a
+ * value by that ordinal only if the current key matches. Omitted columns, reordered
+ * metadata and live map views must continue to resolve by property name.
+ */
+internal interface OrderedEntitySnapshot {
+    fun valueAtOrByName(index: Int, name: String): Any?
+}
+
+/** Manual entities and ordinary maps retain the standard insertion-ordered shallow copy. */
+internal fun Map<String, Any?>.copySourceValues(): MutableMap<String, Any?> =
+    if (this is CopyableEntitySnapshot) mutableCopy() else toMutableMap()
+
 /**
  * Compiler-only initialization of an unpublished snapshot with distinct property names.
  * The caller must own the new map and prove uniqueness before the first append. Ordinary

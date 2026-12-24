@@ -19,6 +19,7 @@ package com.kotlinorm.beans.task
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.utils.DataSourceUtil.orDefault
 import com.kotlinorm.utils.execute
+import kotlin.jvm.JvmName
 
 /**
  * Transactional execution facade for an ordered sequence of atomic mutation tasks.
@@ -30,6 +31,9 @@ import com.kotlinorm.utils.execute
 class KronosActionTask {
     /** Ordered atomic mutations that will execute in one transaction. */
     internal val atomicTasks: MutableList<KronosAtomicActionTask> = mutableListOf()
+
+    // A prepared plan remains visible for inspection, but retries must not append to it.
+    private var originalTasks: List<KronosAtomicActionTask>? = null
 
     /** Hook invoked before this task is materialized for execution. */
     private var beforeExecute: (KronosActionTask.(KronosDataSourceWrapper) -> Unit)? = null
@@ -59,10 +63,10 @@ class KronosActionTask {
         wrapper: KronosDataSourceWrapper,
         transform: (KronosAtomicActionTask) -> KronosAtomicActionTask = { it }
     ) {
-        task.beforeExecute?.invoke(task, wrapper)
-        atomicTasks.addAll(task.atomicTasks.map(transform))
+        val prepared = task.prepare(wrapper)
+        prepared.atomicTasks.mapTo(atomicTasks, transform)
         val currentAfterExecute = afterExecute
-        val nextAfterExecute = task.afterExecute
+        val nextAfterExecute = prepared.afterExecute
         if (nextAfterExecute != null) {
             afterExecute = { dataSource ->
                 currentAfterExecute?.invoke(this, dataSource)
@@ -71,6 +75,21 @@ class KronosActionTask {
         }
     }
 
+    /** Prepare a fresh hook receiver for each execution, including nested action merges. */
+    private fun prepare(wrapper: KronosDataSourceWrapper): KronosActionTask {
+        val hook = beforeExecute ?: return this
+        val initial = originalTasks ?: atomicTasks.toList().also { originalTasks = it }
+        val plan = KronosActionTask()
+        plan.atomicTasks.addAll(initial)
+        plan.afterExecute = afterExecute
+        hook.invoke(plan, wrapper)
+        return plan
+    }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("executeInContext")
+    fun execute(): KronosOperationResult = execute(wrapper)
+
     /**
      * Run hooks and mutations inside one transaction, including an empty action.
      * Preparation may add, replace or remove statements, so only the prepared list
@@ -78,13 +97,18 @@ class KronosActionTask {
      */
     fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult =
         actionTransaction(wrapper) { dataSource ->
-            beforeExecute?.invoke(this, dataSource)
-            val result = when (atomicTasks.size) {
-                0 -> KronosOperationResult()
-                1 -> atomicTasks.first().executeAndAggregate(dataSource)
-                else -> executeGroups(dataSource)
+            val plan = prepare(dataSource)
+            // Keep the final prepared list observable after fallback UPSERT and cascade hooks.
+            if (plan !== this) {
+                atomicTasks.clear()
+                atomicTasks.addAll(plan.atomicTasks)
             }
-            afterExecute?.invoke(result, dataSource)
+            val result = when (plan.atomicTasks.size) {
+                0 -> KronosOperationResult()
+                1 -> plan.atomicTasks.first().executeAndAggregate(dataSource)
+                else -> plan.executeGroups(dataSource)
+            }
+            plan.afterExecute?.invoke(result, dataSource)
             result
         }
 
@@ -98,11 +122,13 @@ class KronosActionTask {
         // Keep only the most recent result. At least one group exists on this path.
         var last = groups.first().execute(dataSource)
         var rows = last.affectedRows
+        var unknown = last.unknownRowCountEntries
         for (index in 1 until groups.size) {
             last = groups[index].execute(dataSource)
             rows += last.affectedRows
+            unknown += last.unknownRowCountEntries
         }
-        return last.aggregate(rows)
+        return last.aggregate(rows, unknown)
     }
 
     companion object {
@@ -124,17 +150,19 @@ class KronosActionTask {
         fun List<KronosActionTask>.merge(): KronosActionTask {
             return KronosActionTask().apply {
                 atomicTasks.addAll(flatMap { it.atomicTasks })
-                if(any { it.beforeExecute != null }) {
-                    beforeExecute = { wrapper -> forEach { it.beforeExecute?.invoke(this, wrapper) } }
-                }
-                if (any { it.afterExecute != null }) {
-                    afterExecute = { wrapper -> forEach { it.afterExecute?.invoke(this, wrapper) } }
+                if (any { it.beforeExecute != null }) {
+                    beforeExecute = { wrapper ->
+                        atomicTasks.clear()
+                        this@merge.forEach { appendPrepared(it, wrapper) }
+                    }
+                } else if (any { it.afterExecute != null }) {
+                    afterExecute = { wrapper -> this@merge.forEach { it.afterExecute?.invoke(this, wrapper) } }
                 }
             }
         }
     }
 
-    private val firstTask by lazy { atomicTasks.firstOrNull() }
+    private val firstTask get() = atomicTasks.firstOrNull()
 
     operator fun component1(): String {
         return firstTask?.sql ?: ""
@@ -150,11 +178,11 @@ class KronosActionTask {
 }
 
 /**
- * Immediate VALUES inserts have no mutable action list or completion hooks until
- * cascade planning requests them. Execute the same single-task branch without
- * allocating that list, its backing array and a facade for every inserted row.
+ * Immediate non-cascading mutations have no mutable action list or completion hooks.
+ * Execute the same single-task branch without allocating a list, its backing array
+ * and a facade for every mutation.
  */
-internal fun KronosAtomicActionTask.executeSingleInsert(wrapper: KronosDataSourceWrapper?): KronosOperationResult =
+internal fun KronosAtomicActionTask.executeSingleAction(wrapper: KronosDataSourceWrapper?): KronosOperationResult =
     actionTransaction(wrapper) { dataSource -> executeAndAggregate(dataSource) }
 
 /** Keep nested transactions, retry callbacks and failures under the wrapper's control. */
@@ -163,7 +191,7 @@ private inline fun actionTransaction(
     crossinline action: (KronosDataSourceWrapper) -> KronosOperationResult
 ): KronosOperationResult {
     val dataSource = wrapper.orDefault()
-    return dataSource.transact { action(dataSource) } as KronosOperationResult
+    return dataSource.transact { action(dataSource) }
 }
 
 /** Atomic execution still dispatches action events, generated keys and logging exactly once per attempt. */
@@ -171,5 +199,9 @@ private fun KronosAtomicActionTask.executeAndAggregate(dataSource: KronosDataSou
     execute(dataSource).aggregate()
 
 /** Keep the result exposed to atomic logging separate from mutable completion-hook output. */
-private fun KronosOperationResult.aggregate(rows: Int = affectedRows): KronosOperationResult =
-    KronosOperationResult(rows, lastInsertId).also { it.stash.putAll(stash) }
+private fun KronosOperationResult.aggregate(
+    rows: Int = affectedRows, unknown: Int = unknownRowCountEntries
+): KronosOperationResult = KronosOperationResult(rows, lastInsertId).also {
+    it.unknownRowCountEntries = unknown
+    it.stash.putAll(stash)
+}

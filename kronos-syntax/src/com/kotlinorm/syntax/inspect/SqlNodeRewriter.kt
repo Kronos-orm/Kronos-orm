@@ -9,13 +9,21 @@ package com.kotlinorm.syntax.inspect
 
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlInRightOperand
+import com.kotlinorm.syntax.expr.SqlJsonQueryEmptyBehavior
+import com.kotlinorm.syntax.expr.SqlJsonQueryErrorBehavior
+import com.kotlinorm.syntax.expr.SqlJsonValueEmptyBehavior
+import com.kotlinorm.syntax.expr.SqlJsonValueErrorBehavior
+import com.kotlinorm.syntax.expr.SqlListAggOnOverflow
 import com.kotlinorm.syntax.expr.SqlWindow
 import com.kotlinorm.syntax.expr.SqlWindowFrame
 import com.kotlinorm.syntax.expr.SqlWindowFrameBound
 import com.kotlinorm.syntax.expr.SqlWindowItem
+import com.kotlinorm.syntax.group.SqlGroupingItem
 import com.kotlinorm.syntax.statement.SqlDmlStatement
 import com.kotlinorm.syntax.statement.SqlInsertMode
 import com.kotlinorm.syntax.statement.SqlQuery
+import com.kotlinorm.syntax.statement.SqlReturning
+import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.syntax.statement.SqlStatement
 import com.kotlinorm.syntax.statement.SqlUpdateSetPair
 import com.kotlinorm.syntax.statement.SqlUpsertAction
@@ -39,16 +47,23 @@ interface SqlNodeRewriter {
 
 object SqlTreeRewriter {
     fun rewriteStatement(statement: SqlStatement, rewriter: SqlNodeRewriter): SqlStatement = when (statement) {
-        is SqlQuery -> rewriteQuery(statement, rewriter)
+        is SqlQuery -> rewriter.rewriteQuery(statement)
         is SqlDmlStatement -> rewriteDml(statement, rewriter)
         else -> statement
     }
 
+    /**
+     * Rebuild each query branch without mutating cached nodes. All children dispatch through
+     * the supplied rewriter so a parameter override applies inside CTEs and derived tables.
+     * Callers must use slot identity because visitation order need not match dialect SQL order.
+     */
     fun rewriteQuery(query: SqlQuery, rewriter: SqlNodeRewriter): SqlQuery = when (query) {
         is SqlQuery.Select -> query.copy(
-            from = query.from.map { rewriteTable(it, rewriter) },
+            from = query.from.map(rewriter::rewriteTable),
             where = query.where?.let { rewriter.rewriteExpr(it) },
-            groupBy = query.groupBy,
+            groupBy = query.groupBy?.let { group ->
+                group.copy(items = group.items.map { rewriteGrouping(it, rewriter) })
+            },
             having = query.having?.let { rewriter.rewriteExpr(it) },
             window = query.window.map { rewriteWindowItem(it, rewriter) },
             qualify = query.qualify?.let { rewriter.rewriteExpr(it) },
@@ -59,12 +74,7 @@ object SqlTreeRewriter {
                     fetch = limit.fetch?.copy(limit = rewriter.rewriteExpr(limit.fetch.limit))
                 )
             },
-            select = query.select.map { item ->
-                when (item) {
-                    is com.kotlinorm.syntax.statement.SqlSelectItem.Expr -> item.copy(expr = rewriter.rewriteExpr(item.expr))
-                    is com.kotlinorm.syntax.statement.SqlSelectItem.Asterisk -> item
-                }
-            }
+            select = query.select.map { rewriteSelectItem(it, rewriter) }
         )
         is SqlQuery.Set -> query.copy(
             left = rewriter.rewriteQuery(query.left),
@@ -84,6 +94,37 @@ object SqlTreeRewriter {
         )
     }
 
+    /** GROUPING SETS may nest CUBE, ROLLUP, or further sets containing scoped parameters. */
+    private fun rewriteGrouping(item: SqlGroupingItem, rewriter: SqlNodeRewriter): SqlGroupingItem = when (item) {
+        SqlGroupingItem.EmptyGroup -> item
+        is SqlGroupingItem.Expr -> item.copy(item = rewriter.rewriteExpr(item.item))
+        is SqlGroupingItem.Cube -> item.copy(items = item.items.map(rewriter::rewriteExpr))
+        is SqlGroupingItem.Rollup -> item.copy(items = item.items.map(rewriter::rewriteExpr))
+        is SqlGroupingItem.GroupingSets -> item.copy(items = item.items.map { rewriteGrouping(it, rewriter) })
+    }
+
+    /**
+     * INSERT SELECT can subsequently read the expression from alias metadata. Keep it in the
+     * same parameter namespace as the rendered projection without visiting a shared tree twice.
+     */
+    private fun rewriteSelectItem(item: SqlSelectItem, rewriter: SqlNodeRewriter): SqlSelectItem = when (item) {
+        is SqlSelectItem.Asterisk -> item
+        is SqlSelectItem.Expr -> {
+            val expression = rewriter.rewriteExpr(item.expr)
+            val metadata = item.metadata?.let {
+                // A derived column can carry a distinct expression describing its source.
+                val source = if (it.expression === item.expr) expression else rewriter.rewriteExpr(it.expression)
+                if (source === it.expression) it else it.copy(expression = source)
+            }
+            item.copy(expr = expression, metadata = metadata)
+        }
+    }
+
+    /** RETURNING accepts the same parameterized expressions as a query projection. */
+    private fun SqlReturning.rewrite(rewriter: SqlNodeRewriter): SqlReturning =
+        copy(items = items.map { rewriteSelectItem(it, rewriter) })
+
+    /** Visit derived queries and JOIN conditions through the same scope as the parent statement. */
     fun rewriteTable(table: SqlTable, rewriter: SqlNodeRewriter): SqlTable = when (table) {
         is SqlTable.Func -> table.copy(args = table.args.map { rewriter.rewriteExpr(it) })
         is SqlTable.Subquery -> table.copy(query = rewriter.rewriteQuery(table.query))
@@ -101,10 +142,18 @@ object SqlTreeRewriter {
             path = rewriter.rewriteExpr(table.path),
             passingItems = table.passingItems.map { it.copy(expr = rewriter.rewriteExpr(it.expr)) }
         )
-        is SqlTable.Graph -> table.copy(where = table.where?.let { rewriter.rewriteExpr(it) })
+        is SqlTable.Graph -> table.copy(
+            where = table.where?.let(rewriter::rewriteExpr),
+            columns = table.columns.map { rewriteSelectItem(it, rewriter) }
+        )
         is SqlTable.Ident -> table
     }
 
+    /**
+     * Keep operator and function metadata while replacing operands. Aggregate modifiers,
+     * JSON defaults and window bounds may reference parameters independently of the arguments.
+     * Only structured expressions are traversed. Raw SQL tokens remain opaque.
+     */
     fun rewriteExpr(expr: SqlExpr, rewriter: SqlNodeRewriter): SqlExpr = when (expr) {
         is SqlExpr.Tuple -> expr.copy(items = expr.items.map { rewriter.rewriteExpr(it) })
         is SqlExpr.Array -> expr.copy(items = expr.items.map { rewriter.rewriteExpr(it) })
@@ -172,11 +221,39 @@ object SqlTreeRewriter {
         is SqlExpr.ExtractFunc -> expr.copy(expr = rewriter.rewriteExpr(expr.expr))
         is SqlExpr.JsonSerializeFunc -> expr.copy(expr = rewriter.rewriteExpr(expr.expr))
         is SqlExpr.JsonParseFunc -> expr.copy(expr = rewriter.rewriteExpr(expr.expr))
-        is SqlExpr.JsonQueryFunc -> expr.copy(expr = rewriter.rewriteExpr(expr.expr), path = rewriter.rewriteExpr(expr.path))
-        is SqlExpr.JsonValueFunc -> expr.copy(expr = rewriter.rewriteExpr(expr.expr), path = rewriter.rewriteExpr(expr.path))
+        is SqlExpr.JsonQueryFunc -> expr.copy(
+            expr = rewriter.rewriteExpr(expr.expr),
+            path = rewriter.rewriteExpr(expr.path),
+            passingItems = expr.passingItems.map { it.copy(expr = rewriter.rewriteExpr(it.expr)) },
+            onEmpty = when (val behavior = expr.onEmpty) {
+                is SqlJsonQueryEmptyBehavior.Default -> behavior.copy(expr = rewriter.rewriteExpr(behavior.expr))
+                else -> behavior
+            },
+            onError = when (val behavior = expr.onError) {
+                is SqlJsonQueryErrorBehavior.Default -> behavior.copy(expr = rewriter.rewriteExpr(behavior.expr))
+                else -> behavior
+            }
+        )
+        is SqlExpr.JsonValueFunc -> expr.copy(
+            expr = rewriter.rewriteExpr(expr.expr),
+            path = rewriter.rewriteExpr(expr.path),
+            passingItems = expr.passingItems.map { it.copy(expr = rewriter.rewriteExpr(it.expr)) },
+            onEmpty = when (val behavior = expr.onEmpty) {
+                is SqlJsonValueEmptyBehavior.Default -> behavior.copy(expr = rewriter.rewriteExpr(behavior.expr))
+                else -> behavior
+            },
+            onError = when (val behavior = expr.onError) {
+                is SqlJsonValueErrorBehavior.Default -> behavior.copy(expr = rewriter.rewriteExpr(behavior.expr))
+                else -> behavior
+            }
+        )
         is SqlExpr.JsonObjectFunc -> expr.copy(items = expr.items.map { it.copy(key = rewriter.rewriteExpr(it.key), value = rewriter.rewriteExpr(it.value)) })
         is SqlExpr.JsonArrayFunc -> expr.copy(items = expr.items.map { it.copy(value = rewriter.rewriteExpr(it.value)) })
-        is SqlExpr.JsonExistsFunc -> expr.copy(expr = rewriter.rewriteExpr(expr.expr), path = rewriter.rewriteExpr(expr.path))
+        is SqlExpr.JsonExistsFunc -> expr.copy(
+            expr = rewriter.rewriteExpr(expr.expr),
+            path = rewriter.rewriteExpr(expr.path),
+            passingItems = expr.passingItems.map { it.copy(expr = rewriter.rewriteExpr(it.expr)) }
+        )
         is SqlExpr.CountAsteriskFunc -> expr.copy(filter = expr.filter?.let { rewriter.rewriteExpr(it) })
         is SqlExpr.JsonObjectAggFunc -> expr.copy(
             item = expr.item.copy(key = rewriter.rewriteExpr(expr.item.key), value = rewriter.rewriteExpr(expr.item.value)),
@@ -190,6 +267,10 @@ object SqlTreeRewriter {
         is SqlExpr.ListAggFunc -> expr.copy(
             expr = rewriter.rewriteExpr(expr.expr),
             separator = rewriter.rewriteExpr(expr.separator),
+            onOverflow = when (val overflow = expr.onOverflow) {
+                is SqlListAggOnOverflow.Truncate -> overflow.copy(filler = overflow.filler?.let(rewriter::rewriteExpr))
+                else -> overflow
+            },
             withinGroup = expr.withinGroup.map { it.copy(expr = rewriter.rewriteExpr(it.expr)) },
             filter = expr.filter?.let { rewriter.rewriteExpr(it) }
         )
@@ -211,17 +292,29 @@ object SqlTreeRewriter {
         is SqlExpr.UnsafeRaw -> expr
     }
 
+    /**
+     * Rewrite values, conflict predicates and output expressions together. Each DML variant
+     * owns its RETURNING projection, whose parameters need the same remapping as the input.
+     */
     private fun rewriteDml(statement: SqlDmlStatement, rewriter: SqlNodeRewriter): SqlDmlStatement = when (statement) {
-        is SqlDmlStatement.Delete -> statement.copy(where = statement.where?.let { rewriter.rewriteExpr(it) })
-        is SqlDmlStatement.Insert -> statement.copy(mode = when (val mode = statement.mode) {
-            is SqlInsertMode.Values -> mode.copy(values = mode.values.map { row -> row.map { rewriter.rewriteExpr(it) } })
-            is SqlInsertMode.Subquery -> mode.copy(query = rewriter.rewriteQuery(mode.query))
-        })
+        is SqlDmlStatement.Delete -> statement.copy(
+            where = statement.where?.let(rewriter::rewriteExpr),
+            returning = statement.returning?.rewrite(rewriter)
+        )
+        is SqlDmlStatement.Insert -> statement.copy(
+            mode = when (val mode = statement.mode) {
+                is SqlInsertMode.Values -> mode.copy(values = mode.values.map { row -> row.map(rewriter::rewriteExpr) })
+                is SqlInsertMode.Subquery -> mode.copy(query = rewriter.rewriteQuery(mode.query))
+            },
+            returning = statement.returning?.rewrite(rewriter)
+        )
         is SqlDmlStatement.Update -> statement.copy(
+            returning = statement.returning?.rewrite(rewriter),
             setPairs = statement.setPairs.map { SqlUpdateSetPair(it.target, rewriter.rewriteExpr(it.value)) },
             where = statement.where?.let { rewriter.rewriteExpr(it) }
         )
         is SqlDmlStatement.Upsert -> statement.copy(
+            returning = statement.returning?.rewrite(rewriter),
             values = statement.values.map { rewriter.rewriteExpr(it) },
             conflictTarget = statement.conflictTarget.copy(where = statement.conflictTarget.where?.let { rewriter.rewriteExpr(it) }),
             action = when (val action = statement.action) {

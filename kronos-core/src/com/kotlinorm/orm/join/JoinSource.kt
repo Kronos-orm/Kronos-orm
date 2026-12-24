@@ -9,6 +9,7 @@ package com.kotlinorm.orm.join
 
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
 import com.kotlinorm.beans.dsl.SourceIdentityScope
+import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.exceptions.EmptyFieldsException
 import com.kotlinorm.functions.KronosFunctionExpressions.withQualifiedFieldArgs
@@ -41,10 +42,8 @@ abstract class JoinSource<T1 : KPojo, Self : JoinSource<T1, Self>> @PublishedApi
     fun crossJoin(): Self =
         recreate(joinState.append(SqlJoinType.Cross, null))
 
-    @Deprecated("Use map for projection", ReplaceWith("map(fields)"))
-    fun select(fields: ToSelect<T1, Any?> = null): JoinedSelectQuery<T1, T1, T1> = map(fields)
-
-    fun map(fields: ToSelect<T1, Any?> = null): JoinedSelectQuery<T1, T1, T1> =
+    /** Resolve the projection against the completed JOIN and its ordered source rows. */
+    fun select(fields: ToSelect<T1, Any?> = null): JoinedSelectQuery<T1, T1, T1> =
         createJoinedSelectQuery(
             projectionType = joinState.sourceType,
             nullableProjectionType = joinState.nullableSourceType,
@@ -155,6 +154,7 @@ internal class JoinSourceState<T1 : KPojo> private constructor(
                 expression = sqlExpr ?: throw EmptyFieldsException(),
                 parameters = parameterValues.toMap(),
                 parameterFields = parameterFields.toMap(),
+                compiledSqlSlots = SqlSlotBindings().also { it.merge(compiledSqlSlots) },
                 qualifiers = sources.map { source ->
                     SourceQualifierSnapshot(source, qualifierFor(source))
                 }

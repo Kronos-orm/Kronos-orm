@@ -16,6 +16,7 @@
 
 package com.kotlinorm.utils.codec
 
+import com.kotlinorm.Kronos
 import com.kotlinorm.utils.isRuntimeType
 import kotlinx.datetime.number
 import java.time.Instant
@@ -101,12 +102,52 @@ internal enum class JdbcLocalReader(private val target: Class<*>) : DatabaseScal
         if (source != expected) return null
 
         // Preserve timezone failures and Timestamp nanoseconds exactly as the general adapter does.
-        timeZone?.let(ZoneId::of) ?: ZoneId.systemDefault()
+        validateJdbcLocalZone(timeZone)
         return when (this) {
             DATE -> (value as java.sql.Date).toLocalDate()
             TIME -> (value as java.sql.Time).toLocalTime()
             TIMESTAMP -> (value as java.sql.Timestamp).toLocalDateTime()
         }
+    }
+}
+
+// One successful validation can serve repeated wall-clock values. Do not hold a
+// ZoneId, a default zone or a failed lookup across calls.
+@Volatile
+private var validatedJdbcZone: String? = null
+
+/**
+ * Validate configuration where the JDBC contract uses only local date and
+ * time components. Sample the configured ID on every value and publish it
+ * only after resolution succeeds. The JVM default can change independently
+ * of Kronos, so a null setting must consult it on every conversion.
+ */
+internal fun validateJdbcLocalZone(timeZone: String?) {
+    if (timeZone == null) {
+        ZoneId.systemDefault()
+    } else if (timeZone != validatedJdbcZone) {
+        ZoneId.of(timeZone)
+        validatedJdbcZone = timeZone
+    }
+}
+
+/**
+ * Bind an exact LocalDateTime directly when the dialect requests its JDBC wall-clock representation.
+ * The caller has already checked the declared type, serialization policy and codec registrations.
+ * Only the known platform target is eligible so custom type implementations still go through dispatch.
+ * Returning null on a conversion error lets the registry attach its usual codec and parameter details.
+ */
+internal fun LocalDateTime.jdbcTimestampParameter(target: KType): Any? {
+    val jdbc = jdbcTemporalTypes ?: return null
+    if (target.javaClass != jdbc.timestamp.nonNull.javaClass || target != jdbc.timestamp.nonNull) return null
+    return try {
+        // The regular adapter validates the configured zone even for a local, non-epoch value.
+        validateJdbcLocalZone(Kronos.timeZone)
+        java.sql.Timestamp.valueOf(this)
+    } catch (_: java.time.DateTimeException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
     }
 }
 

@@ -34,6 +34,7 @@ import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.utils.Extensions.patchTo
 import com.kotlinorm.utils.LinkedHashSet
+import com.kotlinorm.utils.RuntimeReentrantLock
 import com.kotlinorm.utils.resolveRuntimeFields
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import kotlin.reflect.KType
@@ -183,7 +184,8 @@ object CascadeSelectClause {
         }
     }
 
-    private var cascadeFieldNotFoundWarned = mutableSetOf<String>()
+    private val missingFieldLock = RuntimeReentrantLock()
+    private val cascadeFieldNotFoundWarned = mutableSetOf<String>()
 
     /**
      * Load one relation for the materialized parent rows. A single parent uses
@@ -220,7 +222,7 @@ object CascadeSelectClause {
     /** Missing DTO properties do not invalidate the rest of the result. Warn only once per property. */
     private fun warnMissingField(parent: KPojo, prop: String) {
         val key = "${parent::class.simpleName}.$prop"
-        if (!cascadeFieldNotFoundWarned.add(key)) return
+        if (!missingFieldLock.withLock { cascadeFieldNotFoundWarned.add(key) }) return
         Kronos.logging.logger("CascadeSelectClause").warnIfEnabled {
             log {
                 +"Cascade field '$prop' not found in ${parent::class.simpleName}, skipping cascade query. Consider disabling cascade for this query."
@@ -286,39 +288,92 @@ object CascadeSelectClause {
         }
 
         /**
-         * Keep child queries, exports and parent mutations in separate phases. A failure
-         * in any later chunk or a custom exporter must not expose partial assignments.
-         * Never substitute operator get for toDataMap: ignore rules can hide a stored key.
+         * A single page of consecutive Int parents can be addressed directly by row
+         * position. Keep the original exported objects for IN binding, including codecs.
+         * Any gap, duplicate, null or different type switches to normal key equality.
          */
         private fun loadScalar(rows: List<KPojo>) {
             val localName = local[0]
             val remoteName = remote[0]
-            val groups = indexParents(rows, localName)
-            if (groups.isEmpty()) return
+            val iterator = rows.iterator()
+            val expected = minOf(rows.size, MAX_CASCADE_SELECT_PARAMETERS)
+            var groups: LinkedHashMap<Any, ScalarGroup>? = null
+            if (collection && operation == KOperationType.SELECT && rows.size <= MAX_CASCADE_SELECT_PARAMETERS) {
+                val keys = ArrayList<Int>(expected)
+                val parents = ArrayList<KPojo>(expected)
+                while (iterator.hasNext()) {
+                    val parent = iterator.next()
+                    val key = parent.toDataMap()[localName]
+                    if (key is Int && (keys.isEmpty() || key.toLong() == keys.first().toLong() + keys.size)) {
+                        keys.add(key)
+                        parents.add(parent)
+                        continue
+                    }
+                    // Replay the prefix without calling a user-defined exporter a second time.
+                    val fallback = scalarGroups(expected)
+                    for (i in keys.indices) fallback[keys[i]] = ScalarGroup(parents[i])
+                    if (key != null) fallback.addParent(key, parent)
+                    groups = fallback
+                    break
+                }
+                if (groups == null) return loadConsecutive(parents, keys, remoteName)
+            }
 
+            val indexed = groups ?: scalarGroups(expected)
+            for (parent in iterator) {
+                val key = parent.toDataMap()[localName] ?: continue
+                indexed.addParent(key, parent)
+            }
+            if (indexed.isEmpty()) return
             val child = reference.refPojo.patchTo(reference.refPojo.__kType)
             val field = child.cascadeFields(operation).first { it.name == remoteName }
-            val children = fetchScalarChildren(child, field, groups.keys)
-            // Only after the last export may the shared lists escape to parent properties.
-            groupChildren(groups, children, remoteName)
-            for (group in groups.values) group.assign(prop, collection)
+            if (indexed.size <= MAX_CASCADE_SELECT_PARAMETERS) {
+                groupChildren(indexed, fetchScalarChunk(child, field, indexed.keys), remoteName)
+            } else {
+                for (keys in indexed.keys.asSequence().chunked(MAX_CASCADE_SELECT_PARAMETERS)) {
+                    // A non-injective codec can make one row appear in several queries.
+                    // Attach it only in the chunk that owns its decoded key.
+                    val chunk = keys.associateWith { indexed.getValue(it) }
+                    groupChildren(chunk, fetchScalarChunk(child, field, keys), remoteName)
+                }
+            }
+            // Even when a later chunk fails, no parent can observe partial results.
+            for (group in indexed.values) group.assign(prop, collection)
+        }
+
+        /** Reserve at most one chunk at the standard load factor. SQL follows first occurrence order. */
+        private fun scalarGroups(expected: Int) = LinkedHashMap<Any, ScalarGroup>(expected + (expected + 2) / 3)
+
+        /** Each repeated parent must receive exactly the same list instance as its first occurrence. */
+        private fun MutableMap<Any, ScalarGroup>.addParent(key: Any, parent: KPojo) {
+            val group = this[key]
+            if (group == null) this[key] = ScalarGroup(parent) else group.addParent(parent)
         }
 
         /**
-         * Preserve first-key order for SQL and assignment. Reserve for at most one chunk,
-         * even for very large batches of duplicate or nullable keys. The backing map grows
-         * normally when more distinct parents arrive.
+         * A dense key range replaces the hash table and per-key ScalarGroup objects.
+         * Only the in-memory lookup changes. Never infer a BETWEEN predicate, reorder
+         * children, coerce numeric types or bypass a custom toDataMap export.
          */
-        private fun indexParents(rows: List<KPojo>, localName: String): Map<Any, ScalarGroup> {
-            val expected = minOf(rows.size, MAX_CASCADE_SELECT_PARAMETERS)
-            // Account for the standard map load factor, avoiding repeated resize on bulk reads.
-            val groups = LinkedHashMap<Any, ScalarGroup>(expected + (expected + 2) / 3)
-            for (row in rows) {
-                val key = row.toDataMap()[localName] ?: continue
-                val group = groups[key]
-                if (group == null) groups[key] = ScalarGroup(row) else group.addParent(row)
+        private fun loadConsecutive(parents: List<KPojo>, keys: List<Int>, remoteName: String) {
+            val child = reference.refPojo.patchTo(reference.refPojo.__kType)
+            val field = child.cascadeFields(operation).first { it.name == remoteName }
+            val children = fetchScalarChunk(child, field, keys)
+            val buckets = arrayOfNulls<MutableList<KPojo>>(keys.size)
+            val capacity = (children.size / keys.size).coerceIn(1, 10)
+            val start = keys.first().toLong()
+            for (row in children) {
+                val key = row.toDataMap()[remoteName] ?: continue
+                // Widen before subtraction. Mixed or custom keys keep normal equality.
+                val offset = if (key is Int) key.toLong() - start else key.hashCode().toLong() - start
+                if (offset < 0 || offset >= keys.size) continue
+                val index = offset.toInt()
+                if (key !is Int && key != keys[index]) continue
+                val matches = buckets[index] ?: ArrayList<KPojo>(capacity).also { buckets[index] = it }
+                matches.add(row)
             }
-            return groups
+            // Publish only when all exports succeeded, including the last child.
+            for (i in parents.indices) parents[i][prop] = buckets[i].orEmpty()
         }
 
         /**
@@ -332,16 +387,6 @@ object CascadeSelectClause {
                 val key = row.toDataMap()[remoteName] ?: continue
                 groups[key]?.addChild(row, capacity)
             }
-        }
-
-        /** Reuse the driver's result list for a single query. Only multiple chunks require concatenation. */
-        private fun fetchScalarChildren(child: KPojo, field: Field, keys: Set<Any>): List<KPojo> {
-            if (keys.size <= MAX_CASCADE_SELECT_PARAMETERS) return fetchScalarChunk(child, field, keys)
-            val children = ArrayList<KPojo>()
-            for (chunk in keys.chunked(MAX_CASCADE_SELECT_PARAMETERS)) {
-                children.addAll(fetchScalarChunk(child, field, chunk))
-            }
-            return children
         }
 
         /** Bind directly in the child query so each chunk starts with its own parameter names. */
@@ -367,12 +412,18 @@ object CascadeSelectClause {
             if (parents.isEmpty()) return
 
             val chunkSize = maxOf(1, MAX_CASCADE_SELECT_PARAMETERS / fields.size)
-            val children = ArrayList<KPojo>()
-            for (keys in parents.keys.chunked(chunkSize)) {
-                children.addAll(fetch(child, compositeFkCondition(fields, keys)))
+            val children = mutableMapOf<CascadeKey, MutableList<KPojo>>()
+            for (keys in parents.keys.asSequence().chunked(chunkSize)) {
+                // All members of a tuple must come from the same exported snapshot.
+                // Only this chunk may contribute matches for the decoded key.
+                val requested = if (parents.size <= chunkSize) parents.keys else keys.toHashSet()
+                for (row in fetch(child, compositeFkCondition(fields, keys))) {
+                    val values = row.toDataMap()
+                    val key = CascadeKey(remote.map { values[it] })
+                    if (key in requested) children.getOrPut(key) { ArrayList(1) }.add(row)
+                }
             }
-            // Preserve the original per-property exports, including custom toDataMap callbacks.
-            assign(parents, children.groupBy { row -> CascadeKey(remote.map { row.toDataMap()[it] }) })
+            assign(parents, children)
         }
 
         /** Bind each chunk independently. The next query starts from a clean parameter namespace. */

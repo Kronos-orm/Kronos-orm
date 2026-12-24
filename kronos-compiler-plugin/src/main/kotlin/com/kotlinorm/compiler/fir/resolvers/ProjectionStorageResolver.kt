@@ -49,7 +49,7 @@ import org.jetbrains.kotlin.name.Name
  * Resolves storage metadata that must survive a change of projection name.
  *
  * ```kotlin
- * User().map { [it.settings.alias("preferences")] }
+ * User().select { [it.settings.alias("preferences")] }
  * ```
  *
  * Resolved result

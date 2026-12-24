@@ -73,8 +73,8 @@ internal enum class EntityStrategy(val member: Name, val annotation: FqName, def
 
 /** Read these configurable naming strategies when the entity is initialized. */
 internal object NamingStrategyMembers {
-    val table = Name.identifier("tableNamingStrategy")
-    val field = Name.identifier("fieldNamingStrategy")
+    val table = Name.identifier("table")
+    val column = Name.identifier("column")
     val toDatabase = Name.identifier("k2db")
 }
 

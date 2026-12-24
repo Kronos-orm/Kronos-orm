@@ -24,6 +24,9 @@ import com.kotlinorm.enums.TransactionIsolation
 import com.kotlinorm.exceptions.NoDataSourceException
 import com.kotlinorm.syntax.render.SqlDialect
 
+/** Kotlin shorthand for [KronosDataSourceWrapper]. */
+typealias KronosConnector = KronosDataSourceWrapper
+
 /**
  * Kronos Data Source Wrapper.
  *
@@ -33,7 +36,10 @@ import com.kotlinorm.syntax.render.SqlDialect
  *
  * @see com.kotlinorm.beans.parser.NoneDataSourceWrapper
  */
-interface KronosDataSourceWrapper {
+interface KronosDataSourceWrapper : () -> KronosDataSourceWrapper {
+    /** A fixed wrapper satisfies the same provider type as a tenant-routing lambda. */
+    override operator fun invoke(): KronosDataSourceWrapper = this
+
     /**
      * The URL for database requests.
      *
@@ -118,9 +124,9 @@ interface KronosDataSourceWrapper {
      * @param block The block of code to execute within the transaction.
      * @return The result of the block execution.
      */
-    fun transact(
+    fun <T> transact(
         isolation: TransactionIsolation? = null,
         timeout: Int? = null,
-        block: TransactionScope.() -> Any?
-    ): Any?
+        block: TransactionScope.() -> T
+    ): T
 }

@@ -23,6 +23,7 @@ import com.kotlinorm.enums.QueryType.First
 import com.kotlinorm.enums.QueryType.ToList
 import com.kotlinorm.enums.QueryType.ToMap
 import com.kotlinorm.enums.QueryType.ToMapList
+import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
@@ -30,6 +31,7 @@ import com.kotlinorm.interfaces.requireKronosRowMapping
 import com.kotlinorm.utils.DataSourceUtil.orDefault
 import com.kotlinorm.utils.StaticTypeInfo
 import com.kotlinorm.utils.logAndReturn
+import kotlin.jvm.JvmName
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
@@ -53,6 +55,9 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
     /** Set by query features whose post-processing requires materialized KPojo results. */
     internal var supportsKronosRowMapping: Boolean = true
 
+    /** Prepared parameter slots required only when an internal feature re-renders [atomicTask.statement]. */
+    internal var preparedSqlSlots: SqlSlotBindings? = null
+
     /**
      * Replaces the operation-local before-query hook.
      *
@@ -72,6 +77,14 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
         this.afterQuery = afterQuery
         return this
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("executeQueryInContext")
+    inline fun <T> executeQuery(
+        queryType: QueryType,
+        task: KronosAtomicQueryTask = atomicTask,
+        crossinline queryAction: (KronosDataSourceWrapper, KronosAtomicQueryTask) -> T
+    ): T = executeQuery<T>(wrapper, queryType, task, queryAction)
 
     /**
      * Executes [queryAction] with the explicit wrapper or Kronos default wrapper.
@@ -102,6 +115,14 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
         return result
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    fun toList(
+        targetType: KType,
+        queryType: QueryType = ToList,
+        targetTypeInfo: StaticTypeInfo? = null
+    ): List<Any?> = toList(wrapper, targetType, queryType, targetTypeInfo)
+
     /**
      * Executes the query and decodes every row as [targetType].
      *
@@ -126,6 +147,10 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
         }
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    fun <T> toList(mapper: (KronosRow) -> T): List<T> = toList<T>(wrapper, mapper)
+
     /**
      * Executes the query and maps each active database row without materializing the selected type first.
      *
@@ -140,6 +165,15 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
             dataSource.requireKronosRowMapping().toList(queryTask, mapper)
         }
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("firstInContext")
+    fun first(
+        targetType: KType,
+        queryType: QueryType = First,
+        required: Boolean = !targetType.isMarkedNullable,
+        targetTypeInfo: StaticTypeInfo? = null
+    ): Any? = first(wrapper, targetType, queryType, required, targetTypeInfo)
 
     /**
      * Executes the query and decodes the first row as [targetType].
@@ -172,6 +206,10 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
         return result
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("firstInContext")
+    fun <T> first(mapper: (KronosRow) -> T): T = first<T>(wrapper, mapper)
+
     /**
      * Executes the query and maps its first active database row.
      *
@@ -186,6 +224,10 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
             is KronosRowFirstResult.Present -> result.value
         }
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("firstOrNullInContext")
+    fun <T> firstOrNull(mapper: (KronosRow) -> T): T? = firstOrNull<T>(wrapper, mapper)
 
     /** Executes the query and maps its first active database row, or returns null when no row exists. */
     fun <T> firstOrNull(
@@ -215,11 +257,20 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
         return checkNotNull(rowResult)
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapListInContext")
+    fun toMapList(): List<Map<String, Any?>> = toMapList(wrapper)
+
     /** Returns every row as a raw, string-keyed map without a declared value type. */
     @Suppress("UNCHECKED_CAST")
     fun toMapList(wrapper: KronosDataSourceWrapper? = null): List<Map<String, Any?>> {
         return toList(wrapper, typeOf<Map<String, Any?>>(), ToMapList) as List<Map<String, Any?>>
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    inline fun <reified T> toList(targetTypeInfo: StaticTypeInfo? = null): List<T> =
+        toList<T>(wrapper, targetTypeInfo)
 
     /** Executes and decodes every row using the complete reified type [T]. */
     @Suppress("UNCHECKED_CAST")
@@ -229,6 +280,10 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
     ): List<T> {
         return toList(wrapper, typeOf<T>(), targetTypeInfo = targetTypeInfo) as List<T>
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapInContext")
+    fun toMap(): Map<String, Any?> = toMap(wrapper)
 
     /**
      * Returns the first row as a raw map.
@@ -240,11 +295,19 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
         return first(wrapper, typeOf<Map<String, Any?>>(), ToMap) as Map<String, Any?>
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapOrNullInContext")
+    fun toMapOrNull(): Map<String, Any?>? = toMapOrNull(wrapper)
+
     /** Returns the first row as a raw map, or `null` when the query returns no rows. */
     @Suppress("UNCHECKED_CAST")
     fun toMapOrNull(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?>? {
         return first(wrapper, typeOf<Map<String, Any?>?>(), ToMap) as Map<String, Any?>?
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("firstInContext")
+    inline fun <reified T> first(targetTypeInfo: StaticTypeInfo? = null): T = first<T>(wrapper, targetTypeInfo)
 
     /**
      * Decodes the first row using the complete reified type [T].
@@ -258,6 +321,11 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
     ): T {
         return first(wrapper, typeOf<T>(), targetTypeInfo = targetTypeInfo) as T
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("firstOrNullInContext")
+    inline fun <reified T> firstOrNull(targetTypeInfo: StaticTypeInfo? = null): T? =
+        firstOrNull<T>(wrapper, targetTypeInfo)
 
     /** Decodes the first row as nullable [T], returning `null` for an empty result. */
     inline fun <reified T> firstOrNull(

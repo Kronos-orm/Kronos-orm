@@ -13,6 +13,7 @@ import com.kotlinorm.beans.dsl.KTableForCondition
 import com.kotlinorm.beans.dsl.KronosFunctionExpr
 import com.kotlinorm.cache.kPojoFieldMapCache
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 
 /**
@@ -37,8 +38,11 @@ fun compiledNegativePredicate(scope: KTableForCondition<*>, kind: String, lhs: A
     }
 }
 
-fun compiledExists(scope: KTableForCondition<*>, query: KSelectable<*>, kind: String): SqlExpr? =
-    scope.existsExpr(query, kind == "NOT_EXISTS")
+/** A resolved site can share its value-free EXISTS node across executions. */
+fun compiledExists(
+    scope: KTableForCondition<*>, query: KSelectable<*>, kind: String, site: String? = null
+): SqlExpr? = if (site == null) scope.existsExpr(query, kind == "NOT_EXISTS")
+else scope.cachedExists(site, query, kind == "NOT_EXISTS")
 
 fun compiledRawCondition(scope: KTableForCondition<*>, value: Any?): SqlExpr? =
     scope.rawConditionExpr(null, null, false, (value as? KronosFunctionExpr)?.expr ?: value)
@@ -62,8 +66,13 @@ fun compiledTupleMembership(
     scope: KTableForCondition<*>,
     query: KSelectable<*>,
     kind: String,
+    site: String,
     vararg fields: Field
-): SqlExpr? = scope.inConditionExpr(null, scope.tupleExpr(fields.asList()), kind == "NOT_IN", query)
+): SqlExpr? = if (site.isEmpty()) {
+    scope.inConditionExpr(null, scope.tupleExpr(fields.asList()), kind == "NOT_IN", query)
+} else {
+    scope.cachedTupleMembership(site, fields, query, kind == "NOT_IN")
+}
 
 /** Follow relation field metadata without invoking a getter on the placeholder entity. */
 fun compiledRelatedColumn(owner: KPojo, vararg path: String): Field {
@@ -98,12 +107,23 @@ fun compiledElementMatch(scope: KTableForCondition<*>, field: Field, kind: Strin
         }
     }
 
+/**
+ * Resolve the connector once when building the element matcher. Both callbacks can
+ * register bindings, so evaluate each exactly once even when one operand disappears.
+ */
 fun compiledElementGroup(
     scope: KTableForCondition<*>,
     kind: String,
     left: (Any?) -> SqlExpr?,
     right: (Any?) -> SqlExpr?
-): (Any?) -> SqlExpr? = { value -> compiledPredicate(scope, kind, left(value), right(value)) }
+): (Any?) -> SqlExpr? {
+    val operator = when (kind) {
+        "AND" -> SqlBinaryOperator.And
+        "OR" -> SqlBinaryOperator.Or
+        else -> error("Unknown iterable connective $kind")
+    }
+    return { value -> scope.combineOperands(left(value), operator, right(value)) }
+}
 
 fun compiledIterableCondition(
     scope: KTableForCondition<*>,

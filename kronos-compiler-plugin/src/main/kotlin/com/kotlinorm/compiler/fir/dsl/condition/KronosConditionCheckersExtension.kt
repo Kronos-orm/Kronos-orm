@@ -16,7 +16,10 @@
 
 package com.kotlinorm.compiler.fir.dsl.condition
 
+import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
 import com.kotlinorm.compiler.fir.dsl.RowBindings
+import com.kotlinorm.compiler.fir.transformers.FirSqlTransformer
+import com.kotlinorm.compiler.fir.utils.hasCompiledDslBody
 import com.kotlinorm.compiler.fir.dsl.hasRowCondition
 import com.kotlinorm.compiler.fir.dsl.function.SqlFunctionChecker
 import com.kotlinorm.compiler.fir.dsl.function.sqlFunctionKind
@@ -61,7 +64,9 @@ import org.jetbrains.kotlin.fir.expressions.FirSmartCastExpression
 import org.jetbrains.kotlin.fir.expressions.FirWhenExpression
 import org.jetbrains.kotlin.fir.expressions.FirWrappedExpression
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
 import org.jetbrains.kotlin.fir.symbols.impl.FirAnonymousFunctionSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
@@ -89,10 +94,10 @@ class KronosConditionCheckersExtension(session: FirSession) : FirAdditionalCheck
  */
 private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerKind.Common) {
     /**
-     * Check entity filters at their declaration, even if the caller saves the filtered
-     * rows and performs the mutation later. Query-only filter overloads remain independent.
+     * Check entity where predicates at their declaration, even if the caller saves the filtered
+     * rows and performs the mutation later. Query-only where overloads remain independent.
      */
-    @OptIn(UnresolvedExpressionTypeAccess::class)
+    @OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(expression: FirFunctionCall) {
         val operation = expression.callable()?.callableId ?: return
@@ -104,6 +109,11 @@ private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerK
                 if (!lambda.isConditionCallback()) continue
                 if (write) checkWritePredicates(lambda)
                 if (!reusable) checkConditionLambda(lambda)
+                // Generic callers can postpone receiver inference beyond call refinement.
+                // Finish only that pending predicate after checking the original source.
+                if (!lambda.hasCompiledDslBody && context.session.lazyDeclarationResolver === FirDummyCompilerLazyDeclarationResolver) {
+                    FirSqlTransformer(FirRuntimeCalls(context.session)).completePredicate(lambda, reusable, operation)
+                }
             }
         }
     }

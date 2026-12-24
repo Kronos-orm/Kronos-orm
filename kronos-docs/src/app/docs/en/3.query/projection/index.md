@@ -3,19 +3,46 @@
 
 ## Projection
 
-Use `filter` on an entity to restrict rows and `map` to choose columns. The query runs when you call `toList()`.
+Choose columns with `select` and restrict rows with `where`. The query runs when you call `toList()`.
 
 ```kotlin
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
-val rows = User().filter { it.id == 1 }.map { [it.id, it.name] }.toList()
+val rows = User().select { [it.id, it.name] }.where { it.id == 1 }.toList()
 ```
 
 
-Projection is the field list passed to `map { ... }` or `join { map { ... } }`. Use it to choose result columns, name expressions with `alias`, and shape the rows returned by `toMapList()`, `toList()`, `first()`, and join queries.
+Projection is the field list passed to `select { ... }` or `join { select { ... } }`. Use it to choose result columns, name expressions with `alias`, and shape the rows returned by `toMapList()`, `toList()`, `first()`, and join queries.
 
 Result methods and nullable single-row methods are covered in {{ $.keyword("query/result-methods", ["Result Methods"]) }}.
+
+## Constructor projections
+
+Call the DTO constructor inside `select`. Kronos selects `id` and `name` from the constructor arguments and infers `List<UserDTO>` for `toList()`. A plain Kotlin data class works without implementing `KPojo` or providing default arguments.
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+data class UserDTO(val id: Int?, val name: String?)
+
+val users = User().select { UserDTO(it.id, it.name) }.toList()
+```
+
+Constructor arguments must translate to SQL expressions. Kronos reads columns by position and calls the constructor once per row. On an empty result, `first()` throws and `firstOrNull()` returns `null`. Custom wrappers must implement `KronosRowMappingDataSourceWrapper`.
+
+A left join returns `NULL` for order columns when no order matches. Declare `orderId` as nullable even if the primary key is non-null in the orders table.
+
+```kotlin
+import com.kotlinorm.orm.join.join
+
+data class UserOrder(val userId: Int?, val orderId: Int?)
+
+val rows = User().join(Order()) { user, order ->
+    leftJoin { user.id == order.userId }
+        .select { UserOrder(user.id, order.id) }
+        .orderByDesc { user.id }
+}.toList()
+```
 
 ## Select fields
 
@@ -23,11 +50,11 @@ Use one field for a scalar result, or `[]` for a row with multiple fields.
 
 ```kotlin group="Field projection 1" name="kotlin" icon="kotlin"
 val names: List<String> = User()
-    .map { it.name }
+    .select { it.name }
     .toList<String>()
 
 val rows = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .toList()
 ```
 
@@ -64,7 +91,7 @@ Use `.alias("name")` when the selected column, function, aggregate, scalar subqu
 
 ```kotlin group="Alias projection 1" name="kotlin" icon="kotlin"
 val rows = User()
-    .map {
+    .select {
         [
             it.id,
             it.name.alias("username"),
@@ -112,7 +139,7 @@ import com.kotlinorm.annotations.UnsafeProjectionOverride
 
 @OptIn(UnsafeProjectionOverride::class)
 val rows = User()
-    .map { [it.id, it.id, it.name.alias("id_1")] }
+    .select { [it.id, it.id, it.name.alias("id_1")] }
     .toList()
 
 val first = rows.first()
@@ -127,22 +154,22 @@ Prefer explicit aliases such as `userId` and `orderId` when the values have diff
 
 ### Replace or shadow a source name
 
-A selected alias may reuse a source field name without opt-in if no same-layer Context clause reads that name. `where`, `groupBy`, and `having` still use source fields. `sortedBy` uses the post-select Context, so reading a shadowed name there requires opt-in and resolves to the selected value and its Kotlin type.
+A selected alias may reuse a source field name without opt-in if no same-layer Context clause reads that name. `where`, `groupBy`, and `having` still use source fields. `orderBy` uses the post-select Context, so reading a shadowed name there requires opt-in and resolves to the selected value and its Kotlin type.
 
 ```kotlin group="Context shadow" name="opt-in" icon="kotlin"
 @OptIn(UnsafeProjectionOverride::class)
 val ordered = User()
-    .map { [it.id, length(it.name).alias("name")] }
+    .select { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }       // Source.name
-    .sortedBy { it.name.desc() }      // selected Int? name
+    .orderByDesc { it.name }      // selected Int? name
 ```
 
 Remove the source field before restoring the same name when replacement is the intended shape; this form does not require opt-in.
 
 ```kotlin group="Context shadow" name="source minus" icon="kotlin"
 val replaced = User()
-    .map { [it - it.name, length(it.name).alias("name")] }
-    .sortedBy { it.name.desc() }
+    .select { [it - it.name, length(it.name).alias("name")] }
+    .orderByDesc { it.name }
 ```
 
 ## Use raw SQL select items
@@ -151,7 +178,7 @@ String expressions can be used as raw SQL select items. Use `.alias("name")` whe
 
 ```kotlin group="Raw SQL projection" name="kotlin" icon="kotlin"
 val rows = User()
-    .map {
+    .select {
         [
             "count(*)".alias("total"),
             "now()"
@@ -176,7 +203,7 @@ Use `toMapList()` when each row should be a map. The map keys are field names an
 
 ```kotlin group="Consume projection 1" name="map" icon="kotlin"
 val maps: List<Map<String, Any?>> = User()
-    .map { [it.id, it.name.alias("username")] }
+    .select { [it.id, it.name.alias("username")] }
     .toMapList()
 
 val first = maps.first()
@@ -188,29 +215,32 @@ Use `toList()` or `first()` without a generic argument when you want the generat
 
 ```kotlin group="Consume projection 2" name="generated" icon="kotlin"
 val rows = User()
-    .map { [it.id, length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val nameLength: Int? = rows.first().nameLength
 
 val one = User()
-    .map { [it.id, it.name.alias("username")] }
+    .select { [it.id, it.name.alias("username")] }
     .where { it.id == 1 }
     .first()
 
 val username: String? = one.username
 ```
 
-Use a DTO class when the result type should be named in your code. Pass the class to `map(...)`, then use the normal result methods.
+For a DTO implementing `KPojo`, you can also specify the source and result types with `select<User, UserSummary>` and populate properties by column name or alias.
 
 ```kotlin group="Consume projection 3" name="dto" icon="kotlin"
+import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.select
+
 data class UserSummary(
     var id: Int? = null,
     var username: String? = null
 ) : KPojo
 
 val rows: List<UserSummary> = User()
-    .map(UserSummary::class) {
+    .select<User, UserSummary> {
         [it.id, it.name.alias("username")]
     }
     .toList()
@@ -220,21 +250,21 @@ The selected output names must match the DTO property names you want to fill.
 
 ## Full projections, exclusions, and []
 
-`map { it }`, `map { [it] }`, and `map { listOf(it) }` keep the same result type as `map()`. Use `-` to remove fields. Exclusions and mixed lists create generated projection result types.
+`select { it }`, `select { [it] }`, and `select { listOf(it) }` keep the same result type as `select()`. Use `-` to remove fields. Exclusions and mixed lists create generated projection result types.
 
 ```kotlin name="kotlin" icon="kotlin"
-val allDirect = User().map { it }.toList()
-val allInList = User().map { [it] }.toList()
+val allDirect = User().select { it }.toList()
+val allInList = User().select { [it] }.toList()
 
-val withoutAge = User().map { it - it.age }.toList()
-val withoutAgeInList = User().map { [it - it.age] }.toList()
-val withoutIdAndAge = User().map { it - it.id - it.age }.toList()
-val withoutIdAndAgeWithAlias = User().map { [it - [it.id, it.age], it.id.alias("sourceId")] }.toList()
+val withoutAge = User().select { it - it.age }.toList()
+val withoutAgeInList = User().select { [it - it.age] }.toList()
+val withoutIdAndAge = User().select { it - it.id - it.age }.toList()
+val withoutIdAndAgeWithAlias = User().select { [it - [it.id, it.age], it.id.alias("sourceId")] }.toList()
 ```
 
 ```kotlin group="Exclude projection" name="kotlin" icon="kotlin"
 val rows = User()
-    .map { it - it.age }
+    .select { it - it.age }
     .toList()
 ```
 
@@ -249,7 +279,7 @@ A full projection can share a list with ordinary fields, aliases, or function pr
 
 ```kotlin group="Mixed full projection" name="kotlin" icon="kotlin"
 val rows = User()
-    .map { [it, it.id.alias("sourceId")] }
+    .select { [it, it.id.alias("sourceId")] }
     .toList()
 
 val id: Int? = rows.first().id
@@ -265,7 +295,7 @@ Use `it - ...` when most columns should be returned with a few exclusions, or wh
 
 ## Project from join queries
 
-Inside a join block, `map { ... }` can read fields from each joined table. Use aliases when two tables expose the same field name or when a row type should have stable property names.
+Inside a join block, `select { ... }` can read fields from each joined table. Use aliases when two tables expose the same field name or when a row type should have stable property names.
 
 ```kotlin group="Join projection" name="kotlin" icon="kotlin"
 data class UserOrderRow(
@@ -277,7 +307,7 @@ data class UserOrderRow(
 
 val rows: List<UserOrderRow> = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .map {
+        .select {
         [
             user.id.alias("userId"),
             user.name.alias("username"),
@@ -306,14 +336,14 @@ A scalar subquery can be part of the select list when it returns one column. Use
 
 ```kotlin group="Scalar projection" name="kotlin" icon="kotlin"
 val rows = User()
-    .map { user ->
+    .select { user ->
         [
             user.id,
             user.name,
             Order()
-                .map { order -> order.status }
+                .select { order -> order.status }
                 .where { order -> order.userId == user.id }
-                .sortedBy { order -> order.id.desc() }
+                .orderBy { order -> order.id.desc() }
                 .take(1)
                 .alias("lastOrderStatus")
         ]
@@ -338,11 +368,11 @@ Subquery forms, derived query sources, and projection visibility rules are cover
 
 ## Filter derived query results
 
-A selected projection can become the source for the next query layer. Use `filter { ... }` when an alias should be filtered after it has been selected and the output shape should stay unchanged.
+A selected projection can become the source for the next query layer. Use `select().where { ... }` when an alias should be filtered after it has been selected and the output shape should stay unchanged.
 
 ```kotlin group="Derived projection" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .map {
+    .select {
         [
             it.id,
             it.name,
@@ -351,7 +381,7 @@ val nameLengths = User()
     }
 
 val rows = nameLengths
-    .filter { it.nameLength > 8 }
+    .select().where { it.nameLength > 8 }
     .toList()
 ```
 
@@ -366,14 +396,16 @@ WHERE `q`.`nameLength` > :nameLengthMin
 
 Use {{ $.keyword("query/sorting-pagination-aggregation", ["Sorting, Pagination, and Aggregation"]) }} when the projection is sorted, paged, grouped, or aggregated.
 
-The `filter` receiver is the generated `Selected` projection from the first query. It exposes `id`, `name`, and `nameLength`; it does not expose source fields that were not selected. `nameLengths.filter { ... }` is equivalent to `nameLengths.map().where { ... }`. Use an explicit outer `map { ... }` when that layer should also change the returned fields.
+`nameLengths.select()` uses the first projection as its source. The outer `where` can access only `id`, `name` and `nameLength`. To change the output columns too, use `select { ... }.where { ... }`.
+
+A second `select` puts the previous query in the outer SQL statement’s `FROM` clause. This also applies after an intervening `where` or when the query is stored in a variable. Use a single `select` to filter source fields.
 
 ## Compute values with CASE WHEN and COALESCE
 
 Suppose `name` is a `String?` and `age` is an `Int?`. Use Kotlin expressions to give each row a display name and an age category.
 
 ```kotlin
-val rows = User().map {
+val rows = User().select {
     [
         (it.name?.lowercase() ?: "guest") to "displayName",
         (if (it.age == null) 0 else 1).alias("hasAge"),
@@ -391,7 +423,7 @@ The database evaluates `COALESCE(LOWER(name), 'guest')` and two `CASE WHEN` expr
 A scalar `when` can also test a closed range with `in` or `!in`. Both endpoints are included. The example treats a missing age as zero. This rule covers `..` ranges only and does not extend to `until`, `step` or a custom `contains`.
 
 ```kotlin
-val categories = User().map {
+val categories = User().select {
     (when (it.age ?: 0) {
         in 18..65 -> "adult"
         else -> "other"
@@ -404,9 +436,9 @@ val categories = User().map {
 When both columns are null, `==` returns `true` and `!=` returns `false`. When exactly one is null, the results are reversed. For a nullable equality projection, PostgreSQL uses `IS NOT DISTINCT FROM` and MySQL uses `<=>`. Comparisons with a null literal use `IS NULL` or `IS NOT NULL`.
 
 ```kotlin
-val rows = User().map { (it.email == it.backupEmail).alias("sameEmail") }.toList()
+val rows = User().select { (it.email == it.backupEmail).alias("sameEmail") }.toList()
 ```
 
 ## Nullable scalar projections
 
-Use `User().map { it.name }.firstOrNull() to "username"` for a single-column subquery. Even when `name` is required, `username` is nullable because the query can return no rows. Selecting multiple columns or using `first()` here is a compile-time error.
+Use `User().select { it.name }.firstOrNull() to "username"` for a single-column subquery. Even when `name` is required, `username` is nullable because the query can return no rows. Selecting multiple columns or using `first()` here is a compile-time error.

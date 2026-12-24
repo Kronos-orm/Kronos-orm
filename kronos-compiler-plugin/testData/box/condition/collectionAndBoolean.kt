@@ -18,8 +18,11 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
+import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlInRightOperand
@@ -50,8 +53,8 @@ fun groupWhere(user: ConditionGroupUser, block: ToFilter<ConditionGroupUser, Boo
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val user = ConditionGroupUser()
@@ -75,5 +78,40 @@ fun box(): String {
     if (firstColumn?.columnName != "name") return "Fail: first child was ${firstColumn?.columnName}"
     if (secondColumn?.columnName != "age") return "Fail: second child was ${secondColumn?.columnName}"
 
+    // Same site and alias, different list values and cardinality. De Morgan flips both leaves.
+    fun repeatGroup(values: List<Int?>) = groupWhere(user) { !(it.id in values && it.name == null) }
+    val first = repeatGroup(listOf(7))
+    val second = repeatGroup(listOf(8, 9))
+    val group = first.expr as? SqlExpr.Binary ?: return "Fail: missing negated group"
+    if (group.operator != SqlBinaryOperator.Or || (group.left as? SqlExpr.In)?.withNot != true) {
+        return "Fail: incorrect negated group $group"
+    }
+    if (first.expr !== second.expr) return "Fail: grouped predicate was rebuilt"
+    if (first.parameters["idList"] != listOf(7) || second.parameters["idList"] != listOf(8, 9)) {
+        return "Fail: reused a list binding"
+    }
+    // Changing a Kotlin gate must skip both comparisons and their binding side effects.
+    fun gated(enabled: Boolean, id: Int) = groupWhere(user) { (it.id == id || it.id == 0).takeIf(enabled) }
+    val active = gated(true, 13)
+    val omitted = gated(false, 14)
+    val resumed = gated(true, 15)
+    if ((active.expr as? SqlExpr.Binary)?.operator != SqlBinaryOperator.Or) return "Fail: gated OR ${active.expr}"
+    if (omitted.expr != null || omitted.parameters.isNotEmpty()) return "Fail: ignored gate bound $omitted"
+    if (active.expr !== resumed.expr || active.parameters.values.toList() != listOf(13, 0) ||
+        resumed.parameters.values.toList() != listOf(15, 0)
+    ) return "Fail: OR tree reuse or bindings $active / $resumed"
+
+    // Reuse both query shapes across different array widths and values. The nested query
+    // must forward list occurrence metadata, including after another outer IN parameter.
+    fun nested(ids: Array<Int?>) = user.select().where { outer ->
+        outer.id in listOf(42, 43) && outer.id in ConditionGroupUser().select { it.id }.where { it.id in ids }
+    }.build(CompilerTestDataSourceWrapper).atomicTask.parsed()
+    for (width in listOf(100, 2, 100)) {
+        val ids = Array<Int?>(width) { width + it }
+        val parsed = nested(ids)
+        val expected = listOf(42, 43) + ids.toList()
+        if (parsed.jdbcParamList.toList() != expected) return "Fail: nested IN values ${parsed.jdbcParamList.toList()}"
+        if (parsed.jdbcSql.count { it == '?' } != expected.size) return "Fail: nested IN SQL ${parsed.jdbcSql}"
+    }
     return "OK"
 }

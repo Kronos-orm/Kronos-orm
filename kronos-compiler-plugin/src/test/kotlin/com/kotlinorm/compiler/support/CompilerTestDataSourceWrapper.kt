@@ -38,11 +38,11 @@ object CompilerTestDataSourceWrapper : KronosDataSourceWrapper {
 
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = unsupportedExecution()
 
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? = unsupportedExecution()
+        block: TransactionScope.() -> T
+    ): T = unsupportedExecution()
 
     private fun <T> unsupportedExecution(): T =
         error("Compiler test data source only supports statement generation.")

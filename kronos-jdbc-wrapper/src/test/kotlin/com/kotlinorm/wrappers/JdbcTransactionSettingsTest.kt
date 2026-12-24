@@ -18,6 +18,8 @@
 
 package com.kotlinorm.wrappers
 
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.TransactionIsolation
@@ -32,6 +34,7 @@ import java.sql.SQLException
 import javax.sql.DataSource
 import kotlin.reflect.typeOf
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 
@@ -44,6 +47,16 @@ class JdbcTransactionSettingsTest {
         every { pool.connection } returnsMany listOf(mockk<Connection>(relaxed = true), connection)
         every { connection.autoCommit } returns true
         wrapper = KronosJdbcWrapper(pool, DBType.Mysql)
+    }
+
+    /** All entry points preserve the exact result type, including a successful null result. */
+    @Test
+    fun typedResultsSurviveNestedTransactions() {
+        val count: Int = wrapper.transact { Kronos.transact(wrapper) { 42 } }
+        val absent: String? = with(wrapper) { Kronos.transact<String?> { null } }
+        assertEquals(42, count)
+        assertEquals(null, absent)
+        verify(exactly = 2) { connection.commit() }
     }
 
     /**
@@ -72,6 +85,30 @@ class JdbcTransactionSettingsTest {
             statement.close()
             connection.close()
         }
+    }
+
+    /** JDBC zero means unlimited. A transaction deadline still limits the statement. */
+    @Test
+    fun zeroConfiguredTimeoutCannotDisableTheTransactionDeadline() {
+        val statement = mockk<PreparedStatement>(relaxed = true)
+        every { connection.prepareStatement("DELETE FROM t") } returns statement
+        every { statement.warnings } returns null
+        every { statement.executeUpdate() } returns 7
+        wrapper.config.statement.queryTimeoutSeconds = 0
+        val affected: Int = wrapper.transact(timeout = 60) { wrapper.update(KronosAtomicActionTask("DELETE FROM t")) }
+        assertEquals(7, affected)
+        verify(exactly = 1) { statement.queryTimeout = match { it in 1..60 } }
+        verify(exactly = 1) { connection.commit() }
+    }
+
+    /** The first operation must not prepare a statement once its transaction has expired. */
+    @Test
+    fun expiredTransactionRejectsStatementBeforePreparation() {
+        assertFailsWith<KronosJdbcException> {
+            wrapper.transact(timeout = 0) { wrapper.update(KronosAtomicActionTask("DELETE FROM t")) }
+        }
+        verify(exactly = 0) { connection.prepareStatement("DELETE FROM t") }
+        verify(exactly = 1) { connection.rollback() }
     }
 
     @Test

@@ -9,7 +9,7 @@
 import com.kotlinorm.syntax.statement.SqlLock
 
 val user = User()
-    .map()
+    .select()
     .where { it.id == 1 }
     .lock(SqlLock.Update())
     .first()
@@ -30,7 +30,7 @@ Kronos 会把锁信息记录到 select 任务中，并由当前数据库方言�
 
 ```kotlin group="Lock 2" name="share lock" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.status == "ACTIVE" }
     .lock(SqlLock.Share())
     .toList()

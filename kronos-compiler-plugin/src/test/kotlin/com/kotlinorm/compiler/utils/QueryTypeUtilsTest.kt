@@ -24,7 +24,6 @@ import org.jetbrains.kotlin.fir.types.constructClassLikeType
 import org.jetbrains.kotlin.name.StandardClassIds
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -54,12 +53,17 @@ class QueryTypeUtilsTest {
     @Test
     fun joinSourceIndexAppliesOnlyToJoins() {
         val join = JoinSourceClassId.constructClassLikeType(arrayOf(row, result), false)
-        val filtered = FilteredRowsClassId.constructClassLikeType(arrayOf(row), false)
         assertEquals(row, join.selectedTypeArgumentOrNull())
         assertEquals(result, join.selectedTypeArgumentOrNull(1))
         assertNull(join.selectedTypeArgumentOrNull(2))
-        assertEquals(row, filtered.selectedTypeArgumentOrNull(1))
-        assertFalse(FilteredRowsClassId.isSelectableType())
         assertNull(result.selectedTypeArgumentOrNull())
+    }
+
+    @Test
+    fun filteredEntityRemainsAFullRowSource() {
+        for (id in listOf(FilteredRowsClassId, FilteredQueryClassId)) {
+            assertTrue(id.isSelectableType())
+            assertEquals(row, id.constructClassLikeType(arrayOf(row), false).selectedTypeArgumentOrNull(1))
+        }
     }
 }

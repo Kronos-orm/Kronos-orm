@@ -3,20 +3,21 @@
 
 ## Sorting, pagination, and aggregation
 
-Kronos keeps ordering, paging, grouping, aggregate functions, and aggregate filters on the query builder. These APIs work after normal `map()` calls, generated projections, and join queries.
+Kronos keeps ordering, paging, grouping, aggregate functions, and aggregate filters on the query builder. These APIs work after normal `select()` calls, generated projections, and join queries.
 
 Projection aliases and generated result shapes are covered in {{ $.keyword("query/projection", ["Projection"]) }}. Function details are covered in {{ $.keyword("query/functions", ["Functions"]) }}.
 
-## Sort with {{ $.title("sortedBy") }}
+## Sort with {{ $.title("orderBy") }}
 
-Use `sortedBy { ... }` with `asc()` or `desc()`. Multiple sort items are written with `[]`.
-Use `sortedByDescending { ... }` when bare fields should default to descending order. Explicit `asc()` and `desc()` directions still take precedence for individual items.
+Bare fields sort in ascending order with `orderBy` and descending order with `orderByDesc`. Use `[]` for multiple sort keys. An explicit `asc()` or `desc()` overrides the default for that field.
+
+This query sorts by age descending, then by name ascending for people of the same age.
 
 ```kotlin group="Sort 1" name="kotlin" icon="kotlin"
 val users = User()
-    .map { [it.id, it.name, it.age] }
+    .select { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
-    .sortedBy { [it.age.desc(), it.name.asc()] }
+    .orderByDesc { [it.age, it.name.asc()] }
     .toList()
 ```
 
@@ -27,23 +28,23 @@ WHERE `user`.`age` >= :ageMin
 ORDER BY `age` DESC, `name` ASC
 ```
 
-When no direction helper is used, the field sorts ascending.
+`orderBy { it.id }` is equivalent to `orderBy { it.id.asc() }`.
 
 ```kotlin group="Sort 2" name="default asc" icon="kotlin"
 User()
-    .map()
-    .sortedBy { it.id }
+    .select()
+    .orderBy { it.id }
     .toList()
 ```
 
 ## Sort by selected aliases
 
-`sortedBy { ... }` can read the current query context, including selected aliases.
+`orderBy { ... }` can read the current query context, including selected aliases.
 
 ```kotlin group="Alias sort" name="kotlin" icon="kotlin"
 val rows = User()
-    .map { [it.id, length(it.name).alias("nameLength")] }
-    .sortedBy { it.nameLength.desc() }
+    .select { [it.id, length(it.name).alias("nameLength")] }
+    .orderByDesc { it.nameLength }
     .toList()
 ```
 
@@ -53,7 +54,7 @@ FROM `user`
 ORDER BY `nameLength` DESC
 ```
 
-Use `filter` when a predicate should read the selected alias through a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
+Use `select().where` when a predicate should read the selected alias through a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
 
 ## Sort by a window alias
 
@@ -61,19 +62,19 @@ Window functions are selected expressions. Alias the window result, then sort by
 
 ```kotlin group="Window sort" name="kotlin" icon="kotlin"
 val rows = Order()
-    .map {
+    .select {
         [
             it.id,
             it.userId,
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    sortedBy(it.status.desc())
+                    orderByDesc(it.status)
                 }
                 .alias("rn")
         ]
     }
-    .sortedBy { it.rn.asc() }
+    .orderBy { it.rn.asc() }
     .toList()
 ```
 
@@ -85,7 +86,7 @@ FROM `order`
 ORDER BY `rn` ASC
 ```
 
-Filtering a window alias uses `filter` and a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}. The function entry point is covered in {{ $.keyword("query/functions", ["Functions"]) }}.
+Filtering a window alias uses `qualify` and a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}. The function entry point is covered in {{ $.keyword("query/functions", ["Functions"]) }}.
 
 ## Limit rows
 
@@ -93,8 +94,8 @@ Use `take(count)` when only the first rows are needed. Use `skip(count)` to move
 
 ```kotlin group="Limit" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
-    .sortedBy { it.id.asc() }
+    .select()
+    .orderBy { it.id.asc() }
     .take(10)
     .toList()
 ```
@@ -114,9 +115,9 @@ Use `page(pageIndex, pageSize)` for an offset page. Page indexes start at `1`. T
 
 ```kotlin group="Page 1" name="kotlin" icon="kotlin"
 val query = User()
-    .map()
+    .select()
     .where { it.age >= 18 }
-    .sortedBy { it.id.asc() }
+    .orderBy { it.id.asc() }
 
 val rows: List<User> = query
     .page(pageIndex = 2, pageSize = 20)
@@ -159,7 +160,7 @@ An offset page remains a finite `KSelectable`, so it can become a derived source
 val finiteSource = query.page(pageIndex = 2, pageSize = 20)
 
 val outerRows = finiteSource
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .where { it.name != null }
     .toList()
 ```
@@ -170,9 +171,9 @@ Use `cursor(pageSize, after)` for cursor pagination. Pass the returned `nextCurs
 
 ```kotlin group="Cursor" name="kotlin" icon="kotlin"
 val query = User()
-    .map { [it.id, it.name, it.age] }
+    .select { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
-    .sortedBy { it.id.asc() }
+    .orderBy { it.id.asc() }
 
 val firstPage: CursorResult<User> = query
     .cursor(pageSize = 20)
@@ -195,11 +196,11 @@ Cursor ordering must use selected fields. If the requested order is not unique, 
 
 ## Select aggregate values
 
-Use aggregate functions in `map { ... }`. Add aliases when the result has more than one value or when the aggregate should be returned as a named property.
+Use aggregate functions in `select { ... }`. Add aliases when the result has more than one value or when the aggregate should be returned as a named property.
 
 ```kotlin group="Aggregate" name="kotlin" icon="kotlin"
 val rows = User()
-    .map {
+    .select {
         [
             count(1).alias("count"),
             sum(it.score).alias("scoreSum"),
@@ -236,7 +237,7 @@ Use `groupBy { ... }` for group keys and `having { ... }` for aggregate filters.
 
 ```kotlin group="Group having 1" name="kotlin" icon="kotlin"
 val rows = User()
-    .map {
+    .select {
         [
             it.gender,
             count(1).alias("count"),
@@ -245,7 +246,7 @@ val rows = User()
     }
     .groupBy { it.gender }
     .having { count(1) > 5 && avg(it.score) > 50 }
-    .sortedBy { it.scoreAvg.desc() }
+    .orderByDesc { it.scoreAvg }
     .toList()
 ```
 
@@ -268,11 +269,11 @@ listOf(
 )
 ```
 
-Use `filter` when the next predicate should read an aggregate alias instead of repeating the aggregate expression in the same-layer `having` clause.
+Use `select().where` when the next predicate should read an aggregate alias instead of repeating the aggregate expression in the same-layer `having` clause.
 
 ```kotlin group="Aggregate result filter" name="kotlin" icon="kotlin"
 val scoredGroups = User()
-    .map {
+    .select {
         [
             it.gender,
             count(1).alias("count"),
@@ -283,7 +284,7 @@ val scoredGroups = User()
     .having { count(1) > 5 }
 
 val rows = scoredGroups
-    .filter { it.scoreAvg > 80 }
+    .select().where { it.scoreAvg > 80 }
     .toList()
 ```
 
@@ -300,25 +301,25 @@ FROM (
 WHERE `q`.`scoreAvg` > :scoreAvgMin
 ```
 
-`having` filters groups in the inner aggregation layer. `filter` always establishes the outer derived query, and its receiver exposes only `scoredGroups`'s `Selected` fields: `gender`, `count`, and `scoreAvg`. Unlike the query-by-example `where()`, `filter` has no no-argument form; pass a predicate lambda.
+`having` filters groups in the inner query. After `scoredGroups.select()`, the outer `where` can read only the selected `gender`, `count` and `scoreAvg`.
 
 Use `[]` for multiple group keys.
 
 ```kotlin group="Group having 3" name="multiple keys" icon="kotlin"
 User()
-    .map { [it.gender, it.age, count(1).alias("count")] }
+    .select { [it.gender, it.age, count(1).alias("count")] }
     .groupBy { [it.gender, it.age] }
     .toMapList()
 ```
 
 ## Use the same APIs after joins
 
-After JOIN `map`, use the same `sortedBy`, `page`, `withTotal`, `groupBy`, and `having` APIs.
+After JOIN `select`, use the same `orderBy`, `orderByDesc`, `page`, `withTotal`, `groupBy`, and `having` APIs.
 
 ```kotlin group="Join aggregate" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .map {
+        .select {
             [
                 user.id.alias("userId"),
                 count(order.id).alias("orderCount")
@@ -326,7 +327,7 @@ val rows = User().join(Order()) { user, order ->
         }
         .groupBy { user.id }
         .having { count(order.id) > 0 }
-        .sortedBy { it.userId.asc() }
+        .orderBy { it.userId.asc() }
 }.page(1, 20).withTotal().toMapList().records
 ```
 
@@ -344,4 +345,4 @@ LIMIT 20 OFFSET 0
 
 ## Skip rows and take a range
 
-Use `User().map().sortedBy { it.id.asc() }.skip(20).take(10).toList()` to read rows 21 through 30 in ID order. Both counts must be nonnegative. `take(0)` returns no rows.
+Use `User().select().orderBy { it.id.asc() }.skip(20).take(10).toList()` to read rows 21 through 30 in ID order. Both counts must be nonnegative. `take(0)` returns no rows.

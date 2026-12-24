@@ -131,7 +131,7 @@ Order()
     .update()
     .set {
         it.status = (Order()
-            .map { order -> order.status }
+            .select { order -> order.status }
             .where { order -> order.userId == 44 }
             .take(1) as Int?)
     }
@@ -255,7 +255,7 @@ User(name = "active")
     .update { [it.name] }
     .where {
         it.id in Order()
-            .map { order -> order.userId }
+            .select { order -> order.userId }
             .where { order -> order.status == 1 }
     }
     .execute()
@@ -377,7 +377,7 @@ WHERE "id" = :id
 
 ## {{ $.title("patch") }}为自定义更新条件添加参数
 
-在Kronos中，我们可以使用`patch`方法为自定义更新条件添加参数。
+在 `update()` 中，先用 `where` 声明原生 SQL 条件，再用 `patch` 绑定其中的命名参数。与占位符同名的键只用于条件。其他键按属性名或列名生成 `SET` 赋值，例如 `user.update().patch("name" to "Ada").by { it.id }`。未知键、空补丁或仅传条件参数却没有指定更新字段时，执行前会抛出异常。
 
 ```kotlin group="Case 3-3" name="kotlin" icon="kotlin" {7-12}
 val user: User = User(
@@ -568,12 +568,12 @@ user
 
 ## 按条件更新
 
-`filter { ... }.update { ... }` 必须至少给当前行的一个映射字段赋值。空的 `update {}` 或给外部对象赋值都会触发编译错误。下面的 `if` 生成 SQL `CASE` 表达式，即使 `label` 声明为 `val` 也可以在这里赋值，原对象保持不变。
+`where { ... }.update { ... }` 必须至少给当前行的一个映射字段赋值。空的 `update {}` 或给外部对象赋值都会触发编译错误。下面的 `if` 生成 SQL `CASE` 表达式，即使 `label` 声明为 `val` 也可以在这里赋值，原对象保持不变。
 
 ```kotlin
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 
-User().filter { it.id == 7 }.update {
+User().where { it.id == 7 }.update {
     it.label = if (it.age >= 18) "adult" else "minor"
 }.execute()
 ```

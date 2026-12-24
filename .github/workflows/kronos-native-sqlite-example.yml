@@ -98,8 +98,43 @@ jobs:
       run: |
         if ! command -v xcodegen; then brew install xcodegen; fi
         xcodegen generate
-        device_id=$(xcrun simctl list devices available --json | jq -er '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
-        xcodebuild -project KronosIosApp.xcodeproj -scheme KronosIosApp -destination "platform=iOS Simulator,id=$device_id" -configuration Debug -resultBundlePath build/SqliteApp.xcresult CODE_SIGNING_ALLOWED=NO test
+        mkdir -p build
+        # Warm up the same iPhone that XCTest will use. Parallel clones have their own cold boot.
+        device=$(xcrun simctl list devices available --json | jq -er '
+          [.devices | to_entries[] | select(.key | contains(".SimRuntime.iOS-"))
+           | .key as $runtime | .value[] | select(.name | startswith("iPhone"))
+           | [$runtime, .deviceTypeIdentifier, .udid]] | last | @tsv')
+        read -r runtime device_type device_id <<< "$device"
+        test -n "$device_id"
+        xcrun simctl bootstatus "$device_id" -b
+
+        run_sqlite_ui() {
+          xcodebuild -project KronosIosApp.xcodeproj -scheme KronosIosApp \
+            -destination "platform=iOS Simulator,id=$1" -parallel-testing-enabled NO \
+            -configuration Debug -resultBundlePath "$2" CODE_SIGNING_ALLOWED=NO test
+        }
+
+        first=build/SqliteApp.xcresult
+        if run_sqlite_ui "$device_id" "$first"; then
+          exit 0
+        else
+          status=$?
+        fi
+        # Exit 65 also covers build errors and assertions. Retry only a single confirmed
+        # Xcode launch timeout, never a failed database assertion or an unreadable result.
+        if [[ "$status" != 65 ]] || ! xcrun xcresulttool get test-results summary --path "$first" | jq -e '
+          .failedTests == 1 and (.testFailures | length) == 1 and
+          (.testFailures[0] |
+            ((.testIdentifierString // .testName // "") | contains("testDisplaysPersistedSQLiteRow")) and
+            ((.failureText // "") | contains("Timed out while launching application via Xcode.")))' >/dev/null; then
+          exit "$status"
+        fi
+
+        echo "::warning::Xcode timed out launching the SQLite app. Retrying once on a fresh simulator."
+        retry_id=$(xcrun simctl create "Kronos-SQLite-$GITHUB_RUN_ID" "$device_type" "$runtime")
+        trap 'xcrun simctl delete "$retry_id" || true' EXIT
+        xcrun simctl bootstatus "$retry_id" -b
+        run_sqlite_ui "$retry_id" build/SqliteAppRetry.xcresult
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: inputs.group == 'linux'
       with:
@@ -119,6 +154,7 @@ jobs:
           kronos-example-ios/shared/build/test-results/**
           kronos-example-ios/shared/build/reports/tests/**
           kronos-example-ios/iosApp/build/SqliteApp.xcresult
+          kronos-example-ios/iosApp/build/SqliteAppRetry.xcresult
           build/reports/native/**
         overwrite: true
     - name: Record consumed candidate bytes

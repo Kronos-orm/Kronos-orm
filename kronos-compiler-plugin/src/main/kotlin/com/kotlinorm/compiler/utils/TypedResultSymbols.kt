@@ -22,17 +22,17 @@ import org.jetbrains.kotlin.name.Name
 /**
  * FIR enum visibility checks, descriptor generation and platform registration must agree on the terminal.
  * A member inherited from KSelectable may resolve to its declaring class or a fake override.
- * Filtered rows, cursor and total pages only expose toList. Mapper overloads share these names, so the
+ * Cursor and total pages only expose toList. Mapper overloads share these names, so the
  * generator checks for an unfilled targetTypeInfo parameter before inserting a descriptor.
  */
 private val typedResultCalls = buildSet {
     for (owner in listOf(
-        KSelectableFqName, SelectClauseFqName, JoinedSelectQueryFqName, UnionClauseFqName,
+        FilteredQueryFqName, KSelectableFqName, SelectClauseFqName, JoinedSelectQueryFqName, UnionClauseFqName, FilteredRowsFqName,
         OffsetPageQueryFqName, KronosQueryTaskFqName, SqlExecutorFqName,
     )) {
         for (name in SelectQueryFunctionNames) add(owner.child(Name.identifier(name)))
     }
-    for (owner in listOf(TotalPageQueryClassId.asSingleFqName(), CursorPageQueryFqName, FilteredRowsFqName)) {
+    for (owner in listOf(TotalPageQueryClassId.asSingleFqName(), CursorPageQueryFqName)) {
         add(owner.child(Name.identifier(ToListFunctionName)))
     }
     for (name in SqlExecutorQueryFunctionNames) {

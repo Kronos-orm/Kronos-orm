@@ -32,23 +32,25 @@ object KronosFunctionExpressions {
         }
     }
 
+    /** Report whether compiler-created Field operands should retain their table qualifier. */
+    internal fun fieldArgumentsAreQualified(): Boolean = qualifyFieldArgs.get()
+
     /**
      * Build the SQL expression for a resolved function name. Arithmetic renders as an operator
      * tree, and known built-ins keep their canonical identity for dialect-specific rendering.
      * Other names remain ordinary function calls, including registered custom SQL functions.
      */
-    fun call(functionName: String, args: List<SqlExpr> = emptyList()): KronosFunctionExpr {
-        operatorExpr(functionName, args)?.let {
-            return KronosFunctionExpr(expr = it, functionName = functionName)
-        }
+    fun call(functionName: String, args: List<SqlExpr> = emptyList()): KronosFunctionExpr =
+        KronosFunctionExpr(callExpression(functionName, args), functionName)
+
+    /** Build SQL directly for nested operands that have no output label. */
+    internal fun callExpression(functionName: String, args: List<SqlExpr>): SqlExpr {
+        operatorExpr(functionName, args)?.let { return it }
         val builtinFunction = SqlBuiltinFunction.fromDslName(functionName)
-        return KronosFunctionExpr(
-            expr = SqlExpr.Function(
-                name = SqlIdentifier.of(builtinFunction?.standardSqlName ?: functionName),
-                args = args,
-                builtinFunction = builtinFunction
-            ),
-            functionName = functionName
+        return SqlExpr.Function(
+            name = SqlIdentifier.of(builtinFunction?.standardSqlName ?: functionName),
+            args = args,
+            builtinFunction = builtinFunction
         )
     }
 
@@ -56,9 +58,12 @@ object KronosFunctionExpressions {
         call(functionName, args.map { it.asFunctionArgExpr() })
 
     /** Constructs an expression selected by the compiler from resolved Kotlin source. */
-    fun conditional(kind: String, operands: List<Any?>): KronosFunctionExpr {
-        val args = operands.map { it.asFunctionArgExpr() }
-        val expr = when (kind) {
+    fun conditional(kind: String, operands: List<Any?>): KronosFunctionExpr =
+        KronosFunctionExpr(conditionalExpression(kind, operands.map { it.asFunctionArgExpr() }), kind)
+
+    /** Reuse already-resolved operands without allocating a second list or intermediate label. */
+    internal fun conditionalExpression(kind: String, args: List<SqlExpr>): SqlExpr =
+        when (kind) {
             "CASE" -> SqlExpr.Case(
                 args.dropLast(1).chunked(2) { SqlCaseBranch(it[0], it[1]) },
                 args.last()
@@ -70,8 +75,6 @@ object KronosFunctionExpressions {
             "VALUE" -> args.single()
             else -> SqlExpr.Binary(args.first(), binaryOperator(kind), args.last())
         }
-        return KronosFunctionExpr(expr, kind)
-    }
 
     private fun nullableEquality(args: List<SqlExpr>, equal: Boolean): SqlExpr.Binary {
         if (SqlExpr.NullLiteral in args) {
@@ -106,7 +109,7 @@ object KronosFunctionExpressions {
         return window?.let { function.copy(expr = SqlExpr.Window(function.expr, it)) } ?: function
     }
 
-    private fun Any?.asFunctionArgExpr(): SqlExpr = when (this) {
+    internal fun Any?.asFunctionArgExpr(): SqlExpr = when (this) {
         is SqlExpr -> this
         is KronosFunctionExpr -> expr
         is Field -> toSqlExpr(useTableAlias = qualifyFieldArgs.get())

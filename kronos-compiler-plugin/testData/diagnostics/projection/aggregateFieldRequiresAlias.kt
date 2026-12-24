@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 @Table("tb_projection_diag_order")
 data class ProjectionAggregateDiagOrder(
@@ -29,5 +29,5 @@ data class ProjectionAggregateDiagOrder(
 
 fun invalidAggregateProjection() {
     ProjectionAggregateDiagOrder()
-        .map { [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>sum(it.amount)<!>] }
+        .select { [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>sum(it.amount)<!>] }
 }

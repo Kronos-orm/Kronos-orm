@@ -19,6 +19,7 @@ package com.kotlinorm.beans.dsl
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.order.SqlOrdering
+import com.kotlinorm.functions.compiledColumn
 
 /**
  * KTableForSort
@@ -48,6 +49,37 @@ class KTableForSort<T : KPojo>(
             is KSelectable<*> -> addSelectableSort(value, ordering)
             else -> addFieldSort(value as Field, ordering)
         }
+    }
+
+    /** Add one compiler-resolved field order without allocating a candidate column AST. */
+    internal fun addCompiledColumn(
+        owner: KPojo,
+        name: String,
+        ordering: SqlOrdering,
+        callSiteId: String,
+        shapeCode: Long
+    ) {
+        val sourceField = compiledColumn(owner, name)
+        val expression = compiledProjectionColumn(sourceField, callSiteId, shapeCode)
+        sortedItems.add(SortItem.FieldItem(sourceField, ordering, expression))
+    }
+
+    /** Cache a unary SQL function node while keeping the selected sort direction local. */
+    internal fun addCompiledFunctionSort(
+        owner: KPojo,
+        name: String,
+        functionName: String,
+        direction: String,
+        callSiteId: String,
+        shapeCode: Long
+    ) {
+        val expression = compiledUnaryFunction(compiledColumn(owner, name), functionName, callSiteId, shapeCode)
+        val ordering = when (direction) {
+            "desc" -> SqlOrdering.Desc
+            "asc" -> SqlOrdering.Asc
+            else -> defaultOrdering
+        }
+        sortedItems.add(SortItem.ExpressionItem(expression, ordering))
     }
 
     fun addSortExpression(expression: SqlExpr, ordering: SqlOrdering = defaultOrdering) {

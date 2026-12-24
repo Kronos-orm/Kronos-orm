@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
@@ -46,8 +47,8 @@ fun quantifiedCmpWhere(order: QuantifiedCmpOrder, block: ToFilter<QuantifiedCmpO
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val anyCondition = quantifiedCmpWhere(QuantifiedCmpOrder(status = 3)) {
@@ -64,6 +65,13 @@ fun box(): String {
                 .where { order -> order.userId == 1 }
         )
     } as? SqlExpr.QuantifiedComparisonPredicate
+    // Negating equality must wrap the entire quantified predicate.
+    val negation = quantifiedCmpWhere(QuantifiedCmpOrder()) {
+        !(it.status == any<Int>(QuantifiedCmpOrder().select { order -> order.status }))
+    } as? SqlExpr.Unary
+    if (negation?.operator != com.kotlinorm.syntax.expr.SqlUnaryOperator.Not ||
+        (negation.expr as? SqlExpr.QuantifiedComparisonPredicate)?.operator != SqlQuantifiedComparisonOperator.Equal
+    ) return "Fail: incorrect quantified negation $negation"
     val anyColumn = anyCondition?.expr as? SqlExpr.Column
     val allColumn = allCondition?.expr as? SqlExpr.Column
 

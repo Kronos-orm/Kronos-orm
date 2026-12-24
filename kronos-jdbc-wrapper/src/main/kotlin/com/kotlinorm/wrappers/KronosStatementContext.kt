@@ -51,14 +51,33 @@ class KronosStatementContext(
     val stash: MutableMap<String, Any?>? = null,
     val transactionDeadlineMillis: Long? = null
 ) {
+    /** The dialect is fixed for this execution, including callbacks that register new readers. */
+    internal val isOracleFamily = dbType == DBType.Oracle || dbType == DBType.DM8
+
+    // Most reads need neither generated keys nor extension state. Publish a
+    // single holder on first access so separate observers always see the
+    // same collections, even if a plugin retains this statement context.
+    @Volatile private var extraState: ExtraState? = null
+
+    private class ExtraState {
+        val attributes = mutableMapOf<String, Any?>()
+        val generatedKeys = mutableListOf<Any?>()
+        val warnings = mutableListOf<SQLWarning>()
+    }
+
+    /** Publish once without locking subsequent reads of an initialized holder. */
+    private fun extras(): ExtraState = extraState ?: synchronized(this) {
+        extraState ?: ExtraState().also { extraState = it }
+    }
+
     /** Extension state scoped to this execution and not copied back into the task stash. */
-    val attributes: MutableMap<String, Any?> = mutableMapOf()
+    val attributes: MutableMap<String, Any?> get() = extras().attributes
 
     /** Raw generated keys collected from the JDBC statement in driver order. */
-    val generatedKeys: MutableList<Any?> = mutableListOf()
+    val generatedKeys: MutableList<Any?> get() = extras().generatedKeys
 
     /** Complete JDBC warning chains collected from result sets and statements. */
-    val warnings: MutableList<SQLWarning> = mutableListOf()
+    val warnings: MutableList<SQLWarning> get() = extras().warnings
 
     /** JDBC-reported affected-row count, or `null` until an action completes. */
     var affectedRows: Int? = null
@@ -72,8 +91,7 @@ class KronosStatementContext(
     /**
      * Computes a positive JDBC query timeout from the transaction deadline.
      *
-     * The value rounds partial seconds up. An expired deadline returns one second because JDBC
-     * uses zero to mean no timeout, which would accidentally disable enforcement.
+     * Partial seconds round up. Expired transactions fail before JDBC can start another operation.
      *
      * @param nowMillis clock value used to evaluate the deadline
      * @return remaining whole seconds rounded up, or `null` when no deadline exists
@@ -81,7 +99,12 @@ class KronosStatementContext(
     fun remainingTransactionTimeoutSeconds(nowMillis: Long = System.currentTimeMillis()): Int? {
         val deadline = transactionDeadlineMillis ?: return null
         val remainingMillis = deadline - nowMillis
-        if (remainingMillis <= 0) return 1
+        checkDeadline(deadline, nowMillis)
         return ((remainingMillis + 999L) / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
+}
+
+/** An expired deadline must fail locally. JDBC interprets zero as unlimited. */
+internal fun checkDeadline(deadline: Long, now: Long = System.currentTimeMillis()) {
+    if (now >= deadline) throw java.sql.SQLTimeoutException("Transaction deadline exceeded")
 }

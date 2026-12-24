@@ -254,11 +254,11 @@ class GeneratedKeyResultTest : MysqlTestBase() {
         var transactions = 0
 
         /** Retry the controlled failure once, without swallowing any unrelated exception. */
-        override fun transact(
+        override fun <T> transact(
             isolation: TransactionIsolation?,
             timeout: Int?,
-            block: TransactionScope.() -> Any?
-        ): Any? {
+            block: TransactionScope.() -> T
+        ): T {
             transactions++
             // Re-enter the same transactional block exactly once on the injected failure.
             return try {
@@ -317,10 +317,10 @@ class GeneratedKeyResultTest : MysqlTestBase() {
 
         override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf(1)
 
-        override fun transact(
+        override fun <T> transact(
             isolation: TransactionIsolation?,
             timeout: Int?,
-            block: TransactionScope.() -> Any?
-        ): Any? = TransactionScope().block()
+            block: TransactionScope.() -> T
+        ): T = TransactionScope().block()
     }
 }

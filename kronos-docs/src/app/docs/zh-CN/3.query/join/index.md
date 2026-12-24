@@ -3,12 +3,12 @@
 
 ## 查询多个数据源
 
-`join(...)` 用于构建可组合的 FROM source tree。每个右侧 source 对应一个明确的关系方法；所有关系建立完成后，调用 `map { ... }` 把 source 转成可执行查询。
+`join(...)` 用于构建可组合的 FROM source tree。每个右侧 source 对应一个明确的关系方法；所有关系建立完成后，调用 `select { ... }` 把 source 转成可执行查询。
 
 ```kotlin group="Basic join" name="kotlin" icon="kotlin"
 val query = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .map { [user.id, user.name, order.status] }
+        .select { [user.id, user.name, order.status] }
         .where { user.enabled == true }
 }
 
@@ -22,7 +22,7 @@ LEFT JOIN `order` ON `user`.`id` = `order`.`user_id`
 WHERE `user`.`enabled` = :enabled
 ```
 
-source 参数只在外层 lambda 中声明一次，关系和查询子句直接捕获这些参数。`leftJoin`、`map`、`where` 和 `sortedBy` 不需要重复声明参数。
+source 参数只在外层 lambda 中声明一次，关系和查询子句直接捕获这些参数。`leftJoin`、`select`、`where` 和 `orderBy` 不需要重复声明参数。
 
 上例假设 `User.id` 非空。在这条查询中，即使 `Order.status` 声明为 `String`，没有订单的启用用户也会返回一行，投影中的 `status` 类型为 `String?`。`leftJoin` 让右侧字段可空，`rightJoin` 让此前的左侧字段可空，`fullJoin` 让两侧字段都可空。
 
@@ -36,7 +36,7 @@ source 参数只在外层 lambda 中声明一次，关系和查询子句直接�
 val rows = User().join(Order(), Product()) { user, order, product ->
     innerJoin { user.id == order.userId }
         .leftJoin { order.productId == product.id }
-        .map {
+        .select {
             [user.id, product.name.alias("productName"), order.amount]
         }
 }.toList()
@@ -45,7 +45,7 @@ val rows = User().join(Order(), Product()) { user, order, product ->
 ```kotlin group="Relation types" name="cross join" icon="kotlin"
 val combinations = User().join(Region()) { user, region ->
     crossJoin()
-        .map { [user.id, region.name.alias("regionName")] }
+        .select { [user.id, region.name.alias("regionName")] }
 }.toList()
 ```
 
@@ -53,12 +53,12 @@ val combinations = User().join(Region()) { user, region ->
 
 ## 选择、过滤、分组和排序
 
-`map` 是原始 JOIN source 与查询之间的类型边界。调用 `map` 后，可以继续使用普通查询的 `where`、`by`、`groupBy`、`having`、`sortedBy`、`distinct`、`skip`、`take`、`lock`、`patch` 和结果方法。
+`select` 是原始 JOIN source 与查询之间的类型边界。调用 `select` 后，可以继续使用普通查询的 `where`、`by`、`groupBy`、`having`、`orderBy`、`orderByDesc`、`distinct`、`skip`、`take`、`lock`、`patch` 和结果方法。
 
 ```kotlin group="Join query clauses" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .map {
+        .select {
             [
                 user.id.alias("userId"),
                 count(order.id).alias("orderCount")
@@ -67,11 +67,11 @@ val rows = User().join(Order()) { user, order ->
         .where { user.enabled == true }
         .groupBy { user.id }
         .having { count(order.id) > 0 }
-        .sortedBy { it.orderCount.desc() }
+        .orderByDesc { it.orderCount }
 }.toList()
 ```
 
-`where`、`groupBy` 和 `having` 读取 joined Source 字段。`sortedBy` 读取投影后的上下文，因此可以访问 `orderCount` 这类选中 alias。
+`where`、`groupBy` 和 `having` 读取 joined Source 字段。`orderBy` 和 `orderByDesc` 读取投影后的上下文，因此可以访问 `orderCount` 这类选中 alias。
 
 ## 连接选中查询或分页 source
 
@@ -79,24 +79,24 @@ val rows = User().join(Order()) { user, order ->
 
 ```kotlin group="Derived join source" name="selected source" icon="kotlin"
 val paidOrders = Order()
-    .map { [it.userId, it.status] }
+    .select { [it.userId, it.status] }
     .where { it.status == 1 }
 
 val rows = User().join(paidOrders) { user, order ->
     leftJoin { user.id == order.userId }
-        .map { [user.id, user.name, order.status] }
+        .select { [user.id, user.name, order.status] }
 }.toList()
 ```
 
 ```kotlin group="Derived join source" name="finite page source" icon="kotlin"
 val recentOrders = Order()
-    .map { [it.id, it.userId, it.createdAt] }
-    .sortedBy { it.createdAt.desc() }
+    .select { [it.id, it.userId, it.createdAt] }
+    .orderByDesc { it.createdAt }
     .page(pageIndex = 1, pageSize = 100)
 
 val rows = User().join(recentOrders) { user, order ->
     innerJoin { user.id == order.userId }
-        .map { [user.id, order.id.alias("orderId")] }
+        .select { [user.id, order.id.alias("orderId")] }
 }.toList()
 ```
 
@@ -113,33 +113,33 @@ val companyRegion = Company().join(Region()) { company, region ->
 
 val rows = User().join(companyRegion) { user, company, region ->
     leftJoin { user.companyId == company.id }
-        .map {
+        .select {
             [user.id, company.name, region.name.alias("regionName")]
         }
 }.toList()
 ```
 
-生成的 SQL 形态是 `User LEFT JOIN (Company INNER JOIN Region)`。原始 `JoinSource` 不能直接执行、过滤、排序或分页，外层必须先调用 `map`。
+生成的 SQL 形态是 `User LEFT JOIN (Company INNER JOIN Region)`。原始 `JoinSource` 不能直接执行、过滤、排序或分页，外层必须先调用 `select`。
 
 ## 组合已选中的 JOIN
 
-JOIN `map` 返回 `KSelectable`，可以继续作为派生 source、参与 `union`、用于 INSERT SELECT，或再次 join。
+JOIN `select` 返回 `KSelectable`，可以继续作为派生 source、参与 `union`、用于 INSERT SELECT，或再次 join。
 
 ```kotlin group="Join composition" name="derived" icon="kotlin"
 val joined = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .map { [user.id, order.status.alias("orderStatus")] }
+        .select { [user.id, order.status.alias("orderStatus")] }
 }
 
 val active = joined
-    .map { [it.id, it.orderStatus] }
+    .select { [it.id, it.orderStatus] }
     .where { it.orderStatus == 1 }
     .toList()
 ```
 
 ```kotlin group="Join composition" name="union" icon="kotlin"
 val all = union(joined, joined)
-    .map { [it.id, it.orderStatus] }
+    .select { [it.id, it.orderStatus] }
     .toList()
 ```
 
@@ -150,7 +150,7 @@ val all = union(joined, joined)
 ```kotlin group="Self join" name="aliases" icon="kotlin"
 val hierarchy = Employee().join(Employee()) { manager, report ->
     leftJoin { manager.id == report.managerId }
-        .map {
+        .select {
             [
                 manager.id.alias("managerId"),
                 report.id.alias("reportId")
@@ -167,7 +167,7 @@ import com.kotlinorm.annotations.UnsafeProjectionOverride
 @OptIn(UnsafeProjectionOverride::class)
 val rows = User().join(Company()) { user, company ->
     leftJoin { user.companyId == company.id }
-        .map { [user.id, company.id] }
+        .select { [user.id, company.id] }
 }.toList()
 
 val userId = rows.first().id
@@ -178,13 +178,13 @@ val companyId = rows.first().id_1
 
 ## 分页 JOIN 查询
 
-分页在 `map` 后调用。offset page 直接返回记录；需要总数时，在该 page 上调用 `withTotal()`，结果是命名的 `PageResult`。
+分页在 `select` 后调用。offset page 直接返回记录；需要总数时，在该 page 上调用 `withTotal()`，结果是命名的 `PageResult`。
 
 ```kotlin group="Join page" name="kotlin" icon="kotlin"
 val query = User().join(Order()) { user, order ->
     innerJoin { user.id == order.userId }
-        .map { [user.id, order.status] }
-        .sortedBy { it.id.asc() }
+        .select { [user.id, order.status] }
+        .orderBy { it.id.asc() }
 }
 
 val records = query.page(pageIndex = 1, pageSize = 20).toList()
@@ -203,7 +203,7 @@ JOIN 查询和普通 select 一样支持生成投影、DTO、Map、单行结果�
 ```kotlin group="Join result" name="wrapper" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .map { [user.id, order.status] }
+        .select { [user.id, order.status] }
         .db(order to "archive")
 }.toMapList(customWrapper)
 ```

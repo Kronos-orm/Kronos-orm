@@ -20,8 +20,8 @@ import com.kotlinorm.annotations.Cascade
 import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
 
@@ -43,9 +43,9 @@ data class NestedUser(
 ) : KPojo
 
 fun box(): String {
-    val query = NestedUser().filter {
+    val query = NestedUser().select { it.id }.where {
         it.id == it.address?.city?.id
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     val comparison = query.where as? SqlExpr.Binary ?: return "Fail: missing comparison in $query"
     val column = comparison.right as? SqlExpr.Column ?: return "Fail: target was ${comparison.right}"
     if (column.columnName != "city_key") return "Fail: related column was $column"

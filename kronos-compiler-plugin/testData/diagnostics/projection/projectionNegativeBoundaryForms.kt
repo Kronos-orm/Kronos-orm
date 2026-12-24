@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 @Table("tb_projection_negative_boundary_source")
 data class ProjectionNegativeBoundarySource(
@@ -30,14 +30,14 @@ data class ProjectionNegativeBoundarySource(
 
 fun invalidNonIdentifierAliasStillRequiresUsableAlias() {
     ProjectionNegativeBoundarySource()
-        .map {
+        .select {
             [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username).alias("not-valid-sql-field")<!>]
         }
 }
 
 fun invalidListOfAliasStillRequiresUsableAlias() {
     ProjectionNegativeBoundarySource()
-        .map {
+        .select {
             listOf(it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username).alias("also-invalid")<!>)
         }
 }

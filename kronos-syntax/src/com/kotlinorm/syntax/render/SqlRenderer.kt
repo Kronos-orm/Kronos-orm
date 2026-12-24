@@ -45,12 +45,13 @@ fun SqlStatement.toSql(context: SqlRenderContext): String =
 fun SqlStatement.toRenderedSql(context: SqlRenderContext = SqlRenderContext()): RenderedSql {
     val lowered = context.lowerer.lowerStatement(this, context.dialect)
     val statement = context.validatedStatement(lowered).prepareForRendering(context)
-    return renderedSql(
-        sql = sqlRenderer(context.dialect).renderStatement(statement),
-        context = context,
-        node = statement
-    )
+    return sqlRenderer(context.dialect).renderPrepared(statement, context)
 }
+
+/** All built-in dialects write their final parameter layout as they render the statement. */
+private fun SqlRenderer.renderPrepared(statement: SqlStatement, context: SqlRenderContext): RenderedSql =
+    if (this is StandardSqlRenderer) renderStatementWithMetadata(statement, context)
+    else renderedSql(renderStatement(statement), context, statement)
 
 /**
  * For a single render the identity planner would only wrap the lowered statement in a list.
@@ -110,11 +111,7 @@ fun SqlStatement.toRenderedSqlBatch(context: SqlRenderContext = SqlRenderContext
     return RenderedSqlBatch(
         statements = plan.statements.map { plannedStatement ->
             val statement = plannedStatement.prepareForRendering(context)
-            renderedSql(
-                sql = renderer.renderStatement(statement),
-                context = context,
-                node = statement
-            )
+            renderer.renderPrepared(statement, context)
         },
         diagnostics = diagnostics
     )
@@ -129,11 +126,7 @@ fun SqlQuery.toSql(context: SqlRenderContext): String =
 fun SqlQuery.toRenderedSql(context: SqlRenderContext = SqlRenderContext()): RenderedSql {
     val lowered = context.lowerer.lowerQuery(this, context.dialect)
     val statement = context.validatedStatement(lowered)
-    return renderedSql(
-        sql = sqlRenderer(context.dialect).renderStatement(statement),
-        context = context,
-        node = statement
-    )
+    return sqlRenderer(context.dialect).renderPrepared(statement, context)
 }
 
 fun SqlExpr.toSql(dialect: SqlDialect = SqlDialect.Standard): String =
@@ -146,11 +139,9 @@ fun SqlExpr.toRenderedSql(context: SqlRenderContext = SqlRenderContext()): Rende
     val lowered = context.lowerer.lowerExpr(this, context.dialect)
     val diagnostics = context.validator.validate(lowered, context.dialect)
     throwOnDialectErrors(context, diagnostics)
-    return renderedSql(
-        sql = sqlRenderer(context.dialect).renderExpr(lowered),
-        context = context,
-        node = lowered
-    )
+    val renderer = sqlRenderer(context.dialect)
+    return if (renderer is StandardSqlRenderer) renderer.renderExprWithMetadata(lowered, context)
+    else renderedSql(renderer.renderExpr(lowered), context, lowered)
 }
 
 fun SqlTable.toSql(dialect: SqlDialect = SqlDialect.Standard): String =
@@ -163,11 +154,9 @@ fun SqlTable.toRenderedSql(context: SqlRenderContext = SqlRenderContext()): Rend
     val lowered = context.lowerer.lowerTable(this, context.dialect)
     val diagnostics = context.validator.validate(lowered, context.dialect)
     throwOnDialectErrors(context, diagnostics)
-    return renderedSql(
-        sql = sqlRenderer(context.dialect).renderTable(lowered),
-        context = context,
-        node = lowered
-    )
+    val renderer = sqlRenderer(context.dialect)
+    return if (renderer is StandardSqlRenderer) renderer.renderTableWithMetadata(lowered, context)
+    else renderedSql(renderer.renderTable(lowered), context, lowered)
 }
 
 data class RenderedSqlBatch(

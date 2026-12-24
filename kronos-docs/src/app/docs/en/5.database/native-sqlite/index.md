@@ -24,7 +24,7 @@ val wrapper = KronosExecutionWrapper(source)
 fun openDatabase() {
     initializeKronosMetadata()
     source.open()
-    Kronos.dataSource = { wrapper }
+    Kronos.dataSource = wrapper
 }
 
 fun closeDatabase() {
@@ -42,19 +42,19 @@ The following operations use the `Person` model from the KMP guide and the same 
 import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.update.update
 
 wrapper.schema.createTable(Person())
 val inserted = Person(name = "Ada", age = 28).insert().withId().execute()
-val saved = Person().map().where { it.name == "Ada" }.first()
+val saved = Person().select().where { it.name == "Ada" }.first()
 
 Person(id = saved.id, name = "Grace")
     .update { it.name }
     .by { it.id }
     .execute()
 
-val people = Person().map { [it.id, it.name] }.toList()
+val people = Person().select { [it.id, it.name] }.toList()
 Person(id = saved.id).delete().by { it.id }.execute()
 ```
 
@@ -82,7 +82,7 @@ Use `kotlin.time.Instant` or `kotlinx.datetime.LocalDateTime` in shared models. 
 
 ```kotlin name="commonMain/Event.kt" icon="kotlin"
 import com.kotlinorm.Kronos
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
@@ -95,7 +95,7 @@ data class Event(
 
 fun readEvent(): Event {
     Kronos.timeZone = "UTC"
-    return Event().map().first()
+    return Event().select().first()
 }
 ```
 

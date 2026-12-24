@@ -18,7 +18,10 @@
 
 package com.kotlinorm.compiler.fir.dsl
 
+import com.kotlinorm.compiler.fir.ide.projectionCallbackText
 import com.kotlinorm.compiler.utils.CompiledHelper
+import org.jetbrains.kotlin.text
+import org.jetbrains.kotlin.KtPsiSourceElement
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
@@ -44,7 +47,19 @@ import org.jetbrains.kotlin.types.ConstantValueKind
 internal class FirRuntimeCalls(val session: FirSession) {
     fun text(value: String) = buildLiteralExpression(null, ConstantValueKind.String, value, setType = true)
 
-    fun function(origin: FirExpression, name: String, values: List<FirExpression>): FirFunctionCall? {
+    /** Create a resolved Long constant used by compact SQL shape-cache keys. */
+    fun long(value: Long) = buildLiteralExpression(null, ConstantValueKind.Long, value, setType = true)
+
+    fun function(
+        origin: FirExpression,
+        name: String,
+        values: List<FirExpression>,
+        site: FirExpression? = null
+    ): FirFunctionCall? {
+        if (site != null) {
+            val operands = varargs(CompiledHelper.CACHED_FUNCTION, values) ?: return null
+            return emit(origin, CompiledHelper.CACHED_FUNCTION, site, text(name), operands)
+        }
         val operands = varargs(CompiledHelper.FUNCTION, values) ?: return null
         return emit(origin, CompiledHelper.FUNCTION, text(name), operands)
     }
@@ -89,9 +104,14 @@ internal class FirRuntimeCalls(val session: FirSession) {
             if (symbol.fir.typeParameters.isEmpty()) {
                 coneTypeOrNull = result.coneType
             } else {
-                // compiledAssignment<T> records the value while preserving the original setter's type.
-                if (id != CompiledHelper.ASSIGNMENT.fqName || symbol.fir.typeParameters.size != 1) return null
-                val valueType = args.last().resolvedType
+                // Both assignment recorders return the RHS to the original setter. The slot
+                // recorder also receives type metadata after the value argument.
+                if (symbol.fir.typeParameters.size != 1) return null
+                val valueType = when (id) {
+                    CompiledHelper.ASSIGNMENT.fqName -> args.last().resolvedType
+                    CompiledHelper.SET_SLOT.fqName -> args[3].resolvedType
+                    else -> return null
+                }
                 coneTypeOrNull = valueType
                 typeArguments += buildTypeProjectionWithVariance {
                     variance = Variance.INVARIANT
@@ -107,4 +127,19 @@ internal class FirRuntimeCalls(val session: FirSession) {
             }
         }
     }
+}
+
+/**
+ * Fingerprint the expression and its range in both the CLI light tree and the IDE PSI.
+ * Equal fragments at the same offsets in different files may share a cache bucket.
+ * Runtime shape equality and scope-local slot identity still decide safe reuse.
+ */
+internal fun FirExpression.compiledCallSiteId(prefix: String = "fir"): String? {
+    val source = source ?: return null
+    if (source.startOffset < 0 || source.endOffset < source.startOffset) return null
+    val identity = if (source is KtPsiSourceElement) source.projectionCallbackText() else source.text
+    if (identity == null) return null
+    var hash = -0x340d631b7bdddcdbL
+    for (character in identity) hash = (hash xor character.code.toLong()) * 0x100000001b3L
+    return "${prefix}_${hash.toULong().toString(16)}_${source.startOffset}_${source.endOffset}"
 }

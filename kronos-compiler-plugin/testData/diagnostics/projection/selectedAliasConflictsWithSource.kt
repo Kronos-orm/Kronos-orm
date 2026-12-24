@@ -21,7 +21,7 @@ import com.kotlinorm.annotations.UnsafeProjectionOverride
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.join.join
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 @Table("tb_projection_diag_user")
 data class ProjectionDiagUser(
@@ -38,13 +38,13 @@ data class ProjectionDiagOrder(
 
 fun invalidContextConflict() {
     ProjectionDiagUser()
-        .map { [it.id, length(it.username).alias("username")] }
-        .<!DEPRECATION!>orderBy<!> { it.<!OPT_IN_USAGE_ERROR!>username<!>.desc() }
+        .select { [it.id, length(it.username).alias("username")] }
+        .orderBy { it.<!OPT_IN_USAGE_ERROR!>username<!>.desc() }
 }
 
 fun harmlessSelectedShadow() {
     ProjectionDiagUser()
-        .map { [it.id, length(it.username).alias("username")] }
+        .select { [it.id, length(it.username).alias("username")] }
         .where { it.username == "source-value" }
         .groupBy { it.username }
         .having { it.username != null }
@@ -52,29 +52,29 @@ fun harmlessSelectedShadow() {
 
 fun unshadowedContextReadDoesNotRequireOptIn() {
     ProjectionDiagUser()
-        .map { [it.id, length(it.username).alias("usernameLength")] }
-        .<!DEPRECATION!>orderBy<!> { [it.username.asc(), it.usernameLength.desc()] }
+        .select { [it.id, length(it.username).alias("usernameLength")] }
+        .orderBy { [it.username.asc(), it.usernameLength.desc()] }
 }
 
 @OptIn(UnsafeProjectionOverride::class)
 fun optedInContextConflict() {
     ProjectionDiagUser()
-        .map { [it.id, length(it.username).alias("username")] }
-        .<!DEPRECATION!>orderBy<!> { it.username.desc() }
+        .select { [it.id, length(it.username).alias("username")] }
+        .orderBy { it.username.desc() }
 }
 
 fun expressionOptedInContextConflict() {
     @Suppress("UNUSED_VARIABLE")
     val query = @OptIn(UnsafeProjectionOverride::class) ProjectionDiagUser()
-        .map { [it.id, length(it.username).alias("username")] }
-        .<!DEPRECATION!>orderBy<!> { it.username.desc() }
+        .select { [it.id, length(it.username).alias("username")] }
+        .orderBy { it.username.desc() }
 }
 
 fun invalidJoinContextConflict() {
     ProjectionDiagUser().join(ProjectionDiagOrder()) { user, order ->
         innerJoin { user.id == order.userId }
-            .map { [user.id, length(order.username).alias("username")] }
-            .<!DEPRECATION!>orderBy<!> { [it.id.asc(), it.<!OPT_IN_USAGE_ERROR!>username<!>.desc()] }
+            .select { [user.id, length(order.username).alias("username")] }
+            .orderBy { [it.id.asc(), it.<!OPT_IN_USAGE_ERROR!>username<!>.desc()] }
     }
 }
 
@@ -82,15 +82,15 @@ fun invalidJoinContextConflict() {
 fun optedInJoinContextConflict() {
     ProjectionDiagUser().join(ProjectionDiagOrder()) { user, order ->
         innerJoin { user.id == order.userId }
-            .map { [user.id, length(order.username).alias("username")] }
-            .<!DEPRECATION!>orderBy<!> { [it.id.asc(), it.username.desc()] }
+            .select { [user.id, length(order.username).alias("username")] }
+            .orderBy { [it.id.asc(), it.username.desc()] }
     }
 }
 
 fun unshadowedJoinContextReadDoesNotRequireOptIn() {
     ProjectionDiagUser().join(ProjectionDiagOrder()) { user, order ->
         innerJoin { user.id == order.userId }
-            .map { [user.id, length(order.username).alias("usernameLength")] }
-            .<!DEPRECATION!>orderBy<!> { [it.username.asc(), it.usernameLength.desc()] }
+            .select { [user.id, length(order.username).alias("usernameLength")] }
+            .orderBy { [it.username.asc(), it.usernameLength.desc()] }
     }
 }

@@ -18,10 +18,14 @@
 package com.kotlinorm.beans.dsl
 
 import com.kotlinorm.annotations.UnsafeCondition
+import com.kotlinorm.beans.parser.NoneDataSourceWrapper
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.NoValueStrategyType
 import com.kotlinorm.functions.SqlAggregateScope
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.SelectClause
+import com.kotlinorm.orm.select.SelectOrderItem
+import com.kotlinorm.orm.sql.CompiledSqlAstCache
 import com.kotlinorm.orm.sql.materializeSqlQuery
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -29,11 +33,16 @@ import com.kotlinorm.syntax.expr.SqlInRightOperand
 import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.expr.SqlQuantifiedComparisonOperator
 import com.kotlinorm.syntax.expr.SqlSubqueryQuantifier
+import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.utils.codec.PreparedValue
 import com.kotlinorm.utils.codec.PreparedValueKind
 import com.kotlinorm.utils.DEFAULT_LIKE_ESCAPE
 import com.kotlinorm.utils.escapeLikeLiteral
+import com.kotlinorm.utils.StaticTypeInfo
+import com.kotlinorm.functions.compiledColumn
+import com.kotlinorm.functions.KronosFunctionExpressions
 import kotlin.jvm.JvmName
+import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
 /**
@@ -46,11 +55,26 @@ import kotlin.reflect.typeOf
 open class KTableForCondition<T : KPojo>(
     val sourceBinding: SourceBinding? = null
 ) : SqlAggregateScope {
-    var sourceValues: MutableMap<String, Any?> = mutableMapOf()
+    // SELECT replaces the source snapshot before invoking the callback. Other DSL receivers
+    // retain a stable, mutable default map when they actually ask for one.
+    private var sourceSnapshot: MutableMap<String, Any?>? = null
+    var sourceValues: MutableMap<String, Any?>
+        get() = sourceSnapshot ?: mutableMapOf<String, Any?>().also { sourceSnapshot = it }
+        set(value) { sourceSnapshot = value }
     var operationType: KOperationType = KOperationType.SELECT
     var sqlExpr: SqlExpr? = null
-    val parameterValues: MutableMap<String, Any?> = mutableMapOf()
-    val parameterFields: MutableMap<String, Field> = mutableMapOf()
+    // Compiled comparisons use slots exclusively. Allocate the named namespace only on
+    // access, including when callers edit the exposed maps inside the callback.
+    private var namedValues: MutableMap<String, Any?>? = null
+    private var namedFields: MutableMap<String, Field>? = null
+    val parameterValues: MutableMap<String, Any?>
+        get() = namedValues ?: mutableMapOf<String, Any?>().also { namedValues = it }
+    val parameterFields: MutableMap<String, Field>
+        get() = namedFields ?: mutableMapOf<String, Field>().also { namedFields = it }
+    internal val capturedValues: Map<String, Any?> get() = namedValues.orEmpty()
+    internal val capturedFields: Map<String, Field> get() = namedFields.orEmpty()
+    /** Runtime values for immutable syntax AST slots emitted by FIR. */
+    internal val compiledSqlSlots = SqlSlotBindings()
     private var parameterNameCounter: MutableMap<String, Int>? = null
 
     /** A resolved callback can deliberately produce no predicate, for example through takeIf. */
@@ -65,7 +89,7 @@ open class KTableForCondition<T : KPojo>(
     fun addCondition(expr: SqlExpr?) {
         conditionWritten = true
         if (expr == null) return
-        sqlExpr = sqlExpr?.let { SqlExpr.Binary(it, SqlBinaryOperator.And, expr) } ?: expr
+        sqlExpr = combineOperands(sqlExpr, SqlBinaryOperator.And, expr)
     }
 
     fun column(field: Field, tableName: String? = field.tableName): SqlExpr =
@@ -77,10 +101,114 @@ open class KTableForCondition<T : KPojo>(
         baseName: String = field.parameterBaseName(),
         expandAsList: Boolean = false
     ): SqlExpr {
+        val name = recordParameter(field, value, baseName)
+        return SqlExpr.Parameter(SqlParameter.Named(name), expandAsList = expandAsList)
+    }
+
+    /** Keep values and Codec metadata in this scope even when the named parameter node is shared. */
+    private fun recordParameter(field: Field, value: Any?, baseName: String): String {
         val name = allocateParameterName(baseName)
         parameterValues[name] = value
         parameterFields[name] = field
-        return SqlExpr.Parameter(SqlParameter.Named(name), expandAsList = expandAsList)
+        return name
+    }
+
+    /** Reuse the same Min and Max suffixes as scope-built comparisons. */
+    internal fun recordComparisonParameter(field: Field, value: Any, operator: SqlBinaryOperator): String =
+        recordParameter(field, value, field.comparisonParameterBaseName(operator))
+
+    /** Match the general path's names even when a negated ordering uses the opposite operator. */
+    internal fun recordComparisonParameter(field: Field, value: Any, kind: String): String {
+        val suffix = when (kind) {
+            "GT", "GT_EQ" -> "Min"
+            "LT", "LT_EQ" -> "Max"
+            else -> ""
+        }
+        return recordParameter(field, value, field.parameterBaseName(suffix))
+    }
+
+    /** Allocate a list expansion name before lookup so repeated uses keep independent values. */
+    internal fun recordListParameter(field: Field, values: Any): String =
+        recordParameter(field, values, field.parameterBaseName("List"))
+
+    /**
+     * Bind one execution value to a stable FIR-emitted slot without rebuilding its cached AST.
+     *
+     * The syntax node contains only the slot identity. The actual value, target field and
+     * declared source metadata stay in this query-local scope, so repeated call-site executions
+     * append independent values and preserve Codec dispatch for value classes.
+     */
+    internal fun bindCompiledSlot(
+        callSiteId: String,
+        slotId: Int,
+        value: Any?,
+        field: Field?,
+        sourceType: KType?,
+        sourceTypeInfo: StaticTypeInfo?,
+        elementSourceType: KType? = null,
+        elementSourceTypeInfo: StaticTypeInfo? = null,
+        expandAsList: Boolean = false
+    ): SqlExpr.Parameter {
+        val slot = compiledSqlSlots.availableSlot(SqlParameter.SlotRef(callSiteId, slotId))
+        compiledSqlSlots.bind(
+            slot,
+            SqlSlotBinding(value, field, sourceType, sourceTypeInfo, elementSourceType, elementSourceTypeInfo)
+        )
+        return SqlExpr.Parameter(slot, expandAsList)
+    }
+
+    /**
+     * Bind a scalar comparison and reuse its immutable two-node AST shape. Dynamic source
+     * identifiers are compared as separate cache-key fields, so a hit does not allocate a
+     * candidate column, parameter or binary expression first.
+     */
+    internal fun compiledScalarComparison(
+        callSiteId: String,
+        shapeCode: Long,
+        operator: SqlBinaryOperator,
+        owner: KPojo,
+        fieldName: String,
+        value: Any?,
+        sourceType: KType?,
+        sourceTypeInfo: StaticTypeInfo?,
+        functionName: String? = null
+    ): SqlExpr {
+        // Resolve the physical row before caching so repeated JOIN sources and outer
+        // references use their own aliases, even when they share entity metadata.
+        val field = compiledColumn(owner, fieldName)
+        return compiledScalarComparison(callSiteId, shapeCode, operator, field, value, sourceType, sourceTypeInfo, functionName)
+    }
+
+    /** Compare a resolved Field while keeping its cached SQL tree independent of runtime values. */
+    internal fun compiledScalarComparison(
+        callSiteId: String,
+        shapeCode: Long,
+        operator: SqlBinaryOperator,
+        field: Field,
+        value: Any?,
+        sourceType: KType?,
+        sourceTypeInfo: StaticTypeInfo?,
+        functionName: String? = null
+    ): SqlExpr {
+        val sourceField = sourceBinding?.bindField(field) ?: field
+        // Function operands follow the same qualification rules as compiledFunction.
+        val tableName = when {
+            functionName != null && !KronosFunctionExpressions.fieldArgumentsAreQualified() -> null
+            sourceBinding != null -> sourceBinding.columnTableName(field)
+            else -> sourceField.tableName.takeIf { it.isNotBlank() }
+        }
+        val columnName = sourceBinding?.columnName(sourceField) ?: sourceField.columnName
+        val isNull = value == null
+        val nullEquality = isNull &&
+            (operator == SqlBinaryOperator.Equal || operator == SqlBinaryOperator.NotEqual)
+        val slot = if (nullEquality) null else compiledSqlSlots.availableSlot(SqlParameter.SlotRef(callSiteId, 0)).also {
+            // A function's result type may differ from its input, e.g. length(name) > 5.
+            val target = if (functionName == null) sourceField else Field(functionName, functionName)
+            compiledSqlSlots.bind(it, SqlSlotBinding(value, target, sourceType, sourceTypeInfo))
+        }
+        return CompiledSqlAstCache.scalarComparison(
+            callSiteId, shapeCode, tableName, columnName, operator, slot, isNull, functionName
+        )
     }
 
     fun andExpr(children: List<SqlExpr?>): SqlExpr? =
@@ -113,20 +241,37 @@ open class KTableForCondition<T : KPojo>(
     ): SqlExpr =
         iterableConditionExpr(values, predicate, if (negated) SqlBinaryOperator.Or else SqlBinaryOperator.And)
 
+    /** Empty quantified input is deliberately false, including when all operands are absent. */
     private fun <Element> iterableConditionExpr(
         values: Iterable<Element>,
         predicate: (Element) -> SqlExpr?,
         operator: SqlBinaryOperator
-    ): SqlExpr {
-        val children = values.map(predicate).filterNotNull()
-        if (children.isEmpty()) return SqlExpr.BooleanLiteral(false)
-        return children.drop(1).fold(children.first()) { left, right -> SqlExpr.Binary(left, operator, right) }
+    ): SqlExpr = combineConditions(values, operator, predicate) ?: SqlExpr.BooleanLiteral(false)
+
+    /** Combine already evaluated children without a temporary pair, list or a dangling AND/OR. */
+    internal fun combineOperands(left: SqlExpr?, operator: SqlBinaryOperator, right: SqlExpr?): SqlExpr? = when {
+        left == null -> right
+        right == null -> left
+        else -> SqlExpr.Binary(left, operator, right)
     }
 
-    private fun logicalExpr(operator: SqlBinaryOperator, children: List<SqlExpr?>): SqlExpr? {
-        val items = children.filterNotNull()
-        if (items.isEmpty()) return null
-        return items.drop(1).fold(items.first()) { left, right -> SqlExpr.Binary(left, operator, right) }
+    /** Ordinary groups can disappear entirely when all their dynamic gates are closed. */
+    private fun logicalExpr(operator: SqlBinaryOperator, children: List<SqlExpr?>): SqlExpr? =
+        combineConditions(children, operator) { it }
+
+    /**
+     * Fold left in one traversal, keeping the same binding order as the callback.
+     * The source may only produce one iterator. A null result omits the element,
+     * never the remaining elements or the effects of evaluating their predicates.
+     */
+    private inline fun <Element> combineConditions(
+        values: Iterable<Element>, operator: SqlBinaryOperator, predicate: (Element) -> SqlExpr?
+    ): SqlExpr? {
+        var result: SqlExpr? = null
+        for (value in values) {
+            result = combineOperands(result, operator, predicate(value))
+        }
+        return result
     }
 
     fun rawConditionExpr(
@@ -472,7 +617,7 @@ open class KTableForCondition<T : KPojo>(
             NoValueStrategyType.Auto -> null
         }
 
-    private fun Any?.isEmptyArrayOrCollection(): Boolean =
+    internal fun Any?.isEmptyArrayOrCollection(): Boolean =
         when (this) {
             is Collection<*> -> isEmpty()
             is Array<*> -> isEmpty()
@@ -499,16 +644,46 @@ open class KTableForCondition<T : KPojo>(
             else -> parameterBaseName()
         }
 
+    /**
+     * Capture the subquery and its parameters at the original predicate evaluation point.
+     * Plain SELECT planning needs no connector. Do not resolve a tenant route before the
+     * caller supplies the actual wrapper to build or execute the enclosing statement.
+     */
+    internal fun materializePredicateQuery(query: KSelectable<*>): SqlQuery {
+        val independent = query is SelectClause<*, *, *> && query.canPlanWithoutConnector()
+        return query.materializeSqlQuery(
+            parameterValues,
+            wrapper = if (independent) NoneDataSourceWrapper else null,
+            parameterFields = parameterFields,
+            slotBindings = compiledSqlSlots
+        )
+    }
+
+    /**
+     * Only the final built-in SelectClause has this planning contract. Soft-delete values
+     * depend on the dialect and SQL Server may need a synthetic ORDER BY for OFFSET.
+     * A nested source, projection or ordering can call a custom planner, so preserve the
+     * original route when we cannot establish independence from the current clause alone.
+     */
+    private fun SelectClause<*, *, *>.canPlanWithoutConnector(): Boolean {
+        if (context.logicDeleteStrategy != null || context.sourceQuery != null) return false
+        if (context.limit?.offset != null && context.orderByItems.isEmpty()) return false
+        if (context.orderByItems.any { it is SelectOrderItem.SelectableItem }) return false
+        // Physical captures contain only materialized columns and expressions.
+        return context.physicalSelection != null ||
+            context.projectionItems.none { it is KTableForSelect.ProjectionItem.ScalarSubqueryValue }
+    }
+
     private fun Any?.toConditionValueExpr(field: Field, parameterBaseName: String = field.parameterBaseName()): SqlExpr =
         when (this) {
             is SqlExpr -> this
             is KronosFunctionExpr -> expr
             is Field -> column(this)
             is KSelectable<*> -> SqlExpr.Subquery(
-                materializeSqlQuery(parameterValues, parameterFields = parameterFields)
+                materializePredicateQuery(this)
             )
             is QuantifiedSubqueryValue -> SqlExpr.Subquery(
-                query.materializeSqlQuery(parameterValues, parameterFields = parameterFields)
+                materializePredicateQuery(query)
             )
             null -> SqlExpr.NullLiteral
             else -> bindParameter(field, this, parameterBaseName)
@@ -520,10 +695,10 @@ open class KTableForCondition<T : KPojo>(
             is KronosFunctionExpr -> expr
             is Field -> column(this)
             is KSelectable<*> -> SqlExpr.Subquery(
-                materializeSqlQuery(parameterValues, parameterFields = parameterFields)
+                materializePredicateQuery(this)
             )
             is QuantifiedSubqueryValue -> SqlExpr.Subquery(
-                query.materializeSqlQuery(parameterValues, parameterFields = parameterFields)
+                materializePredicateQuery(query)
             )
             null -> SqlExpr.NullLiteral
             else -> bindParameter(
@@ -547,10 +722,10 @@ open class KTableForCondition<T : KPojo>(
             is KronosFunctionExpr -> expr
             is Field -> column(this)
             is KSelectable<*> -> SqlExpr.Subquery(
-                materializeSqlQuery(parameterValues, parameterFields = parameterFields)
+                materializePredicateQuery(this)
             )
             is QuantifiedSubqueryValue -> SqlExpr.Subquery(
-                query.materializeSqlQuery(parameterValues, parameterFields = parameterFields)
+                materializePredicateQuery(query)
             )
             null -> SqlExpr.NullLiteral
             else -> bindParameter(
@@ -574,7 +749,7 @@ open class KTableForCondition<T : KPojo>(
     private fun Any?.toInRightOperand(field: Field): SqlInRightOperand =
         when (this) {
             is KSelectable<*> -> SqlInRightOperand.Subquery(
-                materializeSqlQuery(parameterValues, parameterFields = parameterFields)
+                materializePredicateQuery(this)
             )
             is Iterable<*> -> SqlInRightOperand.Values(listOf(bindListParameter(field, this)))
             is Array<*> -> SqlInRightOperand.Values(listOf(bindListParameter(field, this)))
@@ -619,12 +794,12 @@ open class KTableForCondition<T : KPojo>(
             expr = left,
             operator = operator,
             quantifier = value.quantifier,
-            query = value.query.materializeSqlQuery(parameterValues, parameterFields = parameterFields)
+            query = materializePredicateQuery(value.query)
         )
 
     fun existsExpr(query: KSelectable<*>, not: Boolean): SqlExpr =
         SqlExpr.ExistsPredicate(
-            query.materializeSqlQuery(parameterValues, parameterFields = parameterFields),
+            materializePredicateQuery(query),
             withNot = not
         )
 

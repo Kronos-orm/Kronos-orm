@@ -18,7 +18,7 @@
 
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 data class ProjectionInsertPrimaryKeySource(
     var id: Int? = null,
@@ -36,7 +36,7 @@ data class ProjectionInsertPrimaryKeyTarget(
 
 fun validNonIdentityPrimaryKeyIsInsertable() {
     ProjectionInsertPrimaryKeySource()
-        .map { [it.id, it.code, it.status] }
+        .select { [it.id, it.code, it.status] }
         .insert<ProjectionInsertPrimaryKeyTarget> {
             [it.code, it.status]
         }
@@ -44,7 +44,7 @@ fun validNonIdentityPrimaryKeyIsInsertable() {
 
 fun invalidPrimaryKeyFilteringCountMismatch() {
     ProjectionInsertPrimaryKeySource()
-        .map { [it.id, it.code, it.status] }
+        .select { [it.id, it.code, it.status] }
         .insert<ProjectionInsertPrimaryKeyTarget> {
             <!KRONOS_INSERT_SELECT_VALUE_COUNT_MISMATCH!>[it.status]<!>
         }
@@ -52,7 +52,7 @@ fun invalidPrimaryKeyFilteringCountMismatch() {
 
 fun invalidPrimaryKeyFilteringTypeMismatch() {
     ProjectionInsertPrimaryKeySource()
-        .map { [it.id, it.code, it.status] }
+        .select { [it.id, it.code, it.status] }
         .insert<ProjectionInsertPrimaryKeyTarget> {
             [<!KRONOS_INSERT_SELECT_VALUE_TYPE_MISMATCH!>it.status<!>, it.status]
         }

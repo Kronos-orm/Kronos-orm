@@ -7,7 +7,9 @@
 
 package com.kotlinorm.orm.join
 
+import com.kotlinorm.orm.sql.importExpression
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.KTableForSort
 import com.kotlinorm.beans.dsl.withUniqueOutputNames
@@ -118,6 +120,8 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
     val patchValues: MutableMap<String, Any?> = linkedMapOf()
     val parameterValues: MutableMap<String, Any?> = linkedMapOf()
     val parameterFields: MutableMap<String, Field> = linkedMapOf()
+    /** Runtime bindings for compiled parameter slots in joined clauses and derived sources. */
+    val compiledSqlSlots = SqlSlotBindings()
     private val parameterNameCounter = mutableMapOf<String, Int>()
 
     var where: SqlExpr? = null
@@ -154,6 +158,9 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
 
     fun metadataFor(source: KPojo): KPojoRuntimeMetadata =
         metadataBySource[source] ?: throw NoSuchElementException("Unknown JOIN source")
+
+    /** Database routing and derived labels can both change qualified column syntax. */
+    val needsDerivedBinding: Boolean get() = derivedAliases != null || databaseBySource != null
 
     fun derivedAliasFor(source: KPojo): String? = derivedAliases?.get(source)
 
@@ -277,9 +284,11 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
      */
     fun registerProjectionItems(
         items: List<KTableForSelect.ProjectionItem>,
-        fields: Collection<Field>
+        fields: Collection<Field>?
     ) {
-        val projectedFields = fields.toLinkedSet()
+        val projectedFields = fields?.toLinkedSet() ?: items.mapNotNullTo(LinkedHashSet<Field>()) {
+            (it as? KTableForSelect.ProjectionItem.FieldItem)?.field
+        }
         val locals = missingCascadeKeys(projectedFields)
         // Delay merging until all relations have inspected the original projection.
         selectedFields = if (locals.isEmpty()) projectedFields else (projectedFields + locals).toLinkedSet()
@@ -373,17 +382,21 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
     fun andWhere(
         expr: SqlExpr?,
         parameters: Map<String, Any?> = emptyMap(),
-        fields: Map<String, Field> = emptyMap()
+        fields: Map<String, Field> = emptyMap(),
+        slots: SqlSlotBindings? = null
     ) {
-        where = and(where, mergeParameters(expr, parameters, fields))
+        val scoped = expr?.let { compiledSqlSlots.importExpression(it, slots) }
+        where = and(where, mergeParameters(scoped, parameters, fields))
     }
 
     fun andHaving(
         expr: SqlExpr?,
         parameters: Map<String, Any?> = emptyMap(),
-        fields: Map<String, Field> = emptyMap()
+        fields: Map<String, Field> = emptyMap(),
+        slots: SqlSlotBindings? = null
     ) {
-        having = and(having, mergeParameters(expr, parameters, fields))
+        val scoped = expr?.let { compiledSqlSlots.importExpression(it, slots) }
+        having = and(having, mergeParameters(scoped, parameters, fields))
     }
 
     fun bindParameter(name: String, value: Any?, field: Field? = null): String {
@@ -480,6 +493,8 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         parameterValues.putAll(source.parameterValues)
         parameterFields.clear()
         parameterFields.putAll(source.parameterFields)
+        compiledSqlSlots.clear()
+        compiledSqlSlots.merge(source.compiledSqlSlots)
         parameterNameCounter.clear()
         parameterNameCounter.putAll(source.parameterNameCounter)
         source.databaseBySource?.forEach { (key, value) -> setDatabase(key, value) }

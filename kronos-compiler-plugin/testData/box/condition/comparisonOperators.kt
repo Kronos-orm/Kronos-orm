@@ -18,10 +18,13 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
 import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.where
+import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlParameter
@@ -32,7 +35,7 @@ import com.kotlinorm.utils.toDatabaseParameterValue
 data class ConditionUser(
     var id: Int? = null,
     var name: String? = null,
-    var age: Int? = null,
+    var age: Int = 0,
 ) : KPojo {
     fun column(name: String): Field {
         return __columns.single { it.name == name }
@@ -83,11 +86,13 @@ fun assertCondition(
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val user = ConditionUser(name = "Ada", age = 36)
+    val capturedAge = 36
+    val missingAge: Int? = null
 
     fun checkCondition(
         label: String,
@@ -99,6 +104,19 @@ fun box(): String {
         val failure = assertCondition(actual, fieldName, operator, value)
         return if (failure == null) null else "Fail: $label $failure"
     }
+
+    // Reusable callbacks drop missing inputs. The source WHERE callback instead treats
+    // null as data. Inspect the generated tree and the independently rendered values.
+    fun sourceCondition(query: com.kotlinorm.beans.dsl.KSelectable<*>, expected: List<Any?>): SqlExpr? {
+        val task = query.build(CompilerTestDataSourceWrapper)
+        val parameters = task.atomicTask.paramMap
+        check(parameters.values.toList() == expected) { "Unexpected bindings $parameters" }
+        val parsed = task.atomicTask.parsed()
+        check(parsed.jdbcParamList.toList() == expected) { "Unexpected JDBC values ${parsed.jdbcParamList.toList()}" }
+        check(parsed.jdbcParameterNames == parameters.keys.toList()) { "Slot name mismatch ${parsed.jdbcParameterNames}" }
+        return (query.toSqlQuery(CompilerTestDataSourceWrapper) as SqlQuery.Select).where
+    }
+    check(conditionUserWhere(user) { it.age == missingAge }.expr == null)
 
     val checks = listOfNotNull(
         checkCondition(
@@ -115,6 +133,20 @@ fun box(): String {
             SqlBinaryOperator.GreaterThanEqual,
             18,
         ),
+        assertCompiledScalarSlot(sourceCondition(user.where { it.age == capturedAge }, listOf(capturedAge))),
+        assertCompiledScalarSlot(
+            sourceCondition(user.where { it.age != capturedAge }, listOf(capturedAge)),
+            SqlBinaryOperator.NotEqual
+        ),
+        assertCompiledScalarSlot(
+            sourceCondition(user.where { it.age >= capturedAge }, listOf(capturedAge)),
+            SqlBinaryOperator.GreaterThanEqual
+        ),
+        assertCompiledNullScalarSlot(sourceCondition(user.where { it.age == missingAge }, emptyList()), SqlBinaryOperator.Is()),
+        assertCompiledNullScalarSlot(
+            sourceCondition(user.where { it.age != missingAge }, emptyList()),
+            SqlBinaryOperator.Is(withNot = true)
+        ),
         assertLike(
             "notLike",
             conditionUserWhere(user) { it.name notLike "%bot%" },
@@ -125,6 +157,35 @@ fun box(): String {
     )
 
     return checks.firstOrNull() ?: "OK"
+}
+
+/** Verify nullable captured equality keeps SQL null-test semantics without a value slot. */
+fun assertCompiledNullScalarSlot(actual: SqlExpr?, expectedOperator: SqlBinaryOperator): String? {
+    val binary = actual as? SqlExpr.Binary ?: return "compiled null test was ${actual}"
+    return when {
+        binary.left !is SqlExpr.Column -> "compiled null-test left side was ${binary.left}"
+        binary.operator != expectedOperator -> "compiled null-test operator was ${binary.operator}"
+        binary.right != SqlExpr.NullLiteral -> "compiled null-test right side was ${binary.right}"
+        else -> null
+    }
+}
+
+/** Verify captured scalar comparison reuses a syntax node while keeping runtime data out of the node. */
+fun assertCompiledScalarSlot(
+    actual: SqlExpr?,
+    expectedOperator: SqlBinaryOperator = SqlBinaryOperator.Equal
+): String? {
+    val binary = actual as? SqlExpr.Binary ?: return "compiled equality was ${actual}"
+    val column = binary.left as? SqlExpr.Column ?: return "compiled left operand was ${binary.left}"
+    val parameter = binary.right as? SqlExpr.Parameter ?: return "compiled right operand was ${binary.right}"
+    val slot = parameter.parameter as? SqlParameter.SlotRef
+        ?: return "captured equality did not use a slot: ${parameter.parameter}"
+    return when {
+        column.columnName != "age" -> "compiled field was ${column.columnName}"
+        binary.operator != expectedOperator -> "compiled operator was ${binary.operator}"
+        slot.callSiteId.isBlank() || slot.slotId != 0 -> "invalid compiled slot $slot"
+        else -> null
+    }
 }
 
 fun assertLike(

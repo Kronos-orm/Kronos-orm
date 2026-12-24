@@ -12,6 +12,11 @@ import com.kotlinorm.syntax.SqlNode
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlInRightOperand
+import com.kotlinorm.syntax.expr.SqlJsonQueryEmptyBehavior
+import com.kotlinorm.syntax.expr.SqlJsonQueryErrorBehavior
+import com.kotlinorm.syntax.expr.SqlJsonValueEmptyBehavior
+import com.kotlinorm.syntax.expr.SqlJsonValueErrorBehavior
+import com.kotlinorm.syntax.expr.SqlListAggOnOverflow
 import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.expr.SqlType
 import com.kotlinorm.syntax.expr.SqlWindow
@@ -297,11 +302,15 @@ object SqlNodeWalker {
                 walk(expr.expr, visitor)
                 walk(expr.path, visitor)
                 expr.passingItems.forEach { walk(it.expr, visitor) }
+                (expr.onEmpty as? SqlJsonQueryEmptyBehavior.Default)?.let { walk(it.expr, visitor) }
+                (expr.onError as? SqlJsonQueryErrorBehavior.Default)?.let { walk(it.expr, visitor) }
             }
             is SqlExpr.JsonValueFunc -> {
                 walk(expr.expr, visitor)
                 walk(expr.path, visitor)
                 expr.passingItems.forEach { walk(it.expr, visitor) }
+                (expr.onEmpty as? SqlJsonValueEmptyBehavior.Default)?.let { walk(it.expr, visitor) }
+                (expr.onError as? SqlJsonValueErrorBehavior.Default)?.let { walk(it.expr, visitor) }
             }
             is SqlExpr.JsonObjectFunc -> expr.items.forEach {
                 walk(it.key, visitor)
@@ -327,6 +336,7 @@ object SqlNodeWalker {
             is SqlExpr.ListAggFunc -> {
                 walk(expr.expr, visitor)
                 walk(expr.separator, visitor)
+                (expr.onOverflow as? SqlListAggOnOverflow.Truncate)?.filler?.let { walk(it, visitor) }
                 expr.withinGroup.forEach { walk(it, visitor) }
                 expr.filter?.let { walk(it, visitor) }
             }
@@ -337,7 +347,7 @@ object SqlNodeWalker {
             }
             is SqlExpr.MatchPhase -> walk(expr.expr, visitor)
             is SqlExpr.UnsafeCustom -> expr.tokens.forEach {
-                if (it is SqlUnsafeToken.Expr) walk(it.value, visitor)
+                if (it is SqlUnsafeToken.Expr) walk(it.value, visitor) else visitor.visit(it)
             }
             SqlExpr.NullLiteral,
             is SqlExpr.Column,
@@ -511,7 +521,7 @@ object SqlParameterCollector {
         var occurrence = 0
         SqlNodeWalker.walk(node) { visited ->
             val parameter = visited as? SqlExpr.Parameter ?: return@walk
-            if (parameter.parameter is SqlParameter.Named) {
+            if (parameter.parameter is SqlParameter.Named || parameter.parameter is SqlParameter.SlotRef) {
                 if (parameter.expandAsList) add(occurrence)
                 occurrence++
             }

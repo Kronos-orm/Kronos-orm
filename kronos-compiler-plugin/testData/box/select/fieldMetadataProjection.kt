@@ -26,6 +26,7 @@ import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.annotations.NonNull
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Serialize
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.enums.CascadeDeleteAction
@@ -91,8 +92,8 @@ fun expectMetadata(condition: Boolean, message: () -> String): String? =
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val fields = MetadataProjectionUser().collectMetadataFields {

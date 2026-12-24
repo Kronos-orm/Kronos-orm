@@ -18,8 +18,8 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -42,9 +42,9 @@ private class Element(private val text: String) {
 fun box(): String {
     val values = listOf(Element("east"), Element("west"))
     val minimum = 5
-    val query = ElementRow().filter { row ->
+    val query = ElementRow().select { it.id }.where { row ->
         values.any { item -> row.label.contains(item.term) && row.id > minimum }
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     val result = query.where as? SqlExpr.Binary ?: return "Fail: missing predicate in $query"
     if (result.operator != SqlBinaryOperator.Or) return "Fail: unexpected root $result"
     // Validate both sides to catch accidental reuse of only the first mapped expression.

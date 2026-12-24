@@ -80,7 +80,7 @@ internal data class ValueConversionRequest(
     val dialect: SqlDialect? = null,
     val dateFormat: String? = null,
     val timeZone: String? = Kronos.timeZone,
-    val strict: Boolean = Kronos.strictSetValue,
+    val strict: Boolean = false,
     val batchIndex: Int? = null,
     val valueName: String? = null,
     val targetTypeInfo: StaticTypeInfo? = field?.typeInfo,

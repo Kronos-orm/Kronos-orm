@@ -14,13 +14,12 @@
  * limitations under the License.
  */
 
-// Integration matrix verifying aggregate, scalar, serialized, and custom projection filter receivers.
+// Integration matrix verifying aggregate, scalar, serialized, and custom projection WHERE receivers.
 
 import com.kotlinorm.annotations.Serialize
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -69,10 +68,10 @@ fun box(): String {
             [it.id, it.username.alias("displayName")]
         }
 
-    val aggregate = aggregateProjection.filter { it.totalCount > 1 }.toSqlQuery() as SqlQuery.Select
-    val scalar = scalarProjection.filter { it.latestAmount > 10 }.toSqlQuery() as SqlQuery.Select
-    val serialized = serializedProjection.filter { it.labels != null }.toSqlQuery() as SqlQuery.Select
-    val custom = customProjection.filter { it.displayName == "Ada" }.toSqlQuery() as SqlQuery.Select
+    val aggregate = aggregateProjection.select().where { it.totalCount > 1 }.toSqlQuery() as SqlQuery.Select
+    val scalar = scalarProjection.select().where { it.latestAmount > 10 }.toSqlQuery() as SqlQuery.Select
+    val serialized = serializedProjection.select().where { it.labels != null }.toSqlQuery() as SqlQuery.Select
+    val custom = customProjection.select().where { it.displayName == "Ada" }.toSqlQuery() as SqlQuery.Select
 
     val aggregateInner = aggregate.innerSelect()
     val scalarInner = scalar.innerSelect()

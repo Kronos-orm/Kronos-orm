@@ -20,6 +20,7 @@ import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.config.KronosCommonStrategy
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableIndex
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
@@ -87,17 +88,17 @@ class MetadataOverrideProjectionWrapper : KronosDataSourceWrapper {
 
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
 
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? = null
+        block: TransactionScope.() -> T
+    ): T = TransactionScope().block()
 }
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val source = MetadataOverrideProjectionSource()

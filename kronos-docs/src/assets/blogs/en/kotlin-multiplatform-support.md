@@ -168,8 +168,7 @@ Once initialization and connection setup are complete, use the same Kotlin DSL f
 import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.map
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.update.update
 
 wrapper.schema.createTable(Person())
@@ -180,7 +179,7 @@ val inserted = Person(name = "Ada", age = 28)
     .execute()
 
 val saved = Person()
-    .map()
+    .select()
     .where { it.name == "Ada" }
     .first()
 
@@ -190,7 +189,8 @@ Person(id = saved.id, name = "Grace")
     .execute()
 
 val adults = Person()
-    .filter { it.age >= 18 }
+    .select()
+    .where { it.age >= 18 }
     .toList()
 
 Person(id = saved.id)
@@ -203,18 +203,18 @@ Person(id = saved.id)
 
 ## Select only the columns you need
 
-A screen often needs only part of a model. Declare the output fields with `map`; the result row then exposes the corresponding Kotlin properties:
+A screen often needs only part of a model. Declare the output fields with `select`; the result row then exposes the corresponding Kotlin properties:
 
 ```kotlin
 val names = Person()
-    .filter { it.age >= 18 }
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
+    .where { it.age >= 18 }
     .toList()
 
 val firstName: String? = names.firstOrNull()?.name
 ```
 
-Within this query, `filter` reads the input model `Person`. It can filter by `age` even though the output contains only `id` and `name`. Give computed expressions a result-property name with `.alias("name")`. See [Projections](/documentation/en/query/projection) for result rows, subsequent queries and ordering contexts.
+Within this query, `where` reads the input model `Person`. It can filter by `age` even though the output contains only `id` and `name`. Give computed expressions a result-property name with `.alias("name")`. See [Projections](/documentation/en/query/projection) for result rows, subsequent queries and ordering contexts.
 
 ## Group writes in a transaction
 

@@ -7,7 +7,7 @@
 1. 非空的 `name` 直接指定表名或列名。例如，`@Table("accounts")` 只指定表名。
 2. `@Column` 的策略只作用于当前属性。
 3. `@Table` 的策略作用于表名，也作为各列的默认策略。
-4. 仍未确定的表名使用 `Kronos.tableNamingStrategy`，列名使用 `Kronos.fieldNamingStrategy`。
+4. 仍未确定的表名使用 `Kronos.naming.table`，列名使用 `Kronos.naming.column`。
 
 ## 在编译期固定内置策略
 
@@ -56,16 +56,16 @@ data class AuditLog(
 
 ## 设置全局默认值
 
-两项配置默认为 `Naming.NONE`。在使用实体前可以分别设置表名和列名策略。例如，让表名使用小写加下划线，列名保留属性原名。
+两项配置默认为 `Naming.NONE`。在使用实体前可以分别设置表名和列名策略。例如，下面的配置将表名 `UserAccount` 转为 `user_account`，列名 `userName` 转为 `user_name`。
 
 ```kotlin
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.config.Naming
 
-Kronos.tableNamingStrategy = Naming.LINE_HUMP
-Kronos.fieldNamingStrategy = Naming.NONE
+Kronos.naming.table = Naming.LINE_HUMP
+Kronos.naming.column = Naming.LINE_HUMP
 ```
 
-`Kronos.lineHumpNamingStrategy` 和 `Kronos.noneNamingStrategy` 分别对应 `Naming.LINE_HUMP` 和 `Naming.NONE`。
-
 继承全局策略的实体在创建时读取当前配置。切换全局策略会影响随后创建的实例。已有实例保留原来的映射。
+
+全局配置也接受实现 `NamingStrategy` 的实例。例如，`Kronos.naming.table = TenantNaming` 只改变全局表名策略，不影响 `Kronos.naming.column`。

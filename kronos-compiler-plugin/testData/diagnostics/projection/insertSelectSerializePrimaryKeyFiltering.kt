@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Serialize
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 data class ProjectionInsertSerializedChild(
     var id: Int? = null,
@@ -49,7 +49,7 @@ data class ProjectionInsertSerializedTarget(
 
 fun validSerializePrimaryKeyFilteringKeepsNonIdentitySerializedColumns() {
     ProjectionInsertSerializedSource()
-        .map { [it.id, it.code, it.payload, it.status] }
+        .select { [it.id, it.code, it.payload, it.status] }
         .insert<ProjectionInsertSerializedTarget> {
             [it.code, it.payload, it.status]
         }
@@ -57,7 +57,7 @@ fun validSerializePrimaryKeyFilteringKeepsNonIdentitySerializedColumns() {
 
 fun invalidSerializePrimaryKeyFilteringCountMismatch() {
     ProjectionInsertSerializedSource()
-        .map { [it.id, it.code, it.payload, it.status] }
+        .select { [it.id, it.code, it.payload, it.status] }
         .insert<ProjectionInsertSerializedTarget> {
             <!KRONOS_INSERT_SELECT_VALUE_COUNT_MISMATCH!>[it.code, it.payload]<!>
         }
@@ -65,7 +65,7 @@ fun invalidSerializePrimaryKeyFilteringCountMismatch() {
 
 fun invalidSerializePrimaryKeyFilteringTypeMismatch() {
     ProjectionInsertSerializedSource()
-        .map { [it.id, it.code, it.payload, it.status] }
+        .select { [it.id, it.code, it.payload, it.status] }
         .insert<ProjectionInsertSerializedTarget> {
             [it.code, <!KRONOS_INSERT_SELECT_VALUE_TYPE_MISMATCH!>it.status<!>, it.status]
         }

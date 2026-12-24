@@ -44,7 +44,7 @@ val lastInsertId = result.lastInsertId
 
 ```kotlin group="INSERT SELECT default 1" name="kotlin" icon="kotlin"
 Order()
-    .map { [it.id, it.userId, it.status] }
+    .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insertInto<OrderArchive>()
     .execute()
@@ -61,7 +61,7 @@ WHERE `order`.`status` = :status
 
 ```kotlin group="INSERT SELECT default 2" name="result" icon="kotlin"
 val result = Order()
-    .map { [it.id, it.userId, it.status] }
+    .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insertInto<OrderArchive>()
     .execute()
@@ -73,7 +73,7 @@ val insertedRows = result.affectedRows
 
 ```kotlin group="INSERT SELECT default 3" name="column count" icon="kotlin"
 Order()
-    .map { it.id }
+    .select { it.id }
     .insertInto<OrderArchive>()
     .build()
 ```
@@ -86,14 +86,14 @@ Insert-select source column count (1) must match target insertable field count (
 
 ```kotlin group="INSERT SELECT values" name="kotlin" icon="kotlin"
 Order()
-    .map { [it.id, it.userId, it.status] }
+    .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insertInto<OrderArchive> {
         [
             it.id,
             it.userId + 1,
             Order()
-                .map { order -> order.status }
+                .select { order -> order.status }
                 .where { order -> order.userId == 38 }
                 .take(1)
         ]
@@ -119,8 +119,9 @@ WHERE `order`.`status` = :status
 
 ```kotlin group="INSERT SELECT source" name="derived source" icon="kotlin"
 val paidOrders = Order()
+    .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .map { [it.id, it.userId, it.status] }
+    .select()
     .where { it.userId == 42 }
 
 paidOrders
@@ -143,7 +144,7 @@ WHERE `q`.`user_id` = :userId
 
 ```kotlin group="INSERT SELECT identity" name="kotlin" icon="kotlin"
 Order()
-    .map { [it.userId, it.status] }
+    .select { [it.userId, it.status] }
     .where { it.status == 1 }
     .insertInto<OrderIdentityArchive>()
     .execute()
@@ -178,8 +179,8 @@ user.insert().execute(customWrapper)
 外层中括号包含多组值。每组按目标表的可插入字段顺序排列。下面的归档表使用自增主键，只接收用户 ID 和状态。每个匹配的订单会写入两行，一行保留原状态，另一行使用状态 2。
 
 ```kotlin
-Order().filter { it.status == 1 }
-    .map { [it.userId, it.status] }
+Order().select { [it.userId, it.status] }
+    .where { it.status == 1 }
     .insertInto<OrderIdentityArchive> {
         [
             [it.userId, it.status],

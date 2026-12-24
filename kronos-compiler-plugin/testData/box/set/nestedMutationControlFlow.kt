@@ -20,7 +20,7 @@ import com.kotlinorm.database.SqlManager
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 
 private object MutationDialect : KronosDataSourceWrapper by NoneDataSourceWrapper {
     override val dbType = DBType.Postgres
@@ -45,7 +45,7 @@ fun box(): String {
 
     // A captured flag chooses the write. The database evaluates the condition on the column.
     val enabled = calls.size == 2
-    val (sql, params) = row.filter { it.id == 7 }.update { target ->
+    val (sql, params) = row.where { it.id == 7 }.update { target ->
         if (enabled) {
             target.label = if (target.id > 1) "active" else "inactive"
         } else {

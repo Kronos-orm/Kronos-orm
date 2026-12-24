@@ -237,19 +237,22 @@ internal class FirReadOperandResolver(
      * reference can use the callback row or metadata from a separately named model.
      * An arbitrary Kotlin value remains outside projection lowering.
      */
-    fun scalarItem(operand: FirExpression): FirExpression? {
+    fun scalarItem(operand: FirExpression): Scalar? {
         if (operand is FirCallableReferenceAccess) {
             val property = operand.callable() as? FirPropertySymbol ?: return null
             val owner = referenceOwner(operand, property)
             if (owner != null) {
                 return calls.emit(operand, CompiledHelper.COLUMN, owner, calls.text(property.name.asString()))
+                    ?.let { Scalar(it, true) }
             }
-            if (operand.explicitReceiver is FirResolvedQualifier) return calls.qualifiedColumn(operand, property, scalar.rows)
+            if (operand.explicitReceiver is FirResolvedQualifier) {
+                return calls.qualifiedColumn(operand, property, scalar.rows)?.let { Scalar(it, true) }
+            }
             return null
         }
-        val result = scalar.read(operand)
-        if (result != null && (result.column || operand.stringLiteralValue() != null)) return result.expression
-        return modelColumn(operand)
+        val result = scalar.readOperand(operand)
+        if (result != null && (result.column || operand.stringLiteralValue() != null)) return result
+        return modelColumn(operand)?.let { Scalar(it, true) }
     }
 
     private companion object {

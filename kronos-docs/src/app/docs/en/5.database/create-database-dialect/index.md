@@ -278,7 +278,7 @@ val wrapper = KronosJdbcWrapper(dataSource)
 check(wrapper.dbType == DBType.YourDatabase)
 check(wrapper.sqlDialect == YourDatabaseDialect)
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 ```
 
 ```text group="Connect" name="result"
@@ -292,7 +292,7 @@ Start with a minimal select to verify identifier quoting, table names, and colum
 
 ```kotlin group="Verify Select" name="kotlin" icon="kotlin"
 val (sql, _) = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .build(wrapper)
 
 check(sql == """SELECT "id", "name" FROM "user"""")
@@ -304,8 +304,8 @@ Pagination verification covers `limitStyle` and the renderer's `renderLimit(...)
 
 ```kotlin group="Verify Pagination" name="kotlin" icon="kotlin"
 val (_, pageTask) = User()
-    .map()
-    .sortedBy { it.id.asc() }
+    .select()
+    .orderBy { it.id.asc() }
     .page(2, 20)
     .withTotal()
     .build(wrapper)
@@ -352,7 +352,7 @@ Function verification covers ordinary function names, database-specific function
 
 ```kotlin group="Verify Function" name="kotlin" icon="kotlin"
 val (sql, _) = User()
-    .map { rand().alias("rand") }
+    .select { rand().alias("rand") }
     .build(wrapper)
 
 check(sql.contains("RAND()") || sql.contains("RANDOM()"))

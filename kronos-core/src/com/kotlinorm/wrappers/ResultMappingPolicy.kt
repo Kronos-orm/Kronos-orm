@@ -4,6 +4,7 @@ package com.kotlinorm.wrappers
 
 import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.task.CheckedResultColumns
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.utils.StaticContainerKind
 import com.kotlinorm.utils.StaticTypeInfo
@@ -11,6 +12,37 @@ import com.kotlinorm.utils.platformClassAssignable
 import com.kotlinorm.utils.codec.accepts
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
+
+/**
+ * Only planner-owned immutable labels and Kotlin's empty singleton can be
+ * resolved once per cursor. A caller's read-only Map can still be backed by
+ * mutable state, so its bindings must be checked at every physical read.
+ */
+@InternalKronosApi
+fun Map<String, ResultColumnMetadata>.hasFixedResultLabels(): Boolean =
+    this is CheckedResultColumns || this is FixedResultColumns || this === emptyMap<String, ResultColumnMetadata>()
+
+/**
+ * Finish a projection map before exposing its stable label set to a cursor.
+ * A generic Map parameter would also accept mutable user-provided metadata.
+ * Own the builder here instead, so a later replace/remove cannot silently
+ * invalidate the binding. Fields still retain their normal conversion policy.
+ */
+internal fun fixedResultColumns(
+    build: MutableMap<String, ResultColumnMetadata>.() -> Unit
+): Map<String, ResultColumnMetadata> {
+    val columns = buildMap(build)
+    return if (columns.isEmpty()) emptyMap() else FixedResultColumns(columns)
+}
+
+/** Keep ordinary Map equality, hash and iteration order for task copies. */
+private class FixedResultColumns(
+    private val columns: Map<String, ResultColumnMetadata>
+) : AbstractMap<String, ResultColumnMetadata>() {
+    override val entries get() = columns.entries
+    override fun get(key: String) = columns[key]
+    override fun containsKey(key: String) = columns.containsKey(key)
+}
 
 /** Only direct Map/MutableMap declarations can describe the rows we materialize. */
 @InternalKronosApi

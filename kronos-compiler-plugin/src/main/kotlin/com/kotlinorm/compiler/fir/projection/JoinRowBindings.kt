@@ -22,6 +22,8 @@ import com.kotlinorm.compiler.fir.utils.JoinRows
 import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.joinRows
 import com.kotlinorm.compiler.utils.JoinSelectGeneratedProjectionCallableId
+import com.kotlinorm.compiler.utils.JoinSelectConstructorProjectionCallableId
+import com.kotlinorm.compiler.utils.JoinedConstructorSelectClauseClassId
 import com.kotlinorm.compiler.utils.JoinStep
 import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
 import com.kotlinorm.compiler.utils.isJoinSourceClassId
@@ -117,7 +119,8 @@ private fun joinsFromReceiver(
 private fun FirFunctionCall.collectJoinStep(steps: MutableList<JoinStep>): Boolean {
     val id = callable()?.callableId ?: return false
     if (id.classId?.isJoinSourceClassId() != true) {
-        return id.classId == JoinedSelectQueryClassId || id == JoinSelectGeneratedProjectionCallableId
+        return id.classId == JoinedSelectQueryClassId || id.classId == JoinedConstructorSelectClauseClassId ||
+            id == JoinSelectGeneratedProjectionCallableId || id == JoinSelectConstructorProjectionCallableId
     }
     JoinStep.byName[id.callableName]?.let { steps += it }
     return true

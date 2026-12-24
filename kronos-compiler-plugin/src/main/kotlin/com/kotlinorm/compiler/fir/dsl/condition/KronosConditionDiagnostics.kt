@@ -69,7 +69,7 @@ object KronosConditionDiagnostics : KtDiagnosticsContainer() {
 object KronosConditionDiagnosticMessages : BaseDiagnosticRendererFactory() {
     override val MAP by KtDiagnosticFactoryToRendererMap("KronosCondition") { map ->
         map.put(KronosConditionDiagnostics.IGNORED_WRITE_CONDITION,
-            "This Kotlin call does not generate a SQL predicate. Use a supported SQL comparison in the filter.")
+            "This Kotlin call does not generate a SQL predicate. Use a supported SQL comparison in the where predicate.")
         map.put(KronosConditionDiagnostics.INVALID_INSERT_ROWS,
             "Use a flat insert mapping or nonempty rows of equal width. Do not mix rows and individual values.")
         map.put(KronosConditionDiagnostics.INVALID_FILTERED_UPDATE,
@@ -80,7 +80,7 @@ object KronosConditionDiagnosticMessages : BaseDiagnosticRendererFactory() {
         map.put(KronosConditionDiagnostics.NESTED_AGGREGATE, "Aggregate calls cannot be nested at the same query level. Select the inner aggregate in a derived query.")
         map.put(KronosConditionDiagnostics.WINDOW_POSITION, "Window functions are allowed only in projections and sorting. Filter their results in an outer query.")
         map.put(KronosConditionDiagnostics.WINDOW_REQUIRES_OVER, "This window function requires .over { ... }.")
-        map.put(KronosConditionDiagnostics.INVALID_MODIFIER, "This SQL function does not support the specified modifier. Use sortedBy or sortedByDescending for ordered aggregates and withinGroup for ordered-set aggregates.")
+        map.put(KronosConditionDiagnostics.INVALID_MODIFIER, "This SQL function does not support the specified modifier. Use orderBy or orderByDesc for ordered aggregates and withinGroup for ordered-set aggregates.")
         map.put(KronosConditionDiagnostics.MODIFIER_ORDER, "Apply an ordering modifier or withinGroup first, then filter, then over. Use each modifier only once. Ordered aggregates cannot use over.")
         map.put(KronosConditionDiagnostics.MISSING_WITHIN, "Ordered-set aggregates require withinGroup with a sort expression.")
         map.put(KronosConditionDiagnostics.INVALID_OVER, "Only an aggregate or a window function can be used with over.")

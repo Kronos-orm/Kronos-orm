@@ -7,7 +7,7 @@
 
 ## {{ $.title("Kronos.transact")}}事务入口
 
-不传 wrapper 时，`Kronos.transact` 使用默认的 `Kronos.dataSource`。需要指定数据源时，把 `KronosDataSourceWrapper` 作为第一个参数传入。
+`Kronos.transact` 优先使用显式参数，其次使用调用处的 Kotlin 上下文，最后才解析全局 `Kronos.dataSource`。给 `transact(wrapper)` 传参只指定了事务使用的包装器。内部操作也要传入同一个实例，或用 `with(wrapper)` 包住整个事务。
 
 ```kotlin group="Transaction 1" name="kotlin" icon="kotlin"
 import com.kotlinorm.Kronos.transact
@@ -19,30 +19,82 @@ val result = transact {
 }
 
 val customResult = transact(wrapper) {
-    User(name = "Grace").insert().execute()
+    User(name = "Grace").insert().execute(wrapper)
     "committed on wrapper"
 }
 ```
 
 ```kotlin group="Transaction 1" name="signature" icon="kotlin"
-fun transact(
+fun <T> transact(
     wrapper: KronosDataSourceWrapper? = null,
     isolation: TransactionIsolation? = null,
     timeout: Int? = null,
-    block: TransactionScope.() -> Any?
-): Any?
+    block: TransactionScope.() -> T
+): T
 ```
 
-需要返回类型化结果时，直接从 block 返回值。
+Kotlin 根据最后一个表达式推断返回类型，也支持可空结果。
 
 ```kotlin group="Transaction 2" name="return value" icon="kotlin"
 fun createUser(): String {
     return transact {
         User(name = "Ada").insert().execute()
         "ok"
-    } as String
+    }
 }
 ```
+
+## 协程中的 JDBC 事务
+
+`KronosJdbcWrapper` 通过 `ThreadLocal` 保存当前事务连接。先切到 `Dispatchers.IO`，再同步执行整个事务。请在进入事务前完成需要挂起的网络请求。事务中不要另起协程执行需要共同提交的 SQL。
+
+```kotlin group="Coroutine transaction" name="kotlin" icon="kotlin"
+import com.kotlinorm.Kronos
+import com.kotlinorm.interfaces.KronosConnector
+import com.kotlinorm.orm.insert.insert
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+suspend fun createUsers(wrapper: KronosConnector): Int =
+    withContext(Dispatchers.IO) {
+        with(wrapper) {
+            Kronos.transact {
+                val first = User(name = "Ada").insert().execute()
+                val second = User(name = "Grace").insert().execute()
+                first.affectedRows + second.affectedRows
+            }
+        }
+    }
+```
+
+## Spring 的 @Transactional
+
+让 Spring 的 `DataSourceTransactionManager` 使用原始数据源，给 Kronos 传入同一数据源的 `TransactionAwareDataSourceProxy`。在应用启动时配置一次。
+
+```kotlin group="Spring transaction" name="kotlin" icon="kotlin"
+import com.kotlinorm.Kronos
+import com.kotlinorm.orm.insert.insert
+import com.kotlinorm.wrappers.KronosJdbcConnector
+import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import javax.sql.DataSource
+
+fun configureKronos(pool: DataSource) {
+    Kronos.dataSource = KronosJdbcConnector(TransactionAwareDataSourceProxy(pool))
+}
+
+@Service
+open class UserService {
+    @Transactional
+    open fun createUsers() {
+        User(name = "Ada").insert().execute()
+        User(name = "Grace").insert().execute()
+    }
+}
+```
+
+通过 Spring 代理调用上面的同步方法。协程中使用 `withContext(Dispatchers.IO) { userService.createUsers() }`。由 Spring 统一提交或回滚。若还需要在方法内嵌套 `Kronos.transact`，请使用委托给 `TransactionTemplate` 的{{ $.keyword("database/custom-wrapper", ["自定义包装器"]) }}，避免原生 JDBC 包装器提前提交。
 
 ## 异常时回滚
 
@@ -72,6 +124,8 @@ Kronos.transact {
 ## 隔离级别和超时
 
 通过 `TransactionIsolation` 和 `timeout` 配置事务。`timeout` 的单位是秒。
+
+JDBC 在准备语句和提交前检查事务期限。到期后抛出异常并尝试回滚。事务的 `timeout = 0` 表示立即到期，`null` 表示不设期限。语句的 `queryTimeoutSeconds = 0` 不会取消事务期限。回滚失败时，框架跳过连接状态恢复，并调用 `discardConnection`（默认使用 JDBC `abort`）。使用连接池时可将其配置为连接池的废弃连接操作。
 
 ```kotlin group="Options" name="kotlin" icon="kotlin"
 import com.kotlinorm.enums.TransactionIsolation

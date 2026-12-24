@@ -29,9 +29,24 @@ internal fun List<KTableForSelect.ProjectionItem>.withUniqueOutputNames(): List<
         val item = first()
         return listOf(item.withOutputName(item.requestedOutputName()))
     }
+    // For small DTOs compare at most 28 label pairs instead of allocating a name list
+    // and a hash set. Any collision falls through to the full reservation algorithm.
+    if (size <= 8 && !hasRepeatedLabel()) {
+        return map { it.withOutputName(it.requestedOutputName()) }
+    }
     val requestedNames = map { it.requestedOutputName() }
     val allocatedNames = allocateProjectionNames(requestedNames)
     return mapIndexed { index, item -> item.withOutputName(allocatedNames[index]) }
+}
+
+/** Blank outputs have no referenceable label, so repeated raw expressions may coexist. */
+private fun List<KTableForSelect.ProjectionItem>.hasRepeatedLabel(): Boolean {
+    for (i in 1 until size) {
+        val label = this[i].requestedOutputName()
+        if (label.isNullOrBlank()) continue
+        for (j in 0 until i) if (this[j].requestedOutputName() == label) return true
+    }
+    return false
 }
 
 /**
@@ -78,13 +93,16 @@ private fun KTableForSelect.ProjectionItem.withOutputName(
     outputName: String?
 ): KTableForSelect.ProjectionItem =
     when (this) {
-        is KTableForSelect.ProjectionItem.FieldItem -> copy(outputName = outputName)
-        is KTableForSelect.ProjectionItem.SelectItemValue -> copy(
-            item = item.withOutputName(outputName)
-        )
+        is KTableForSelect.ProjectionItem.FieldItem ->
+            if (this.outputName == outputName) this else copy(outputName = outputName)
+        is KTableForSelect.ProjectionItem.SelectItemValue -> {
+            val renamed = item.withOutputName(outputName)
+            if (renamed === item) this else copy(item = renamed)
+        }
         is KTableForSelect.ProjectionItem.ScalarSubqueryValue -> {
             val resolvedName = outputName ?: alias
-            copy(alias = resolvedName, item = item.withOutputName(resolvedName))
+            val renamed = item.withOutputName(resolvedName)
+            if (alias == resolvedName && renamed === item) this else copy(alias = resolvedName, item = renamed)
         }
     }
 

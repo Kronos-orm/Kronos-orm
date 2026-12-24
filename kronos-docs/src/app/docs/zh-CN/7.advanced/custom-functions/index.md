@@ -5,7 +5,7 @@
 
 将标量函数声明为 `SqlScalarScope` 的扩展即可使用简写。聚合函数用 `SqlAggregateScope`，需要搭配 `over` 的窗口函数用 `SqlWindowScope`。
 
-编译器根据扩展函数声明的接收者判断允许的修饰符。使用 `SqlOrderedAggregateScope` 支持可选的 `sortedBy` 和 `filter`，使用 `SqlOrderedSetScope` 要求先指定 `withinGroup`，再按需添加 `filter`。这两种接收者都不接受 `over`。自定义函数需要目标数据库支持对应的 SQL 语法。
+编译器根据扩展函数声明的接收者判断允许的修饰符。使用 `SqlOrderedAggregateScope` 支持可选的排序（`orderBy` 或 `orderByDesc`）和 `filter`，使用 `SqlOrderedSetScope` 要求先指定 `withinGroup`，再按需添加 `filter`。这两种接收者都不接受 `over`。自定义函数需要目标数据库支持对应的 SQL 语法。
 
 ### 步骤一：声明自定义函数
 
@@ -36,7 +36,7 @@ object CustomerFunctions {
 import example.CustomerFunctions.jsonExtract
 import example.CustomerFunctions.regexpReplace
 
-User().map {
+User().select {
     [
         it.id,
         jsonExtract(it.payload, "$.name").alias("nameValue"),

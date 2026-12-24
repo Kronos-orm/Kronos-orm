@@ -19,13 +19,22 @@ package com.kotlinorm.orm.insert
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForInsertSelect
+import com.kotlinorm.beans.dsl.SqlSlotBinding
+import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.exceptions.EmptyFieldsException
+import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.statement.SqlInsertMode
 import com.kotlinorm.syntax.statement.SqlQuery
+import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.functions.compiledInsertRow
+import com.kotlinorm.functions.compiledInsertSlot
+import com.kotlinorm.database.SqlManager
+import kotlin.reflect.typeOf
+import kotlin.test.assertSame
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.join.join
-import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.select.where
 import com.kotlinorm.beans.subquery.SubqueryIdentityArchive
@@ -36,6 +45,7 @@ import com.kotlinorm.beans.subquery.SubqueryUser
 import com.kotlinorm.orm.union.union
 import com.kotlinorm.testutils.MysqlTestBase
 import com.kotlinorm.types.ToInsertSelect
+import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -72,8 +82,8 @@ class InsertSelectSqlTest : MysqlTestBase() {
     @Test
     fun unionTargetMappingPreservesBothPredicatesAndBindsOneValue() {
         val query = union(
-            SubqueryOrder().map { it.id }.where { it.status == 8 },
-            SubqueryOrder().map { it.id }.where { it.status == 9 }
+            SubqueryOrder().select { it.id }.where { it.status == 8 },
+            SubqueryOrder().select { it.id }.where { it.status == 9 }
         )
         val mapping: (List<Field>) -> List<Any?> = { fields ->
             assertEquals(listOf("id"), fields.map { it.name })
@@ -88,8 +98,49 @@ class InsertSelectSqlTest : MysqlTestBase() {
     }
 
     @Test
+    fun insertSelectStatementReturnsCompiledSourceSlotBindings() {
+        val query = SubqueryOrder().select()
+        val slot = SqlParameter.SlotRef("insert_select_statement_slot_test", 0)
+        val status = query.context.allColumns.single { it.name == "status" }
+        query.context.where = SqlExpr.Binary(
+            SqlExpr.Column(query.context.tableName, status.columnName),
+            SqlBinaryOperator.Equal,
+            SqlExpr.Parameter(slot)
+        )
+        query.context.compiledSqlSlots.bind(slot, SqlSlotBinding(17, status))
+
+        val bindings = SqlSlotBindings()
+        val statement = query.insertInto<SubqueryOrderArchive>().toSqlStatement(
+            parameterValues = linkedMapOf(),
+            wrapper = SampleMysqlJdbcWrapper(),
+            slotBindings = bindings
+        )
+
+        assertIs<SqlInsertMode.Subquery>(statement.mode)
+        assertEquals(17, bindings.binding(slot, 0).value)
+    }
+
+    @Test
+    fun multiRowInsertSelectRepeatsSourceSlotBindingsForEachBranch() {
+        val query = SubqueryOrder().select()
+        val slot = SqlParameter.SlotRef("insert_select_repeated_source_slot_test", 0)
+        val status = query.context.allColumns.single { it.name == "status" }
+        query.context.where = SqlExpr.Binary(
+            SqlExpr.Column(query.context.tableName, status.columnName),
+            SqlBinaryOperator.Equal,
+            SqlExpr.Parameter(slot)
+        )
+        query.context.compiledSqlSlots.bind(slot, SqlSlotBinding(36, status))
+
+        val insert = query.insertInto<InsertIdArchive> { [[21], [22]] }
+        val task = insert.build(SampleMysqlJdbcWrapper()).component3().single()
+
+        assertEquals(listOf(21, 36, 22, 36), task.parsed().jdbcParamList.toList())
+    }
+
+    @Test
     fun `one column rows preserve source paging and arithmetic`() {
-        val (sql, _) = SubqueryOrder().map().sortedBy { it.id }.take(2)
+        val (sql, _) = SubqueryOrder().select().orderBy { it.id }.take(2)
             .insertInto<InsertIdArchive> { [[it.id], [it.id + 1]] }
             .build()
         val branches = sql.split(" UNION ALL ")
@@ -105,7 +156,7 @@ class InsertSelectSqlTest : MysqlTestBase() {
      */
     @Test
     fun `insert rows preserve source parameters and allocate target bindings in order`() {
-        val (sql, params) = SubqueryOrder().map().where { it.status == 36 }
+        val (sql, params) = SubqueryOrder().select().where { it.status == 36 }
             .insertInto<SubqueryOrderArchive> { [[it.id, 41, 42], [it.id, 43, 44]] }
             .build()
 
@@ -126,7 +177,7 @@ class InsertSelectSqlTest : MysqlTestBase() {
         // The target is unknown where this reusable callback is defined.
         val rows: ToInsertSelect<SubqueryOrder, Any?> = { [[it.id], [it.id + 1]] }
         assertFailsWith<IllegalArgumentException> {
-            SubqueryOrder().map()
+            SubqueryOrder().select()
                 .insertInto<SubqueryOrderArchive>(rows)
                 .build()
         }
@@ -144,7 +195,7 @@ class InsertSelectSqlTest : MysqlTestBase() {
     @Test
     fun `insertInto keeps source filter and explicit value bindings`() {
         val (sql, params) = SubqueryOrder()
-            .map()
+            .select()
             .where { it.status == 36 }
             .insertInto<SubqueryOrderArchive> { [it.id, null, 99] }
             .build()
@@ -267,6 +318,7 @@ class InsertSelectSqlTest : MysqlTestBase() {
     @Test
     fun `derived selectable source renders insert select`() {
         val (sql, params) = SubqueryOrder()
+            .select()
             .where { it.status == 41 }
             .select {
                 [
@@ -418,7 +470,7 @@ class InsertSelectSqlTest : MysqlTestBase() {
 
     @Test
     fun `explicit scalar subquery value renames colliding params`() {
-        val (sql, params) = SubqueryOrder()
+        val (sql, params, tasks) = SubqueryOrder()
             .select {
                 [
                     it.id,
@@ -439,11 +491,77 @@ class InsertSelectSqlTest : MysqlTestBase() {
             }
             .build()
 
+        // A matching outer output label must not replace a qualified column in the
+        // inner query. The inner placeholder appears first despite being allocated last.
         assertEquals(
-            "INSERT INTO `tb_subquery_order_archive` (`id`, `user_id`, `status`) SELECT `id`, `user_id`, (SELECT `status` FROM `tb_subquery_order` WHERE `status` = :status@1 LIMIT 1) FROM `tb_subquery_order` WHERE `tb_subquery_order`.`status` = :status",
+            "INSERT INTO `tb_subquery_order_archive` (`id`, `user_id`, `status`) SELECT `id`, `user_id`, (SELECT `status` FROM `tb_subquery_order` WHERE `tb_subquery_order`.`status` = :status@1 LIMIT 1) FROM `tb_subquery_order` WHERE `tb_subquery_order`.`status` = :status",
             sql
         )
         assertEquals(mapOf("status" to 37, "status@1" to 38), params)
+        assertEquals(listOf(38, 37), tasks.single().parsed().jdbcParamList.toList())
     }
 
+
+    /** A fresh slot frame shares the entire VALUES shape, never a previous row's values. */
+    @Test
+    fun insertValuesReuseAndComposeIndependentRows() {
+        val wrapper = SampleMysqlJdbcWrapper()
+        val first = SqlSlotBindings()
+        val second = SqlSlotBindings()
+        val a = InsertIdArchive(11).insert().toSqlStatement(wrapper = wrapper, slotBindings = first)
+        val b = InsertIdArchive(42).insert().toSqlStatement(wrapper = wrapper, slotBindings = second)
+        assertSame(a, b)
+        assertEquals(11, SqlManager.renderStatement(wrapper, a, slotBindings = first).parameters.values.single())
+        assertEquals(42, SqlManager.renderStatement(wrapper, b, slotBindings = second).parameters.values.single())
+        val c = InsertIdArchive(63).insert().toSqlStatement(wrapper = wrapper, slotBindings = first)
+        val rows = assertIs<SqlInsertMode.Values>(a.mode).values + assertIs<SqlInsertMode.Values>(c.mode).values
+        val batch = a.copy(mode = SqlInsertMode.Values(rows))
+        assertEquals(listOf(11, 63), SqlManager.renderStatement(wrapper, batch, slotBindings = first).parameters.values.toList())
+    }
+
+    /**
+     * Use the public DSL so the compiler must lower the captured Int itself.
+     * The projection parameter is reusable, while each task owns the captured value
+     * even when it is parsed after the following call to the same mapping.
+     */
+    @Test
+    fun compiledInsertMappingReusesTheSlotButNotItsValue() {
+        val wrapper = SampleMysqlJdbcWrapper()
+        fun capture(value: Int) = SubqueryOrder().select()
+            .insertInto<InsertIdArchive> { [value] }
+            .build(wrapper).atomicTasks.single()
+
+        fun mappedParameter(statement: Any?): SqlExpr.Parameter {
+            val insert = assertIs<com.kotlinorm.syntax.statement.SqlDmlStatement.Insert>(statement)
+            val source = assertIs<SqlInsertMode.Subquery>(insert.mode)
+            val selection = assertIs<SqlQuery.Select>(source.query)
+            return assertIs<SqlExpr.Parameter>(assertIs<SqlSelectItem.Expr>(selection.select.single()).expr)
+        }
+
+        val first = capture(32)
+        val second = capture(45)
+        val parameter = mappedParameter(first.statement)
+        assertIs<SqlParameter.SlotRef>(parameter.parameter)
+        assertSame(parameter, mappedParameter(second.statement))
+        assertEquals(listOf(45), second.parsed().jdbcParamList.toList())
+        assertEquals(listOf(32), first.parsed().jdbcParamList.toList())
+    }
+
+    /** Reuse one call site in two projections and the original source filter. */
+    @Test
+    fun insertSelectSeparatesMappingAndSourceSlots() {
+        val query = SubqueryOrder().select()
+        val slot = SqlParameter.SlotRef("source_and_cell", 0)
+        query.context.where = SqlExpr.Binary(SqlExpr.Column(columnName = "id"), SqlBinaryOperator.Equal, SqlExpr.Parameter(slot))
+        query.context.compiledSqlSlots.bind(slot, SqlSlotBinding(87, null))
+        // Pass the recorder as a function reference to avoid lowering the helper calls as
+        // another layer of insert mapping.
+        fun KTableForInsertSelect<SubqueryOrder>.record(row: SubqueryOrder): Any? {
+            compiledInsertRow(this, compiledInsertSlot("source_and_cell", 14, typeOf<Int>()))
+            return compiledInsertRow(this, compiledInsertSlot("source_and_cell", 26, typeOf<Int>()))
+        }
+        val clause = InsertIdArchive().insert().fromSource(query, KTableForInsertSelect<SubqueryOrder>::record)
+        val task = clause.build(SampleMysqlJdbcWrapper()).atomicTasks.single()
+        assertEquals(listOf(14, 87, 26, 87), task.parsed().jdbcParamList.toList())
+    }
 }

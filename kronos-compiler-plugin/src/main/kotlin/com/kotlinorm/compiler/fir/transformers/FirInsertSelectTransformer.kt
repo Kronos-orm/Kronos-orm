@@ -18,6 +18,12 @@
 
 package com.kotlinorm.compiler.fir.transformers
 
+import com.kotlinorm.compiler.fir.dsl.compiledCallSiteId
+import com.kotlinorm.compiler.fir.dsl.referencesRow
+import com.kotlinorm.compiler.fir.generators.typeOfExpression
+import com.kotlinorm.compiler.fir.resolvers.isBindableWriteScalar
+import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+import org.jetbrains.kotlin.fir.types.resolvedType
 import com.kotlinorm.compiler.fir.dsl.insert.InsertRows
 import com.kotlinorm.compiler.fir.dsl.insert.insertRows
 import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
@@ -41,7 +47,7 @@ import org.jetbrains.kotlin.fir.symbols.SymbolInternals
  * Collects the source expressions for one INSERT SELECT projection.
  *
  * ```kotlin
- * SourceUser().map { [it.id, it.age] }.insertInto<ArchivedUser> {
+ * SourceUser().select { [it.id, it.age] }.insertInto<ArchivedUser> {
  *     [it.id, it.age + 1]
  * }
  * ```
@@ -97,10 +103,37 @@ internal class FirInsertSelectTransformer(
     private fun resolveCell(expr: FirExpression): FirExpression? {
         val cell = expr.projectionStatementOrNull() as? FirExpression ?: return null
         val operand = cell.insertAliasSourceOrNull() ?: cell
-        return when (operand) {
+        val resolved = when (operand) {
             is FirCallableReferenceAccess -> values.referenceField(operand, row)
             else -> values.resolveInsertValue(operand, scope())
+        } ?: return null
+        return cacheCell(operand, resolved) ?: resolved
+    }
+
+    /**
+     * A mapping can read a source column, a derived output label, or a captured scalar.
+     * Preserve the resolved column reader so a generated label never becomes a physical
+     * column by mistake. Only a wholly Kotlin operand may supply a runtime parameter.
+     */
+    private fun cacheCell(origin: FirExpression, resolved: FirExpression): FirExpression? {
+        val calls = scalar.calls
+        val symbol = (resolved as? FirFunctionCall)?.callable()
+        // An unbound Other::property is resolved through its owner's provider. Cache the
+        // provider's resolved table and column just as for row::property and row.property.
+        val isColumn = symbol != null && (
+            symbol == calls.resolve(CompiledHelper.COLUMN) ||
+                symbol == calls.resolve(CompiledHelper.QUALIFIED_COLUMN) ||
+                symbol == calls.resolve(CompiledHelper.INSERT_OUTPUT)
+            )
+        if (isColumn) {
+            val site = origin.compiledCallSiteId("insert_column") ?: return null
+            return calls.emit(origin, CompiledHelper.INSERT_COLUMN, calls.text(site), resolved)
         }
+        if (origin !== resolved || origin is FirLiteralExpression || !origin.isBindableWriteScalar()) return null
+        if (origin.referencesRow(scalar.rows)) return null
+        val site = origin.compiledCallSiteId("insert_value") ?: return null
+        val type = typeOfExpression(calls.session, origin.resolvedType) ?: return null
+        return calls.emit(origin, CompiledHelper.INSERT_SLOT, calls.text(site), origin, type)
     }
 
     /** Strip alias calls on the compiler's query/expression types when collecting a positional value. */

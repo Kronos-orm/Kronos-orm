@@ -16,7 +16,6 @@ import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.join.join
 import com.kotlinorm.orm.pagination.toCursor
-import com.kotlinorm.orm.select.filter
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.union.union
 import com.kotlinorm.orm.update.update
@@ -155,7 +154,8 @@ class CoreOrmDialectSqlTest {
             val task = DialectUser()
                 .select { [it.id, it.username] }
                 .where { it.id == 10 }
-                .filter { it.id == 20 }
+                .select()
+                .where { it.id == 20 }
                 .build(dialect.wrapper)
                 .atomicTask
 
@@ -744,9 +744,9 @@ private class CapturingDialectWrapper(
 
     override fun update(task: KAtomicActionTask): Int = 1
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf(1)
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? = TransactionScope().block()
+        block: TransactionScope.() -> T
+    ): T = TransactionScope().block()
 }

@@ -228,6 +228,8 @@ class KronosProjectionCallRefinementExtension(
         originalSymbol: FirNamedFunctionSymbol
     ): FirFunctionCall {
         val reference = call.calleeReference as? FirResolvedNamedReference ?: return call
+        // Only a completed call distinguishes constructors from same-named Kotlin factories.
+        session.constructorProjectionCall(call, originalSymbol, sqlTransformer)?.let { return it }
         if (originalSymbol.acceptsResultDescriptor()) {
             call.attachResultDescriptor(session, originalSymbol)
         }

@@ -8,7 +8,7 @@ Kronos chooses the SQL dialect and table-structure statements from `KronosDataSo
 ```kotlin
 val wrapper = KronosJdbcWrapper(dataSource)
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 
 println(wrapper.dbType)
 println(wrapper.sqlDialect)
@@ -51,7 +51,7 @@ The same query uses the identifier quoting rules of the active dialect.
 
 ```kotlin group="Identifier Quote" name="kotlin" icon="kotlin"
 val users = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .toList()
 ```
 
@@ -86,8 +86,8 @@ FROM "USER"
 
 ```kotlin group="Pagination" name="kotlin" icon="kotlin"
 val page = User()
-    .map { [it.id, it.name] }
-    .sortedBy { it.id.asc() }
+    .select { [it.id, it.name] }
+    .orderBy { it.id.asc() }
     .page(2, 20)
     .withTotal()
     .toList()
@@ -254,7 +254,7 @@ The function DSL keeps the same Kotlin call shape while the active dialect selec
 
 ```kotlin group="Functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .map { rand().alias("rand") }
+    .select { rand().alias("rand") }
     .toList()
 ```
 

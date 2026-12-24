@@ -276,6 +276,9 @@ scripts/run build test -m kronos-compiler-plugin -p jvm --include-classes='*Cond
 File: `kronos-testing/src/test/kotlin/com/kotlinorm/testing/MyDbTest.kt`
 
 ```kotlin
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
+
 class MyFeatureTest {
     companion object {
         val mysqlWrapper by lazy {
@@ -290,8 +293,8 @@ class MyFeatureTest {
         @BeforeAll @JvmStatic
         fun setup() {
             Kronos.dataSource = { mysqlWrapper }
-            Kronos.fieldNamingStrategy = lineHumpNamingStrategy
-            Kronos.tableNamingStrategy = lineHumpNamingStrategy
+            Kronos.naming.column = Naming.LINE_HUMP
+            Kronos.naming.table = Naming.LINE_HUMP
             mysqlWrapper.table.syncTable(TestEntity())
         }
 

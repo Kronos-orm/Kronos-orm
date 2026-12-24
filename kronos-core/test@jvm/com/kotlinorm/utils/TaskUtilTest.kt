@@ -183,10 +183,10 @@ class TaskUtilTest {
             return batchResult
         }
 
-        override fun transact(
+        override fun <T> transact(
             isolation: TransactionIsolation?,
             timeout: Int?,
-            block: TransactionScope.() -> Any?
-        ): Any? = TransactionScope().block()
+            block: TransactionScope.() -> T
+        ): T = TransactionScope().block()
     }
 }

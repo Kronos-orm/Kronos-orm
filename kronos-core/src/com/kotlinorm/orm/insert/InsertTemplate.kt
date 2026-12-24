@@ -8,10 +8,13 @@
 package com.kotlinorm.orm.insert
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.SqlSlotBinding
+import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.beans.parser.NamedParameterUtils
 import com.kotlinorm.beans.task.JdbcParameterTypeHints
 import com.kotlinorm.beans.task.KronosAtomicActionTask
-import com.kotlinorm.beans.task.jdbcNullParameterTypeHints
+import com.kotlinorm.beans.task.jdbcNullType
+import com.kotlinorm.enums.PrimaryKeyType
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.syntax.SqlIdentifier
@@ -24,6 +27,7 @@ import com.kotlinorm.syntax.statement.SqlDmlStatement
 import com.kotlinorm.syntax.statement.SqlInsertMode
 import com.kotlinorm.syntax.table.SqlTable
 import com.kotlinorm.utils.LRUCache
+import com.kotlinorm.utils.OrderedEntitySnapshot
 import com.kotlinorm.utils.toDatabaseParameterValue
 import kotlin.concurrent.Volatile
 
@@ -43,18 +47,15 @@ private val insertTemplates = LRUCache<InsertShape, InsertTemplate>()
 private var lastInsertTemplate: InsertTemplate? = null
 
 /**
- * Build the same scalar VALUES node for previews and execution. The task exposes this AST
- * to interceptors, so the lists must reject mutations even after a JVM collection cast.
+ * Canonical VALUES tree and its direct JDBC layout. A row has one ordinal for every
+ * physical column, even when a property is repeated. Named SQL exposes one value per
+ * distinct property. The parser may copy the array directly only for a bijection.
  */
-internal fun singleRowStatement(
-    table: String,
-    columnNames: List<String>,
-    properties: List<String>
-): SqlDmlStatement.Insert {
-    val columns = buildList(columnNames.size) { for (name in columnNames) add(SqlIdentifier.of(name)) }
-    val row = buildList(properties.size) { for (name in properties) add(SqlExpr.Parameter(SqlParameter.Named(name))) }
-    return SqlDmlStatement.Insert(SqlTable.Ident(table), columns, SqlInsertMode.Values(listOf(row)))
-}
+internal class InsertSlotLayout(
+    val statement: SqlDmlStatement.Insert,
+    val positions: Map<String, Int>,
+    val orderedNames: List<String>
+)
 
 /**
  * Plain VALUES inserts contain only scalar placeholders. Compile that shape through the
@@ -70,52 +71,145 @@ internal fun insertTemplate(
     val last = lastInsertTemplate
     if (last != null && last.matches(dialect, table, fields)) return last
 
-    // Allocate name snapshots only when the previous shape differs. The LRU still handles
-    // alternating tables, default values and identity columns without recompiling their SQL.
-    // Keep concrete, random-access snapshots for the two comparisons per column on repeated inserts.
-    val columns = fields.mapTo(ArrayList(fields.size)) { it.columnName }
-    val properties = fields.mapTo(ArrayList(fields.size)) { it.name }
+    return resolveInsertTemplate(dialect, table, fields)
+}
+
+/** The row, policy values and target columns are resolved before converting any values. */
+internal fun bindInsertRow(
+    wrapper: KronosDataSourceWrapper,
+    table: String,
+    columns: List<Field>,
+    values: Map<String, Any?>,
+    fieldMap: Map<String, Field>,
+    generatedKey: Field?
+): KronosAtomicActionTask {
+    val dialect = wrapper.sqlDialect
+    val last = lastInsertTemplate
+    // Most rows keep the same shape. Compare only inserted columns, without first
+    // copying a list that excludes an identity key or a database default.
+    if (last != null && last.matches(dialect, table, columns, values)) {
+        return last.bind(wrapper, values, fieldMap, columns, generatedKey)
+    }
+    val fields = columns.insertableFields(values)
+    return resolveInsertTemplate(dialect, table, fields).bind(wrapper, values, fieldMap, fields, generatedKey)
+}
+
+/** SELECT mappings can explicitly set a defaulted column. Identity keys remain conditional. */
+private fun Field.omitted(values: Map<String, Any?>, includeDefaults: Boolean): Boolean =
+    !isColumn || ((primaryKey == PrimaryKeyType.IDENTITY || (!includeDefaults && defaultValue != null)) && values[name] == null)
+
+/** Materialize the list only on a shape miss or when a caller requests the columns themselves. */
+internal fun List<Field>.insertableFields(values: Map<String, Any?>, includeDefaults: Boolean = false): List<Field> {
+    val omittedIndex = indexOfFirst { it.omitted(values, includeDefaults) }
+    if (omittedIndex < 0) return this
+    val selected = ArrayList<Field>(size - 1)
+    for (index in 0 until omittedIndex) selected.add(this[index])
+    for (index in omittedIndex + 1 until size) {
+        val field = this[index]
+        if (!field.omitted(values, includeDefaults)) selected.add(field)
+    }
+    return selected
+}
+
+/** Snapshot names in one pass on a miss. No field, wrapper or execution value enters the cache. */
+private fun resolveInsertTemplate(dialect: SqlDialect, table: String, fields: List<Field>): InsertTemplate {
+    val columns = ArrayList<String>(fields.size)
+    val properties = ArrayList<String>(fields.size)
+    for (field in fields) {
+        columns.add(field.columnName)
+        properties.add(field.name)
+    }
     val shape = InsertShape(dialect, table, columns, properties)
     val template = insertTemplates[shape] ?: shape.compile().also { insertTemplates[shape] = it }
     lastInsertTemplate = template
     return template
 }
 
-/** Compile outside the cache lock, using only the snapshot even if the caller later renames fields. */
+/**
+ * Compile the slot tree once for the final column layout. Lower slot ids to public
+ * parameter names once as well, so interceptors can still read and edit e.g. :id.
+ * Both forms share their table and column nodes. JDBC executes the named form without
+ * creating a SqlSlotBindings map, rewriting syntax or re-rendering for each batch row.
+ */
 private fun InsertShape.compile(): InsertTemplate {
-    val statement = singleRowStatement(table, columns, properties)
+    val identifiers = buildList(columns.size) { for (column in columns) add(SqlIdentifier.of(column)) }
+    val row = buildList(properties.size) {
+        for (index in properties.indices) add(SqlExpr.Parameter(SqlParameter.SlotRef("insert_values", index)))
+    }
+    val slots = SqlDmlStatement.Insert(SqlTable.Ident(table), identifiers, SqlInsertMode.Values(listOf(row)))
+    val namedRow = buildList(row.size) {
+        for (cell in row) {
+            val slot = cell.parameter as SqlParameter.SlotRef
+            add(SqlExpr.Parameter(SqlParameter.Named(properties[slot.slotId])))
+        }
+    }
+    val statement = slots.copy(mode = SqlInsertMode.Values(listOf(namedRow)))
     val rendered = statement.toRenderedSql(SqlRenderContext(dialect = dialect))
-    // Keep the core binder's lexical filter without reading the wrapper's dialect a second time.
     val parameters = NamedParameterUtils.parameterNames(rendered.sql)
+    // Duplicate property names must retain distinct AST slots but bind one converted value.
     val keys = rendered.parameters.keys.filter { it in parameters.used }
-    // Compare once per template. Repeated placeholders cannot use the unique-key order.
     val names = if (keys == parameters.ordered) parameters.ordered else keys
-    return InsertTemplate(this, statement, rendered.sql, names)
+    val positions = buildMap(names.size) { for (index in names.indices) put(names[index], index) }
+    return InsertTemplate(this, statement, rendered.sql, InsertSlotLayout(slots, positions, names))
 }
 
 /** Immutable SQL and binding order shared by inserts with identical physical and Kotlin names. */
 internal class InsertTemplate(
     private val shape: InsertShape,
-    private val statement: SqlDmlStatement.Insert,
+    val statement: SqlDmlStatement.Insert,
     private val sql: String,
-    private val names: List<String>
+    private val layout: InsertSlotLayout
 ) {
-    // Renderer keys are already unique; repeated placeholders refer to the same name.
-    // Keep the parser list for identity checks, but index a flat array in the per-row
-    // conversion loop. A template never retains actual values or a wrapper's codecs.
-    private val bindingNames = names.toTypedArray()
-    private val positions = bindingNames.indices.associateBy { bindingNames[it] }
+    // Use a flat name vector on the hot path. The parser order above is retained by
+    // identity for direct array copies, including each entry of a JDBC batch.
+    private val bindingNames = layout.orderedNames.toTypedArray()
+    private val ordinalBindings = layout.orderedNames == shape.properties
+
+    /**
+     * Bind by final physical position after identity and default omission. Reuse the
+     * entire VALUES tree for a fresh destination. Sharing a destination across rows
+     * reserves distinct ids without ever editing the cached row.
+     */
+    fun bindSlots(fields: List<Field>, values: Map<String, Any?>, slots: SqlSlotBindings): SqlDmlStatement.Insert {
+        var changed: MutableList<SqlExpr>? = null
+        val row = (layout.statement.mode as SqlInsertMode.Values).values.single()
+        for (index in row.indices) {
+            val original = (row[index] as SqlExpr.Parameter).parameter as SqlParameter.SlotRef
+            val slot = slots.availableSlot(original)
+            val field = fields[index]
+            slots.bind(slot, SqlSlotBinding(values[shape.properties[original.slotId]], field))
+            if (slot == original) continue
+            val replacement = changed ?: row.toMutableList().also { changed = it }
+            replacement[index] = SqlExpr.Parameter(slot)
+        }
+        return changed?.let { statement.copy(mode = SqlInsertMode.Values(listOf(it))) } ?: layout.statement
+    }
 
     /**
      * Compare to the stored strings directly. Field identity is insufficient because a
      * dynamic model can rename or reorder its columns without replacing the field objects.
      */
-    fun matches(dialect: SqlDialect, table: String, fields: List<Field>): Boolean {
-        if (shape.table != table || shape.dialect != dialect || shape.columns.size != fields.size) return false
-        return fields.indices.all { index ->
+    fun matches(
+        dialect: SqlDialect,
+        table: String,
+        fields: List<Field>,
+        values: Map<String, Any?>? = null
+    ): Boolean {
+        if (shape.table != table || shape.dialect != dialect || shape.columns.size > fields.size) return false
+        var position = 0
+        for (index in fields.indices) {
             val field = fields[index]
-            field.columnName == shape.columns[index] && field.name == shape.properties[index]
+            if (values != null && field.omitted(values, includeDefaults = false)) {
+                // A second field with the same property might own the JDBC null hint.
+                // Resolve an explicit list for this unusual mapping.
+                if (field.name in layout.positions) return false
+                continue
+            }
+            if (position == shape.columns.size || field.columnName != shape.columns[position] ||
+                field.name != shape.properties[position]) return false
+            position++
         }
+        return position == shape.columns.size
     }
 
     /**
@@ -130,23 +224,65 @@ internal class InsertTemplate(
         fields: List<Field>,
         generatedKey: Field?
     ): KronosAtomicActionTask {
-        var hasNull = false
+        var firstNull = -1
+        val ordered = values as? OrderedEntitySnapshot
         val row = Array<Any?>(bindingNames.size) { index ->
             val name = bindingNames[index]
-            val value = toDatabaseParameterValue(wrapper, fieldMap, name, values[name])
-            if (value == null) hasNull = true
+            // A matching ordinal can itself be null. Never look up a second value in that case.
+            val raw = if (ordered == null) values[name] else ordered.valueAtOrByName(index, name)
+            val value = toDatabaseParameterValue(wrapper, fieldMap, name, raw)
+            if (value == null && firstNull < 0) firstNull = index
             value
         }
-        val parameters = InsertParameters(positions, row, names)
         // A codec may itself return null. Inspect converted values before deciding whether hints are needed.
-        val hints = if (hasNull) fields.jdbcNullParameterTypeHints(parameters) else emptyMap()
+        val hints = if (firstNull < 0) emptyMap() else nullHints(fields, row, firstNull)
         return KronosAtomicActionTask(
             sql,
-            parameters,
+            InsertParameters(layout, row),
             operationType = KOperationType.INSERT,
             statement = statement,
             stash = JdbcParameterTypeHints.stashFor(hints),
             generatedKeyField = generatedKey
         )
+    }
+
+    /**
+     * On aligned rows the converted array identifies nullable positions directly.
+     * Omitted columns and duplicate names require the ordinary name-based lookup.
+     * Read JDBC types from the current row's fields only after codec conversion.
+     */
+    private fun nullHints(
+        fields: List<Field>,
+        row: Array<Any?>,
+        firstNull: Int
+    ): Map<String, Int> {
+        if (!ordinalBindings || fields.size != row.size) return nullHintsByName(fields, row)
+        var hints: MutableMap<String, Int>? = null
+        for (index in firstNull until row.size) {
+            if (row[index] != null) continue
+            val field = fields[index]
+            if (field.name != bindingNames[index]) return nullHintsByName(fields, row)
+            val type = field.jdbcNullType() ?: continue
+            if (hints == null) hints = linkedMapOf()
+            hints[bindingNames[index]] = type
+        }
+        return hints ?: emptyMap()
+    }
+
+    /**
+     * Identity and default omissions shift ordinals. Use the existing layout for one
+     * lookup per field and inspect the converted row directly, without materializing
+     * map entries or a temporary list of pairs. Preserve last typed duplicate wins.
+     */
+    private fun nullHintsByName(fields: List<Field>, row: Array<Any?>): Map<String, Int> {
+        var hints: MutableMap<String, Int>? = null
+        for (field in fields) {
+            val position = layout.positions[field.name] ?: continue
+            if (row[position] != null) continue
+            val type = field.jdbcNullType() ?: continue
+            if (hints == null) hints = linkedMapOf()
+            hints[field.name] = type
+        }
+        return hints ?: emptyMap()
     }
 }

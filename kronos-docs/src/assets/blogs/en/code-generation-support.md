@@ -59,8 +59,8 @@ className = "User"
 name = "student"
 
 [strategy]
-tableNamingStrategy = "lineHumpNamingStrategy"
-fieldNamingStrategy = "lineHumpNamingStrategy"
+tableNaming = "LINE_HUMP"
+columnNaming = "LINE_HUMP"
 createTimeStrategy = "create_time"
 updateTimeStrategy = "update_time"
 logicDeleteStrategy = "deleted"
@@ -92,12 +92,12 @@ Configuration Explanation:
 - `strategy`: Define the strategy for generating code, including table name strategy, field name strategy, creation time
   strategy, update time strategy, logical deletion strategy, optimistic lock strategy, etc. These strategies can also be
   globally set in the `Kronos` configuration.
-    - `tableNamingStrategy`: Table name strategy, default is `NoneNamingStrategy`.
-    - `fieldNamingStrategy`: Field name strategy, default is `NoneNamingStrategy`.
-    - `createTimeStrategy`: Create a naming strategy, default is `NoneNamingStrategy`.
-    - `updateTimeStrategy`: Update time strategy, default is `NoneNamingStrategy`.
-    - `logicDeleteStrategy`: Logical deletion strategy, default is `NoneNamingStrategy`.
-    - `optimisticLockStrategy`: Optimistic Locking Strategy, default is `NoneNamingStrategy`.
+    - `tableNaming`: Table name strategy, default is `"LINE_HUMP"`.
+    - `columnNaming`: Field name strategy, default is `"LINE_HUMP"`.
+    - `createTimeStrategy`: Creation time strategy, default is `disabled`.
+    - `updateTimeStrategy`: Update time strategy, default is `disabled`.
+    - `logicDeleteStrategy`: Logical deletion strategy, default is `disabled`.
+    - `optimisticLockStrategy`: Optimistic Locking Strategy, default is `disabled`.
 - `dataSource`: Define the database connection information, including the data source class name, connection URL,
   username, password, etc.
     - `wrapperClassName`: Data source wrapper class, default is `com.kotlinorm.wrappers.KronosJdbcWrapper`.

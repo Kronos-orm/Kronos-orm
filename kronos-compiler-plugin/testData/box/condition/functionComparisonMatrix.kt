@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
@@ -100,11 +101,12 @@ fun expectOperatorMatrix(
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val user = FunctionMatrixUser(name = "Ada", score = 7)
+    val capturedMinimumLength = 3
     val failures = listOfNotNull(
         expectFunctionMatrix("functionGtLeft", functionMatrixWhere(user) { length(it.name) > 2 }, SqlBinaryOperator.GreaterThan, 2),
         expectFunctionMatrix(
@@ -119,6 +121,11 @@ fun box(): String {
             functionMatrixWhere(user) { length(it.name) <= 5 },
             SqlBinaryOperator.LessThanEqual,
             5
+        ),
+        expectCompiledFunctionMatrix(
+            "functionGtCaptured",
+            functionMatrixWhere(user) { length(it.name) > capturedMinimumLength },
+            SqlBinaryOperator.GreaterThan
         ),
         expectFunctionMatrix("functionGtRight", functionMatrixWhere(user) { 2 > length(it.name) }, SqlBinaryOperator.LessThan, 2),
         expectFunctionMatrix(
@@ -139,4 +146,23 @@ fun box(): String {
     )
 
     return failures.firstOrNull() ?: "OK"
+}
+
+/** Verify a direct function comparison binds its captured scalar through the compiled AST slot. */
+fun expectCompiledFunctionMatrix(
+    label: String,
+    actual: CapturedFunctionMatrix,
+    operator: SqlBinaryOperator
+): String? {
+    val binary = actual.expr as? SqlExpr.Binary
+    val function = binary?.left as? SqlExpr.Function
+    val parameter = binary?.right as? SqlExpr.Parameter
+    return when {
+        binary == null -> "Fail: $label condition was ${actual.expr}"
+        function?.name?.last != "LENGTH" -> "Fail: $label function was ${function?.name?.last}"
+        binary.operator != operator -> "Fail: $label operator was ${binary.operator}"
+        parameter?.parameter !is SqlParameter.SlotRef -> "Fail: $label parameter was ${parameter?.parameter}"
+        actual.parameters.isNotEmpty() -> "Fail: $label also recorded an ordinary parameter"
+        else -> null
+    }
 }

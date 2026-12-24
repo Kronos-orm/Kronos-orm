@@ -8,6 +8,8 @@
 package com.kotlinorm.functions
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.functions.KronosFunctionExpressions.asFunctionArgExpr
+import com.kotlinorm.beans.dsl.SqlSlotBinding
 import com.kotlinorm.beans.dsl.KTableForSet
 import com.kotlinorm.beans.dsl.KTableForReference
 import com.kotlinorm.beans.dsl.KTableForInsertSelect
@@ -19,13 +21,57 @@ import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.KronosFunctionExpr
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlParameter
+import com.kotlinorm.syntax.expr.SqlCaseBranch
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.utils.StaticTypeInfo
+import kotlin.reflect.KType
 import com.kotlinorm.syntax.SqlIdentifier
+import com.kotlinorm.orm.sql.CompiledSqlAstCache
 import com.kotlinorm.utils.firstColumnNamed
 
 /** Compiler entry points. The receiver is the actual source model, never its nullable field value. */
 fun compiledColumn(owner: KPojo, name: String): Field =
     owner.__columns.firstColumnNamed(name).forSource(owner)
+
+/**
+ * Register one runtime value for an AST parameter slot emitted by FIR.
+ *
+ * Return the selected placeholder because an earlier subtree may already own the requested
+ * slot. The caller must embed this parameter to preserve the binding after composition.
+ */
+fun compiledBindSlot(
+    scope: KTableForCondition<*>,
+    callSiteId: String,
+    slotId: Int,
+    value: Any?,
+    field: Field?,
+    sourceType: KType?,
+    sourceTypeInfo: StaticTypeInfo?,
+    elementSourceType: KType? = null,
+    elementSourceTypeInfo: StaticTypeInfo? = null
+): SqlExpr.Parameter = scope.bindCompiledSlot(
+    callSiteId, slotId, value, field, sourceType, sourceTypeInfo, elementSourceType, elementSourceTypeInfo
+)
+
+/** Emit a scalar comparison through the shape cache without constructing candidate SQL nodes. */
+fun compiledScalarComparison(
+    scope: KTableForCondition<*>,
+    callSiteId: String,
+    shapeCode: Long,
+    operator: SqlBinaryOperator,
+    owner: KPojo,
+    fieldName: String,
+    value: Any?,
+    sourceType: KType?,
+    sourceTypeInfo: StaticTypeInfo?,
+    functionName: String? = null
+): SqlExpr {
+    require(operator !is SqlBinaryOperator.UnsafeCustom)
+    return scope.compiledScalarComparison(
+        callSiteId, shapeCode, operator, owner, fieldName, value, sourceType, sourceTypeInfo, functionName
+    )
+}
 
 /** INSERT SELECT resolves generated properties against each source branch by SQL output name. */
 fun compiledInsertOutput(owner: KPojo, name: String): Field =
@@ -43,17 +89,154 @@ fun compiledIncoming(owner: KPojo, name: String): SqlExpr =
  * and a length before rendering the dialect-specific substring call.
  */
 fun compiledFunction(name: String, vararg values: Any?): KronosFunctionExpr {
+    val expression = buildFunction(name, values.map { it.asFunctionArgExpr() })
+    val label = if (name == "kotlin.substringFrom" || name == "kotlin.substringRange") "substr" else name
+    return KronosFunctionExpr(expression, label)
+}
+
+/** Predicate and assignment boundaries still use the logical SQL name for field metadata. */
+fun compiledNamedExpression(expression: SqlExpr, name: String): KronosFunctionExpr =
+    KronosFunctionExpr(expression, name)
+
+/** Standalone DSL collectors have no query bindings. Their expression trees remain local. */
+fun compiledProjectionSite(scope: KTableForSelect<*>, callSiteId: String): String =
+    if (scope.projectionSlots == null) "" else callSiteId
+
+/**
+ * Evaluate each captured operand once and store its declared type beside its execution value.
+ * A null remains a literal for equality and CASE semantics. Non-null values use an immutable
+ * placeholder, with a distinct id if a reusable selector appears twice in one statement.
+ */
+fun compiledProjectionSlot(scope: KTableForSelect<*>, callSiteId: String, value: Any?, sourceType: KType): Any? {
+    val slots = scope.projectionSlots ?: return value
+    if (value == null) return null
+    val slot = slots.availableSlot(SqlParameter.SlotRef(callSiteId, 0))
+    slots.bind(slot, SqlSlotBinding(value, field = null, sourceType = sourceType))
+    return CompiledSqlAstCache.parameterSlot(slot.callSiteId, slot.slotId)
+}
+
+/**
+ * Build a compiler-resolved SQL-only function subtree from cached child columns and
+ * already cached child functions. Captured Kotlin operands contribute only parameter slots.
+ * Standalone collectors send an empty site so their literal values never enter the cache.
+ */
+fun compiledCachedFunction(callSiteId: String, name: String, vararg values: Any?): SqlExpr {
+    if (callSiteId.isEmpty()) return buildFunction(name, values.map { it.asFunctionArgExpr() })
+    // The Kotlin vararg already owns the arguments. Do not allocate a second array or
+    // convert the common unary, binary and ternary cases to lists on a cache hit.
+    var first: SqlExpr? = null
+    var second: SqlExpr? = null
+    var third: SqlExpr? = null
+    val tail = if (values.size > 3) ArrayList<SqlExpr>(values.size - 3) else null
+    for (index in values.indices) {
+        val operand = cachedOperand(callSiteId, index, values[index])
+            ?: return buildFunction(name, values.map { it.asFunctionArgExpr() })
+        when (index) {
+            0 -> first = operand
+            1 -> second = operand
+            2 -> third = operand
+            else -> checkNotNull(tail).add(operand)
+        }
+    }
+    return CompiledSqlAstCache.scalar(callSiteId, "function", name, first, second, third, tail, ::buildFunction)
+}
+
+/** Cache a scalar operator only when the compiler proved all operands value-free. */
+fun compiledCachedBinary(callSiteId: String, kind: String, left: Any?, right: Any?): SqlExpr {
+    if (callSiteId.isNotEmpty()) {
+        val lhs = cachedOperand(callSiteId, 0, left)
+        val rhs = cachedOperand(callSiteId, 1, right)
+        if (lhs != null && rhs != null) {
+            return CompiledSqlAstCache.scalar(callSiteId, "binary", kind, lhs, rhs, null, null, ::buildConditional)
+        }
+    }
+    return buildConditional(kind, listOf(left.asFunctionArgExpr(), right.asFunctionArgExpr()))
+}
+
+/** Cache the bounds and negation together with the tested operand. */
+fun compiledCachedBetween(callSiteId: String, kind: String, value: Any?, start: Any?, end: Any?): SqlExpr =
+    ternaryExpression(callSiteId, kind, value, start, end)
+
+/** Preserve the order of CASE branches, including any existing fallback expression. */
+fun compiledCachedCase(callSiteId: String, test: Any?, result: Any?, fallback: Any?): SqlExpr =
+    ternaryExpression(callSiteId, "CASE", test, result, fallback)
+
+/**
+ * Both CASE and BETWEEN require three operands. An empty site or an opaque operand
+ * keeps the expression local. On hits pass the nodes directly without a list or array.
+ */
+private fun ternaryExpression(site: String, kind: String, a: Any?, b: Any?, c: Any?): SqlExpr {
+    if (site.isNotEmpty()) {
+        val first = cachedOperand(site, 0, a)
+        val second = cachedOperand(site, 1, b)
+        val third = cachedOperand(site, 2, c)
+        if (first != null && second != null && third != null) {
+            return CompiledSqlAstCache.scalar(site, "ternary", kind, first, second, third, null, ::buildConditional)
+        }
+    }
+    return buildConditional(kind, listOf(a.asFunctionArgExpr(), b.asFunctionArgExpr(), c.asFunctionArgExpr()))
+}
+
+/** A non-capturing builder keeps cache lookups free of bound receiver references. */
+private fun buildConditional(kind: String, arguments: List<SqlExpr>): SqlExpr =
+    if (kind == "CASE") buildCase(arguments) else KronosFunctionExpressions.conditionalExpression(kind, arguments)
+
+/** Keep the original order when flattening consecutive ELSE CASE clauses on a miss. */
+private fun buildCase(arguments: List<SqlExpr>): SqlExpr {
+    val branch = SqlCaseBranch(arguments[0], arguments[1])
+    val tail = arguments[2] as? SqlExpr.Case
+    return if (tail == null) SqlExpr.Case(listOf(branch), arguments[2]) else {
+        val branches = buildList {
+            add(branch)
+            addAll(tail.branches)
+        }
+        SqlExpr.Case(branches, tail.default)
+    }
+}
+
+/**
+ * Resolve a single compiler-approved operand. The cache key must use the current table
+ * qualification and the exact slot reference. Caller-supplied SQL and opaque Kotlin
+ * values keep the ordinary path, where they cannot enter a shared expression.
+ */
+private fun cachedOperand(site: String, index: Int, value: Any?): SqlExpr? = when (value) {
+    is Field -> if (!value.isColumn) null else {
+        val table = value.tableName.takeIf {
+            KronosFunctionExpressions.fieldArgumentsAreQualified() && it.isNotBlank()
+        }
+        CompiledSqlAstCache.column(site, 0x0002_0001_0000_0000L + index, table, value.columnName)
+    }
+    is KronosFunctionExpr -> value.expr
+    is SqlExpr -> when (value) {
+        is SqlExpr.Parameter -> value.takeIf { it.parameter is SqlParameter.SlotRef }
+        is SqlExpr.Function, is SqlExpr.Binary, is SqlExpr.Between, is SqlExpr.Case, is SqlExpr.Coalesce,
+        is SqlExpr.Column, is SqlExpr.ExcludedColumn, SqlExpr.NullLiteral,
+        is SqlExpr.StringLiteral, is SqlExpr.NumberLiteral, is SqlExpr.BooleanLiteral -> value
+        else -> null
+    }
+    null -> SqlExpr.NullLiteral
+    is Boolean -> SqlExpr.BooleanLiteral(value)
+    is Number -> SqlExpr.NumberLiteral(value.toString())
+    is String -> SqlExpr.StringLiteral(value)
+    is Char -> SqlExpr.StringLiteral(value.toString())
+    else -> null
+}
+
+/**
+ * Keep Kotlin's zero-based substring start and exclusive end equivalent to SQL's
+ * one-based start and length. Both ordinary and cached calls use this same builder.
+ */
+private fun buildFunction(name: String, arguments: List<SqlExpr>): SqlExpr {
     if (name != "kotlin.substringFrom" && name != "kotlin.substringRange") {
-        return KronosFunctionExpressions.callArgs(name, values.asList())
+        return KronosFunctionExpressions.callExpression(name, arguments)
     }
-    // Keep the offset arithmetic in SQL so the index can itself be a column or expression.
-    val start = KronosFunctionExpressions.callArgs("add", listOf(values[1], 1))
+    val start = SqlExpr.Binary(arguments[1], SqlBinaryOperator.Plus, SqlExpr.NumberLiteral("1"))
     val length = if (name == "kotlin.substringFrom") {
-        KronosFunctionExpressions.callArgs("sub", listOf(Int.MAX_VALUE, start))
+        SqlExpr.Binary(SqlExpr.NumberLiteral(Int.MAX_VALUE.toString()), SqlBinaryOperator.Minus, start)
     } else {
-        KronosFunctionExpressions.callArgs("sub", listOf(values[2], values[1]))
+        SqlExpr.Binary(arguments[2], SqlBinaryOperator.Minus, arguments[1])
     }
-    return KronosFunctionExpressions.callArgs("substr", listOf(values[0], start, length))
+    return KronosFunctionExpressions.callExpression("substr", listOf(arguments[0], start, length))
 }
 
 fun compiledBinary(kind: String, left: Any?, right: Any?): KronosFunctionExpr =
@@ -99,6 +282,12 @@ fun compiledAll(scope: KTableForSelect<*>, owner: KPojo): Any? {
     return null
 }
 
+/** Keep the projection label outside nested syntax and the shared AST cache. */
+fun compiledProjectExpression(scope: KTableForSelect<*>, expression: SqlExpr, alias: String): Any? {
+    scope.addExpression(expression, alias)
+    return null
+}
+
 fun compiledProject(scope: KTableForSelect<*>, value: Any?, alias: String): Any? {
     when (value) {
         is Field -> scope.addField(if (alias.isEmpty()) value else value.copy(name = alias))
@@ -109,17 +298,47 @@ fun compiledProject(scope: KTableForSelect<*>, value: Any?, alias: String): Any?
     return null
 }
 
+/** Add a selected field through the FIR shape cache while preserving its current Field metadata. */
+fun compiledProjectColumn(
+    scope: KTableForSelect<*>,
+    owner: KPojo,
+    name: String,
+    alias: String,
+    callSiteId: String,
+    shapeCode: Long
+): Any? {
+    scope.addCompiledColumn(owner, name, alias, callSiteId, shapeCode)
+    return null
+}
+
+/** Add a unary registered SQL function over one source field through the syntax AST cache. */
+fun compiledProjectFunction(
+    scope: KTableForSelect<*>,
+    owner: KPojo,
+    fieldName: String,
+    functionName: String,
+    alias: String,
+    callSiteId: String,
+    shapeCode: Long
+): Any? {
+    scope.addCompiledFunction(owner, fieldName, functionName, alias, callSiteId, shapeCode)
+    return null
+}
+
 fun compiledSourceValue(scope: KTableForCondition<*>, name: String): Any? =
     scope.sourceValueByFieldName(name)
 
-/** Unlike optional conditions in where, filter compares against a null argument. */
-fun compiledFilterEquality(scope: KTableForCondition<*>, kind: String, lhs: Any?, rhs: Any?): SqlExpr? {
+/** Source WHERE treats a captured null as data. Resolve that shape before looking up the AST. */
+fun compiledFilterEquality(
+    scope: KTableForCondition<*>, kind: String, lhs: Any?, rhs: Any?, site: String? = null
+): SqlExpr? {
     val operation = when {
         rhs != null -> kind
         kind == "NOT_EQ" || kind == "NULL_SAFE_NE" -> "NOT_NULL"
         else -> "NULL"
     }
-    return compiledPredicate(scope, operation, lhs, rhs)
+    return if (site == null) compiledPredicate(scope, operation, lhs, rhs)
+    else compiledCachedPredicate(scope, site, operation, lhs, rhs, false)
 }
 
 /**
@@ -198,6 +417,38 @@ fun compiledSort(scope: KTableForSort<*>, value: Any, direction: String): Any? {
         is String -> scope.addSortExpression(value.toRawSqlExpr(), order)
         else -> scope.addOrdered((value as? KronosFunctionExpr)?.expr ?: value, order)
     }
+    return null
+}
+
+/** Add a simple field ordering without constructing an intermediate column-expression node. */
+fun compiledSortColumn(
+    scope: KTableForSort<*>,
+    owner: KPojo,
+    name: String,
+    direction: String,
+    callSiteId: String,
+    shapeCode: Long
+): Any? {
+    val ordering = when (direction) {
+        "desc" -> SqlOrdering.Desc
+        "asc" -> SqlOrdering.Asc
+        else -> scope.defaultOrdering
+    }
+    scope.addCompiledColumn(owner, name, ordering, callSiteId, shapeCode)
+    return null
+}
+
+/** Add a cached unary SQL function to ORDER BY without constructing a wrapper per invocation. */
+fun compiledSortFunction(
+    scope: KTableForSort<*>,
+    owner: KPojo,
+    fieldName: String,
+    functionName: String,
+    direction: String,
+    callSiteId: String,
+    shapeCode: Long
+): Any? {
+    scope.addCompiledFunctionSort(owner, fieldName, functionName, direction, callSiteId, shapeCode)
     return null
 }
 

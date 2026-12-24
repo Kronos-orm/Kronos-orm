@@ -18,6 +18,7 @@ package com.kotlinorm.utils.codec
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.InternalKronosApi
+import com.kotlinorm.beans.config.CodecMode
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.enums.DBType
@@ -52,6 +53,21 @@ class JdbcColumnReaderTest {
         return ValueCodecRegistry.readColumn(reader, value) { error("Unexpected diagnostic request") }
     }
 
+    /** Mixed columns share one reader implementation but must retain exact per-column types. */
+    @Test
+    fun exactScalarDispatchKeepsIntegerAndDecimalTargetBounds() {
+        val bytes = byteArrayOf(1, 2)
+        assertSame(bytes, direct<ByteArray>(bytes))
+        assertEquals("label", direct<String?>("label"))
+        assertEquals(7, direct<Int>(7L))
+        assertEquals(8L, direct<Long>(8))
+        assertEquals(null, direct<Int>(Long.MAX_VALUE))
+        assertEquals(null, direct<String>(123))
+        // Decimal conversions require full dispatch unless the physical class matches.
+        assertEquals(null, direct<BigDecimal>(BigInteger.ONE))
+        assertEquals(null, direct<BigInteger>(BigDecimal.ONE))
+    }
+
     @Test
     fun exactDecimalAndLocalValuesRetainIdentityAndPrecision() {
         val decimal = BigDecimal("123456789.000000000100")
@@ -78,7 +94,7 @@ class JdbcColumnReaderTest {
         assertEquals(false, direct<Boolean?>(0L))
 
         // Reuse the same metadata. Strict reads accept exact values but reject temporal coercion.
-        Kronos.strictSetValue = true
+        Kronos.codec.mode = CodecMode.STRICT
         assertFailsWith<ValueMappingException> { decodeDatabaseValue(timestamp, column) }
         val exact = timestamp.toLocalDateTime()
         assertSame(exact, decodeDatabaseValue(exact, column))
@@ -166,7 +182,7 @@ class JdbcColumnReaderTest {
         assertEquals(null, decodeJdbcValue(null, column, DBType.H2))
 
         // Strictness can change between two values of the same physical column.
-        Kronos.strictSetValue = true
+        Kronos.codec.mode = CodecMode.STRICT
         assertEquals(false, decodeJdbcValue(false, column, DBType.H2))
         val error = assertFailsWith<ValueMappingException> { decodeJdbcValue(1, column, DBType.H2) }
         assertEquals("enabled", error.valueName)
@@ -174,14 +190,14 @@ class JdbcColumnReaderTest {
 
     /** Keep test policy changes local even when an assertion fails. */
     private fun withReadPolicy(block: () -> Unit) {
-        val strict = Kronos.strictSetValue
+        val originalMode = Kronos.codec.mode
         val zone = Kronos.timeZone
         try {
-            Kronos.strictSetValue = false
+            Kronos.codec.mode = CodecMode.AUTO
             Kronos.timeZone = "Asia/Tokyo"
             block()
         } finally {
-            Kronos.strictSetValue = strict
+            Kronos.codec.mode = originalMode
             Kronos.timeZone = zone
         }
     }

@@ -78,7 +78,7 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
     fun `late correlation refreshes a previously unaliased binding`() {
         val outer = SubqueryUser()
         val inner = SubqueryUser()
-        val context = outer.map().context
+        val context = outer.select().context
         val original = context.sourceBinding
         val id = SqlExpr.Column(outer.__tableName, "id")
         assertSame(original, context.sourceBinding)
@@ -100,7 +100,7 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
     /** An unused name after a nested suffix must not reset subsequent duplicate numbering. */
     @Test
     fun `plain and nested parameter names retain independent counters`() {
-        val context = SubqueryUser().map().context
+        val context = SubqueryUser().select().context
         val expr = SqlExpr.Column(columnName = "id")
         context.mergeParameters(expr, mapOf("id@4" to 4), emptyMap())
         context.mergeParameters(expr, mapOf("id" to 1, "other" to 2), emptyMap())
@@ -115,17 +115,17 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
      */
     @Test
     fun defaultProjectionKeepsQueryListsIndependent() {
-        val first = SubqueryUser().map().toSqlQuery() as SqlQuery.Select
-        val second = SubqueryUser().map().toSqlQuery() as SqlQuery.Select
+        val first = SubqueryUser().select().toSqlQuery() as SqlQuery.Select
+        val second = SubqueryUser().select().toSqlQuery() as SqlQuery.Select
         assertNotSame(first.select, second.select)
         assertSame(first.select.first(), second.select.first())
         (first.select as MutableList).clear()
-        val clause = SubqueryUser().map()
+        val clause = SubqueryUser().select()
         clause.context.sourceTableAlias = "u"
         val scoped = clause.toSqlQuery() as SqlQuery.Select
         val column = (scoped.select.first() as SqlSelectItem.Expr).expr as SqlExpr.Column
         assertEquals("u", column.tableName)
-        assertEquals(second.select, (SubqueryUser().map().toSqlQuery() as SqlQuery.Select).select)
+        assertEquals(second.select, (SubqueryUser().select().toSqlQuery() as SqlQuery.Select).select)
     }
 
     /**
@@ -248,7 +248,7 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
         val owner = SqlExpr.Column("q", "owner")
         val status = SqlExpr.Column("q", "status")
         val other = SqlExpr.Column("other", "user_id")
-        val nested = SqlInRightOperand.Subquery(SubqueryUser().map { it.id }.toSqlQuery())
+        val nested = SqlInRightOperand.Subquery(SubqueryUser().select { it.id }.toSqlQuery())
 
         // The same source column occurs in both a branch and a nullable fallback.
         val input = SqlExpr.SimpleCase(status, listOf(SqlCaseBranch(SqlExpr.NumberLiteral("1"), id)), id)
@@ -271,7 +271,7 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
     @Test
     fun `replacing the selected fields resets distinct and keeps cascade fields out of SQL`() {
         val row = CarDetails()
-        val context = row.map().distinct().context
+        val context = row.select().distinct().context
         val key = row.__columns.single { it.name == "carId" }
         val relation = row.__columns.single { it.name == "car" }
         context.setSelectedFields(listOf(key, relation))
@@ -292,9 +292,9 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
      */
     @Test
     fun `cursor labels reserve scalar and computed projection names before adding the key`() {
-        val query = SubqueryUser().map().sortedBy { it.id }
+        val query = SubqueryUser().select().orderBy { it.id }
         val items = KTableForSelect<SubqueryUser>()
-        items.addScalarSubquery(SubqueryOrder().map { it.userId }.take(1), "__KRONOS_CURSOR_ID")
+        items.addScalarSubquery(SubqueryOrder().select { it.userId }.take(1), "__KRONOS_CURSOR_ID")
         items.addRawSql("1", "__kronos_cursor_id_1")
         query.context.setProjectionItems(items.projectionItems, emptyList())
 
@@ -304,7 +304,7 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
         val alias = "page"
         val scalar = items.projectionItems.first()
         assertSame(scalar, items.projectionItems.qualifyProjectionItems(alias).first())
-        val sort = SelectOrderItem.SelectableItem(SubqueryOrder().map { it.id }.take(1), SqlOrdering.Desc)
+        val sort = SelectOrderItem.SelectableItem(SubqueryOrder().select { it.id }.take(1), SqlOrdering.Desc)
         assertSame(sort, sort.qualifySource(alias))
     }
 
@@ -321,10 +321,10 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
 
     @Test
     fun `grouping accepts expression items but rejects a scalar subquery as the sole key`() {
-        val query = SubqueryUser().map().groupBy { addRawSql("1") }
+        val query = SubqueryUser().select().groupBy { addRawSql("1") }
         val previous = query.context.groupByItems
         assertEquals(listOf(SqlExpr.NumberLiteral("1")), previous)
-        val nested = SubqueryOrder().map { it.userId }.take(1)
+        val nested = SubqueryOrder().select { it.userId }.take(1)
         assertFailsWith<EmptyFieldsException> {
             query.groupBy { addScalarSubquery(nested, "owner") }
         }

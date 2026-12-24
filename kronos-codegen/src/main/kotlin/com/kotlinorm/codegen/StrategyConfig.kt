@@ -20,8 +20,8 @@ import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.interfaces.NamingStrategy
 
 class StrategyConfig(
-    var tableNamingStrategy: NamingStrategy?,
-    var fieldNamingStrategy: NamingStrategy?,
+    var tableNaming: NamingStrategy?,
+    var columnNaming: NamingStrategy?,
     var createTimeStrategy: KronosCommonStrategy?,
     var updateTimeStrategy: KronosCommonStrategy?,
     var logicDeleteStrategy: KronosCommonStrategy?,

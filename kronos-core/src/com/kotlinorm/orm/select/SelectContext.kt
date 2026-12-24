@@ -7,12 +7,15 @@
 
 package com.kotlinorm.orm.select
 
-import com.kotlinorm.Kronos.tableNamingStrategy
+import com.kotlinorm.orm.sql.importExpression
+import com.kotlinorm.Kronos
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.beans.dsl.SourceBinding
 import com.kotlinorm.beans.dsl.SourceIdentityScope
+import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.beans.dsl.KTableForSelect
+import com.kotlinorm.beans.dsl.PhysicalSelection
 import com.kotlinorm.beans.dsl.withUniqueOutputNames
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.IgnoreAction
@@ -130,8 +133,8 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         if (!metadata.dynamic && allFields.all { it.tableName == tableName || it.tableName.isEmpty() }) return emptySet()
         return buildSet {
             if (metadata.dynamic) {
-                pojo::class.simpleName?.let(tableNamingStrategy::k2db)?.let(::add)
-                add(tableNamingStrategy.k2db("<no name provided>"))
+                pojo::class.simpleName?.let(Kronos.naming.table::k2db)?.let(::add)
+                add(Kronos.naming.table.k2db("<no name provided>"))
             }
             allFields.mapTo(this) { it.tableName }
             remove(tableName)
@@ -150,10 +153,18 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     val patchValues: MutableMap<String, Any?>
         get() = patches ?: linkedMapOf<String, Any?>().also { patches = it }
 
-    // A range normally binds two values. Keep both maps independently mutable and
-    // let them grow for wider predicates instead of reserving full tables up front.
-    val parameterValues: MutableMap<String, Any?> = LinkedHashMap(4)
-    val parameterFields: MutableMap<String, Field> = LinkedHashMap(4)
+    // An ordinary scalar or range uses compiled slots, so planning it should not
+    // materialize the independent named namespace needed by patches and subqueries.
+    private var namedValues: MutableMap<String, Any?>? = null
+    private var namedFields: MutableMap<String, Field>? = null
+    val parameterValues: MutableMap<String, Any?>
+        get() = namedValues ?: LinkedHashMap<String, Any?>(4).also { namedValues = it }
+    val parameterFields: MutableMap<String, Field>
+        get() = namedFields ?: LinkedHashMap<String, Field>(4).also { namedFields = it }
+    val capturedValues: Map<String, Any?> get() = namedValues.orEmpty()
+    val capturedFields: Map<String, Field> get() = namedFields.orEmpty()
+    /** Compiled parameter values remain scoped to this query until final SQL binding. */
+    val compiledSqlSlots = SqlSlotBindings()
     private var parameterNameCounter: MutableMap<String, Int>? = null
 
     var databaseName: String? = null
@@ -172,7 +183,16 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     var selectedFieldsByOutputName: Map<String, Field> = emptyMap()
     var cascadeFields: Set<Field> = emptySet()
         private set
+    var physicalSelection: PhysicalSelection? = null
+        private set
+
+    // Only a dynamic operation requests the intermediate field/subquery representation.
     var projectionItems: List<KTableForSelect.ProjectionItem> = emptyList()
+        get() = physicalSelection?.records() ?: field
+        set(value) {
+            physicalSelection = null
+            field = value
+        }
     var selectAll = true
     var distinct = false
     var where: SqlExpr? = null
@@ -207,10 +227,12 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         // Preserve any existing mutable view on the destination without sharing the source map.
         patches?.clear()
         if (source.appliedPatches.isNotEmpty()) patchValues.putAll(source.appliedPatches)
-        parameterValues.clear()
-        parameterValues.putAll(source.parameterValues)
-        parameterFields.clear()
-        parameterFields.putAll(source.parameterFields)
+        namedValues?.clear()
+        if (source.capturedValues.isNotEmpty()) parameterValues.putAll(source.capturedValues)
+        namedFields?.clear()
+        if (source.capturedFields.isNotEmpty()) parameterFields.putAll(source.capturedFields)
+        compiledSqlSlots.clear()
+        compiledSqlSlots.merge(source.compiledSqlSlots)
         parameterNameCounter = source.parameterNameCounter?.toMutableMap()
         databaseName = source.databaseName
         sourceQuery = source.sourceQuery
@@ -223,7 +245,9 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         selectedFields = source.selectedFields.snapshotFields()
         selectedFieldsByOutputName = source.selectedFieldsByOutputName.toMap(linkedMapOf())
         cascadeFields = source.cascadeFields.snapshotFields()
-        projectionItems = source.projectionItems.toList()
+        // Final SQL columns are read-only after the callback and can survive a page copy.
+        projectionItems = if (source.physicalSelection == null) source.projectionItems.toList() else emptyList()
+        physicalSelection = source.physicalSelection
         selectAll = source.selectAll
         distinct = source.distinct
         where = source.where
@@ -239,8 +263,22 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     /** Rehash live field descriptors when copying a nonempty selection into a pagination builder. */
     private fun Set<Field>.snapshotFields(): Set<Field> = if (isEmpty()) emptySet() else toLinkedSet()
 
+    /**
+     * A direct projection already has unique output labels and contains no relations.
+     * Adopt its field index for cursor mapping and its SQL list for all subsequent plans.
+     */
+    fun adoptPhysicalSelection(selection: PhysicalSelection) {
+        selection.close()
+        projectionItems = emptyList()
+        physicalSelection = selection
+        selectedFieldsByOutputName = selection.fields
+        selectedFields = selection.fields.values.toSet()
+        cascadeFields = emptySet()
+        selectAll = false
+    }
+
     fun setSelectedFields(fields: Iterable<Field>) {
-        partitionFields(fields, sourceBinding, deduplicateAcrossKinds = false)
+        partitionFields(fields, sourceBinding, deduplicateAcrossKinds = false) { it }
         projectionItems = selectedFields
             .map { KTableForSelect.ProjectionItem.FieldItem(it) }
             .withUniqueOutputNames()
@@ -254,23 +292,31 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
      * Compiled projections originally deduplicated across both kinds before splitting.
      * Direct field replacement instead allows equal descriptors in different sets.
      */
-    private fun partitionFields(
-        fields: Iterable<Field>,
+    private inline fun <T> partitionFields(
+        fields: Iterable<T>,
         binding: SourceBinding,
-        deduplicateAcrossKinds: Boolean
+        deduplicateAcrossKinds: Boolean,
+        fieldOf: (T) -> Field?
     ) {
-        val columns = LinkedHashSet<Field>()
-        val relations = LinkedHashSet<Field>()
-        for (field in fields) {
-            val bound = binding.bindField(field)
+        // A function-only projection has neither set. Plain columns need no relation set.
+        var columns: LinkedHashSet<Field>? = null
+        var relations: LinkedHashSet<Field>? = null
+        for (item in fields) {
+            val bound = binding.bindField(fieldOf(item) ?: continue)
             // Field equality excludes isColumn. Keep the first descriptor even
             // when a dynamic source also supplies an equal field of the other kind.
             if (bound.isColumn) {
-                if (!deduplicateAcrossKinds || bound !in relations) columns.add(bound)
-            } else if (!deduplicateAcrossKinds || bound !in columns) relations.add(bound)
+                if (deduplicateAcrossKinds && relations?.contains(bound) == true) continue
+                if (columns == null) columns = LinkedHashSet()
+                columns.add(bound)
+            } else {
+                if (deduplicateAcrossKinds && columns?.contains(bound) == true) continue
+                if (relations == null) relations = LinkedHashSet()
+                relations.add(bound)
+            }
         }
-        selectedFields = columns
-        cascadeFields = relations
+        selectedFields = columns ?: emptySet()
+        cascadeFields = relations ?: emptySet()
     }
 
     /**
@@ -278,17 +324,26 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
      * request cascade loading without contributing an expression to the SQL list.
      * Only aliasing and dynamic table routing require a second binding pass.
      */
-    fun setProjectionItems(projections: List<KTableForSelect.ProjectionItem>, fields: Iterable<Field>) {
+    fun setProjectionItems(projections: List<KTableForSelect.ProjectionItem>, fields: Iterable<Field>?) {
         val binding = sourceBinding
         // A single descriptor cannot collide with a second field or relation.
         // Snapshot just the bound descriptor, never the callback's mutable list.
-        if (fields is List && fields.size == 1) {
-            val field = binding.bindField(fields[0])
+        val single = when {
+            fields == null -> (projections.singleOrNull() as? KTableForSelect.ProjectionItem.FieldItem)?.field
+            fields is List -> fields.singleOrNull()
+            else -> null
+        }
+        if (single != null) {
+            val field = binding.bindField(single)
             val column = field.isColumn
             selectedFields = if (column) setOf(field) else emptySet()
             cascadeFields = if (column) emptySet() else setOf(field)
+        } else if (fields != null) {
+            partitionFields(fields, binding, deduplicateAcrossKinds = true) { it }
         } else {
-            partitionFields(fields, binding, deduplicateAcrossKinds = true)
+            partitionFields(projections, binding, deduplicateAcrossKinds = true) {
+                (it as? KTableForSelect.ProjectionItem.FieldItem)?.field
+            }
         }
         val qualified = projections.qualifyProjectionItems(sourceTableAlias)
         val bound = if (binding.requiresRebinding) qualified.map(binding::bindProjectionItem) else qualified
@@ -402,9 +457,11 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     fun andWhere(
         expr: SqlExpr?,
         parameters: Map<String, Any?> = emptyMap(),
-        fields: Map<String, Field> = emptyMap()
+        fields: Map<String, Field> = emptyMap(),
+        slots: SqlSlotBindings? = null
     ) {
-        where = and(where, mergeParameters(bindNullableExpr(expr), parameters, fields))
+        val scoped = expr?.let { compiledSqlSlots.importExpression(it, slots) }
+        where = and(where, mergeParameters(bindNullableExpr(scoped), parameters, fields))
     }
 
     /**
@@ -436,9 +493,11 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     fun andHaving(
         expr: SqlExpr?,
         parameters: Map<String, Any?> = emptyMap(),
-        fields: Map<String, Field> = emptyMap()
+        fields: Map<String, Field> = emptyMap(),
+        slots: SqlSlotBindings? = null
     ) {
-        having = and(having, mergeParameters(bindNullableExpr(expr), parameters, fields))
+        val scoped = expr?.let { compiledSqlSlots.importExpression(it, slots) }
+        having = and(having, mergeParameters(bindNullableExpr(scoped), parameters, fields))
     }
 
     fun qualifySource(alias: String) {
@@ -616,13 +675,17 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         require(groupByItems.isEmpty() && having == null) {
             "Cursor pagination does not support GROUP BY or HAVING queries."
         }
-        require(projectionItems.none { it.isAggregateProjection() }) {
+        val physical = physicalSelection
+        require(if (physical == null) projectionItems.none { it.isAggregateProjection() }
+            else physical.items.none { it.metadata?.scope == SqlSelectItemSourceScope.Aggregate }
+        ) {
             "Cursor pagination does not support aggregate projections."
         }
     }
 
     private fun projectionOutputNames(): Set<String> {
         if (selectAll) return defaultSelectColumns.mapTo(linkedSetOf()) { it.name.ifBlank { it.columnName } }
+        physicalSelection?.let { return it.items.mapNotNullTo(linkedSetOf()) { item -> item.metadata?.outputName } }
         return projectionItems.mapNotNullTo(linkedSetOf()) { item ->
             when (item) {
                 is KTableForSelect.ProjectionItem.FieldItem ->

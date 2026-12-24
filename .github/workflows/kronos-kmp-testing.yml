@@ -655,6 +655,11 @@ jobs:
     - name: Check bilingual documentation routes and links
       working-directory: kronos-docs
       run: pnpm check:links
+    - name: Pin the published dual-database results before the docs build
+      working-directory: kronos-docs
+      run: |
+        revision=$(node scripts/benchmark/build.mjs --resolve)
+        echo "BENCHMARK_REVISION=$revision" >> "$GITHUB_ENV"
     - name: Build documentation site
       working-directory: kronos-docs
       env:

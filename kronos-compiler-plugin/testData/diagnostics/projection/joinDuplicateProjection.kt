@@ -36,7 +36,7 @@ data class ProjectionJoinCompany(
 fun invalidJoinDuplicateProjection() {
     ProjectionJoinUser().join(ProjectionJoinCompany()) { user, company ->
         leftJoin { user.companyId == company.id }
-            .map { [user.id, company.<!OPT_IN_USAGE_ERROR!>id<!>] }
+            .select { [user.id, company.<!OPT_IN_USAGE_ERROR!>id<!>] }
     }
 }
 
@@ -44,13 +44,13 @@ fun invalidJoinDuplicateProjection() {
 fun optedInJoinDuplicateProjection() {
     ProjectionJoinUser().join(ProjectionJoinCompany()) { user, company ->
         leftJoin { user.companyId == company.id }
-            .map { [user.id, company.id] }
+            .select { [user.id, company.id] }
     }
 }
 
 fun distinctJoinProjectionDoesNotRequireOptIn() {
     ProjectionJoinUser().join(ProjectionJoinCompany()) { user, company ->
         leftJoin { user.companyId == company.id }
-            .map { [user.id, company.name] }
+            .select { [user.id, company.name] }
     }
 }

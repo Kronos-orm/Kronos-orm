@@ -19,10 +19,11 @@
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Cascade
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.types.ToReference
 import com.kotlinorm.utils.registerKPojo
@@ -71,7 +72,7 @@ private fun directCascadeReferences() {
     val door = registerKPojo { RefDoor() }
     try {
         val carrier = RefCarrier()
-        val clause = carrier.map()
+        val clause = carrier.select()
         val statement = clause.toSqlQuery() as SqlQuery.Select
         check(statement.select.size == 1)
         check(clause.cascade { root -> [root::cars, RefCar::door, RefDoor::lock] } === clause)
@@ -86,7 +87,7 @@ private fun directCascadeReferences() {
 private fun indirectCascadeReferences() {
     val carrier = RefCarrier()
     val other = RefCar()
-    val clause = carrier.map()
+    val clause = carrier.select()
     // A captured receiver cannot be rebound to the root. Preserve the complete selector.
     check(clause.cascade { [it::cars, other::door] } === clause)
     val callback: ToReference<RefCarrier, Any?> = { RefCarrier::cars }
@@ -102,8 +103,8 @@ private fun indirectCascadeReferences() {
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     directCascadeReferences()

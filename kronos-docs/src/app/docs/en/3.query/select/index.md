@@ -1,14 +1,14 @@
 {% import "../../../macros/macros-en.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
-## {{ $.title("map") }}Select records
+## {{ $.title("select") }}Select records
 
-In Kronos, we can use `KPojo.map()` method to query database records.
+In Kronos, we can use `KPojo.select()` method to query database records.
 
 Field lists, aliases, generated projection objects, and join projection examples are covered in {{ $.keyword("query/projection", ["Projection"]) }}.
 
 ```kotlin group="Case 1" name="kotlin" icon="kotlin" {1}
-val users: List<User> = User().map().toList()
+val users: List<User> = User().select().toList()
 ```
 
 ```sql group="Case 1" name="Mysql" icon="mysql"
@@ -36,9 +36,11 @@ SELECT "id", "name", "age"
 FROM "user"
 ```
 
-## {{ $.title("map") }}Specify query fields
+For named results, `User().select { UserDTO(it.id, it.name) }.toList()` infers `List<UserDTO>`. See {{ $.keyword("query/projection", ["Constructor projections"]) }} for the DTO definition.
 
-Use `map` to choose the fields in the SQL `SELECT` list.
+## {{ $.title("select") }}Specify query fields
+
+Use `select` to choose the fields in the SQL `SELECT` list.
 
 It's supported to use `String` as a custom query field.
 
@@ -48,7 +50,7 @@ For field projection, aliases, generated result shapes, and DTO consumption, see
 
 ```kotlin group="Case 1-1" name="kotlin" icon="kotlin" {1-5}
 val rows: List<Map<String, Any?>> = User()
-    .map {
+    .select {
         [it.id, it.name.alias("username"), "count(*) as total", "1"]
     }
     .toMapList()
@@ -84,16 +86,16 @@ FROM "user"
 Returning `it` from an explicit projection expands every database column of the current KPojo. It can be returned directly or placed inside `[]`. Use `-` to exclude columns from that full projection.
 
 > **Note**
-> `map { it }`, `map { [it] }`, and `map { listOf(it) }` keep the same result type as `map()`. Once you exclude fields or add another item, Kronos returns a projection result.
+> `select { it }`, `select { [it] }`, and `select { listOf(it) }` keep the same result type as `select()`. Once you exclude fields or add another item, Kronos returns a projection result.
 
 ```kotlin name="kotlin" icon="kotlin"
-val allDirect = User().map { it }.toList()
-val allInList = User().map { [it] }.toList()
-val withoutId = User().map { it - it.id }.toList()
-val withoutIdInList = User().map { [it - it.id] }.toList()
+val allDirect = User().select { it }.toList()
+val allInList = User().select { [it] }.toList()
+val withoutId = User().select { it - it.id }.toList()
+val withoutIdInList = User().select { [it - it.id] }.toList()
 
 val withAlias = User()
-    .map { [it, it.id.alias("sourceId")] }
+    .select { [it, it.id.alias("sourceId")] }
     .toList()
 ```
 
@@ -101,7 +103,7 @@ val withAlias = User()
 
 ```kotlin group="Case 1-2" name="kotlin" icon="kotlin"
 val rows: List<Map<String, Any?>> = User()
-    .map { [it - it.id, "count(*) as total"] }
+    .select { [it - it.id, "count(*) as total"] }
     .toMapList()
 ```
 
@@ -136,12 +138,12 @@ Select fields can contain scalar subqueries, and `where` can consume selectable 
 
 ```kotlin group="Case 1-3" name="kotlin" icon="kotlin"
 val users = User()
-    .map { user ->
+    .select { user ->
         [
             user.id,
             user.name,
             Order()
-                .map { order -> order.status }
+                .select { order -> order.status }
                 .where { order -> order.userId == user.id }
                 .take(1)
                 .alias("lastOrderStatus")
@@ -149,7 +151,7 @@ val users = User()
     }
     .where { user ->
         user.id in Order()
-            .map { order -> order.userId }
+            .select { order -> order.userId }
             .where { order -> order.status == 1 }
     }
     .toList()
@@ -170,14 +172,14 @@ WHERE `user`.`id` IN (
 )
 ```
 
-Generated projections can be returned directly by no-argument `toList()` or `first()`. Use `filter` when a selected field or alias should be filtered through the next query layer.
+Generated projections can be returned directly by no-argument `toList()` or `first()`. Use `select().where` when a selected field or alias should be filtered through the next query layer.
 
 ```kotlin group="Case 1-4" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .map { [it.id, length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
-    .filter { it.nameLength > 8 }
+    .select().where { it.nameLength > 8 }
     .toList()
 ```
 
@@ -188,12 +190,12 @@ Generated projection consumption is covered in {{ $.keyword("query/projection", 
 An empty `where()` reads queryable non-null fields from the current KPojo object and generates equality conditions.
 
 > **Warning**
-> `map().toList()` reads from the current table. Empty `where()` and `by { ... }` read object property values; `where { ... }` uses the lambda condition you write.
+> `select().toList()` reads from the current table. Empty `where()` and `by { ... }` read object property values; `where { ... }` uses the lambda condition you write.
 
 ```kotlin group="Case 2" name="kotlin" icon="kotlin" {1,3}
 val user: User = User(name = "Kronos", age = null)
 
-val listOfUser: List<User> = user.map().where().toList()
+val listOfUser: List<User> = user.select().where().toList()
 ```
 
 ```sql group="Case 2" name="Mysql" icon="mysql"
@@ -239,7 +241,7 @@ val user: User = User(
     age = 18
 )
 
-val kronos: User? = user.map().by { it.id }.firstOrNull()
+val kronos: User? = user.select().by { it.id }.firstOrNull()
 ```
 
 ```sql group="Case 3" name="Mysql" icon="mysql"
@@ -281,7 +283,7 @@ val user: User = User(
     age = 18
 )
 
-val kronos: User? = user.map().by { [it.id, it.name] }.firstOrNull()
+val kronos: User? = user.select().by { [it.id, it.name] }.firstOrNull()
 ```
 
 ```sql group="Case 3-1" name="Mysql" icon="mysql"
@@ -328,9 +330,9 @@ val user: User = User(
     age = 18
 )
 
-val kronos: User? = user.map().where { it.id }.firstOrNull()
+val kronos: User? = user.select().where { it.id }.firstOrNull()
 
-val listOfUser: List<User> = user.map()
+val listOfUser: List<User> = user.select()
     .where { it.id > 1 && it.age < 20 }
     .toList()
 ```
@@ -398,7 +400,7 @@ val user: User = User(
     status = 2
 )
 
-user.map().where { it.eq && it.status > 1 }.firstOrNull()
+user.select().where { it.eq && it.status > 1 }.firstOrNull()
 ```
 
 ```sql group="Case 4-2" name="Mysql" icon="mysql"
@@ -453,7 +455,7 @@ val user: User = User(
     name = "Kronos"
 )
 
-user.map().where { (it - it.name).eq && it.status == 1 }.firstOrNull()
+user.select().where { (it - it.name).eq && it.status == 1 }.firstOrNull()
 ```
 
 ```sql group="Case 4-3" name="Mysql" icon="mysql"
@@ -502,7 +504,7 @@ WHERE "id" = :id
 The `patch` method can be used to add parameters to a custom query condition when the `where` condition contains a custom Sql such as `where { "id = :id".asSql() }`.
 
 ```kotlin group="Case 19" name="kotlin" icon="kotlin" {1-4}
-val user = User().map()
+val user = User().select()
     .where { "id = :id".asSql() }
     .patch("id" to 1)
     .firstOrNull()
@@ -538,19 +540,17 @@ FROM "user"
 WHERE id = :id
 ```
 
-## {{ $.title("sortedBy") }}Set sorting conditions
+## {{ $.title("orderBy") }}Set sorting conditions
 
-The `sortedBy` method is used to set the sort condition, at which point Kronos generates a sort condition statement based on the fields set by the `sortedBy` method.
+Use `orderBy` or `orderByDesc` to specify the SQL `ORDER BY` clause. Bare fields sort ascending with `orderBy` and descending with `orderByDesc`.
 
 For the focused guide to sorting, `skip`, `take`, `page`, `withTotal`, `groupBy`, `having`, and aggregates, see {{ $.keyword("query/sorting-pagination-aggregation", ["Sorting, Pagination, and Aggregation"]) }}.
 
-Use the `asc` method to set ascending sorting and the `desc` method to set descending sorting.
-
-When no sort method is set, the default is ascending, e.g. `sortedBy { it.id }` is equivalent to `sortedBy { it.id.asc() }`.
+An explicit `asc()` or `desc()` takes precedence for that field. The following query sorts by descending ID and ascending name.
 
 ```kotlin group="Case 5" name="kotlin" icon="kotlin" {1-3}
-val listOfUser: List<User> = User().map()
-    .sortedBy { [it.id.desc(), it.name.asc()] }
+val listOfUser: List<User> = User().select()
+    .orderBy { [it.id.desc(), it.name] }
     .toList()
 ```
 
@@ -588,8 +588,8 @@ Selected aliases and scalar subqueries can also be used as sort items.
 
 ```kotlin group="Case 5-1" name="kotlin" icon="kotlin"
 val rows = User()
-    .map { [it.id, length(it.name).alias("nameLength")] }
-    .sortedBy { it.nameLength.desc() }
+    .select { [it.id, length(it.name).alias("nameLength")] }
+    .orderByDesc { it.nameLength }
     .toList()
 ```
 
@@ -610,7 +610,7 @@ Use `[]` when grouping by multiple fields, such as `groupBy { [it.age, it.status
 For aggregate projections that become generated fields in the next query layer, see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
 
 ```kotlin group="Case 6" name="kotlin" icon="kotlin" {1-4}
-val listOfUser: List<User> = User().map()
+val listOfUser: List<User> = User().select()
     .groupBy { it.age }
     .having { it.age > 18 }
     .toList()
@@ -656,7 +656,7 @@ HAVING "age" > :age
 Use `take(n)` to return at most n rows. To skip the first m rows, specify a stable sort order and call `skip(m).take(n)`.
 
 ```kotlin group="Case 7" name="kotlin" icon="kotlin" {1-3}
-val listOfUser: List<User> = User().map()
+val listOfUser: List<User> = User().select()
     .take(10)
     .toList()
 ```
@@ -697,11 +697,11 @@ By default, Kronos will use **Exclusive Lock** (`SqlLock.Update()`) from **SqlLo
 For **optimistic locks**, see {{$.keyword("query/locks", ["Advanced Usage", "Optimistic locking is a mutation strategy"])}}.
 
 ```kotlin group="Case 18" name="kotlin" icon="kotlin"
-val listOfUser: List<User> = User().map()
+val listOfUser: List<User> = User().select()
     .lock() // SqlLock.Update()
     .toList()
 
-val listOfUser: List<User> = User().map()
+val listOfUser: List<User> = User().select()
     .lock(SqlLock.Share())
     .toList()
 ```
@@ -749,7 +749,7 @@ In different databases, paging queries have different syntaxes, Kronos generates
 The total-count form returns `PageResult<T>`.
 
 ```kotlin group="Case 8" name="kotlin" icon="kotlin" {1-4}
-val page = User().map()
+val page = User().select()
     .page(1, 10)
     .withTotal()
     .toList()
@@ -793,10 +793,10 @@ Generated projections can be filtered through a derived query and then paged.
 
 ```kotlin group="Case 8-1" name="kotlin" icon="kotlin"
 val nameLengths = User()
-    .map { [it.id, length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
 
 val page = nameLengths
-    .filter { it.nameLength > 8 }
+    .select().where { it.nameLength > 8 }
     .page(1, 10)
     .withTotal()
     .toList()
@@ -824,12 +824,12 @@ The `db` method is used for cross-database queries, when Kronos sets the databas
 ```kotlin group="Case 20" name="kotlin" icon="kotlin" {1-3}
 val listOfUser: List<User> = User()
     .db("user_database")
-    .map { [it.id, it.username] }
+    .select { [it.id, it.username] }
     .toList()
 
-// Or the db method can be called directly after map
+// Or the db method can be called directly after select
 // val listOfUser: List<User> = User()
-//            .map { [it.id, it.username] }
+//            .select { [it.id, it.username] }
 //            .db("user_database")
 //            .toList()
 ```
@@ -863,16 +863,16 @@ Use a terminal result method at the end of a select chain to choose the returned
 
 ```kotlin group="Result methods" name="kotlin" icon="kotlin"
 val users: List<User> = User()
-    .map()
+    .select()
     .toList()
 
 val row: User? = User()
-    .map()
+    .select()
     .where { it.id == 1 }
     .firstOrNull()
 
 val mapRows: List<Map<String, Any?>> = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .toMapList()
 ```
 
@@ -883,7 +883,7 @@ Result shapes, nullable single-row methods, generated projection results, pagina
 Use `single()` when a query chain should add a one-row limit before the terminal method.
 
 ```kotlin group="Single" name="kotlin" icon="kotlin" {1}
-val user: User = User().map().single().first()
+val user: User = User().select().single().first()
 ```
 
 ```sql group="Single" name="Mysql" icon="mysql"
@@ -904,5 +904,5 @@ In Kronos, we can use the specified data source to query the records in the data
 ```kotlin group="Case 17" name="kotlin" icon="kotlin" {1}
 val customWrapper = CustomWrapper()
 
-val listOfUser: List<User> = User().map().toList(customWrapper)
+val listOfUser: List<User> = User().select().toList(customWrapper)
 ```

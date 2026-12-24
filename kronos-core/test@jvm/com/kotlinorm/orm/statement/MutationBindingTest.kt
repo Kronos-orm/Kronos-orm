@@ -9,10 +9,15 @@ package com.kotlinorm.orm.statement
 
 import com.kotlinorm.beans.task.JdbcParameterTypeHints
 import com.kotlinorm.enums.KOperationType
+import com.kotlinorm.functions.compiledScalarComparison
+import com.kotlinorm.functions.compiledColumn
+import com.kotlinorm.functions.compiledSetSlot
 import com.kotlinorm.orm.delete.delete
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.update.update
 import com.kotlinorm.syntax.statement.SqlDmlStatement
+import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.testfixtures.entities.TestUser
 import com.kotlinorm.testutils.PostgresTestBase
 import com.kotlinorm.wrappers.SamplePostgresJdbcWrapper
@@ -21,6 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.reflect.typeOf
 
 class MutationBindingTest : PostgresTestBase() {
     private val postgres = SamplePostgresJdbcWrapper()
@@ -32,7 +38,7 @@ class MutationBindingTest : PostgresTestBase() {
     @Test
     fun routedRangeDeletePreservesBindingAndOperationType() {
         val row = TestUser().apply { __tableName = "tb_user_tenant" }
-        val range = row.filter { it.id >= 10001 && it.id < 10101 }
+        val range = row.where { it.id >= 10001 && it.id < 10101 }
         val physical = range.delete().logic(false).cascade(false).build(postgres).atomicTasks.single()
         assertEquals(
             """DELETE FROM "tb_user_tenant" WHERE "tb_user_tenant"."id" >= :idMin AND "tb_user_tenant"."id" < :idMax""",
@@ -54,7 +60,7 @@ class MutationBindingTest : PostgresTestBase() {
      */
     @Test
     fun rangeUpdateKeepsNullHintsLocalToEachTask() {
-        val range = TestUser().filter { it.id >= 10001 && it.id < 10101 }
+        val range = TestUser().where { it.id >= 10001 && it.id < 10101 }
         val cleared = range.update { it.username = null }.cascade(false).build(postgres).atomicTasks.single()
         val changed = range.update { it.username = "changed" }.cascade(false).build(postgres).atomicTasks.single()
         assertEquals(Types.VARCHAR, JdbcParameterTypeHints.from(cleared.stash)["usernameNew"])
@@ -91,5 +97,141 @@ class MutationBindingTest : PostgresTestBase() {
         assertEquals(listOf("id", "idMax"), values.keys.toList())
         assertEquals("first", values["id"])
         assertEquals(mapOf("id" to 3), context.parameterValues(ParameterSource.Patch))
+    }
+
+    /**
+     * A FIR slot captured inside an update predicate must survive OrmContext's fresh
+     * condition scope and reach the ordinary Core renderer. Different clause instances
+     * bind distinct values even though they use the same compiled call-site identity.
+     */
+    @Test
+    fun compiledScalarUpdatePredicateBindsEachExecutionValue() {
+        fun updateWith(id: Int) = TestUser().update { it.username = "updated" }.cascade(false).also { clause ->
+            clause.context.captureCondition { row ->
+                val predicate = compiledScalarComparison(
+                    this,
+                    "mutation_update_site_1",
+                    0x0001_0001L,
+                    SqlBinaryOperator.Equal,
+                    row,
+                    "id",
+                    id,
+                    typeOf<Int>(),
+                    null
+                )
+                addCondition(predicate)
+                true
+            }
+        }.build(postgres).atomicTasks.single()
+
+        val first = updateWith(31)
+        val second = updateWith(47)
+        assertEquals(31, first.paramMap["__kronos_bound_22_mutation_update_site_1_0_0"])
+        assertEquals(47, second.paramMap["__kronos_bound_22_mutation_update_site_1_0_0"])
+        assertTrue(first.statement is SqlDmlStatement.Update)
+    }
+
+    /** Physical DELETE uses the same slot pipeline and cached statement renderer. */
+    @Test
+    fun compiledScalarDeletePredicateBindsExecutionValue() {
+        val clause = TestUser().delete().logic(false).cascade(false)
+        clause.context.captureCondition { row ->
+            addCondition(
+                compiledScalarComparison(
+                    this,
+                    "mutation_delete_site_1",
+                    0x0001_0001L,
+                    SqlBinaryOperator.Equal,
+                    row,
+                    "id",
+                    29,
+                    typeOf<Int>(),
+                    null
+                )
+            )
+            true
+        }
+
+        val task = clause.build(postgres).atomicTasks.single()
+        assertEquals(29, task.paramMap["__kronos_bound_22_mutation_delete_site_1_0_0"])
+        assertTrue(task.statement is SqlDmlStatement.Delete)
+    }
+
+    /** A SET slot is applied after callback collection and keeps the value from this build. */
+    @Test
+    fun compiledScalarUpdateAssignmentBindsExecutionValue() {
+        fun task(score: Int) = TestUser().update().set { row ->
+            compiledSetSlot(
+                this,
+                "mutation_set_site_1",
+                compiledColumn(row, "score"),
+                score,
+                typeOf<Int>(),
+                null
+            )
+        }.cascade(false).build(postgres).atomicTasks.single()
+
+        val first = task(64)
+        val second = task(91)
+        assertEquals(64, first.paramMap["__kronos_bound_19_mutation_set_site_1_0_0"])
+        assertEquals(91, second.paramMap["__kronos_bound_19_mutation_set_site_1_0_0"])
+        assertTrue(first.statement is SqlDmlStatement.Update)
+    }
+
+    /**
+     * A SET and a WHERE can reuse a compiler slot. SQL emits the assignment first
+     * even though WHERE registered its slot first. Repeated previews and a replacement
+     * must use the current value without mutating the previously rendered task.
+     */
+    @Test
+    fun scalarAssignmentSharesSlotIdWithPredicate() {
+        val clause = TestUser().update().cascade(false)
+        clause.context.captureCondition { row ->
+            addCondition(compiledScalarComparison(
+                this, "shared_write", 0x0001_0001L, SqlBinaryOperator.Equal, row, "id", 53, typeOf<Int>(), null
+            ))
+            true
+        }
+        fun assign(score: Int) = clause.set { row ->
+            compiledSetSlot(this, "shared_write", compiledColumn(row, "score"), score, typeOf<Int>(), null)
+        }
+        val first = assign(31).build(postgres).atomicTasks.single()
+        val second = assign(72).build(postgres).atomicTasks.single()
+        val preview = clause.build(postgres).atomicTasks.single()
+
+        // Update-time policy parameters, if present, occur between SET and WHERE.
+        val before = first.parsed().jdbcParamList.toList()
+        val after = second.parsed().jdbcParamList.toList()
+        assertEquals(31, before.first())
+        assertEquals(53, before.last())
+        assertEquals(72, after.first())
+        assertEquals(53, after.last())
+        assertEquals(72, preview.parsed().jdbcParamList.toList().first())
+    }
+
+    /** A patch supersedes its earlier placeholder, including during a second preview. */
+    @Test
+    fun patchAndPolicyDoNotLeaveObsoleteSlots() {
+        val clause = TestUser().update().set { row ->
+            compiledSetSlot(this, "obsolete", compiledColumn(row, "score"), 41, typeOf<Int>(), null)
+            compiledSetSlot(this, "policy", compiledColumn(row, "deleted"), true, typeOf<Boolean>(), null)
+        }.patch("score" to 52).cascade(false)
+
+        val first = clause.build(postgres).atomicTasks.single()
+        val second = clause.build(postgres).atomicTasks.single()
+        assertEquals(first.sql, second.sql)
+        assertEquals(52, second.paramMap["scoreNew"])
+        assertTrue(second.paramMap.keys.none { it.startsWith("__kronos_bound_") })
+    }
+
+    /** A typed setter and the parameter recorder must both see the captured nullable value. */
+    @Test
+    fun compiledNullAssignmentUsesItsRenderedNameForJdbcHints() {
+        val task = TestUser().update().set { row ->
+            compiledSetSlot(this, "nullable_set", compiledColumn(row, "username"), null, typeOf<String?>(), null)
+        }.cascade(false).build(postgres).atomicTasks.single()
+        val key = task.paramMap.keys.single { it.startsWith("__kronos_bound_") }
+        assertEquals(null, task.paramMap.getValue(key))
+        assertEquals(Types.VARCHAR, JdbcParameterTypeHints.from(task.stash)[key])
     }
 }

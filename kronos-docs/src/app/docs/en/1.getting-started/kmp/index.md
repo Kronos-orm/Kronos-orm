@@ -25,7 +25,7 @@ Use Xcode 16 or newer. Check the active version with `xcodebuild -version`. If m
 
 Use Kotlin Toolchain `0.13.0` with Kotlin `2.5.0`. [Download the complete multi-module example](/assets/downloads/kotlin-toolchain.zip) and keep its wrapper, shared configuration and preparation script. It contains the shared `models` library, a `jvm-app` application and a macOS `native-app` application.
 
-The example uses `map` projections from Kronos `{{ $.kronosVersion() }}`. From the matching Kronos checkout, publish the plugin, syntax library and runtime to your local Maven repository before entering the extracted example directory.
+The example uses `select` projections from Kronos `{{ $.kronosVersion() }}`. From the matching Kronos checkout, publish the plugin, syntax library and runtime to your local Maven repository before entering the extracted example directory.
 
 ```shell
 ./kotlin publish mavenLocal -m kronos-compiler-plugin
@@ -245,7 +245,7 @@ import com.kotlinorm.wrappers.KronosExecutionWrapper
 fun configureDatabase(source: KronosExecutionDataSource): KronosExecutionWrapper {
     initializeKronosMetadata()
     val wrapper = KronosExecutionWrapper(source)
-    Kronos.dataSource = { wrapper }
+    Kronos.dataSource = wrapper
     Kronos.timeZone = "UTC"
     return wrapper
 }
@@ -260,11 +260,11 @@ The same model and query code runs against the configured connection.
 ```kotlin name="commonMain/People.kt" icon="kotlin"
 import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 wrapper.schema.createTable(Person())
 val inserted = Person(name = "Ada", age = 28).insert().execute()
-val people = Person().map().where { it.age >= 18 }.toList()
+val people = Person().select().where { it.age >= 18 }.toList()
 ```
 
 For a floating-point SQL average, use `avgDouble`:
@@ -273,7 +273,7 @@ For a floating-point SQL average, use `avgDouble`:
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.avgDouble
 
 val average = Person()
-    .map { avgDouble(it.age).alias("average") }
+    .select { avgDouble(it.age).alias("average") }
     .first<Double>()
 ```
 

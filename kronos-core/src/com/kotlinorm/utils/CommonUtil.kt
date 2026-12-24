@@ -16,7 +16,9 @@
 
 package com.kotlinorm.utils
 
+import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.InternalKronosApi
+import com.kotlinorm.beans.config.CodecMode
 import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.parser.NamedParameterUtils
@@ -143,18 +145,20 @@ private fun ResultColumnMetadata.decodeColumn(
     valueName: String?,
     dbType: DBType?
 ): Any? {
-    // Recheck registrations after every physical read, even for the same column.
-    if (value != null && storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
+    // A cached reader may normalize JDBC integer widths. Sample the mode for
+    // each value, including reads from the same column on later cursor rows.
+    val mode = Kronos.codec.mode
+    if (mode.useBuiltIns && value != null && storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
         val reader = scalarReader()
         val decoded = if (reader is DatabaseScalarConversion) {
-            readConvertible(reader, value, dialect, valueName, dbType)
+            readConvertible(reader, value, dialect, valueName, dbType, mode)
         } else {
             reader.read(value)
         }
         if (decoded != null) return decoded
     }
     // A declined representation still needs the current dialect and label for diagnostics.
-    return ValueCodecRegistry.convertAfterScalarCheck(decodeRequest(value, dialect, valueName, dbType))
+    return ValueCodecRegistry.convertAfterScalarCheck(decodeRequest(value, dialect, valueName, dbType), mode)
 }
 
 /**
@@ -167,8 +171,9 @@ private fun ResultColumnMetadata.readConvertible(
     value: Any,
     dialect: SqlDialect?,
     valueName: String?,
-    dbType: DBType?
-): Any? = ValueCodecRegistry.readColumn(reader, value) {
+    dbType: DBType?,
+    mode: CodecMode
+): Any? = ValueCodecRegistry.readColumn(reader, value, mode) {
     decodeRequest(value, dialect, valueName, dbType)
 }
 
@@ -257,6 +262,11 @@ fun escapeLikeLiteral(value: String, escape: Char = DEFAULT_LIKE_ESCAPE): String
         }
     }
 
+/**
+ * Resolve one field for the entire binding. Snapshot a collection before calling user
+ * codecs so a callback can safely mutate the source. Elements still observe policy
+ * changes individually, including registrations made by an earlier element.
+ */
 fun toDatabaseParameterValue(
     wrapper: KronosDataSourceWrapper,
     fieldsMap: Map<String, Field>,
@@ -264,30 +274,72 @@ fun toDatabaseParameterValue(
     value: Any?,
     explicitParameterFields: Map<String, Field> = emptyMap(),
     expandAsList: Boolean = false,
-    batchIndex: Int? = null
+    batchIndex: Int? = null,
+    explicitSourceType: KType? = null,
+    explicitSourceTypeInfo: StaticTypeInfo? = null,
+    explicitElementSourceType: KType? = null,
+    explicitElementSourceTypeInfo: StaticTypeInfo? = null
 ): Any? {
     val field = explicitParameterFields[parameterName] ?: fieldsMap.fieldForParameter(parameterName)
+    return convertDatabaseValue(
+        wrapper, field, parameterName, value, expandAsList, batchIndex, explicitSourceType,
+        explicitSourceTypeInfo, explicitElementSourceType, explicitElementSourceTypeInfo
+    )
+}
+
+/**
+ * Convert a binding whose column is already resolved. Compiled slots carry the actual
+ * field, while named parameters still resolve through the caller's field maps above.
+ * A collection uses its element metadata and a scalar uses its own declared type.
+ */
+internal fun convertDatabaseValue(
+    wrapper: KronosDataSourceWrapper,
+    field: Field?,
+    parameterName: String,
+    value: Any?,
+    expandAsList: Boolean,
+    batchIndex: Int?,
+    explicitSourceType: KType?,
+    explicitSourceTypeInfo: StaticTypeInfo?,
+    explicitElementSourceType: KType?,
+    explicitElementSourceTypeInfo: StaticTypeInfo?
+): Any? {
     if (expandAsList) {
-        return value.asDatabaseListParameter().mapIndexed { elementIndex, element ->
-            if (field == null) {
+        // Snapshot before any user callback. This private buffer is also the eventual result,
+        // so a 100-element IN needs no second list or iterator for the converted elements.
+        val values = value.databaseListSnapshot()
+        for (elementIndex in values.indices) {
+            val element = values[elementIndex]
+            val converted = if (field == null) {
                 prepareRawSqlParameterValue(
                     element,
                     "$parameterName[$elementIndex]",
                     batchIndex
                 )
             } else {
+                // Only the full conversion request needs an indexed diagnostic label.
                 prepareDatabaseValue(
                     wrapper,
                     field,
                     element,
-                    "$parameterName[$elementIndex]",
-                    batchIndex
+                    parameterName,
+                    batchIndex,
+                    elementIndex,
+                    explicitElementSourceType,
+                    explicitElementSourceTypeInfo
                 )
             }
+            // Identity-preserving scalar codecs need no write to the buffer.
+            if (converted !== element) values[elementIndex] = converted
         }
+        return values
     }
     return if (field != null) {
-        prepareDatabaseValue(wrapper, field, value, parameterName, batchIndex)
+        prepareDatabaseValue(
+            wrapper, field, value, parameterName, batchIndex,
+            explicitSourceType = explicitSourceType,
+            explicitSourceTypeInfo = explicitSourceTypeInfo
+        )
     } else {
         prepareRawSqlParameterValue(value, parameterName, batchIndex)
     }
@@ -309,7 +361,10 @@ private fun prepareDatabaseValue(
     field: Field,
     value: Any?,
     valueName: String,
-    batchIndex: Int?
+    batchIndex: Int?,
+    elementIndex: Int = -1,
+    explicitSourceType: KType? = null,
+    explicitSourceTypeInfo: StaticTypeInfo? = null
 ): Any? {
     val preparedValue = value as? PreparedValue
     val actualValue = if (preparedValue == null) value else preparedValue.value
@@ -319,13 +374,16 @@ private fun prepareDatabaseValue(
 
     // A ready parameter's absent source metadata is intentional. Only pending conversions inherit the field.
     val ready = preparedValue?.takeIf { it.kind == PreparedValueKind.READY_DATABASE_VALUE }
-    val sourceType = if (ready != null) ready.sourceType else preparedValue?.sourceType ?: field.kType
+    val sourceType = if (ready != null) ready.sourceType
+    else preparedValue?.sourceType ?: explicitSourceType ?: field.kType
     val targetInfo = field.typeInfo
-    val sourceInfo = if (ready != null) ready.sourceTypeInfo else preparedValue?.sourceTypeInfo ?: field.typeInfo
+    val sourceInfo = if (ready != null) ready.sourceTypeInfo
+    else preparedValue?.sourceTypeInfo ?: explicitSourceTypeInfo ?: field.typeInfo
     val dialect = wrapper.sqlDialect
 
     // Resolve the wrapper policy before sampling registrations. Custom wrappers may change that registry.
-    if (preparedValue == null && actualValue != null && !KronosValueCodecs.hasUserCodecs()) {
+    val mode = Kronos.codec.mode
+    if (mode.useBuiltIns && preparedValue == null && actualValue != null && !KronosValueCodecs.hasUserCodecs()) {
         field.directDatabaseParameter(actualValue, physicalTargetType)?.let { return it }
     }
     val request = ValueConversionRequest(
@@ -341,9 +399,9 @@ private fun prepareDatabaseValue(
         dialect = dialect,
         dateFormat = preparedValue?.dateFormat,
         batchIndex = batchIndex,
-        valueName = valueName
+        valueName = if (elementIndex < 0) valueName else "$valueName[$elementIndex]"
     )
-    return if (ready != null) ValueCodecRegistry.acceptPrepared(request) else ValueCodecRegistry.convertAfterScalarCheck(request)
+    return if (ready != null) ValueCodecRegistry.acceptPrepared(request) else ValueCodecRegistry.convertAfterScalarCheck(request, mode)
 }
 
 /** Untyped null parameters need no conversion. Temporal strategies can infer a target from the SQL column. */
@@ -439,17 +497,19 @@ private fun prepareRawSqlParameterValue(
     else -> value
 }
 
-private fun Any?.asDatabaseListParameter(): List<Any?> = when (this) {
-    is Iterable<*> -> toList()
-    is Array<*> -> toList()
-    is BooleanArray -> toList()
-    is ByteArray -> toList()
-    is CharArray -> toList()
-    is DoubleArray -> toList()
-    is FloatArray -> toList()
-    is IntArray -> toList()
-    is LongArray -> toList()
-    is ShortArray -> toList()
+/** Own a random-access snapshot even for primitive arrays and single-pass iterable sources. */
+private fun Any?.databaseListSnapshot(): MutableList<Any?> = when (this) {
+    is Collection<*> -> ArrayList<Any?>(this)
+    is Iterable<*> -> toCollection(ArrayList<Any?>())
+    is Array<*> -> toCollection(ArrayList<Any?>(size))
+    is BooleanArray -> toCollection(ArrayList<Any?>(size))
+    is ByteArray -> toCollection(ArrayList<Any?>(size))
+    is CharArray -> toCollection(ArrayList<Any?>(size))
+    is DoubleArray -> toCollection(ArrayList<Any?>(size))
+    is FloatArray -> toCollection(ArrayList<Any?>(size))
+    is IntArray -> toCollection(ArrayList<Any?>(size))
+    is LongArray -> toCollection(ArrayList<Any?>(size))
+    is ShortArray -> toCollection(ArrayList<Any?>(size))
     else -> error("Expanded SQL parameter requires an iterable or array value")
 }
 

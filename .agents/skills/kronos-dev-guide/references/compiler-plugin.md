@@ -80,7 +80,7 @@ In `visitCall()`, after standard traversal, `TypeParameterFixer.shouldFix()` che
 | `__columns` | `mutableListOf(Field("col", "prop", type, primaryKey, ...), ...)` for all properties |
 | `get(name)` | `when(name) { "prop1" -> this.prop1; "prop2" -> this.prop2; ... }` |
 | `set(name, value)` | `when(name) { "prop1" -> this.prop1 = value as Type; ... }` |
-| `__tableName` | From `@Table("name")` annotation or `tableNamingStrategy.k2db(className)` |
+| `__tableName` | From `@Table("name")` annotation or `Kronos.naming.table.k2db(className)` |
 | `__tableComment` | Extracted from KDoc comment on the class |
 | `__tableIndexes` | Reads `@TableIndex` annotations → `mutableListOf(KTableIndex(...))` |
 | `__createTime` | Reads `@CreateTime` → `KronosCommonStrategy(enabled, field)` |
@@ -132,7 +132,7 @@ Handles `KTableForCondition<T>` lambdas (used in `where { }`, `having { }`, `on 
 - Converts Kotlin boolean expressions into `Criteria` tree
 
 ### SortTransformer
-Handles `KTableForSort<T>` lambdas (used in `orderBy { }` blocks).
+Handles `KTableForSort<T>` lambdas in `orderBy` and `orderByDesc`. Preserve bare fields until the call selects the default direction, since a stored callback may be reused with either method. Preserve explicit `asc()` and `desc()` on individual fields.
 - Converts `[it.age.desc(), it.name.asc()]` into sorted field list
 
 ### ReferenceTransformer

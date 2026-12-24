@@ -45,7 +45,7 @@ val wrapper = KronosJdbcWrapper(
     }
 )
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 ```
 
 Connection details are covered in {{ $.keyword("database/connect-to-db", ["Connect to DB"]) }}.
@@ -94,7 +94,7 @@ An empty `where()` uses non-empty values on the receiver object as query-by-exam
 
 ```kotlin group="Select 1" name="query by example" icon="kotlin"
 val user = User(name = "Kronos")
-    .map()
+    .select()
     .where()
     .first()
 ```
@@ -109,7 +109,7 @@ Use `where { ... }` when the condition should be expressed explicitly.
 
 ```kotlin group="Select 2" name="lambda" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.name == "Kronos" }
     .toList()
 ```

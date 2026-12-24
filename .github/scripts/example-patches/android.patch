@@ -1,0 +1,63 @@
+diff --git a/app/src/main/java/com/kotlinorm/example/android/AndroidSQLiteDataSourceWrapper.kt b/app/src/main/java/com/kotlinorm/example/android/AndroidSQLiteDataSourceWrapper.kt
+index 89da19a3d8bbb9ca0639503c7ebeb864705bdc0a..c1dee72fb03df4fa86d6d1b74e5c430347cafd27 100644
+--- a/app/src/main/java/com/kotlinorm/example/android/AndroidSQLiteDataSourceWrapper.kt
++++ b/app/src/main/java/com/kotlinorm/example/android/AndroidSQLiteDataSourceWrapper.kt
+@@ -107 +107 @@ class AndroidSQLiteDataSourceWrapper(context: Context) : KronosDataSourceWrapper
+-    override fun transact(
++    override fun <T> transact(
+@@ -110,2 +110,2 @@ class AndroidSQLiteDataSourceWrapper(context: Context) : KronosDataSourceWrapper
+-        block: TransactionScope.() -> Any?
+-    ): Any? {
++        block: TransactionScope.() -> T
++    ): T {
+diff --git a/app/src/main/java/com/kotlinorm/example/android/DocumentRepository.kt b/app/src/main/java/com/kotlinorm/example/android/DocumentRepository.kt
+index 2f37b6109f0d8fa40e1fb496f36d0a4c05399b64..da55118ebe0085c4ccd27f8d2bd4156f1d0b5219 100644
+--- a/app/src/main/java/com/kotlinorm/example/android/DocumentRepository.kt
++++ b/app/src/main/java/com/kotlinorm/example/android/DocumentRepository.kt
+@@ -3 +2,0 @@ package com.kotlinorm.example.android
+-import com.kotlinorm.orm.delete.delete
+@@ -5,2 +4,2 @@ import com.kotlinorm.orm.insert.insert
+-import com.kotlinorm.orm.select.map
+-import com.kotlinorm.orm.update.update
++import com.kotlinorm.orm.select.where
++import com.kotlinorm.orm.select.select
+@@ -10,2 +9,2 @@ class DocumentRepository {
+-        .map()
+-        .orderBy { it.updatedAt.desc() }
++        .select()
++        .orderByDesc { it.updatedAt }
+@@ -15 +14 @@ class DocumentRepository {
+-        .map()
++        .select()
+@@ -40,3 +39,3 @@ class DocumentRepository {
+-        MarkdownDocument(id = id)
+-            .update()
+-            .set {
++        MarkdownDocument()
++            .where { it.id == id }
++            .update {
+@@ -48 +46,0 @@ class DocumentRepository {
+-            .by { it.id }
+@@ -55,3 +53,4 @@ class DocumentRepository {
+-        MarkdownDocument(id = document.id)
+-            .update()
+-            .set {
++        val id = requireNotNull(document.id) { "Document id is required" }
++        MarkdownDocument()
++            .where { it.id == id }
++            .update {
+@@ -61 +59,0 @@ class DocumentRepository {
+-            .by { it.id }
+@@ -66 +64,2 @@ class DocumentRepository {
+-        MarkdownDocument(id = id)
++        MarkdownDocument()
++            .where { it.id == id }
+@@ -68 +66,0 @@ class DocumentRepository {
+-            .by { it.id }
+diff --git a/app/src/main/java/com/kotlinorm/example/android/KronosExampleApp.kt b/app/src/main/java/com/kotlinorm/example/android/KronosExampleApp.kt
+index 3c022695fcb143fc63140a446fbb070478d88d59..0176cecd341d32a70eac2db994ebff3622de52b4 100644
+--- a/app/src/main/java/com/kotlinorm/example/android/KronosExampleApp.kt
++++ b/app/src/main/java/com/kotlinorm/example/android/KronosExampleApp.kt
+@@ -22 +22 @@ class KronosExampleApp : Application() {
+-        Kronos.dataSource = { database }
++        Kronos.dataSource = database

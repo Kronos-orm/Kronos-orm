@@ -28,6 +28,7 @@ import com.kotlinorm.utils.StaticTypeRef
 import com.kotlinorm.utils.toDatabaseParameterValue
 import com.kotlinorm.utils.toDatabaseValue
 import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
+import com.kotlinorm.wrappers.SamplePostgresJdbcWrapper
 import java.math.BigDecimal
 import java.sql.Timestamp
 import java.time.LocalDate
@@ -47,6 +48,50 @@ class JdbcParameterBindingTest {
 
     private inline fun <reified T> bindExact(value: T): Any? =
         toDatabaseValue(mysql, Field("v", "v", kType = typeOf<T>()), value)
+
+    /**
+     * PostgreSQL requests a JDBC timestamp for DATETIME even when the input already
+     * has the declared local type. Verify nanoseconds, custom conversion precedence
+     * and restoration of the direct path after the registration closes.
+     */
+    @Test
+    fun timestampBindingHonorsCurrentCodec() {
+        val postgres = SamplePostgresJdbcWrapper()
+        val field = Field("event", "event", KColumnType.DATETIME, kType = typeOf<LocalDateTime?>())
+        assertEquals(Timestamp.valueOf(eventTime), field.directDatabaseParameter(eventTime, typeOf<Timestamp>()))
+        val shifted = Timestamp.valueOf(eventTime.plusDays(1))
+        val registration = Kronos.registerValueCodec(valueCodec(
+            supports = { _, context -> context.field === field },
+            convert = { _, _ -> shifted }
+        ))
+        try {
+            // A warmed physical conversion must not shadow the new registration.
+            assertEquals(shifted, toDatabaseValue(postgres, field, eventTime))
+        } finally {
+            registration.close()
+        }
+        assertEquals(Timestamp.valueOf(eventTime), toDatabaseValue(postgres, field, eventTime))
+    }
+
+    /**
+     * Invalid time zones must still fail through the normal mapping exception translator.
+     * Keep the original parameter and batch index even when only a wall-clock conversion is needed.
+     */
+    @Test
+    fun invalidTimestampZoneRetainsParameterDiagnostics() {
+        val prior = Kronos.timeZone
+        val field = Field("event", "event", KColumnType.TIMESTAMP, kType = typeOf<LocalDateTime>())
+        try {
+            Kronos.timeZone = "Invalid/Zone"
+            val failure = assertFailsWith<ValueMappingException> {
+                toDatabaseParameterValue(mysql, mapOf("event" to field), "event", eventTime, batchIndex = 3)
+            }
+            assertEquals("event", failure.valueName)
+            assertEquals(3, failure.batchIndex)
+        } finally {
+            Kronos.timeZone = prior
+        }
+    }
 
     @Test
     fun exactDatabaseValuesRetainIdentity() {

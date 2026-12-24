@@ -18,7 +18,6 @@
 
 import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.Table
-import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForInsertSelect
 import com.kotlinorm.beans.dsl.KronosFunctionExpr
 import com.kotlinorm.functions.KronosFunctionExpressions
@@ -47,11 +46,10 @@ fun box(): String {
             if (short) return@collect listOf(SecondRow::code, it::code)
             listOf(it.code, other::code, other.code)
         }
-        val names = values.map { (it as? Field)?.let { field -> field.tableName to field.columnName } }
-        val first = "first_table" to "first_code"
-        val second = "second_table" to "second_code"
+        val first = SqlExpr.Column("first_table", "first_code")
+        val second = SqlExpr.Column("second_table", "second_code")
         val expected = if (short) listOf(second, first) else listOf(first, second, second)
-        if (names != expected) return "Fail: short=$short, expected $expected, saw $values"
+        if (values != expected) return "Fail: short=$short, expected $expected, saw $values"
     }
     return checkQualifiedAddition(other)
 }

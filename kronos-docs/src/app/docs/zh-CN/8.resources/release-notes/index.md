@@ -9,15 +9,17 @@
 
 ### 0.5.0（开发中）
 
-- 在 `@Table` 和 `@Column` 上用 `naming` 指定内置枚举 `Naming`，或用 `namingWith` 指定实现 `NamingStrategy` 接口的 Kotlin 单例。显式名称优先。代码生成器的 TOML 配置新增 `"NONE"` 和 `"LINE_HUMP"`，原有策略名称仍可用。
+- 在 `@Table` 和 `@Column` 上用 `naming` 指定内置枚举 `Naming`，或用 `namingWith` 指定实现 `NamingStrategy` 接口的 Kotlin 单例。显式名称优先。全局配置使用 `Kronos.naming.table` 和 `Kronos.naming.column`。代码生成器的 TOML 键 `tableNaming` 和 `columnNaming` 支持 `"NONE"` 和 `"LINE_HUMP"`。
 - 查询分页用 `skip(m).take(n)` 替换 `limit(n, m)`，用 `take(n)` 替换 `limit(n)`。
 - 将项目升级到 Kotlin `2.5.0` 和 Kronos `0.5.0`。
 - **不兼容变更** 停止发布 `macosX64`、`tvosX64` 和 `watchosX64`。保留 `iosX64` 在内的 12 个 Native 目标。Kotlin/Native 2.5.0 不支持以 Intel Mac 为构建主机，请将 macOS 上的 Native 构建移至 Apple Silicon。JVM 构建和运行不受影响。
 - 在投影中，`firstOrNull()` 会前移为可空标量子查询，外层结果函数仍负责执行查询。
 - `find { ... }` 在投影外返回首个匹配行，在投影中作为可空标量子查询。使用 `take` 和 `skip` 组合行数限制与偏移。
 - 标量投影中的 `first()` 会在编译期报错，因为 SQL 无法保证一定存在匹配行。
-- `orderBy` 已弃用，IDE 可通过 `ReplaceWith` 替换为 `sortedBy`。查询、窗口和聚合中可用 `sortedByDescending` 指定默认降序，单个字段的 `asc()` 或 `desc()` 优先。
-- `select` 已弃用，IDE 可通过 `ReplaceWith` 替换为 `map`。在实体上用 `filter` 指定查询、更新或删除的条件。
+- 查询、窗口和聚合中的 `orderBy` 默认升序，`orderByDesc` 默认降序。单个字段上的 `asc()` 或 `desc()` 优先。
+- 使用 `select` 选择列，使用 `where` 筛选行。对已选出的别名使用 `select().where { ... }` 建立外层查询。聚合函数的 `filter` 修饰符保持不变。
+- 支持构造器投影。`User().select { UserDTO(it.id, it.name) }.toList()` 可推断出 `List<UserDTO>`。
+- `Kronos.codec.mode` 取代 `strictSetValue`。原来的 `false` 对应默认模式 `CodecMode.AUTO`，`true` 对应 `CodecMode.STRICT`。另提供 `CUSTOM_ONLY` 和 `DISABLED`。
 - **不兼容变更** 将 `dataSource.table` 改为 `dataSource.schema`，导入 `com.kotlinorm.orm.ddl.schema`。
 - 新增聚合过滤、聚合排序和有序集函数，与窗口函数共用编译期组合检查。
 - **不兼容变更** 移除 SQL 函数的 `f.` 入口。保留内置函数的导入，将 `f.sum(it.amount)` 改为 `sum(it.amount)`。自定义函数请把 `FunctionHandler` 接收者改为 `SqlScalarScope`（标量）、`SqlAggregateScope`（聚合）或 `SqlWindowScope`（窗口），并重新编译。

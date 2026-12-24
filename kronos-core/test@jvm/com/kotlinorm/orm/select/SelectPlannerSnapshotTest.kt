@@ -10,6 +10,8 @@ package com.kotlinorm.orm.select
 import com.kotlinorm.beans.subquery.SubqueryUser
 import com.kotlinorm.orm.pagination.CursorSpec
 import com.kotlinorm.orm.pagination.toCursor
+import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.group.SqlGroupingItem
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.table.SqlTable
@@ -26,7 +28,7 @@ class SelectPlannerSnapshotTest : MysqlTestBase() {
      */
     @Test
     fun patchOrderAndValueIdentitySurviveReplanning() {
-        val query = SubqueryUser().map()
+        val query = SubqueryUser().select()
         val context = query.context
         val payload = mutableListOf(1)
         context.parameterValues["id"] = 1
@@ -53,7 +55,7 @@ class SelectPlannerSnapshotTest : MysqlTestBase() {
      */
     @Test
     fun twoParametersRetainNullAndFieldIdentity() {
-        val query = SubqueryUser().map()
+        val query = SubqueryUser().select()
         val context = query.context
         val field = context.allColumns.first { it.name == "id" }
         val payload = mutableListOf(2)
@@ -79,7 +81,7 @@ class SelectPlannerSnapshotTest : MysqlTestBase() {
      */
     @Test
     fun cursorExtendsARangeWithoutTouchingTheOriginal() {
-        val query = SubqueryUser().map().sortedBy { it.id }
+        val query = SubqueryUser().select().orderBy { it.id }
         val context = query.context
         val field = context.allColumns.first { it.name == "id" }
         context.parameterValues.putAll(linkedMapOf("lower" to 1, "upper" to 9))
@@ -95,10 +97,43 @@ class SelectPlannerSnapshotTest : MysqlTestBase() {
         assertEquals(listOf("lower", "upper"), context.parameterValues.keys.toList())
     }
 
+    /** A single grouped aggregate key stays structurally equal across planner materialization. */
+    @Test
+    fun singleGroupKeyKeepsItsExpressionInThePlannedAst() {
+        val query = SubqueryUser().select { [it.id] }.groupBy { [it.id] }
+
+        val first = query.toSqlQueryPlan().query as SqlQuery.Select
+        val second = query.toSqlQueryPlan().query as SqlQuery.Select
+
+        assertEquals(first.groupBy, second.groupBy)
+        assertEquals(1, first.groupBy?.items?.size)
+        assertTrue(first.groupBy?.items?.single() is SqlGroupingItem.Expr)
+    }
+
+    /** Replanning one immutable order shape reuses its predicate while rebinding each token value. */
+    @Test
+    fun cursorPredicateIsBuiltOncePerPlannerAndValuesAreRebound() {
+        val query = SubqueryUser().select().orderBy { it.id }
+        val context = query.context
+        context.cursorSpec = CursorSpec(mapOf("id" to 3).toCursor(), 10)
+        val first = query.toSqlQueryPlan()
+        context.cursorSpec = CursorSpec(mapOf("id" to 8).toCursor(), 10)
+        val second = query.toSqlQueryPlan()
+
+        val firstWhere = (first.query as SqlQuery.Select).where
+        val secondWhere = (second.query as SqlQuery.Select).where
+        assertSame(firstWhere, secondWhere)
+        assertEquals(3, first.parameters["cursor_id"])
+        assertEquals(8, second.parameters["cursor_id"])
+        assertEquals("id", first.parameterFields.getValue("cursor_id").name)
+        assertEquals("id", second.parameterFields.getValue("cursor_id").name)
+        assertTrue(firstWhere is SqlExpr.Binary)
+    }
+
     /** A database name containing a literal dot remains one part. Both plans retain the alias. */
     @Test
     fun qualificationPreservesIdentifierBoundaries() {
-        val query = SubqueryUser().map()
+        val query = SubqueryUser().select()
         query.context.sourceTableAlias = "u"
         val plain = (query.toSqlQuery() as SqlQuery.Select).from.single() as SqlTable.Ident
         query.context.databaseName = "db.with.dots"
@@ -116,9 +151,9 @@ class SelectPlannerSnapshotTest : MysqlTestBase() {
      */
     @Test
     fun derivedAndOrderingQueriesShareOneCounterPerPlan() {
-        val query = SubqueryUser().map()
-        val source = SubqueryUser().map()
-        val order = SubqueryUser().map()
+        val query = SubqueryUser().select()
+        val source = SubqueryUser().select()
+        val order = SubqueryUser().select()
         query.context.parameterValues["id"] = 10
         source.context.parameterValues["id@4"] = 20
         order.context.parameterValues["id"] = 30

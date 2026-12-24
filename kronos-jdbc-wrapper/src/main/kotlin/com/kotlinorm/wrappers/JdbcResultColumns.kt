@@ -34,6 +34,7 @@ internal class JdbcReadColumn(val position: Int, val label: String, val metadata
  */
 internal class JdbcEntityColumns(capacity: Int) {
     private val descriptors = arrayOfNulls<ResultColumnMetadata>(capacity)
+    val physicalCount: Int get() = descriptors.size
     private var positions: IntArray? = null
     private var setterNames: Array<String?>? = null
     private var size = 0
@@ -50,9 +51,14 @@ internal class JdbcEntityColumns(capacity: Int) {
             indices[size] = position
         }
         // Preserve the field's exact String for custom setters, even for equal driver labels.
-        if (name !== metadata.columnLabel) {
-            val aliases = setterNames ?: arrayOfNulls<String>(descriptors.size).also { setterNames = it }
-            aliases[size] = name
+        if (name !== metadata.columnLabel || setterNames != null) {
+            // Once a driver supplies a distinct String, materialize all names.
+            // This keeps the sequential loop independent of label identity.
+            val names = setterNames ?: arrayOfNulls<String>(descriptors.size).also { names ->
+                for (index in 0 until size) names[index] = descriptors[index]!!.columnLabel!!
+                setterNames = names
+            }
+            names[size] = name
         }
         descriptors[size++] = metadata
     }
@@ -63,6 +69,25 @@ internal class JdbcEntityColumns(capacity: Int) {
         for (index in 0 until size) indices[index] = index + 1
         positions = indices
         return indices
+    }
+
+    /**
+     * Consecutive columns need no physical index lookup. JDBC labels may be
+     * aliases or simply distinct String instances with the same spelling.
+     */
+    val isDense: Boolean get() = positions == null
+
+    /** The caller checks [isDense] before entering this loop. */
+    inline fun forEachDense(assign: (Int, String, ResultColumnMetadata) -> Unit) {
+        val names = setterNames
+        if (names == null) {
+            for (index in 0 until size) {
+                val metadata = descriptors[index]!!
+                assign(index + 1, metadata.columnLabel!!, metadata)
+            }
+        } else {
+            for (index in 0 until size) assign(index + 1, names[index]!!, descriptors[index]!!)
+        }
     }
 
     /** Skip unknown columns entirely and retain repeated assignments in their physical order. */
@@ -89,12 +114,16 @@ internal fun ResultSet.mapColumns(
 }
 
 /** Scalar queries may return a driver-specific alias for the sole planned column. */
-internal fun ResultSet.scalarColumn(target: KType, declared: Map<String, ResultColumnMetadata>): JdbcReadColumn {
+internal inline fun <R> ResultSet.withScalarColumn(
+    target: KType,
+    declared: Map<String, ResultColumnMetadata>,
+    read: (String, ResultColumnMetadata?) -> R
+): R {
     val driver = metaData
     require(driver.columnCount > 0) { "Scalar result has no columns" }
     val label = driver.getColumnLabel(1)
     val source = declared.columnMetadata(label) ?: declared.values.singleOrNull()
-    return JdbcReadColumn(1, label, resultColumnForType(target, source, label))
+    return read(label, resultColumnForType(target, source, label))
 }
 
 /**
@@ -134,6 +163,7 @@ internal fun Map<String, ResultColumnMetadata>.columnMetadata(label: String): Re
  * spellings when two different descriptors would make fallback ambiguous.
  */
 private fun <T : Any> Map<String, T>.caseInsensitiveValue(label: String): T? {
+    if (isEmpty()) return null
     var match: T? = null
     for ((key, value) in this) {
         if (!key.equals(label, ignoreCase = true)) continue

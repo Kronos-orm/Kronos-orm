@@ -47,8 +47,8 @@ className = "User"
 name = "student"
 
 [strategy]
-tableNamingStrategy = "lineHumpNamingStrategy"
-fieldNamingStrategy = "lineHumpNamingStrategy"
+tableNaming = "LINE_HUMP"
+columnNaming = "LINE_HUMP"
 createTimeStrategy = "create_time"
 updateTimeStrategy = "update_time"
 logicDeleteStrategy = "deleted"
@@ -77,12 +77,12 @@ tableCommentLineWords = 80
     - `className`：生成的实体类名称，如果不指定则默认为表名的驼峰命名形式，首字母大写。
 - `strategy`：定义生成代码的策略，包括表名策略、字段名策略、创建时间策略、更新时间策略、逻辑删除策略、乐观锁策略等，这些策略也可以在
   `Kronos`的配置中进行全局设置。
-    - `tableNamingStrategy`：表名策略，默认为`NoneNamingStrategy`。
-    - `fieldNamingStrategy`：字段名策略，默认为`NoneNamingStrategy`。
-    - `createTimeStrategy`：创建时间策略，默认为`NoneNamingStrategy`。
-    - `updateTimeStrategy`：更新时间策略，默认为`NoneNamingStrategy`。
-    - `logicDeleteStrategy`：逻辑删除策略，默认为`NoneNamingStrategy`。
-    - `optimisticLockStrategy`：乐观锁策略，默认为`NoneNamingStrategy`。
+    - `tableNaming`：表名策略，默认为`"LINE_HUMP"`。
+    - `columnNaming`：字段名策略，默认为`"LINE_HUMP"`。
+    - `createTimeStrategy`：创建时间策略，默认关闭。
+    - `updateTimeStrategy`：更新时间策略，默认关闭。
+    - `logicDeleteStrategy`：逻辑删除策略，默认关闭。
+    - `optimisticLockStrategy`：乐观锁策略，默认关闭。
 - `dataSource`：定义数据库连接信息，包括数据源类名、连接URL、用户名、密码等。
     - `wrapperClassName`：数据源包装类，默认为`com.kotlinorm.wrappers.KronosJdbcWrapper`。
     - `dataSourceClassName`：数据源类名。

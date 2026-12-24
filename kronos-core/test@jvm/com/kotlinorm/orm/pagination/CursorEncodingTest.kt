@@ -22,6 +22,19 @@ import kotlin.time.ExperimentalTime
 
 class CursorEncodingTest {
 
+    /** Box an opaque token and reconstruct it as a caller would after a round trip. */
+    @Test
+    fun boxedCursorPreservesEscapedKeysAndNulls() {
+        val values = linkedMapOf<String, Any?>("分数 +%=" to null, "id" to 42L, "tag" to "名+%\n=")
+        val token = values.toCursor()
+        val boxed: List<Any?> = listOf(null, token)
+        val copy = Cursor((boxed.last() as Cursor).value)
+        assertEquals(token, copy)
+        assertEquals(values, mapOf(token to values)[copy])
+        assertEquals(values, CursorSpec(copy, pageSize = 2).values)
+        assertEquals(emptyMap(), CursorSpec(boxed.first() as Cursor?, pageSize = 2).values)
+    }
+
     @Test
     fun `cursor encodes supported scalar value types`() {
         val values = mapOf<String, Any?>(

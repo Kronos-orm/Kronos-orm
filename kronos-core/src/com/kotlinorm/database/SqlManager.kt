@@ -23,11 +23,13 @@ import com.kotlinorm.enums.DBType.Mysql
 import com.kotlinorm.enums.DBType.Oracle
 import com.kotlinorm.enums.DBType.Postgres
 import com.kotlinorm.enums.DBType.SQLite
+import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.exceptions.UnsupportedDatabaseTypeException
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.syntax.render.RenderedSql
 import com.kotlinorm.syntax.render.SqlDialect
 import com.kotlinorm.syntax.statement.SqlStatement
+import kotlin.jvm.JvmName
 
 object SqlManager {
     private val dialects: MutableMap<DBType, SqlDialect> = mutableMapOf(
@@ -69,10 +71,20 @@ object SqlManager {
     fun statementsOf(dbType: DBType): DatabaseStatements =
         statements[dbType] ?: throw UnsupportedDatabaseTypeException(dbType)
 
+    context(dataSource: KronosDataSourceWrapper)
+    @JvmName("renderStatementInContext")
+    fun renderStatement(
+        statement: SqlStatement,
+        parameterValues: Map<String, Any?> = emptyMap(),
+        fieldsMap: Map<String, Field> = emptyMap(),
+        slotBindings: SqlSlotBindings? = null
+    ): RenderedSql = renderStatement(dataSource, statement, parameterValues, fieldsMap, slotBindings)
+
     fun renderStatement(
         dataSource: KronosDataSourceWrapper,
         statement: SqlStatement,
         parameterValues: Map<String, Any?> = emptyMap(),
-        fieldsMap: Map<String, Field> = emptyMap()
-    ): RenderedSql = statement.renderForCore(dataSource, parameterValues, fieldsMap)
+        fieldsMap: Map<String, Field> = emptyMap(),
+        slotBindings: SqlSlotBindings? = null
+    ): RenderedSql = statement.renderForCore(dataSource, parameterValues, fieldsMap, slotBindings)
 }

@@ -17,7 +17,7 @@ fun main() {
     val second = Kronos.createKPojo(typeOf<Person>()) as Person
     check(first == Person() && first !== second)
 
-    val query = personProjection().sortedByDescending { it.displayName }
+    val query = personProjection().orderByDesc { it.displayName }
     val projected = materialize(query, mapOf("id" to SAMPLE_PERSON_ID, "displayName" to SAMPLE_PERSON_NAME))
     val id: Int = projected.id
     val name: String = projected.displayName

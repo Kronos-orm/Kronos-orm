@@ -5,10 +5,10 @@
 
 ### 关闭级联查询
 
-Kronos默认开启级联查询功能，需要在`map`函数中显式关闭：
+Kronos默认开启级联查询功能，需要在`select`函数中显式关闭：
 
 ```kotlin
-KPojo.map().cascade(enabled = false).toList()
+KPojo.select().cascade(enabled = false).toList()
 ```
 
 ### 部分开启级联查询
@@ -17,13 +17,13 @@ KPojo.map().cascade(enabled = false).toList()
 
 ```kotlin
 // 若KPojo中只有property1和property2需要级联查询，那么如下：
-KPojo.map().cascade { [KPojo::property1, KPojo::property2] }.toList()
+KPojo.select().cascade { [KPojo::property1, KPojo::property2] }.toList()
 ```
 
 可以限制其子属性级联查询，如下：
 
 ```kotlin
-KPojo.map()
+KPojo.select()
     .cascade {
         [
             KPojo::property1,
@@ -56,7 +56,7 @@ data class Employee(
     var company: Company? = null
 ) : KPojo
 
-Employee().map().toList()
+Employee().select().toList()
 ```
 
 ```text group="Cascade select ignore" name="result"

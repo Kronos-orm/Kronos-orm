@@ -32,7 +32,7 @@ Kronos 是基于编译器插件的 Kotlin ORM 框架。零反射、强类型、�
 [![CI](https://github.com/Kronos-orm/Kronos-orm/actions/workflows/kronos-kmp-testing.yml/badge.svg)](https://github.com/Kronos-orm/Kronos-orm/actions/workflows/kronos-kmp-testing.yml)
 
 [![Maven Central](https://img.shields.io/maven-central/v/com.kotlinorm/kronos-core.svg?label=Maven%20Central)](https://search.maven.org/search?q=g:com.kotlinorm)
-[![Maven Central Snapshots](https://img.shields.io/badge/Maven%20Central%20Snapshots-v0.4.1--SNAPSHOT-blue?link=https%3A%2F%2Fcentral.sonatype.com%2Fservice%2Frest%2Frepository%2Fbrowse%2Fmaven-snapshots%2Fcom%2Fkotlinorm%2F)](https://central.sonatype.com/service/rest/repository/browse/maven-snapshots/com/kotlinorm/)
+[![Maven Central Snapshots](https://img.shields.io/badge/Maven%20Central%20Snapshots-browse-blue?link=https%3A%2F%2Fcentral.sonatype.com%2Fservice%2Frest%2Frepository%2Fbrowse%2Fmaven-snapshots%2Fcom%2Fkotlinorm%2F)](https://central.sonatype.com/service/rest/repository/browse/maven-snapshots/com/kotlinorm/)
 
 [官网](https://www.kotlinorm.com) | [中文文档](https://kotlinorm.com/#/documentation/zh-CN/getting-started/quick-start) | [Discord](https://discord.gg/Vn8EzxRX) | [QQ群](https://qm.qq.com/q/V821JzFUcM)
 </div>
@@ -49,15 +49,15 @@ Kronos 是基于编译器插件的 Kotlin ORM 框架。零反射、强类型、�
 
 ## 为什么选择 Kronos
 
-- **零反射** — 编译器插件在构建期生成所有映射代码，无运行时开销，无 GC 压力。
+- **实体读写** — 编译器插件为 KPojo 实体生成字段读取和写入代码。
 - **Kotlin 原生 DSL** — 直接使用 `==`、`>`、`<`、`in`、`like` 编写条件，无需 `.eq()`、`.gt()`、`.lt()`。
 - **多数据库** — 内置 MySQL、PostgreSQL、SQLite、H2、SQL Server、Oracle、DM8（达梦）方言。
 - **功能完备** — 事务、级联（1:1 / 1:N / M:N）、表结构同步、序列化、跨库查询。
 - **内置策略** — 逻辑删除、乐观锁、创建/更新时间戳，均可自定义。
 - **框架与平台接入** — Spring Boot、Ktor、Vert.x、Solon、Android/JVM SQLite，以及 Apple、Linux 和 Windows 的 Native SQLite。
 - **协程友好** — 从底层为结构化并发设计。
-- **编译期映射** — KPojo 与 Map 互转，近乎零开销。
-- **编译期类型投影** — `map`、`join`、`union` 都会暴露生成结果类型，字段和 alias 由 Kotlin 在编译期检查。
+- **编译期映射** — 通过生成的方法实现 KPojo 与 Map 互转。
+- **编译期类型投影** — `select`、`join`、`union` 都会暴露生成结果类型，字段和 alias 由 Kotlin 在编译期检查。
 - **可组合查询** — 投影类型可以贯穿派生子查询、标量与谓词子查询、INSERT SELECT、CTAS 和 Union 查询层。
 
 ## 贡献者指引
@@ -97,7 +97,7 @@ dataSource.schema.createTable<User>()
 
 val id = User(username = "test", age = 18).insert().withId().execute().lastInsertId
 
-val listOfUser = User().filter { it.age == 18 }.toList()
+val listOfUser = User().select().where { it.age == 18 }.toList()
 
 User(id = id, age = 19).update().by { it.id }.execute()
 
@@ -111,7 +111,7 @@ Kronos 为 Kotlin 查询加入了编译期生成投影类型，选出的 alias �
 数据库用 `COALESCE` 计算显示名，用 `CASE WHEN` 判断是否填写年龄。
 
 ```kotlin
-val profiles = User().map {
+val profiles = User().select {
     [
         (it.username?.lowercase() ?: "guest") to "displayName",
         (if (it.age == null) 0 else 1).alias("hasAge")
@@ -119,9 +119,24 @@ val profiles = User().map {
 }.toList()
 ```
 
+如果希望返回具名类型，可以在 `select` 中直接调用普通 Kotlin 数据类的构造器。
+
 ```kotlin
+data class UserSummary(val id: Long?, val username: String?)
+
+val summaries: List<UserSummary> = User()
+    .select { UserSummary(it.id, it.username) }
+    .toList()
+```
+
+用 `qualify` 筛选窗口函数的结果。下面的查询在同一条 SQL 中为每位用户保留最新一笔订单。
+
+```kotlin
+import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
+import com.kotlinorm.orm.select.qualify
+
 val rankedOrders = Order()
-    .map {
+    .select {
         [
             it.id,
             it.userId,
@@ -129,7 +144,7 @@ val rankedOrders = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    sortedByDescending(it.createTime)
+                    orderByDesc(it.createTime)
                 }
                 .alias("rn")
         ]
@@ -137,13 +152,12 @@ val rankedOrders = Order()
 // 投影类型：{ id: Int?, userId: Int?, amount: BigDecimal?, rn: Int? }
 
 val latestOrders = rankedOrders
-    .map { [it.id, it.userId, it.amount] }
-    .where { it.rn == 1 }
+    .qualify { it.rn == 1 }
     .toList()
-// 结果类型：List<{ id: Int?, userId: Int?, amount: BigDecimal? }>
+// 结果类型：List<{ id: Int?, userId: Int?, amount: BigDecimal?, rn: Int? }>
 
 val orderCounts = Order()
-    .map { [it.userId, count(it.id).alias("orderCount")] }
+    .select { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
 // 投影类型：{ userId: Int?, orderCount: Long? }
 
@@ -151,23 +165,23 @@ orderCounts
     .insertInto<UserOrderSummary> { [it.userId, it.orderCount] }
     .execute()
 
-val activeUsers = User()
-    .map { [it.id, it.name, it.status] }
-    .where { it.status == ACTIVE }
-// 投影类型：{ id: Long?, name: String?, status: Int? }
+val adultUsers = User()
+    .select { [it.id, it.username, it.age] }
+    .where { it.age >= 18 }
+// 投影类型：{ id: Long?, username: String?, age: Int? }
 
-dataSource.schema.createTable(UserArchive(), activeUsers)
+dataSource.schema.createTable(UserArchive(), adultUsers)
 
-val currentUsers = User().map { [it.id, it.name] }.where { it.enabled == true }
-// 投影类型：{ id: Long?, name: String? }
+val currentUsers = User().select { [it.id, it.username] }.where { it.age >= 18 }
+// 投影类型：{ id: Long?, username: String? }
 
-val archivedUsers = ArchivedUser().map { [it.id, it.name] }
-// 投影类型：{ id: Long?, name: String? }
+val archivedUsers = ArchivedUser().select { [it.id, it.username] }
+// 投影类型：{ id: Long?, username: String? }
 
 val users = union(currentUsers, archivedUsers)
-    .map { [it.id, it.name] }
+    .select { [it.id, it.username] }
     .toList()
-// 结果类型：List<{ id: Long?, name: String? }>
+// 结果类型：List<{ id: Long?, username: String? }>
 ```
 
 ## 环境要求
@@ -175,7 +189,7 @@ val users = union(currentUsers, archivedUsers)
 | 依赖 | 版本 |
 |------|------|
 | JDK | 8+ |
-| Kotlin | 2.5.0+ |
+| Kotlin | 2.5.0 |
 | Kotlin Toolchain | 0.13.0 |
 | Gradle | Kotlin 2.5.0 支持的版本 |
 | Maven | 3.9+ |
@@ -188,7 +202,7 @@ val users = union(currentUsers, archivedUsers)
 
 ## 安装
 
-以下安装配置使用开发中的 `0.5.0`。运行本分支的 `filter`、`map` 和 `schema` 示例时，请使用同一提交构建的 `0.5.0` 插件和运行库。
+以下安装配置使用开发中的 `0.5.0`。运行本分支的 `where`、`select` 和 `schema` 示例时，请使用同一提交构建的 `0.5.0` 插件和运行库。
 
 <details>
 <summary><b>Kotlin Toolchain</b></summary>
@@ -243,7 +257,7 @@ kotlin {
 dependencies {
     implementation("com.kotlinorm:kronos-core:0.5.0")
     implementation("com.kotlinorm:kronos-jdbc-wrapper:0.5.0")
-    implementation("com.mysql:mysql-connector-j:<latest-stable>")
+    implementation("com.mysql:mysql-connector-j:9.7.0")
 }
 ```
 
@@ -267,7 +281,7 @@ kotlin {
 dependencies {
     implementation 'com.kotlinorm:kronos-core:0.5.0'
     implementation 'com.kotlinorm:kronos-jdbc-wrapper:0.5.0'
-    implementation 'com.mysql:mysql-connector-j:<latest-stable>'
+    implementation 'com.mysql:mysql-connector-j:9.7.0'
 }
 ```
 
@@ -292,7 +306,7 @@ dependencies {
         <dependency>
             <groupId>com.mysql</groupId>
             <artifactId>mysql-connector-j</artifactId>
-            <version>${mysql-connector-j.version}</version>
+            <version>9.7.0</version>
         </dependency>
     </dependencies>
 
@@ -361,13 +375,13 @@ Kronos.connect(
 
 `Kronos.connect(...)`返回`KronosJdbcWrapper`并注册为默认数据源。
 
-应用服务使用连接池时，添加所选连接池和JDBC Driver依赖后，可以直接提供其`DataSource`：
+固定连接池可以在启动时创建一次包装器。需要按租户动态路由时，用 `Kronos.dataSource = { currentTenantWrapper() }` 在执行时选择数据源。
 
 ```kotlin
 import com.kotlinorm.Kronos
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 
-Kronos.dataSource = { KronosJdbcWrapper(SomeDataSource()) }
+Kronos.dataSource = KronosJdbcWrapper(pool)
 ```
 
 `KronosJdbcWrapper`也可以传入`databaseType = DBType.Mysql`和配置block。多数据源或动态数据源场景可以用`DriverManagerDataSource`创建独立wrapper，示例见[数据源包装器](https://kotlinorm.com/#/documentation/zh-CN/database/datasource-wrapper)。
@@ -448,17 +462,15 @@ dataSource.schema.dropTable<Movie>()
 import com.kotlinorm.database.SqlExecutor.query
 
 val users = User()
-    .map { [it.id, it.username] }
+    .select { [it.id, it.username] }
     .where { it.id < 10 && it.age >= 18 }
-    .distinct()
-    .groupBy { it.id }
-    .sortedBy { it.username.desc() }
+    .orderByDesc { it.username }
     .toList()
 // 结果：List<{ id: Long?, username: String? }>
 
 // 使用命名 PageResult 分页
 val page = User()
-    .map { [it.id, it.username] }
+    .select { [it.id, it.username] }
     .where { it.id < 10 && it.username like "a%" }
     .page(1, 10)
     .withTotal()
@@ -471,22 +483,21 @@ val totalPages = page.totalPages
 val usersWithRoles = User().join(UserRelation(), UserRole()) { user, relation, role ->
     leftJoin { user.id == relation.userId }
         .leftJoin { user.id == role.userId }
-        .map {
-            [user.id, user.username, relation.id.alias("relationId"),
-                    role.role, count(1).alias("count")]
+        .select {
+            [user.id, user.username, relation.id.alias("relationId"), role.role]
         }
         .where { user.id < 10 }
 }.toList()
-// 结果类型：List<{ id: Long?, username: String?, relationId: Long?, role: String?, count: Long? }>
+// 结果类型：List<{ id: Long?, username: String?, relationId: Long?, role: String? }>
 
 // Union
 val currentUsers = User()
-    .map { [it.id, it.username] }
-    .where { it.enabled == true }
+    .select { [it.id, it.username] }
+    .where { it.age >= 18 }
 // 投影类型：{ id: Long?, username: String? }
 
 val archivedUsers = ArchivedUser()
-    .map { [it.id, it.username] }
+    .select { [it.id, it.username] }
 // 投影类型：{ id: Long?, username: String? }
 
 val allUsers = union(currentUsers, archivedUsers).toList()
@@ -509,12 +520,12 @@ listOfUser.insert().execute()
 user.update()
     .set {
         it.username = "123"
-        it.score += 10
+        it.age += 1
     }
     .by { it.id }
     .execute()
 
-user.update { [it.username, it.gender] }
+user.update { [it.username, it.age] }
     .by { it.id }
     .execute()
 ```

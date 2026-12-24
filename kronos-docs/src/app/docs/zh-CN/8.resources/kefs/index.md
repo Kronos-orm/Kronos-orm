@@ -145,7 +145,7 @@ settings:
 
 ```kotlin name="projection" icon="kotlin"
 val rows = User()
-    .map { [it.id, length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 
 val length: Int? = rows.first().nameLength
@@ -176,7 +176,7 @@ data class UserNameLengthRow(
     var nameLength: Int? = null,
 ) : KPojo
 
-// 3. Kronos 编译期生成：同一个查询里 sortedBy { ... } 能看到的字段
+// 3. Kronos 编译期生成：同一个查询里 orderBy { ... } 能看到的字段
 // 这里用易读名称展示，业务代码不需要引用真实类名
 data class UserNameLengthOrderContext(
     var id: Int? = null,
@@ -190,7 +190,7 @@ data class UserNameLengthOrderContext(
 
 ```kotlin name="receiver-in-simple-query" icon="kotlin"
 val query = User()
-    .map {
+    .select {
         // it: User
         // 这里读取用户表字段，并生成 UserNameLengthRow(id, nameLength)
         [it.id, length(it.name).alias("nameLength")]
@@ -200,7 +200,7 @@ val query = User()
         // 过滤条件读取输入字段，因此这里可以用 id/name/status
         it.status == 1
     }
-    .sortedBy {
+    .orderBy {
         // it: UserNameLengthOrderContext
         // 排序可以读取输入字段，也可以读取当前 select 生成的 alias
         it.nameLength.desc()
@@ -216,11 +216,11 @@ rows.first().nameLength
 > **Note**
 > IDEA 在解析代码时可能会显示生成投影名称。这些名称只用于编辑器分析，业务代码应使用 DSL 返回值和 alias。
 
-同一个查询的 `where { ... }` 读取输入字段。`nameLength` 是当前 `map` 生成的结果字段，IDEA 会在下面的写法里标红：
+同一个查询的 `where { ... }` 读取输入字段。`nameLength` 是当前 `select` 生成的结果字段，IDEA 会在下面的写法里标红：
 
 ```kotlin name="invalid-current-alias-in-where" icon="kotlin"
 User()
-    .map {
+    .select {
         // it: User
         [it.id, length(it.name).alias("nameLength")]
     }
@@ -234,17 +234,19 @@ User()
 
 ## 查询结果继续查询
 
+在已有查询上调用 `select` 时，Kronos 在 IDEA 中为这个 `select` 提供信息级提示 `This select creates a derived table (subquery in FROM).`，表示上一层查询会成为派生表。首次从实体选择字段时不会提示。命令行编译和 CI 构建不会报告这条信息。实体上的 `where { … }.select { … }` 也会提示，因为它等价于 `select().where { … }.select { … }`。
+
 如果把 `query` 继续作为查询输入，新的 lambda 会读取 `UserNameLengthRow`。这时 `nameLength` 已经是输入字段，所以可以用于 `where { ... }`。
 
 ```kotlin name="select-from-projection" icon="kotlin"
 val query = User()
-    .map {
+    .select {
         // it: User
         [it.id, length(it.name).alias("nameLength")]
     }
 
 val filtered = query
-    .map {
+    .select {
         // it: UserNameLengthRow
         // Kronos 会为这个 select 再生成一个新的结果行类
         [it.id, it.nameLength]
@@ -256,7 +258,7 @@ val filtered = query
     .toList()
 ```
 
-有子查询、多次 `.map { ... }`、join 子查询或 insert-select 时，也会继续产生更多类似的结果行类和排序上下文类。业务代码不需要引用这些类名，Kotlin 编辑器分析会把它们用于补全和检查。
+有子查询、多次 `.select { ... }`、join 子查询或 insert-select 时，也会继续产生更多类似的结果行类和排序上下文类。业务代码不需要引用这些类名，Kotlin 编辑器分析会把它们用于补全和检查。
 
 ## 窗口函数结果
 
@@ -274,7 +276,7 @@ data class Order(
 ) : KPojo
 
 val ranked = Order()
-    .map {
+    .select {
         // it: Order
         [
             it.id,
@@ -284,18 +286,18 @@ val ranked = Order()
                 .over {
                     // 这里继续引用外层 it: Order 的字段组织窗口表达式
                     partitionBy(it.userId)
-                    sortedBy(it.createTime.desc())
+                    orderByDesc(it.createTime)
                 }
                 .alias("rn")
         ]
     }
-    .sortedBy {
+    .orderBy {
         // it: RankedOrderContext
         it.rn.asc()
     }
 
 val firstOrders = ranked
-    .map {
+    .select {
         // it: RankedOrderRow
         [it.id, it.userId, it.amount]
     }
@@ -306,7 +308,7 @@ val firstOrders = ranked
     .toList()
 ```
 
-如果直接在 `ranked` 的同一个查询里写 `where { it.rn == 1 }`，IDEA 会把 `rn` 标红，因为这个 `where` 的 `it` 仍然是 `Order`。
+如果直接在 `ranked` 的同一个查询里写 `where { it.rn == 1 }`，IDEA 会把 `rn` 标红，因为这个 `where` 的 `it` 仍然是 `Order`。要保留所有已选字段，可直接写 `ranked.qualify { it.rn == 1 }`。此时 IDEA 会补全投影字段，包括 `rn`。
 
 上面的代码会生成类似这两个类：
 
@@ -319,7 +321,7 @@ data class RankedOrderRow(
     var rn: Int? = null,
 ) : KPojo
 
-// Kronos 编译期生成：同一个查询的 sortedBy { ... } 上下文
+// Kronos 编译期生成：同一个查询的 orderBy { ... } 上下文
 data class RankedOrderContext(
     var id: Int? = null,
     var userId: Int? = null,
@@ -336,7 +338,7 @@ data class RankedOrderContext(
 
 ```kotlin name="join-selectable-source" icon="kotlin"
 val orderTotals = Order()
-    .map {
+    .select {
         // it: Order
         [it.userId, sum(it.amount).alias("totalAmount")]
     }
@@ -350,7 +352,7 @@ User()
         // user: User
         // totals: OrderTotalRow，由 orderTotals 自动生成
         leftJoin { user.id == totals.userId }
-            .map { [user.id, user.name, totals.totalAmount] }
+            .select { [user.id, user.name, totals.totalAmount] }
     }
     .toList()
 ```
@@ -377,7 +379,7 @@ data class UserOrderSummary(
 
 ```kotlin name="insert-select-source" icon="kotlin"
 val orderCounts = Order()
-    .map {
+    .select {
         // it: Order
         [it.userId, count(it.id).alias("orderCount")]
     }
@@ -427,12 +429,12 @@ orderCounts
 
 ```kotlin name="scalar-select-item" icon="kotlin"
 val users = User()
-    .map { u ->
+    .select { u ->
         // u: User
         [
             u.id,
             Order()
-                .map {
+                .select {
                     // it: Order
                     it.amount
                 }
@@ -440,7 +442,7 @@ val users = User()
                     // it: Order，可以和外层 u: User 比较
                     it.userId == u.id
                 }
-                .sortedBy {
+                .orderBy {
                     // it: Order
                     it.createTime.desc()
                 }
@@ -466,27 +468,27 @@ data class UserLastAmountRow(
 
 ```kotlin name="scalar-invalid-examples" icon="kotlin"
 // 缺少属性名，无法生成结果类字段
-User().map { u ->
-    [u.id, Order().map { it.amount }.where { it.userId == u.id }.take(1)]
+User().select { u ->
+    [u.id, Order().select { it.amount }.where { it.userId == u.id }.take(1)]
 }
 
 // 没有 take(1)，不能保证是单值
-User().map { u ->
+User().select { u ->
     [
         u.id,
         Order()
-            .map { it.amount }
+            .select { it.amount }
             .where { it.userId == u.id }
             .alias("lastAmount")
     ]
 }
 
 // 返回多列，不能放进一个属性
-User().map { u ->
+User().select { u ->
     [
         u.id,
         Order()
-            .map { [it.amount, it.status] }
+            .select { [it.amount, it.status] }
             .where { it.userId == u.id }
             .take(1)
             .alias("lastOrder")
@@ -500,14 +502,14 @@ User().map { u ->
 
 ```kotlin name="predicate-valid" icon="kotlin"
 User()
-    .map()
+    .select()
     .where { user ->
         // user: User
-        user.id in Order().map {
+        user.id in Order().select {
             // it: Order
             it.userId
         } && exists(
-            Order().map().where {
+            Order().select().where {
                 // it: Order，可以引用外层 user: User
                 it.userId == user.id
             }
@@ -519,23 +521,23 @@ User()
 
 ```kotlin name="predicate-invalid-examples" icon="kotlin"
 // 单值 IN 右侧只能返回一列
-User().map().where {
-    it.id in Order().map { [it.userId, it.status] }
+User().select().where {
+    it.id in Order().select { [it.userId, it.status] }
 }
 
 // row-value tuple 左右列数必须一致
-User().map().where {
-    [it.id, it.status] in Order().map { it.userId }
+User().select().where {
+    [it.id, it.status] in Order().select { it.userId }
 }
 
 // 单元素 tuple 不合法，应该写 it.id in query
-User().map().where {
-    [it.id] in Order().map { it.userId }
+User().select().where {
+    [it.id] in Order().select { it.userId }
 }
 
 // any/some/all 右侧也必须是单列查询
-Order().map().where {
-    it.status > any(Order().map { [it.status, it.amount] })
+Order().select().where {
+    it.status > any(Order().select { [it.status, it.amount] })
 }
 ```
 
@@ -544,7 +546,7 @@ Order().map().where {
 直接字段有天然字段名：
 
 ```kotlin name="direct-field-name" icon="kotlin"
-User().map { [it.id, it.name] }
+User().select { [it.id, it.name] }
 ```
 
 可以生成：
@@ -559,19 +561,19 @@ data class UserIdNameRow(
 函数和表达式没有天然属性名：
 
 ```kotlin name="missing-alias" icon="kotlin"
-User().map { [it.id, length(it.name)] }
+User().select { [it.id, length(it.name)] }
 ```
 
 Kronos 无法判断第二个字段应该生成成 `length`、`nameLength` 还是其他名字，所以 IDEA 会提示你写 alias：
 
 ```kotlin name="valid-alias" icon="kotlin"
-User().map { [it.id, length(it.name).alias("nameLength")] }
+User().select { [it.id, length(it.name).alias("nameLength")] }
 ```
 
 重复请求输出名需要使用 Kotlin 标准 `UnsafeProjectionOverride` opt-in。没有 opt-in 时，IDEA 会在冲突投影项上报错：
 
 ```kotlin name="duplicate-projection-field" icon="kotlin"
-User().map { [it.id, it.id] }
+User().select { [it.id, it.id] }
 ```
 
 opt-in 后，Kronos 会保留全部值。第一次出现保留原名，后续值使用 `_1`、`_2` 等后缀；分配后缀前会先保留全部显式请求名。
@@ -581,7 +583,7 @@ import com.kotlinorm.annotations.UnsafeProjectionOverride
 
 @OptIn(UnsafeProjectionOverride::class)
 val rows = User()
-    .map { [it.id, it.id, it.name.alias("id_1")] }
+    .select { [it.id, it.id, it.name.alias("id_1")] }
     .toList()
 
 rows.first().id
@@ -595,20 +597,20 @@ alias 可以复用输入字段名。alias 本身以及 `where`、`groupBy`、`ha
 
 ```kotlin name="source-conflict" icon="kotlin"
 User()
-    .map { [it.id, length(it.name).alias("name")] }
+    .select { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }
 ```
 
-`sortedBy` 读取 select 后的 Context。只有它实际读取被遮蔽的 `name` 时，IDEA 才要求 `UnsafeProjectionOverride`；opt-in 后，该 Context 名称解析为 Selected 值及其 Kotlin 类型。
+`orderBy` 读取 select 后的 Context。只有它实际读取被遮蔽的 `name` 时，IDEA 才要求 `UnsafeProjectionOverride`；opt-in 后，该 Context 名称解析为 Selected 值及其 Kotlin 类型。
 
 ```kotlin name="opted-in-context-shadow" icon="kotlin"
 @OptIn(UnsafeProjectionOverride::class)
 val ordered = User()
-    .map { [it.id, length(it.name).alias("name")] }
-    .sortedBy { it.name.desc() }
+    .select { [it.id, length(it.name).alias("name")] }
+    .orderByDesc { it.name }
 ```
 
-如果本意就是替换字段，可以先移除 Source 字段再恢复名称。`map { [it - it.name, length(it.name).alias("name")] }` 不需要 opt-in。完整分配和 Context 规则见 {{ $.keyword("query/projection", ["投影"]) }}。
+如果本意就是替换字段，可以先移除 Source 字段再恢复名称。`select { [it - it.name, length(it.name).alias("name")] }` 不需要 opt-in。完整分配和 Context 规则见 {{ $.keyword("query/projection", ["投影"]) }}。
 
 ## receiver 速查
 
@@ -616,12 +618,12 @@ val ordered = User()
 
 | 写法 | lambda 里的 `it` / 参数 |
 |------|------------------------|
-| `User().map { ... }` | `User` |
+| `User().select { ... }` | `User` |
 | `User().where { ... }` | `User` |
 | `User().groupBy { ... }` | `User` |
 | `User().having { ... }` | `User` |
-| `User().map { ... }.sortedBy { ... }` | 原始输入字段 + 当前 select alias 组成的排序上下文类 |
-| `query.map { ... }` | `query` 上一次 select 生成的结果行类 |
+| `User().select { ... }.orderBy { ... }` | 原始输入字段 + 当前 select alias 组成的排序上下文类 |
+| `query.select { ... }` | `query` 上一次 select 生成的结果行类 |
 | `query.where { ... }` | `query` 当前输入的结果行类 |
 | `User().join(query) { left, right -> ... }` | `left` 是 `User`，`right` 是 `query` 的结果行类 |
 | `query.insertInto<Target> { ... }` | `query` 的结果行类 |
@@ -635,7 +637,7 @@ Kronos 编译器诊断会通过 KEFS 显示在 Kotlin 编辑器分析中：
 |------|--------------|
 | 非直接字段投影缺少 `.alias("name")` | 结果类字段没有名字 |
 | 重复请求输出名但没有 `UnsafeProjectionOverride` | 只有显式 opt-in 后才会保留全部值并分配确定性后缀 |
-| `sortedBy` 未 opt-in 就读取被 Selected 值遮蔽的 Source 名称 | opt-in 后，select 后 Context 会把该名称解析为 Selected 值和类型 |
+| `orderBy` 未 opt-in 就读取被 Selected 值遮蔽的 Source 名称 | opt-in 后，select 后 Context 会把该名称解析为 Selected 值和类型 |
 | 同一个查询的 `where` / `having` 访问当前 select alias | 过滤条件读取输入字段 |
 | 标量子查询返回多列 | 一个属性只能承接一个值 |
 | 标量子查询缺少 `.take(1)` | 不能保证只返回一个值 |

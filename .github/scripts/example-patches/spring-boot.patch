@@ -1,0 +1,160 @@
+diff --git a/gradle-project/src/main/kotlin/com/kotlinorm/KronosExampleSpringBootDebugApplication.kt b/gradle-project/src/main/kotlin/com/kotlinorm/KronosExampleSpringBootDebugApplication.kt
+index bf61faec6fa0ee2525a143b0243df8e725eb939b..c9a68778dd8cfc2abf9f42ccacac1aa786774171 100644
+--- a/gradle-project/src/main/kotlin/com/kotlinorm/KronosExampleSpringBootDebugApplication.kt
++++ b/gradle-project/src/main/kotlin/com/kotlinorm/KronosExampleSpringBootDebugApplication.kt
+@@ -2,0 +3 @@ package com.kotlinorm
++import com.kotlinorm.beans.config.Naming
+@@ -30,2 +31,2 @@ class KronosSpringDemoApplication(
+-            fieldNamingStrategy = lineHumpNamingStrategy
+-            tableNamingStrategy = lineHumpNamingStrategy
++            naming.column = Naming.LINE_HUMP
++            naming.table = Naming.LINE_HUMP
+diff --git a/gradle-project/src/main/kotlin/com/kotlinorm/api/UserRestController.kt b/gradle-project/src/main/kotlin/com/kotlinorm/api/UserRestController.kt
+index f03d3ca1badbeab71de382e776179cdc848afac5..686f90983adb616d854776a049251eba4fdb3a0b 100644
+--- a/gradle-project/src/main/kotlin/com/kotlinorm/api/UserRestController.kt
++++ b/gradle-project/src/main/kotlin/com/kotlinorm/api/UserRestController.kt
+@@ -3 +2,0 @@ package com.kotlinorm.api
+-import com.kotlinorm.orm.delete.delete
+@@ -5,2 +4,2 @@ import com.kotlinorm.orm.insert.insert
+-import com.kotlinorm.orm.select.map
+-import com.kotlinorm.orm.update.update
++import com.kotlinorm.orm.select.where
++import com.kotlinorm.orm.select.select
+@@ -26 +25 @@ class UserRestController {
+-    fun list(): List<User> = User().map().toList()
++    fun list(): List<User> = User().select().toList()
+@@ -30 +29 @@ class UserRestController {
+-        val one = User().map().where { it.id == id }.firstOrNull()
++        val one = User().select().where { it.id == id }.firstOrNull()
+@@ -50 +49 @@ class UserRestController {
+-            User(created!!.toInt()).map().where().first()
++            User(created!!.toInt()).select().where().first()
+@@ -56 +55 @@ class UserRestController {
+-        User().map().where { it.id == id }.firstOrNull() ?: return ResponseEntity.notFound().build()
++        User().select().where { it.id == id }.firstOrNull() ?: return ResponseEntity.notFound().build()
+@@ -58,2 +57 @@ class UserRestController {
+-        val u = User(id = id)
+-        u.update().set {
++        User().where { it.id == id }.update {
+@@ -63 +61 @@ class UserRestController {
+-        }.by { it.id }.execute()
++        }.execute()
+@@ -69 +67 @@ class UserRestController {
+-        User(id = id).delete().logic(false).execute()
++        User().where { it.id == id }.delete().logic(false).execute()
+diff --git a/gradle-project/src/main/kotlin/com/kotlinorm/common/SpringKronosDataSourceWrapper.kt b/gradle-project/src/main/kotlin/com/kotlinorm/common/SpringKronosDataSourceWrapper.kt
+index 57273cd250391c1510f8a1076f6e241151d38eb6..b4c50cb688a3c7ace68a8b1dcbe9facf8e039607 100644
+--- a/gradle-project/src/main/kotlin/com/kotlinorm/common/SpringKronosDataSourceWrapper.kt
++++ b/gradle-project/src/main/kotlin/com/kotlinorm/common/SpringKronosDataSourceWrapper.kt
+@@ -46 +46 @@ class SpringKronosDataSourceWrapper(
+-    override fun transact(
++    override fun <T> transact(
+@@ -49,2 +49,2 @@ class SpringKronosDataSourceWrapper(
+-        block: TransactionScope.() -> Any?
+-    ): Any? {
++        block: TransactionScope.() -> T
++    ): T {
+@@ -57 +57 @@ class SpringKronosDataSourceWrapper(
+-        return TransactionTemplate(transactionManager, definition).execute {
++        val result = TransactionTemplate(transactionManager, definition).execute {
+@@ -60 +60 @@ class SpringKronosDataSourceWrapper(
+-                TransactionScope(connection).block()
++                TransactionResult(TransactionScope(connection).block())
+@@ -64,0 +65 @@ class SpringKronosDataSourceWrapper(
++        return checkNotNull(result).value
+@@ -65,0 +67,3 @@ class SpringKronosDataSourceWrapper(
++
++    /** A successful transaction may itself return null. */
++    private data class TransactionResult<T>(val value: T)
+diff --git a/gradle-project/src/test/kotlin/com/kotlinorm/SpringTransactionIntegrationTests.kt b/gradle-project/src/test/kotlin/com/kotlinorm/SpringTransactionIntegrationTests.kt
+index 496e392ec9653c37b22145027a8979cb2d340291..5cff7a1c0da14ed9863520a9e93c24d5703b4e53 100644
+--- a/gradle-project/src/test/kotlin/com/kotlinorm/SpringTransactionIntegrationTests.kt
++++ b/gradle-project/src/test/kotlin/com/kotlinorm/SpringTransactionIntegrationTests.kt
+@@ -5 +5 @@ import com.kotlinorm.orm.delete.delete
+-import com.kotlinorm.orm.select.map
++import com.kotlinorm.orm.select.select
+@@ -78,2 +78,2 @@ class SpringTransactionIntegrationTests @Autowired constructor(
+-        assertEquals(accountCount, TransactionAccount().map().toList().size)
+-        assertEquals(auditCount, TransactionAudit().map().toList().size)
++        assertEquals(accountCount, TransactionAccount().select().toList().size)
++        assertEquals(auditCount, TransactionAudit().select().toList().size)
+diff --git a/maven-project/src/main/kotlin/com/kotlinorm/KronosExampleSpringBootDebugApplication.kt b/maven-project/src/main/kotlin/com/kotlinorm/KronosExampleSpringBootDebugApplication.kt
+index a7689a82a729ea6bd4a3b73cb6b0bea1cf1e11f5..662ce535d2b0ac9244a7a0d72d755b5b2fbb7161 100644
+--- a/maven-project/src/main/kotlin/com/kotlinorm/KronosExampleSpringBootDebugApplication.kt
++++ b/maven-project/src/main/kotlin/com/kotlinorm/KronosExampleSpringBootDebugApplication.kt
+@@ -2,0 +3 @@ package com.kotlinorm
++import com.kotlinorm.beans.config.Naming
+@@ -30,2 +31,2 @@ class KronosSpringDemoApplication(
+-            fieldNamingStrategy = lineHumpNamingStrategy
+-            tableNamingStrategy = lineHumpNamingStrategy
++            naming.column = Naming.LINE_HUMP
++            naming.table = Naming.LINE_HUMP
+diff --git a/maven-project/src/main/kotlin/com/kotlinorm/api/UserRestController.kt b/maven-project/src/main/kotlin/com/kotlinorm/api/UserRestController.kt
+index 64637ae9b5270c648d919ea800ca0464e93fb156..5abae39c3780cdb8037e7070a6d19d1a206fe731 100644
+--- a/maven-project/src/main/kotlin/com/kotlinorm/api/UserRestController.kt
++++ b/maven-project/src/main/kotlin/com/kotlinorm/api/UserRestController.kt
+@@ -3 +2,0 @@ package com.kotlinorm.api
+-import com.kotlinorm.orm.delete.delete
+@@ -5,2 +4,2 @@ import com.kotlinorm.orm.insert.insert
+-import com.kotlinorm.orm.select.map
+-import com.kotlinorm.orm.update.update
++import com.kotlinorm.orm.select.where
++import com.kotlinorm.orm.select.select
+@@ -18 +17 @@ class UserRestController {
+-    fun list(): List<User> = User().map().toList()
++    fun list(): List<User> = User().select().toList()
+@@ -22 +21 @@ class UserRestController {
+-        val one = User().map().where { it.id == id }.firstOrNull()
++        val one = User().select().where { it.id == id }.firstOrNull()
+@@ -41 +40 @@ class UserRestController {
+-        val created = User().map().where { it.username == body.username }.toList().maxByOrNull { it.id ?: 0 }
++        val created = User().where { it.username == body.username }.toList().maxByOrNull { it.id ?: 0 }
+@@ -47 +46 @@ class UserRestController {
+-        User().map().where { it.id == id }.firstOrNull() ?: return ResponseEntity.notFound().build()
++        User().select().where { it.id == id }.firstOrNull() ?: return ResponseEntity.notFound().build()
+@@ -49,2 +48 @@ class UserRestController {
+-        val u = User(id = id)
+-        u.update().set {
++        User().where { it.id == id }.update {
+@@ -54 +52 @@ class UserRestController {
+-        }.by { it.id }.execute()
++        }.execute()
+@@ -60 +58 @@ class UserRestController {
+-        User(id = id).delete().execute()
++        User().where { it.id == id }.delete().execute()
+diff --git a/maven-project/src/main/kotlin/com/kotlinorm/common/SpringKronosDataSourceWrapper.kt b/maven-project/src/main/kotlin/com/kotlinorm/common/SpringKronosDataSourceWrapper.kt
+index 57273cd250391c1510f8a1076f6e241151d38eb6..b4c50cb688a3c7ace68a8b1dcbe9facf8e039607 100644
+--- a/maven-project/src/main/kotlin/com/kotlinorm/common/SpringKronosDataSourceWrapper.kt
++++ b/maven-project/src/main/kotlin/com/kotlinorm/common/SpringKronosDataSourceWrapper.kt
+@@ -46 +46 @@ class SpringKronosDataSourceWrapper(
+-    override fun transact(
++    override fun <T> transact(
+@@ -49,2 +49,2 @@ class SpringKronosDataSourceWrapper(
+-        block: TransactionScope.() -> Any?
+-    ): Any? {
++        block: TransactionScope.() -> T
++    ): T {
+@@ -57 +57 @@ class SpringKronosDataSourceWrapper(
+-        return TransactionTemplate(transactionManager, definition).execute {
++        val result = TransactionTemplate(transactionManager, definition).execute {
+@@ -60 +60 @@ class SpringKronosDataSourceWrapper(
+-                TransactionScope(connection).block()
++                TransactionResult(TransactionScope(connection).block())
+@@ -64,0 +65 @@ class SpringKronosDataSourceWrapper(
++        return checkNotNull(result).value
+@@ -65,0 +67,3 @@ class SpringKronosDataSourceWrapper(
++
++    /** A successful transaction may itself return null. */
++    private data class TransactionResult<T>(val value: T)
+diff --git a/maven-project/src/test/kotlin/com/kotlinorm/SpringTransactionIntegrationTests.kt b/maven-project/src/test/kotlin/com/kotlinorm/SpringTransactionIntegrationTests.kt
+index 496e392ec9653c37b22145027a8979cb2d340291..5cff7a1c0da14ed9863520a9e93c24d5703b4e53 100644
+--- a/maven-project/src/test/kotlin/com/kotlinorm/SpringTransactionIntegrationTests.kt
++++ b/maven-project/src/test/kotlin/com/kotlinorm/SpringTransactionIntegrationTests.kt
+@@ -5 +5 @@ import com.kotlinorm.orm.delete.delete
+-import com.kotlinorm.orm.select.map
++import com.kotlinorm.orm.select.select
+@@ -78,2 +78,2 @@ class SpringTransactionIntegrationTests @Autowired constructor(
+-        assertEquals(accountCount, TransactionAccount().map().toList().size)
+-        assertEquals(auditCount, TransactionAudit().map().toList().size)
++        assertEquals(accountCount, TransactionAccount().select().toList().size)
++        assertEquals(auditCount, TransactionAudit().select().toList().size)

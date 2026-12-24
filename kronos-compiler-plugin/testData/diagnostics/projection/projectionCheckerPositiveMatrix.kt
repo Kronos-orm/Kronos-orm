@@ -22,7 +22,7 @@ import com.kotlinorm.functions.bundled.exts.MathFunctions.add
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.max
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 data class ProjectionCheckerPositiveUser(
     @PrimaryKey(identity = true)
@@ -46,32 +46,32 @@ data class ProjectionCheckerPositiveTarget(
 
 fun validSingleAndWrappedProjectionItems() {
     ProjectionCheckerPositiveUser()
-        .map { it.id }
+        .select { it.id }
 
     ProjectionCheckerPositiveUser()
-        .map {
+        .select {
             arrayOf<Any?>(it.id, it.name.alias("userName"))
         }
 
     ProjectionCheckerPositiveUser()
-        .map { [it - listOf(it.id, it.name), it.id.alias("sourceId")] }
+        .select { [it - listOf(it.id, it.name), it.id.alias("sourceId")] }
 
     ProjectionCheckerPositiveUser()
-        .map { [it - listOf(it.id, it.name, it.status), it.name.alias("restoredName")] }
+        .select { [it - listOf(it.id, it.name, it.status), it.name.alias("restoredName")] }
 
     ProjectionCheckerPositiveUser()
-        .map { [it - [it.id, it.name], it.status.alias("sourceStatus")] }
+        .select { [it - [it.id, it.name], it.status.alias("sourceStatus")] }
 }
 
 fun validInsertSelectCollectionFormsAndNullValues() {
     ProjectionCheckerPositiveUser()
-        .map { [it.id, it.name, it.status] }
+        .select { [it.id, it.name, it.status] }
         .insert<ProjectionCheckerPositiveTarget> {
             listOf(it.name, it.status, null)
         }
 
     ProjectionCheckerPositiveUser()
-        .map { [it.id, it.name, it.status] }
+        .select { [it.id, it.name, it.status] }
         .insert<ProjectionCheckerPositiveTarget> {
             arrayOf<Any?>(it.name, null, it.status)
         }
@@ -79,47 +79,47 @@ fun validInsertSelectCollectionFormsAndNullValues() {
 
 fun validPredicateContainsAndQuantifierForms() {
     ProjectionCheckerPositiveUser()
-        .map()
+        .select()
         .where {
             ProjectionCheckerPositiveOrder()
-                .map { order -> [order.userId, order.status] }
+                .select { order -> [order.userId, order.status] }
                 .contains(listOf(it.id, it.status))
         }
 
     ProjectionCheckerPositiveOrder()
-        .map()
+        .select()
         .where {
             it.status > some(
                 ProjectionCheckerPositiveOrder()
-                    .map { other -> other.status }
+                    .select { other -> other.status }
             )
         }
 
     ProjectionCheckerPositiveOrder()
-        .map()
+        .select()
         .where {
             it.status > all(
                 ProjectionCheckerPositiveOrder()
-                    .map { other -> other.status }
+                    .select { other -> other.status }
             )
         }
 }
 
 fun validScalarAggregateAndLimitedCandidateForms() {
     ProjectionCheckerPositiveOrder()
-        .map()
+        .select()
         .where {
             ProjectionCheckerPositiveOrder()
-                .map { other -> max(other.status).alias("maxStatus") }
+                .select { other -> max(other.status).alias("maxStatus") }
                 .where { other -> other.userId == it.userId }
                 .contains(it.status)
         }
 
     ProjectionCheckerPositiveUser()
-        .map {
+        .select {
             [
                 ProjectionCheckerPositiveOrder()
-                    .map { order -> order.amount }
+                    .select { order -> order.amount }
                     .where { order -> order.userId == it.id }
                     .take(1)
                     .alias("lastAmount")
@@ -127,18 +127,18 @@ fun validScalarAggregateAndLimitedCandidateForms() {
         }
 
     ProjectionCheckerPositiveOrder()
-        .map()
+        .select()
         .where {
             it.status > ProjectionCheckerPositiveOrder()
-                .map { other -> abs(max(other.status)).alias("maxStatusAbs") }
+                .select { other -> abs(max(other.status)).alias("maxStatusAbs") }
                 .where { other -> other.userId == it.userId }
         }
 
     ProjectionCheckerPositiveOrder()
-        .map()
+        .select()
         .where {
             it.status > ProjectionCheckerPositiveOrder()
-                .map { other -> add(max(other.status), 1).alias("maxStatusPlusOne") }
+                .select { other -> add(max(other.status), 1).alias("maxStatusPlusOne") }
                 .where { other -> other.userId == it.userId }
         }
 }

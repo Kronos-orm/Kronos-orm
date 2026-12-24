@@ -15,7 +15,7 @@
  */
 
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.types.ToSort
@@ -36,10 +36,10 @@ fun box(): String {
     }
     // The two builders must not share a direction or a previous callback's fields.
     val stored = selector
-    val asc = SortRecord().map().sortedBy(stored).toSqlQuery() as SqlQuery.Select
-    val desc = SortRecord().map().sortedByDescending(selector).toSqlQuery() as SqlQuery.Select
+    val asc = SortRecord().select().orderBy(stored).toSqlQuery() as SqlQuery.Select
+    val desc = SortRecord().select().orderByDesc(selector).toSqlQuery() as SqlQuery.Select
     short = true
-    val limited = SortRecord().map().sortedByDescending(stored).toSqlQuery() as SqlQuery.Select
+    val limited = SortRecord().select().orderByDesc(stored).toSqlQuery() as SqlQuery.Select
     check(asc.orderBy.map { it.ordering } == listOf(SqlOrdering.Asc, SqlOrdering.Asc, SqlOrdering.Desc))
     check(desc.orderBy.map { it.ordering } == listOf(SqlOrdering.Desc, SqlOrdering.Asc, SqlOrdering.Desc))
     check(limited.orderBy.single().ordering == SqlOrdering.Desc)

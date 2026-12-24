@@ -37,12 +37,13 @@ import com.kotlinorm.syntax.table.SqlTableAlias
 internal fun SqlQuery.expandInsertRows(
     rows: List<List<SqlExpr>>,
     targets: List<Field>,
-    dialect: DBType
+    dialect: DBType,
+    attachSource: () -> SqlQuery = { this }
 ): SqlQuery {
     val alias = "kronos_insert_source"
-    val source = SqlTable.Subquery(query = this, alias = SqlTableAlias(alias))
     val columns = InsertSourceColumns(outputItems(), alias)
     val branches: List<SqlQuery> = rows.mapIndexed { index, row ->
+        val source = SqlTable.Subquery(query = attachSource(), alias = SqlTableAlias(alias))
         // Bind only the current row's columns. Scalar subqueries own their own names.
         SqlQuery.Select(
             select = row.mapIndexed { position, value ->

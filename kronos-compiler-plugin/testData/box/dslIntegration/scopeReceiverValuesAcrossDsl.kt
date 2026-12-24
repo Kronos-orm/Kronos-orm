@@ -23,6 +23,7 @@ import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.KTableForSet
 import com.kotlinorm.beans.dsl.KTableForSort
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.types.ToFilter
 import com.kotlinorm.types.ToInsertSelect
@@ -73,7 +74,7 @@ fun box(): String {
     }
     val insertTable = KTableForInsertSelect<ScopeReceiverUser>()
     insert!!(insertTable, user)
-    if (insertTable.values != listOf(id)) return "Fail: apply added an INSERT value ${insertTable.values}"
+    if (insertTable.values != listOf(SqlExpr.Column(id.tableName, id.columnName))) return "Fail: apply added an INSERT value ${insertTable.values}"
 
     val sort: ToSort<ScopeReceiverUser, Any?> = { row ->
         check(this.apply { effects++; row.name.desc() } === this)

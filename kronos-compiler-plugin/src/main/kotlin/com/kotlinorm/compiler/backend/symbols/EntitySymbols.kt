@@ -149,27 +149,27 @@ context(context: IrPluginContext)
 val kronosObjectSymbol: IrClassSymbol
     get() = requiredClass(KronosObjectClassId, "Kronos object not found")
 
-/**
- * Kronos.fieldNamingStrategy property getter symbol
- */
+/** Read the global naming object before selecting the table or column rule. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
-val fieldNamingStrategyGetterSymbol: IrSimpleFunctionSymbol
-    get() = kronosObjectSymbol.owner.declarations
-        .filterIsInstance<IrProperty>()
-        .first { it.name == NamingStrategyMembers.field }
-        .getter!!.symbol
+val namingConfigGetterSymbol: IrSimpleFunctionSymbol
+    get() = kronosObjectSymbol.owner.declarations.filterIsInstance<IrProperty>()
+        .single { it.name == EntityNamingSymbols.naming }.getter!!.symbol
 
-/**
- * Kronos.tableNamingStrategy property getter symbol
- */
+/** Both rules belong to KronosNamingConfig, never to the entity being initialized. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
-val tableNamingStrategyGetterSymbol: IrSimpleFunctionSymbol
-    get() = kronosObjectSymbol.owner.declarations
-        .filterIsInstance<IrProperty>()
-        .first { it.name == NamingStrategyMembers.table }
-        .getter!!.symbol
+private fun namingGetter(name: org.jetbrains.kotlin.name.Name): IrSimpleFunctionSymbol =
+    requiredClass(EntityNamingSymbols.configuration, "KronosNamingConfig not found").owner.declarations
+        .filterIsInstance<IrProperty>().single { it.name == name }.getter!!.symbol
+
+context(context: IrPluginContext)
+val columnNamingGetterSymbol: IrSimpleFunctionSymbol
+    get() = namingGetter(NamingStrategyMembers.column)
+
+context(context: IrPluginContext)
+val tableNamingGetterSymbol: IrSimpleFunctionSymbol
+    get() = namingGetter(NamingStrategyMembers.table)
 
 /**
  * NamingStrategy.k2db function symbol

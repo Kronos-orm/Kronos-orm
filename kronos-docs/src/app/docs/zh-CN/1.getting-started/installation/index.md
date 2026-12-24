@@ -9,7 +9,7 @@
 
 添加 `kronos-core` 作为 ORM 运行时，并启用 Kronos 编译插件来获得编译期 DSL 支持。
 
-运行 `filter`、`map` 和 `schema` 示例时，插件和运行库均使用 Kronos `{{ $.kronosVersion() }}`。
+运行 `where`、`select` 和 `schema` 示例时，插件和运行库均使用 Kronos `{{ $.kronosVersion() }}`。
 
 ## Kotlin Toolchain
 

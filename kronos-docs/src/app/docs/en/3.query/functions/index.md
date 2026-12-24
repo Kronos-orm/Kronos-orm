@@ -13,7 +13,7 @@ On continuous chains that build or execute a query, the compiler also flags miss
 |---|---|---|
 | Math and strings | `MathFunctions`, `StringFunctions` | `abs(it.score)`, `upper(it.name)` |
 | Aggregates | `PolymerizationFunctions` | `sum(it.amount)`, `count()` |
-| Windows | `WindowFunctions` | `rowNumber().over { sortedBy(it.id) }` |
+| Windows | `WindowFunctions` | `rowNumber().over { orderBy(it.id) }` |
 | PostgreSQL arrays | `PostgresFunctions` | `it.id == any(ids)` |
 
 When both projections are known, the compiler checks column counts and obvious numeric, text and boolean mismatches by position in `union` and `unionAll`. A scalar subquery in a condition should select one column and return at most one row through aggregation or a row limit.
@@ -25,7 +25,7 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
 
 val rows = User()
-    .map {
+    .select {
         [
             it.id,
             length(it.name).alias("nameLength"),
@@ -33,7 +33,7 @@ val rows = User()
         ]
     }
     .where { length(it.name) > 3 && abs(it.score) > 10 }
-    .sortedBy { it.nameLength.desc() }
+    .orderByDesc { it.nameLength }
     .toList()
 ```
 
@@ -47,7 +47,7 @@ WHERE LENGTH(`name`) > :nameLength
 ORDER BY `nameLength` DESC
 ```
 
-Function expressions in `map { ... }` should usually use `.alias("name")`. The alias becomes the `toMapList()` map key, the generated projection property name, and a field that same-layer `sortedBy` can read. See {{ $.keyword("query/projection", ["Projection"]) }} for result shapes.
+Function expressions in `select { ... }` should usually use `.alias("name")`. The alias becomes the `toMapList()` map key, the generated projection property name, and a field that same-layer `orderBy` can read. See {{ $.keyword("query/projection", ["Projection"]) }} for result shapes.
 
 ```kotlin group="Function entry 2" name="consume result" icon="kotlin"
 val first = rows.first()
@@ -59,32 +59,32 @@ Function SQL is rendered by the active database dialect. The complete built-in d
 
 ## Function modifiers
 
-In `map`, apply each modifier at most once in the order shown. Put `alias` last. Brackets mark optional calls.
+In `select`, apply each modifier at most once in the order shown. Put `alias` last. Brackets mark optional calls.
 
 | Function | Allowed sequence |
 |---|---|
 | Scalar functions | None |
 | Ordinary aggregates such as `count`, `sum`, `avgDouble`, `min` and `max` | [`filter`] → [`over`] |
-| `groupConcat` | [`sortedBy` / `sortedByDescending`] → [`filter`] |
+| `groupConcat` | [`orderBy` / `orderByDesc`] → [`filter`] |
 | `percentileCont` | `withinGroup` → [`filter`] |
 | `rowNumber` | `over` |
 
-Inside aggregates and windows, `sortedBy` defaults to ascending order and `sortedByDescending` to descending order. An explicit `asc()` or `desc()` overrides that default for one field.
+Inside aggregates and windows, `orderBy` defaults to ascending order and `orderByDesc` to descending order. An explicit `asc()` or `desc()` overrides that default for one field.
 
-`filter` restricts rows for one aggregate. Aggregate `sortedBy` sorts concatenated values. `withinGroup` supplies the percentile sort key. Ordering inside `over` controls the window. The compiler rejects duplicates, reversed order, missing required modifiers and unsupported combinations such as `count().withinGroup(it.id)`.
+`filter` restricts rows for one aggregate. Use `orderBy` or `orderByDesc` to sort concatenated values. `withinGroup` supplies the percentile sort key. Ordering inside `over` controls the window. The compiler rejects duplicates, reversed order, missing required modifiers and unsupported combinations such as `count().withinGroup(it.id)`.
 
 ```kotlin
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
 
-User().map {
-    count().filter { it.age == 18 }.over { sortedBy(it.id) }.alias("runningCount")
+User().select {
+    count().filter { it.age == 18 }.over { orderBy(it.id) }.alias("runningCount")
 }
-User().map {
-    groupConcat(it.username).sortedByDescending(it.id).alias("names")
+User().select {
+    groupConcat(it.username).orderByDesc(it.id).alias("names")
 }
-User().map {
+User().select {
     percentileCont(0.5).withinGroup(it.age).alias("medianAge")
 }
 ```
@@ -97,7 +97,7 @@ Aggregate functions can be used with `groupBy` and `having`. Alias aggregate exp
 
 ```kotlin group="Aggregate functions" name="kotlin" icon="kotlin"
 val rows = Order()
-    .map {
+    .select {
         [
             it.userId,
             count(it.id).alias("orderCount"),
@@ -143,7 +143,7 @@ Use Kotlin operators for addition, subtraction, multiplication, division, and mo
 
 ```kotlin group="Math functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .map {
+    .select {
         [
             it.id,
             (it.score + 10).alias("scorePlus"),
@@ -195,7 +195,7 @@ String functions can be selected as result fields or used in conditions.
 
 ```kotlin group="String functions" name="kotlin" icon="kotlin"
 val users = User()
-    .map {
+    .select {
         [
             it.id,
             upper(it.name).alias("upperName"),
@@ -253,7 +253,7 @@ For a source `String` field in a condition, the no-argument Kotlin calls `lowerc
 val name = "Ada"
 
 val users = User()
-    .map()
+    .select()
     .where { it.userName?.lowercase() == name.lowercase() }
     .toList()
 ```
@@ -270,7 +270,7 @@ WHERE LOWER(`user_name`) = :userName
 val name = "Ada"
 
 val users = User()
-    .map()
+    .select()
     .where {
         it.userName?.lowercase().contains(name.lowercase()) ||
             it.userName?.uppercase() like "ADA%"
@@ -289,7 +289,7 @@ The captured `name.lowercase()` value is evaluated by Kotlin and bound as a para
 
 ### Native Kotlin String receiver calls
 
-Non-null source `String` fields can also use these Kotlin calls directly in `map` projections, conditions, and `KSelectable.insert` mappings:
+Non-null source `String` fields can also use these Kotlin calls directly in `select` projections, conditions, and `KSelectable.insert` mappings:
 
 | Kotlin call | SQL expression |
 |-------------|----------------|
@@ -302,7 +302,7 @@ Non-null source `String` fields can also use these Kotlin calls directly in `map
 
 ```kotlin group="Native string receiver functions" name="kotlin" icon="kotlin"
 val rows = User()
-    .map {
+    .select {
         [
             it.name.length.alias("nameLength"),
             it.name.replace("-", " ").alias("displayName"),
@@ -322,13 +322,13 @@ See {{ $.keyword("query/conditions", ["Conditions"]) }} for condition matching r
 
 ## Use Window Functions
 
-Kronos currently exposes `rowNumber()` for window queries. Import `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber` before using it and include a `sortedBy(...)` or `sortedByDescending(...)` clause in `over { ... }`.
+Kronos currently exposes `rowNumber()` for window queries. Import `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber` before using it and include a `orderBy(...)` or `orderByDesc(...)` clause in `over { ... }`.
 
 ```kotlin group="Window function 1" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 
 val ranked = Order()
-    .map {
+    .select {
         [
             it.id,
             it.userId,
@@ -336,14 +336,14 @@ val ranked = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    sortedByDescending(it.status)
+                    orderByDesc(it.status)
                 }
                 .alias("rn")
         ]
     }
 
 val rows = ranked
-    .sortedBy { it.rn.asc() }
+    .orderBy { it.rn.asc() }
     .toList()
 ```
 
@@ -356,7 +356,7 @@ FROM `order`
 ORDER BY `rn` ASC
 ```
 
-Window aliases can be sorted in the same query. When a predicate needs a window alias, select it first and use `filter` to apply the predicate through a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
+Window aliases can be sorted in the same query. When a predicate needs a window alias, select it first and use `qualify` to apply the predicate through a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
 
 ```kotlin group="Window function 2" name="consume result" icon="kotlin"
 val first = rows.first()
@@ -364,8 +364,10 @@ val rowNumber: Int? = first.rn
 ```
 
 ```kotlin group="Window function 2" name="filter alias" icon="kotlin"
+import com.kotlinorm.orm.select.qualify
+
 val firstPerUser = ranked
-    .filter { it.rn == 1 }
+    .qualify { it.rn == 1 }
     .toList()
 ```
 
@@ -395,7 +397,7 @@ val acceptedIds = intArrayOf(1, 2, 3)
 val blockedIds = intArrayOf(8, 9)
 
 val rows = User()
-    .map()
+    .select()
     .where {
         it.id == any(acceptedIds) &&
             it.id != all(blockedIds)

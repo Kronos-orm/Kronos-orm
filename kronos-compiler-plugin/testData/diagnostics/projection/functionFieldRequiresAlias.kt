@@ -19,9 +19,8 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.upsert.upsert
 
 @Table("tb_projection_diag_user")
@@ -32,21 +31,21 @@ data class ProjectionDiagUser(
 
 fun invalidFunctionProjection() {
     ProjectionDiagUser()
-        .map { [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username)<!>] }
+        .select { [it.id, <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username)<!>] }
 }
 
 fun invalidFunctionProjectionWithSourceMinusList() {
     ProjectionDiagUser()
-        .map { [it - listOf(it.id), <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username)<!>] }
+        .select { [it - listOf(it.id), <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>length(it.username)<!>] }
 }
 
 fun invalidFunctionInsideSourceMinusList() {
     ProjectionDiagUser()
-        .map { <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>it - listOf(length(it.username))<!> }
+        .select { <!KRONOS_SELECT_ITEM_REQUIRES_ALIAS!>it - listOf(length(it.username))<!> }
 }
 
 fun projectedAliasesKeepTheirTypes() {
-    val row = ProjectionDiagUser().filter { it.id == 1 }.map { [it.id to "ID", it.username alias "label"] }.first()
+    val row = ProjectionDiagUser().select { [it.id to "ID", it.username alias "label"] }.where { it.id == 1 }.first()
     val id: Int? = row.ID
     val label: String? = row.label
     println(id to label)
@@ -60,13 +59,14 @@ fun collectionMapRemainsKotlin() {
 data class ImmutableUpdateRow(val id: Int, val title: String) : KPojo
 
 fun updateOnlyWritesItsOwnRow(captured: ImmutableUpdateRow) {
-    captured.filter { it.id == 1 }.update { it.title = if (it.id == 1) "a" else "b" }
-    captured.filter { it.id == 1 }.update <!KRONOS_INVALID_FILTERED_UPDATE!>{ captured.<!VAL_REASSIGNMENT!>title<!> = "outside" }<!>
+    captured.where { it.id == 1 }.update { it.title = if (it.id == 1) "a" else "b" }
+    captured.where { it.id == 1 }.update <!KRONOS_INVALID_FILTERED_UPDATE!>{ captured.<!VAL_REASSIGNMENT!>title<!> = "outside" }<!>
     captured.<!VAL_REASSIGNMENT!>title<!> = "outside"
 }
 
-fun legacyProjectionWarning() {
-    ProjectionDiagUser().<!DEPRECATION!>select<!>()
+fun fullProjectionKeepsTheSourceType() {
+    val rows: List<ProjectionDiagUser> = ProjectionDiagUser().select().toList()
+    println(rows)
 }
 
 fun incomingIsReadOnly(captured: ProjectionDiagUser) {
@@ -76,7 +76,7 @@ fun incomingIsReadOnly(captured: ProjectionDiagUser) {
 }
 
 fun filteredUpdateRejectsUntranslatedWrites(captured: ProjectionDiagUser) {
-    val rows = ProjectionDiagUser().filter { it.id == 1 }
+    val rows = ProjectionDiagUser().where { it.id == 1 }
     rows.update <!KRONOS_INVALID_FILTERED_UPDATE!>{ }<!>
     rows.update <!KRONOS_INVALID_FILTERED_UPDATE!>{ captured.username = "outside" }<!>
     rows.update <!KRONOS_INVALID_FILTERED_UPDATE!>{

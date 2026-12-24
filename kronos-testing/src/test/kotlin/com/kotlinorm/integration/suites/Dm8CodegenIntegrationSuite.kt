@@ -169,8 +169,8 @@ class Dm8CodegenIntegrationTest : IntegrationSuiteSupport(dm8, StandardIntegrati
         className = "Dm8CodegenUser"
 
         [strategy]
-        tableNamingStrategy = "lineHumpNamingStrategy"
-        fieldNamingStrategy = "lineHumpNamingStrategy"
+        tableNaming = "LINE_HUMP"
+        columnNaming = "LINE_HUMP"
         createTimeStrategy = "createdAt"
 
         [output]

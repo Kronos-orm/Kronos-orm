@@ -18,7 +18,7 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 @Table("tb_projection_diag_ide_user")
 data class ProjectionDiagIdeUser(
@@ -28,5 +28,5 @@ data class ProjectionDiagIdeUser(
 
 fun invalidDuplicateProjectionIdeActive() {
     ProjectionDiagIdeUser()
-        .map { [it.id, it.<!OPT_IN_USAGE_ERROR!>id<!>] }
+        .select { [it.id, it.<!OPT_IN_USAGE_ERROR!>id<!>] }
 }

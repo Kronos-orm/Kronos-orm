@@ -47,10 +47,10 @@ class KTableForWindow<T : KPojo>(
      * This ordering applies to rows within the window and is stored separately from
      * the query's top-level ordering.
      */
-    fun sortedBy(vararg fields: Any?) = appendOrdering(fields, SqlOrdering.Asc)
+    fun orderBy(vararg fields: Any?) = appendOrdering(fields, SqlOrdering.Asc)
 
     /** Order window rows descending by default while explicit pairs keep their own direction. */
-    fun sortedByDescending(vararg fields: Any?) = appendOrdering(fields, SqlOrdering.Desc)
+    fun orderByDesc(vararg fields: Any?) = appendOrdering(fields, SqlOrdering.Desc)
 
     /** Bind each item once, preserving the direction chosen by an explicit asc() or desc(). */
     private fun appendOrdering(fields: Array<out Any?>, default: SqlOrdering) {
@@ -62,10 +62,6 @@ class KTableForWindow<T : KPojo>(
             value.toWindowExpr()?.let { SqlOrderingItem(it, direction) }
         }
     }
-
-    /** @deprecated Use [sortedBy] inside `over { ... }`. */
-    @Deprecated("Use sortedBy", ReplaceWith("sortedBy(*fields)"))
-    fun orderBy(vararg fields: Any?) = sortedBy(*fields)
 
     @Suppress("UNUSED")
     fun Any?.asc(): Pair<Any?, SqlOrdering> = this to SqlOrdering.Asc

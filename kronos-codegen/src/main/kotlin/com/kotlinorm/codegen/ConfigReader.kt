@@ -33,9 +33,10 @@ var codeGenConfig: TemplateConfig? = null
 
 /** Table and column settings accept the same built-ins as the entity annotations. */
 private fun namingStrategy(value: Any?): Naming? = when (value) {
-    "lineHumpNamingStrategy", Naming.LINE_HUMP.name -> Naming.LINE_HUMP
-    "noneNamingStrategy", Naming.NONE.name -> Naming.NONE
-    else -> null
+    Naming.LINE_HUMP.name -> Naming.LINE_HUMP
+    Naming.NONE.name -> Naming.NONE
+    null -> null
+    else -> throw IllegalArgumentException("Expected LINE_HUMP or NONE for naming, got $value")
 }
 
 /**
@@ -64,8 +65,8 @@ fun init(path: String) {
             )
         },
         strategy = StrategyConfig(
-            tableNamingStrategy = namingStrategy(strategies["tableNamingStrategy"]),
-            fieldNamingStrategy = namingStrategy(strategies["fieldNamingStrategy"]),
+            tableNaming = namingStrategy(strategies["tableNaming"]),
+            columnNaming = namingStrategy(strategies["columnNaming"]),
             createTimeStrategy = strategies["createTimeStrategy"]?.let {
                 KronosCommonStrategy(true, Field(it as String))
             },

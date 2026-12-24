@@ -18,6 +18,7 @@
 
 package com.kotlinorm.compiler.fir.dsl.condition
 
+import com.kotlinorm.compiler.fir.dsl.compiledCallSiteId
 import com.kotlinorm.compiler.fir.dsl.referencesRow
 import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
 import com.kotlinorm.compiler.fir.utils.Comparison
@@ -131,6 +132,12 @@ internal class IterableCondition(
             val left = predicateTree(expr.leftOperand, negated, group, leaf) ?: return null
             val right = predicateTree(expr.rightOperand, negated, group, leaf) ?: return null
             val combine = connector(expr.kind.name != "AND", negated)
+            // Direct matchers are Kotlin functions. Only mapped SQL children can be cached.
+            if (group == CompiledHelper.PREDICATE) {
+                expr.compiledCallSiteId()?.let { site ->
+                    return calls.logicalPredicate(expr, site, combine, left, right)
+                }
+            }
             return calls.emit(expr, group, scope(), calls.text(combine), left, right)
         }
         // Only Kotlin Boolean.not is transparent. A user-defined not remains a leaf.
@@ -191,8 +198,13 @@ internal class IterableCondition(
 
         // Negating an ordered comparison uses the negative predicate runtime helper.
         val kind = comparison.predicateKind(negated) ?: return null
-        val helper = predicateHelper(negated && kind !in equalityOperators)
-        return calls.emit(expr, helper, scope(), calls.text(kind), column, value)
+        val invert = negated && kind !in equalityOperators
+        val site = expr.compiledCallSiteId()
+        if (site == null) return calls.emit(expr, predicateHelper(invert), scope(), calls.text(kind), column, value)
+        return calls.emit(
+            expr, CompiledHelper.CACHED_PREDICATE, scope(), calls.text(site),
+            calls.text(kind), column, value, booleanArgument(invert)
+        )
     }
 
     /** Reject unsupported comparison operators rather than converting them to equality. */

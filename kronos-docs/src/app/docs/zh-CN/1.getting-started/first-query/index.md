@@ -45,7 +45,7 @@ val wrapper = KronosJdbcWrapper(
     }
 )
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 ```
 
 连接细节见 {{ $.keyword("database/connect-to-db", ["连接到数据库"]) }}。
@@ -94,7 +94,7 @@ VALUES (:name, :createTime, :updateTime)
 
 ```kotlin group="Select 1" name="query by example" icon="kotlin"
 val user = User(name = "Kronos")
-    .map()
+    .select()
     .where()
     .first()
 ```
@@ -109,7 +109,7 @@ WHERE `tb_user`.`name` = :name
 
 ```kotlin group="Select 2" name="lambda" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.name == "Kronos" }
     .toList()
 ```

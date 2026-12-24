@@ -22,10 +22,11 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  */
 @OptIn(ExperimentalAtomicApi::class)
 internal class InsertParameters(
-    private val positions: Map<String, Int>,
-    row: Array<Any?>,
-    private val orderedNames: List<String>
+    internal val layout: InsertSlotLayout,
+    row: Array<Any?>
 ) : AbstractMutableMap<String, Any?>(), OrderedSqlParameters {
+    private val positions get() = layout.positions
+
     @Volatile
     private var indexed: Array<Any?>? = row
 
@@ -35,7 +36,7 @@ internal class InsertParameters(
      * An editable view retires the original array, so later binds read the live map.
      */
     override fun copyValuesInOrder(names: List<String>): Array<Any?>? =
-        if (names === orderedNames) indexed?.copyOf() else null
+        if (names === layout.orderedNames) indexed?.copyOf() else null
 
     // A scalar INSERT normally goes straight to JDBC. Keep only a publication slot
     // on that path, avoiding a Lazy delegate and its captured initializer on every row.

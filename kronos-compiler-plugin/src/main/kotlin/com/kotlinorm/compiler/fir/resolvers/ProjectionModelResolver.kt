@@ -45,6 +45,7 @@ import com.kotlinorm.compiler.fir.utils.projectionStatementOrNull
 import com.kotlinorm.compiler.fir.utils.resolvedProjectionAccessType
 import com.kotlinorm.compiler.fir.utils.selectedTypeArgumentOrNull
 import com.kotlinorm.compiler.fir.utils.sourceMinusExcludedProjectionFieldNames
+import com.kotlinorm.compiler.fir.utils.projectionAliasValue
 import com.kotlinorm.compiler.fir.utils.stringLiteralValue
 import com.kotlinorm.compiler.utils.GeneratedContextClassPrefix
 import com.kotlinorm.compiler.utils.GeneratedProjectionClassPrefix
@@ -90,7 +91,7 @@ import org.jetbrains.kotlin.text
  * Infers the visible result fields and the row available to subsequent clauses.
  *
  * ```kotlin
- * User().map { [it.username.alias("login")] }
+ * User().select { [it.username.alias("login")] }
  * ```
  *
  * Resolved result
@@ -393,7 +394,7 @@ internal class ProjectionModelResolver(private val session: FirSession) {
         aliasScopeId: Long,
     ): KronosProjectionField? {
         if (!isAliasCandidate()) return null
-        val alias = argumentList.arguments.singleOrNull()?.stringLiteralValue() ?: return null
+        val alias = argumentList.arguments.singleOrNull()?.projectionAliasValue() ?: return null
         val sourceField = firstAliasProjectionField(sourceType, receiverBindings) ?: return null
         return sourceField.copy(
             name = Name.identifier(alias),
@@ -419,14 +420,16 @@ internal class ProjectionModelResolver(private val session: FirSession) {
     }
 
     /**
-     * Recover the underlying column for an alias from a resolved receiver or value argument. Use the
+     * Recover the underlying column for an alias from its resolved receiver. Use the
      * callback's row bindings to keep the source identity and outer-join nullability.
      */
     private fun FirFunctionCall.firstAliasProjectionField(
         sourceType: ConeKotlinType,
         receiverBindings: ProjectionReceiverBindings,
     ): KronosProjectionField? {
-        val receivers = listOfNotNull(explicitReceiver, extensionReceiver, dispatchReceiver) + argumentList.arguments
+        // The value argument is the label itself. A local label must not replace the
+        // receiver's SQL type with String when the receiver is a computed expression.
+        val receivers = listOfNotNull(explicitReceiver, extensionReceiver, dispatchReceiver)
         for (receiver in receivers) {
             val access = receiver.projectionStatementOrNull() as? FirPropertyAccessExpression
             val field = access?.toPropertyProjectionField(sourceType, receiverBindings)
@@ -440,7 +443,7 @@ internal class ProjectionModelResolver(private val session: FirSession) {
      */
     private fun FirFunctionCall.toAliasCallProjectionField(aliasScopeId: Long): KronosProjectionField? {
         if (!isAliasCandidate()) return null
-        val alias = argumentList.arguments.singleOrNull()?.stringLiteralValue() ?: return null
+        val alias = argumentList.arguments.singleOrNull()?.projectionAliasValue() ?: return null
         if (!GeneratedProjectionFieldIdentifierRegex.matches(alias)) return null
         // Reuse the same source occurrence when recording the generated declaration.
         val occurrence = aliases.occurrence(aliasScopeId, source)
@@ -516,7 +519,7 @@ internal class ProjectionModelResolver(private val session: FirSession) {
     private fun CallInfo.projectionAlias(symbol: FirNamedFunctionSymbol): String? {
         val id = symbol.callableId
         if (id.callableName != SelectAliasFunctionNameIdentifier && id != ProjectionSymbols.pairBuilder) return null
-        return arguments.singleOrNull()?.stringLiteralValue()?.takeIf(GeneratedProjectionFieldIdentifierRegex::matches)
+        return arguments.singleOrNull()?.projectionAliasValue()?.takeIf(GeneratedProjectionFieldIdentifierRegex::matches)
     }
 
     private fun ConeKotlinType.withOuterJoinNullability(optional: Boolean): ConeKotlinType =

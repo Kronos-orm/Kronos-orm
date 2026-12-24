@@ -19,8 +19,10 @@
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.group.SqlGroupingItem
@@ -39,8 +41,8 @@ data class IntegratedUser(
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val user = IntegratedUser(id = 7, name = "Ada", age = 36)
@@ -57,12 +59,26 @@ fun box(): String {
     val selectColumns = inner.select.mapNotNull { ((it as? SqlSelectItem.Expr)?.expr as? SqlExpr.Column)?.columnName }
     val groupColumns = inner.groupBy?.items?.mapNotNull { ((it as? SqlGroupingItem.Expr)?.item as? SqlExpr.Column)?.columnName }
 
+    val totalAlias = "rowCount"
+    val projected = user.select {
+        [
+            it.id.alias("userId"),
+            <!KRONOS_NULLABLE_COUNT!>count(it.id)<!>.alias(totalAlias)
+        ]
+    }.orderBy { it.id.desc() }.toSqlQuery() as SqlQuery.Select
+    val projectedColumns = projected.select.mapNotNull { (it as? SqlSelectItem.Expr)?.expr }
+
     return when {
         inner.quantifier == null -> "Fail: distinct was false"
         (inner.limit?.fetch?.limit as? SqlExpr.NumberLiteral)?.number != "5" -> "Fail: limit was ${inner.limit}"
         selectColumns != listOf("id", "user_name") -> "Fail: select columns were $selectColumns"
         groupColumns != listOf("id", "user_name") -> "Fail: group columns were $groupColumns"
         statement.orderBy.map { it.ordering } != listOf(SqlOrdering.Desc, SqlOrdering.Asc) -> "Fail: orderBy was ${statement.orderBy}"
+        projectedColumns.none { it == SqlExpr.Column(columnName = "id") } -> "Fail: compiled field projection was $projectedColumns"
+        projectedColumns.none { it is SqlExpr.Function && it.name.last == "COUNT" } -> "Fail: compiled aggregate projection was $projectedColumns"
+        projected.select.singleOrNull { (it as? SqlSelectItem.Expr)?.alias == "userId" } == null -> "Fail: projected alias was ${projected.select}"
+        projected.select.singleOrNull { (it as? SqlSelectItem.Expr)?.alias == totalAlias } == null -> "Fail: local label was ${projected.select}"
+        projected.orderBy.singleOrNull()?.ordering != SqlOrdering.Desc -> "Fail: compiled field ordering was ${projected.orderBy}"
         (inner.where as? SqlExpr.Binary)?.operator != SqlBinaryOperator.And -> "Fail: where operator was ${(inner.where as? SqlExpr.Binary)?.operator}"
         else -> "OK"
     }

@@ -41,7 +41,7 @@ class DynamicTargetWrapper : KronosDataSourceWrapper {
     override fun first(task: KAtomicQueryTask): Any? { latest = task; return "value" }
     override fun update(task: KAtomicActionTask): Int = 0
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
-    override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? = null
+    override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T = TransactionScope().block()
 }
 
 fun runtimeType(): KType = typeOf<String>()

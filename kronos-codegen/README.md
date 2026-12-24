@@ -103,14 +103,14 @@ Add the matching pool dependency to the script when switching pools.
 
 ## Configure naming and special fields
 
-Set `tableNamingStrategy` and `fieldNamingStrategy` independently. `"LINE_HUMP"` maps `create_time` to `createTime`. `"NONE"` preserves `create_time`. Both keys also accept the equivalent values `"lineHumpNamingStrategy"` and `"noneNamingStrategy"`.
+Set `tableNaming` and `columnNaming` independently. `"LINE_HUMP"` maps `create_time` to `createTime`. `"NONE"` preserves `create_time`.
 
-表名和列名策略可分别设置。`"LINE_HUMP"` 将 `create_time` 转为 `createTime`，`"NONE"` 保留 `create_time`。两项均可使用对应的 `"lineHumpNamingStrategy"` 和 `"noneNamingStrategy"`。
+表名和列名策略可分别设置。`"LINE_HUMP"` 将 `create_time` 转为 `createTime`，`"NONE"` 保留 `create_time`。
 
 ```toml
 [strategy]
-tableNamingStrategy = "LINE_HUMP"
-fieldNamingStrategy = "LINE_HUMP"
+tableNaming = "LINE_HUMP"
+columnNaming = "LINE_HUMP"
 primaryKeyStrategy = "id"
 createTimeStrategy = "create_time"
 updateTimeStrategy = "update_time"

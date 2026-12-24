@@ -33,9 +33,9 @@ fun box(): String {
     val scope = KTableForSelect<RankedEntry>()
     val fields: ToSelect<RankedEntry, Any?> = { row ->
         [
-            groupConcat(row.label).sortedByDescending(row.id.asc(), row.score).alias("labels"),
+            groupConcat(row.label).orderByDesc(row.id.asc(), row.score).alias("labels"),
             count().filter { row.id != row.score }.over {
-                sortedByDescending(row.score, row.id.asc())
+                orderByDesc(row.score, row.id.asc())
             }.alias("rankedCount")
         ]
     }

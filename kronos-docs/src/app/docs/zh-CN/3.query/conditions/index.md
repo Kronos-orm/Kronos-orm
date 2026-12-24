@@ -1,12 +1,12 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
 
-## {{ $.title("where") }}、{{ $.title("having") }}、`filter` 和 {{ $.title("on") }} 条件
+## {{ $.title("where") }}、{{ $.title("having") }} 和 {{ $.title("on") }} 条件
 
-在 `where`、`having`、`filter` 和连接条件中可以使用同一套条件 DSL。例如，`leftJoin { user.id == order.userId }` 的条件会生成 SQL 的 `ON` 子句。
+在 `where`、`having` 和连接条件中可以使用同一套条件 DSL。例如，`leftJoin { user.id == order.userId }` 的条件会生成 SQL 的 `ON` 子句。
 
 ```kotlin group="Condition entry" name="kotlin" icon="kotlin"
 val users = User()
-    .map { [it.id, it.name, it.age] }
+    .select { [it.id, it.name, it.age] }
     .where { (it.age >= 18 && it.name like "Ada%") || it.id == 1 }
     .toList()
 ```
@@ -19,27 +19,38 @@ WHERE (`user`.`age` >= :ageMin AND `user`.`name` LIKE :name) OR `user`.`id` = :i
 
 ## 选择筛选层级
 
-直接在实体上调用 `filter`，谓词读取实体字段。接上 `map`、`update` 或 `delete` 后，条件用于当前表，不创建派生表。
+先调用 `select` 再调用 `where`，两者在同一层 SQL 中选择字段和筛选原表记录。先调用 `where` 再调用 `select`，Kronos 会把已筛选的完整实体查询放入外层 `FROM`。IDEA 会在这个 `select` 上显示信息级提示。
 
 ```kotlin
-val rows = User().filter { it.id == 7 }.map { [it.id, it.name] }.toList()
+val users = User().select { [it.id, it.name] }.where { it.id == 7 }.toList()
+
+// 下面两种写法生成相同的派生查询
+val filtered = User().where { it.id == 7 }.select { [it.name] }
+val explicit = User().select().where { it.id == 7 }.select { [it.name] }
 ```
 
-`where` 筛选当前 SQL 层的 source 字段，`having` 使用 source 表达式和聚合结果筛选分组行。谓词需要读取 `map { ... }` 的结果或生成 alias 时，使用 `filter`。
+| 条件 | 可访问的字段 | 执行时机 |
+|---|---|---|
+| `where` | 当前查询源的字段 | 分组和窗口计算之前 |
+| `having` | 分组键和聚合表达式 | 分组之后 |
+| `qualify` | 已选字段和别名 | 内层投影和窗口计算完成之后 |
+
+## 用 {{ $.title("qualify") }} 筛选窗口结果
 
 ```kotlin group="Result filter" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
+import com.kotlinorm.orm.select.qualify
 
 val rows = Order()
-    .map {
+    .select {
         [
             it.id,
             rowNumber()
-                .over { sortedBy(it.id.asc()) }
+                .over { orderBy(it.id.asc()) }
                 .alias("rn")
         ]
     }
-    .filter { it.rn > 1 }
+    .qualify { it.rn > 1 }
     .toList()
 ```
 
@@ -53,15 +64,15 @@ FROM (
 WHERE `q`.`rn` > :rnMin
 ```
 
-在已投影的查询上，`filter` 建立这个派生查询边界。它的 receiver 只有 `Selected` 结果，因此上例只暴露 `id` 和 `rn`，不会暴露未选中的 `Order` 字段。`filter` 保留该结果形态，等价于在已选查询上显式调用 `map().where { ... }`。
+`qualify { it.rn > 1 }` 等价于 `select().where { it.rn > 1 }`。Kronos 用一条 SQL 的外层 `WHERE` 筛选投影结果。这里只能访问 `id` 和 `rn`。要筛选后再排序、分页，请把 `orderBy`、`take`、`skip` 写在 `qualify` 后面。写在前面的限行操作会保留在内层。
 
 ## 选择 {{ $.title("where") }} 调用方式
 
-`map()` 只创建当前表查询，对象字段值会在调用 `where()` 或 `by { ... }` 时进入条件。
+`select()` 只创建当前表查询，对象字段值会在调用 `where()` 或 `by { ... }` 时进入条件。
 
 ```kotlin group="Where calls 1" name="select" icon="kotlin"
 val users = User(id = 1)
-    .map()
+    .select()
     .toList()
 ```
 
@@ -74,7 +85,7 @@ FROM `user`
 
 ```kotlin group="Where calls 2" name="empty where" icon="kotlin"
 val users = User(id = 1)
-    .map()
+    .select()
     .where()
     .toList()
 ```
@@ -89,7 +100,7 @@ WHERE `user`.`id` = :id
 
 ```kotlin group="Where calls 3" name="dynamic example" icon="kotlin"
 val users = User(id = 1, name = "A", email = null)
-    .map()
+    .select()
     .where()
     .toList()
 ```
@@ -105,7 +116,7 @@ WHERE `user`.`id` = :id
 
 ```kotlin group="Where calls 4" name="null value" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.email == null }
     .toList()
 ```
@@ -116,13 +127,13 @@ FROM `user`
 WHERE `user`.`email` IS NULL
 ```
 
-在 `filter { it.email == email }` 中，参数为空时匹配空列。在 `where` 中，动态可空变量仍走无值策略。下面的 `email` 为 `null` 时，`SELECT` 默认会跳过该条件。
+在 `where` 中，动态可空变量遵循无值策略。下面的 `email` 为 `null` 时，`SELECT` 默认跳过该条件。
 
 ```kotlin group="Where calls 4b" name="dynamic null" icon="kotlin"
 val email: String? = null
 
 val users = User()
-    .map()
+    .select()
     .where { it.email == email }
     .toList()
 ```
@@ -131,7 +142,7 @@ val users = User()
 
 ```kotlin group="Where calls 5" name="lambda where" icon="kotlin"
 val users = User(id = 1)
-    .map()
+    .select()
     .where { it.name == "A" }
     .toList()
 ```
@@ -146,7 +157,7 @@ WHERE `user`.`name` = :name
 
 ```kotlin group="Where calls 6" name="append where" icon="kotlin"
 val users = User(id = 1)
-    .map()
+    .select()
     .where()
     .where { it.name == "A" }
     .toList()
@@ -163,7 +174,7 @@ WHERE `user`.`id` = :id
 
 ```kotlin group="Where calls 7" name="grouped where" icon="kotlin"
 val users = User(id = 1)
-    .map()
+    .select()
     .where()
     .where { it.name == "A" || it.age > 18 }
     .toList()
@@ -176,11 +187,11 @@ WHERE `user`.`id` = :id
   AND (`user`.`name` = :name OR `user`.`age` > :ageMin)
 ```
 
-`map().where()` 没有可查询非空字段时保留无条件查询。
+`select().where()` 没有可查询非空字段时保留无条件查询。
 
 ```kotlin group="Where calls 8" name="empty object" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where()
     .toList()
 ```
@@ -220,7 +231,7 @@ WHERE `user`.`id` = :id
 
 ```kotlin
 val value = "ada@example.org"
-val users = User().filter { row -> row.email?.let { it == value } }.map { it.id }
+val users = User().select { it.id }.where { row -> row.email?.let { it == value } }
 ```
 
 当 `value` 是非空字符串时，`email?.let { it == value }` 可以直接生成 SQL 的 `email = ?`。如果邮箱为空，安全调用的结果是 `null`，筛选时该行不会通过。
@@ -233,7 +244,7 @@ val users = User().filter { row -> row.email?.let { it == value } }.map { it.id 
 
 ```kotlin group="Compare" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where {
         it.name == "Ada" &&
             it.age >= 18 &&
@@ -256,7 +267,7 @@ WHERE `user`.`name` = :name
 val probe = User(name = "Ada", age = 18)
 
 val users = probe
-    .map()
+    .select()
     .where { it.name.eq && it.age.ge }
     .toList()
 ```
@@ -276,7 +287,7 @@ WHERE `user`.`name` = :name
 
 ```kotlin group="Boolean" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where {
         (it.status == 1 || it.status == 2) &&
             !(it.name like "test%")
@@ -299,7 +310,7 @@ Kronos 会保留表达式组合顺序，并为重复字段参数追加 `status@1
 
 ```kotlin group="In list" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.id in listOf(1, 2, 3) }
     .toList()
 ```
@@ -314,7 +325,7 @@ WHERE `user`.`id` IN (:idList)
 
 ```kotlin group="In array" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.id in arrayOf(1, 2, 3) }
     .toList()
 ```
@@ -323,10 +334,10 @@ val users = User()
 
 ```kotlin group="In subquery" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { user ->
         user.id in Order()
-            .map { order -> order.userId }
+            .select { order -> order.userId }
             .where { order -> order.status == 1 }
     }
     .toList()
@@ -354,7 +365,7 @@ val minimumAges = listOf(18, 21)
 val excludedFragments = listOf("test", "archive")
 
 val users = User()
-    .map()
+    .select()
     .where {
         keywords.any { keyword -> it.name.contains(keyword) } &&
             minimumAges.all { minimumAge -> it.age >= minimumAge } &&
@@ -375,7 +386,7 @@ val users = User()
 
 空集合，或每个子条件都没有值的集合，对 `any`、`all` 和 `none` 都会生成 `FALSE` 条件。
 
-加上 `!` 后仍保留 `FALSE` 条件，因此 `map`、`update` 和 `delete` 都会保留这个谓词。
+加上 `!` 后仍保留 `FALSE` 条件，因此 `select`、`update` 和 `delete` 都会保留这个谓词。
 
 ## 匹配范围
 
@@ -384,14 +395,14 @@ val users = User()
 ```kotlin
 val lower = 18
 val upper = 40
-val users = User().filter { it.age in lower..upper }.map { it.id }.toList()
+val users = User().select { it.id }.where { it.age in lower..upper }.toList()
 ```
 
 使用 `between` 和 `notBetween` 匹配 Kotlin range。
 
 ```kotlin group="Between" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.age between 18..40 }
     .toList()
 ```
@@ -404,7 +415,7 @@ WHERE `user`.`age` BETWEEN 18 AND 40
 
 ```kotlin group="Not between" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.age notBetween 1..17 }
     .toList()
 ```
@@ -421,7 +432,7 @@ WHERE `user`.`age` NOT BETWEEN 1 AND 17
 
 ```kotlin group="Like" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.name like "Ada%" }
     .toList()
 ```
@@ -436,7 +447,7 @@ WHERE `user`.`name` LIKE :name
 
 ```kotlin group="String helpers" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where {
         it.name.startsWith("A") ||
             it.name.endsWith("son") ||
@@ -457,7 +468,7 @@ WHERE `user`.`name` LIKE :name
 
 ```kotlin group="Regexp" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.name regexp "^A.*" }
     .toList()
 ```
@@ -490,7 +501,7 @@ val normalizedName = "ADA".lowercase()
 val allowedNames = listOf("ada", "grace")
 
 val users = User()
-    .map()
+    .select()
     .where {
         lower(it.userName) == normalizedName ||
             lower(it.userName).contains(normalizedName) ||
@@ -513,7 +524,7 @@ val users = User()
 val normalizedName = "Ada".lowercase()
 
 val users = User()
-    .map()
+    .select()
     .where {
         it.userName?.lowercase() == normalizedName ||
             it.userName?.uppercase().contains("AD") ||
@@ -526,7 +537,7 @@ val users = User()
 
 ```kotlin group="Native string receiver conditions" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where {
         it.userName?.length == 3 ||
             it.userName?.take(3) == "VIP" ||
@@ -547,7 +558,7 @@ val users = User()
 val probe = User(name = "Ada")
 
 val users = probe
-    .map()
+    .select()
     .where { it.name.startsWith }
     .toList()
 ```
@@ -566,7 +577,7 @@ WHERE `user`.`name` LIKE :name
 
 ```kotlin group="Null" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.deletedAt == null || it.email != null }
     .toList()
 ```
@@ -583,7 +594,7 @@ WHERE `user`.`deleted_at` IS NULL OR `user`.`email` IS NOT NULL
 
 ```kotlin group="Field value" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { it.age == it.otherAge }
     .toList()
 ```
@@ -598,7 +609,7 @@ WHERE `user`.`age` = `user`.`other_age`
 
 ```kotlin group="Related field" name="kotlin" icon="kotlin"
 val movies = Movie()
-    .map()
+    .select()
     .where { it.directorId == it.director?.id }
     .toList()
 
@@ -619,7 +630,7 @@ WHERE `movie`.`director_id` = `director`.`id`
 val probe = User(otherAge = 40)
 
 val users = User()
-    .map()
+    .select()
     .where { it.age == probe.otherAge.value }
     .toList()
 ```
@@ -636,7 +647,7 @@ WHERE `user`.`age` = :age
 
 ```kotlin group="Expression" name="kotlin" icon="kotlin"
 val users = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .where {
         it.score + 10 > it.score - 10 &&
             length(it.name) > 5
@@ -653,7 +664,7 @@ WHERE (`score` + 10) > (`score` - 10)
 
 函数详情见 {{ $.keyword("query/functions", ["内置函数"]) }}。
 
-窗口函数是 selected 表达式。先在 `map { ... }` 中选择窗口结果，再用 `filter` 通过派生查询筛选 alias；见 {{ $.keyword("query/subqueries", ["子查询"]) }}。
+窗口函数是 selected 表达式。先在 `select { ... }` 中选择窗口结果，再用 `qualify` 通过派生查询筛选 alias；见 {{ $.keyword("query/subqueries", ["子查询"]) }}。
 
 ## 展开对象相等条件
 
@@ -663,7 +674,7 @@ WHERE (`score` + 10) > (`score` - 10)
 val probe = User(id = 1, name = "Ada", age = 36)
 
 val users = probe
-    .map()
+    .select()
     .where { it.eq }
     .toList()
 ```
@@ -682,7 +693,7 @@ WHERE `user`.`id` = :id
 val probe = User(id = 1, name = "Ada", age = 36)
 
 val users = probe
-    .map()
+    .select()
     .where { (it - it.age).eq }
     .toList()
 ```
@@ -700,7 +711,7 @@ WHERE `user`.`id` = :id
 
 ```kotlin group="Raw SQL" name="kotlin" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .where { "`name` = :name AND `age` > :age".asSql() }
     .patch("name" to "Ada", "age" to 18)
     .toList()
@@ -723,7 +734,7 @@ val minAge: Int? = null
 val includeInactive = false
 
 val users = User()
-    .map()
+    .select()
     .where {
         (it.age >= minAge).takeIf(minAge != null) &&
             (it.status == 0).takeUnless(includeInactive)
@@ -744,7 +755,7 @@ data class UserFilter(val id: Int? = null, val name: String? = null)
 
 val filter = UserFilter(id = 7)
 val users = User()
-    .map()
+    .select()
     .where {
         when {
             filter.id != null -> it.id == filter.id
@@ -759,7 +770,7 @@ val users = User()
 
 更新或删除时，传给 `where` 的回调如果没有记录 SQL 谓词，操作会报错。显式返回 `null`，或用受支持的门控语法关闭条件时，仍按配置的无值策略处理。
 
-使用 `filter { ... }.update { ... }` 或 `filter { ... }.delete()` 时，必须保留过滤条件。如果 `takeIf(false)` 移除了唯一条件，操作会在执行前报错。过滤更新还要求至少有一个赋值。
+使用 `where { ... }.update { ... }` 或 `where { ... }.delete()` 时，必须保留过滤条件。如果 `takeIf(false)` 移除了唯一条件，操作会在执行前报错。过滤更新还要求至少有一个赋值。
 
 普通 Kotlin 对象的属性在 SQL 比较中按运行时值处理，因此 `it.id == filter.id` 直接使用即可；这包括普通 class、data class、object、companion 或 `@JvmStatic` 属性以及顶层属性。当前 source 字段也直接参与条件表达式。
 
@@ -773,7 +784,7 @@ val users = User()
 
 ```kotlin group="Having" name="kotlin" icon="kotlin"
 val rows: List<Map<String, Any?>> = Order()
-    .map { [it.userId, count(1).alias("orderCount")] }
+    .select { [it.userId, count(1).alias("orderCount")] }
     .groupBy { it.userId }
     .having { count(1) > 3 }
     .toMapList()
@@ -793,7 +804,7 @@ HAVING COUNT(1) > :countMin
 ```kotlin group="On" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId && order.status == 1 }
-        .map { [user.id, user.name, order.status] }
+        .select { [user.id, user.name, order.status] }
 }.toList()
 ```
 

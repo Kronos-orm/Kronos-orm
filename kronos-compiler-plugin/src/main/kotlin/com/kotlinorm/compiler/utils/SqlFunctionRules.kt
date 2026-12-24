@@ -27,8 +27,7 @@ internal enum class SqlModifier(val method: String) {
 
     companion object {
         private val names = entries.associateBy { it.method } +
-            (SelectSortedByFunctionName.asString() to ORDER) +
-            (SelectSortedByDescendingFunctionName.asString() to ORDER)
+            (SelectOrderByDescFunctionName.asString() to ORDER)
         fun resolve(owner: FqName?, method: String): SqlModifier? =
             when (owner) {
                 KTableForSelectFqName, KTableForSortFqName -> names[method]

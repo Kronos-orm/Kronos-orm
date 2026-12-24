@@ -68,7 +68,7 @@ Projection result fields need stable names. Give function, aggregate, window, ra
 
 ```kotlin group="Projection 1" name="alias" icon="kotlin"
 User()
-    .map { [it.id, length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 ```
 
@@ -76,11 +76,11 @@ Scalar subqueries used as values need one selected field and `take(1)`.
 
 ```kotlin group="Projection 2" name="scalar" icon="kotlin"
 User()
-    .map { user ->
+    .select { user ->
         [
             user.id,
             Order()
-                .map { it.amount }
+                .select { it.amount }
                 .where { it.userId == user.id }
                 .take(1)
                 .alias("lastAmount")
@@ -98,16 +98,16 @@ Kronos ORM operations need a configured `Kronos.dataSource`.
 ```kotlin group="DataSource 1" name="kotlin" icon="kotlin"
 val wrapper = KronosJdbcWrapper(dataSource)
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 
-val users = User().map().toList()
+val users = User().select().toList()
 ```
 
 When a command needs a specific data source, call it through the wrapper.
 
 ```kotlin group="DataSource 2" name="wrapper" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .toList(wrapper)
 ```
 
@@ -126,13 +126,13 @@ For quoting, pagination, upsert, DDL, and function examples, see {{ $.keyword("d
 
 ## Check `where()` conditions
 
-`map()` alone chooses the table and projection. Empty `where()` applies query-by-example from non-null queryable fields.
+`select()` alone chooses the table and projection. Empty `where()` applies query-by-example from non-null queryable fields.
 
 ```kotlin group="Where 1" name="select" icon="kotlin"
-User(id = 1).map()
+User(id = 1).select()
 // SELECT ... FROM user
 
-User(id = 1).map().where()
+User(id = 1).select().where()
 // WHERE id = 1
 ```
 
@@ -140,7 +140,7 @@ A lambda controls that `where` call directly.
 
 ```kotlin group="Where 2" name="lambda" icon="kotlin"
 User(id = 1)
-    .map()
+    .select()
     .where { it.name == "Ada" }
 // WHERE name = 'Ada'
 ```
@@ -202,7 +202,7 @@ Use the task-building APIs when a page documents a `build...Task` form.
 ```kotlin group="SQL" name="kotlin" icon="kotlin"
 val task = Kronos.dataSource.schema.buildCreateTableAsSelectTask(
     OrderArchive(),
-    Order().map { [it.id, it.userId] }
+    Order().select { [it.id, it.userId] }
 )
 
 println(task.sql)

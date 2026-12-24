@@ -213,6 +213,8 @@ val affectedRows = wrapper.update(
 
 `batchUpdate(task)`用多组参数执行同一条SQL，并返回每个批次项的JDBC update count。
 
+直接构建批任务时，各项展开后的 SQL 和参数顺序必须一致。内置执行器在写入前校验整批，并按行数、绑定数量和估算的载荷大小分块执行。自动合批只合并相邻的兼容任务。`KronosOperationResult.affectedRows` 汇总已知行数，`unknownRowCountEntries` 记录成功但行数未知的条目数。
+
 ```kotlin group="batchUpdate" name="signature" icon="kotlin"
 fun batchUpdate(task: KronosAtomicBatchTask): IntArray
 ```
@@ -238,11 +240,11 @@ val affectedRows = wrapper.batchUpdate(
 `transact(...)`用`TransactionScope`作为block receiver。JDBC wrapper可以在block中使用`savepoint`、`rollbackToSavepoint`和`releaseSavepoint`。
 
 ```kotlin group="transact" name="signature" icon="kotlin"
-fun transact(
+fun <T> transact(
     isolation: TransactionIsolation? = null,
     timeout: Int? = null,
-    block: TransactionScope.() -> Any?
-): Any?
+    block: TransactionScope.() -> T
+): T
 ```
 
 ```kotlin group="transact" name="kotlin" icon="kotlin"

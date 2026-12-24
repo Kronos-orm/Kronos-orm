@@ -3,27 +3,27 @@
 
 ## Choose a data source per tenant
 
-Kronos reads the default data source from `Kronos.dataSource`, a function that returns a `KronosDataSourceWrapper`. In a multi-tenant application, register one wrapper for each tenant during application startup and resolve the wrapper that matches the current request.
+Kronos reads the default data source from `Kronos.dataSource`, a function that returns a `KronosConnector`. In a multi-tenant application, register one wrapper for each tenant during application startup and resolve the wrapper that matches the current request.
 
 ```kotlin group="Tenant source" name="kotlin" icon="kotlin"
 import com.kotlinorm.Kronos
-import com.kotlinorm.wrappers.KronosJdbcWrapper
-import com.kotlinorm.interfaces.KronosDataSourceWrapper
+import com.kotlinorm.wrappers.KronosJdbcConnector
+import com.kotlinorm.interfaces.KronosConnector
 import javax.sql.DataSource
 
-val dataSourceMap = mutableMapOf<String, KronosDataSourceWrapper>()
+val dataSourceMap = mutableMapOf<String, KronosConnector>()
 
 fun registerTenantDataSources(tenant1: DataSource, tenant2: DataSource) {
-    dataSourceMap["tenant1"] = KronosJdbcWrapper(tenant1)
-    dataSourceMap["tenant2"] = KronosJdbcWrapper(tenant2)
+    dataSourceMap["tenant1"] = KronosJdbcConnector(tenant1)
+    dataSourceMap["tenant2"] = KronosJdbcConnector(tenant2)
 }
 
-fun tenantWrapper(tenantId: String): KronosDataSourceWrapper =
+fun tenantWrapper(tenantId: String): KronosConnector =
     dataSourceMap[tenantId]
         ?: throw IllegalArgumentException("No data source found for tenant: $tenantId")
 ```
 
-`KronosJdbcWrapper` takes a JDBC `DataSource` and infers the database type from metadata. If your project already implements `KronosDataSourceWrapper`, store that implementation in the same registry.
+`KronosJdbcConnector` takes a JDBC `DataSource` and infers the database type from metadata. If your project already implements `KronosConnector`, store that implementation in the same registry.
 
 ## Spring request routing
 
@@ -48,39 +48,88 @@ fun configureKronosTenantSource() {
 class UserController {
     @GetMapping("/users")
     fun getUsers(pi: Int, ps: Int): PageResult<User> {
-        return User().map().page(pi, ps).withTotal().toList()
+        return User().select().page(pi, ps).withTotal().toList()
     }
 }
 ```
 
-> **Note**
-> `Kronos.dataSource` is evaluated when an operation builds or executes with the default wrapper. When work leaves the request thread, resolve the tenant wrapper before scheduling the work and pass it to the Kronos operation explicitly.
+## Use a tenant data source in asynchronous work
 
-## Pass the wrapper explicitly in asynchronous work
+On the request thread, verify that the caller may access the tenant and resolve the wrapper with `Kronos.dataSource()`. Capture that instance in the task so the worker does not need the request. Pass only the wrapper, never an active JDBC connection or transaction.
 
-Query and mutation execution APIs accept an optional `KronosDataSourceWrapper`. Use that parameter when the tenant source is already known or when request-local storage is not available.
+`KronosConnector` is a Kotlin type alias for `KronosDataSourceWrapper`. Use `with(wrapper)` to share one wrapper across multiple calls.
 
-```kotlin group="Explicit wrapper" name="kotlin" icon="kotlin"
-fun loadTenantUsers(tenantId: String, pi: Int, ps: Int): PageResult<User> {
-    val wrapper = tenantWrapper(tenantId)
+```kotlin group="Tenant context" name="kotlin" icon="kotlin"
+import com.kotlinorm.Kronos
+import com.kotlinorm.interfaces.KronosConnector
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executor
 
-    return User()
-        .map()
-        .page(pi, ps)
-        .withTotal()
-        .toList(wrapper)
-}
+context(_: KronosConnector)
+fun findUsers() = User().select().toList()
 
-fun updateTenantUser(tenantId: String, id: Int, name: String) {
-    val wrapper = tenantWrapper(tenantId)
-
-    User(id = id)
-        .update()
-        .set { it.name = name }
-        .by { it.id }
-        .execute(wrapper)
+fun loadUsersAsync(executor: Executor): CompletableFuture<List<User>> {
+    val wrapper = Kronos.dataSource()
+    return CompletableFuture.supplyAsync({
+        with(wrapper) {
+            findUsers()
+        }
+    }, executor)
 }
 ```
+
+## Which data source does a call use?
+
+Kotlin resolves context parameters at the call site. An ordinary function does not inherit its caller’s `with` scope. Here, `findGlobalUsers()` still uses the global provider and may fail on a worker thread if that provider needs a request.
+
+```kotlin group="Routing" name="kotlin" icon="kotlin"
+fun findGlobalUsers() = User().select().toList()
+
+with(wrapper) {
+    User().select().toList()         // Current tenant
+    findUsers()                      // Current tenant via a context parameter
+    findGlobalUsers()                // Global provider
+    User().select().toList(archive)  // Explicit argument wins
+}
+```
+
+Queries, pagination, constructor projections, writes and transactions all support this syntax. For DDL, use `schema` directly inside `with(wrapper)`. Start and finish any transaction on the worker thread.
+
+```kotlin group="Tenant transaction" name="kotlin" icon="kotlin"
+fun renameUser(wrapper: KronosConnector, id: Int, name: String) =
+    with(wrapper) {
+        Kronos.transact {
+            User(id = id).update()
+                .set { it.name = name }
+                .by { it.id }
+                .execute()
+        }
+    }
+```
+
+To explicitly use the global route inside `with(wrapper)`, name the argument, as in `query.toList<User>(wrapper = null)`. A positional `null` can be ambiguous because the generic overload also accepts a type descriptor.
+
+## Select a tenant in a coroutine
+
+Resolve `Kronos.dataSource()` on the request thread and pass the wrapper to the function below. Kotlin supplies the context argument at the call site. Even if the coroutine resumes on another thread, `findTenantUsers()` still uses that wrapper. A regular `suspend fun` without a `context` declaration still uses the global route for queries without an explicit wrapper.
+
+```kotlin group="Coroutine routing" name="kotlin" icon="kotlin"
+import com.kotlinorm.interfaces.KronosConnector
+import com.kotlinorm.orm.select.select
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+context(_: KronosConnector)
+suspend fun findTenantUsers(): List<User> =
+    withContext(Dispatchers.IO) {
+        User().select().toList()
+    }
+
+suspend fun loadUsers(wrapper: KronosConnector): List<User> =
+    with(wrapper) { findTenantUsers() }
+```
+
+A wrapper can cross threads. An active JDBC transaction stays on its original thread. For atomic operations, start the {{ $.keyword("database/transactions", ["transaction"]) }} after switching dispatchers.
 
 ## Solon request routing
 
@@ -98,7 +147,7 @@ fun main(args: Array<String>) {
             val ps = ctx.param("ps").toInt()
 
             User()
-                .map()
+                .select()
                 .page(pi, ps)
                 .withTotal()
                 .toList(wrapper)

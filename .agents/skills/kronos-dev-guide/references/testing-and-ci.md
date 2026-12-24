@@ -125,8 +125,11 @@ inline fun expect(condition: Boolean, message: () -> String): String? {
 When a compiler test depends on global naming strategies, default data source, serializers, or other `Kronos` singleton state, set only the required properties directly and restore/reset state if it can leak into later cases:
 
 ```kotlin
-Kronos.fieldNamingStrategy = lineHumpNamingStrategy
-Kronos.tableNamingStrategy = lineHumpNamingStrategy
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
+
+Kronos.naming.column = Naming.LINE_HUMP
+Kronos.naming.table = Naming.LINE_HUMP
 ```
 
 Collection literal tests using `[]` rely on the official test configuration enabling `+CollectionLiterals`; do not assume Gradle `compileTestKotlin` arguments apply to testData compilation.
@@ -168,6 +171,9 @@ Tests connect to real databases or in-process JDBC databases. CI starts MySQL, P
 
 Test setup pattern:
 ```kotlin
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
+
 class MysqlTest {
     companion object {
         val wrapper by lazy {
@@ -182,8 +188,8 @@ class MysqlTest {
         @BeforeAll @JvmStatic
         fun setup() {
             Kronos.dataSource = { wrapper }
-            Kronos.fieldNamingStrategy = lineHumpNamingStrategy
-            Kronos.tableNamingStrategy = lineHumpNamingStrategy
+            Kronos.naming.column = Naming.LINE_HUMP
+            Kronos.naming.table = Naming.LINE_HUMP
             wrapper.schema.syncTable(User())  // ensure table exists
         }
     }

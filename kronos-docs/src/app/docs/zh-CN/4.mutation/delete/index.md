@@ -163,7 +163,7 @@ User()
     .delete()
     .where {
         it.id in Order()
-            .map { order -> order.userId }
+            .select { order -> order.userId }
             .where { order -> order.status == 3 }
     }
     .execute()
@@ -188,7 +188,7 @@ User()
     .where { user ->
         exists(
             Order()
-                .map()
+                .select()
                 .where { order -> order.userId == user.id && order.status == 0 }
         )
     }
@@ -409,7 +409,7 @@ User()
     .logic()
     .where {
         it.id in Order()
-            .map { order -> order.userId }
+            .select { order -> order.userId }
             .where { order -> order.status == 5 }
     }
     .execute()
@@ -461,7 +461,7 @@ user.delete().by { it.id }.execute(customWrapper)
 未生成过滤条件时，删除操作会在执行前终止。
 
 ```kotlin
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 
-User().filter { it.id == 7 }.delete().execute()
+User().where { it.id == 7 }.delete().execute()
 ```

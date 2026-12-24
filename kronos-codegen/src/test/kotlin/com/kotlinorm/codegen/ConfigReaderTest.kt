@@ -2,6 +2,7 @@ package com.kotlinorm.codegen
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.enums.PrimaryKeyType
 import org.intellij.lang.annotations.Language
 import java.io.File
@@ -49,8 +50,8 @@ class ConfigReaderTest {
                 className = "Student"
 
                 [strategy]
-                tableNamingStrategy = "lineHumpNamingStrategy"
-                fieldNamingStrategy = "lineHumpNamingStrategy"
+                tableNaming = "LINE_HUMP"
+                columnNaming = "LINE_HUMP"
                 createTimeStrategy = "createTime"
                 updateTimeStrategy = "updateTime"
                 logicDeleteStrategy = "deleted"
@@ -117,8 +118,8 @@ class ConfigReaderTest {
         assertEquals("Student", config.table[1].className)
         assertEquals("./src/main/kotlin/com/kotlinorm/orm/table/", config.output.targetDir)
         assertEquals("com.kotlinorm.orm.table", config.output.packageName)
-        assertEquals(Kronos.lineHumpNamingStrategy, config.strategy.tableNamingStrategy)
-        assertEquals(Kronos.lineHumpNamingStrategy, config.strategy.fieldNamingStrategy)
+        assertEquals(Naming.LINE_HUMP, config.strategy.tableNaming)
+        assertEquals(Naming.LINE_HUMP, config.strategy.columnNaming)
         assertEquals("createTime", config.strategy.createTimeStrategy?.field?.name)
         assertEquals("updateTime", config.strategy.updateTimeStrategy?.field?.name)
         assertEquals("deleted", config.strategy.logicDeleteStrategy?.field?.name)
@@ -369,7 +370,7 @@ class ConfigReaderTest {
 
     /** Verify both the original TOML spelling and independently selectable enum names. */
     @Test
-    fun testInitWithNoneNamingStrategy() {
+    fun tableAndColumnNamingAreIndependent() {
         val configPath = File(tempDir, "noneStrategy.toml").apply {
             writeTomlContent(
                 """
@@ -378,8 +379,8 @@ class ConfigReaderTest {
                 className = "User"
 
                 [strategy]
-                tableNamingStrategy = "noneNamingStrategy"
-                fieldNamingStrategy = "noneNamingStrategy"
+                tableNaming = "NONE"
+                columnNaming = "NONE"
 
                 [output]
                 targetDir = "./src/main/kotlin/"
@@ -394,15 +395,18 @@ class ConfigReaderTest {
             )
         }.path
         init(configPath)
-        assertEquals(Kronos.noneNamingStrategy, codeGenConfig!!.strategy.tableNamingStrategy)
-        assertEquals(Kronos.noneNamingStrategy, codeGenConfig!!.strategy.fieldNamingStrategy)
+        assertEquals(Naming.NONE, codeGenConfig!!.strategy.tableNaming)
+        assertEquals(Naming.NONE, codeGenConfig!!.strategy.columnNaming)
 
         val file = File(configPath)
-        file.writeText(file.readText().replace("noneNamingStrategy", "NONE")
-            .replace("fieldNamingStrategy = \"NONE\"", "fieldNamingStrategy = \"LINE_HUMP\""))
+        file.writeText(file.readText().replace("columnNaming = \"NONE\"", "columnNaming = \"LINE_HUMP\""))
         init(configPath)
-        assertEquals(Kronos.noneNamingStrategy, codeGenConfig!!.strategy.tableNamingStrategy)
-        assertEquals(Kronos.lineHumpNamingStrategy, codeGenConfig!!.strategy.fieldNamingStrategy)
+        assertEquals(Naming.NONE, codeGenConfig!!.strategy.tableNaming)
+        assertEquals(Naming.LINE_HUMP, codeGenConfig!!.strategy.columnNaming)
+
+        // An invalid spelling must never silently enable the generator's default mapping.
+        file.writeText(file.readText().replace("LINE_HUMP", "UNKNOWN"))
+        assertFailsWith<IllegalArgumentException> { init(configPath) }
     }
 
     @Test

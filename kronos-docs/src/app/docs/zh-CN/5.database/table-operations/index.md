@@ -42,7 +42,7 @@ CTAS 也可以先构建任务，再决定是否执行。
 
 ```kotlin group="Dry Run 2" name="ctas task" icon="kotlin"
 val paidOrders = Order()
-    .map { [it.id, it.userId, it.status] }
+    .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
 
 val task = table.buildCreateTableAsSelectTask(OrderArchive(), paidOrders)
@@ -161,7 +161,7 @@ val (ctasSql, ctasParams) = task
 
     ```kotlin
     val paidOrders = Order()
-        .map { [it.id, it.userId, it.status] }
+        .select { [it.id, it.userId, it.status] }
         .where { it.status == 1 }
 
     wrapper.schema.createTable(OrderArchive(), paidOrders)

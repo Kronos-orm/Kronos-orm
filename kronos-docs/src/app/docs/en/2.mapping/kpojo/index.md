@@ -47,7 +47,7 @@ Default values make `User()` and `User(id = 1)` available, and they let `toList<
 
 ```kotlin group="KPojo 2 2" name="query" icon="kotlin"
 val users: List<User> = User()
-    .map()
+    .select()
     .where { it.age > 18 }
     .toList()
 ```
@@ -111,7 +111,7 @@ val runtimeUser = object : KPojo {
 }
 
 val user = runtimeUser
-    .map()
+    .select()
     .where { it.id == 6 }
     .firstOrNull()
 ```

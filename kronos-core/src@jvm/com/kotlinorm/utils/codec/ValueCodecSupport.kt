@@ -112,7 +112,29 @@ private val exactScalars = mapOf<KClass<*>, DatabaseScalarReader>(
     ByteArray::class to exactScalar<ByteArray>()
 )
 
-private inline fun <reified T : Any> exactScalar() = DatabaseScalarReader { if (it is T) it else null }
+/**
+ * A wide entity mixes many logical scalar types at one reader call site. Share a
+ * single JVM implementation so the JIT can inline the ordinary class comparison.
+ * All supported target classes are final except decimals, for which vendor
+ * subclasses must still reach full codec selection.
+ */
+private class JvmScalarReader(
+    private val target: Class<*>,
+    private val normalizeWidth: Boolean = false
+) : DatabaseScalarReader {
+    /** A width change is valid only for the corresponding checked JDBC integer target. */
+    override fun read(value: Any): Any? {
+        if (value.javaClass === target) return value
+        if (!normalizeWidth) return null
+        return when {
+            target === Int::class.javaObjectType && value is Long -> value.toInt().takeIf { it.toLong() == value }
+            target === Long::class.javaObjectType && value is Int -> value.toLong()
+            else -> null
+        }
+    }
+}
+
+private inline fun <reified T : Any> exactScalar() = JvmScalarReader(T::class.javaObjectType)
 
 /** Strict mode and dialect-specific BIT validation are handled by the caller and the full registry. */
 private object JdbcBooleanReader : DatabaseScalarConversion {
@@ -131,8 +153,8 @@ private object JdbcBooleanReader : DatabaseScalarConversion {
 private val jdbcScalars by lazy {
     exactScalars + mapOf<KClass<*>, DatabaseScalarReader>(
         Boolean::class to JdbcBooleanReader,
-        BigDecimal::class to exactDecimal<BigDecimal>(),
-        BigInteger::class to exactDecimal<BigInteger>(),
+        BigDecimal::class to exactScalar<BigDecimal>(),
+        BigInteger::class to exactScalar<BigInteger>(),
         LocalDate::class to JdbcLocalReader.DATE,
         LocalTime::class to JdbcLocalReader.TIME,
         LocalDateTime::class to JdbcLocalReader.TIMESTAMP,
@@ -142,26 +164,8 @@ private val jdbcScalars by lazy {
     )
 }
 
-/** Vendor subclasses may override numeric conversions. Leave their selection to the full registry. */
-private inline fun <reified T : Any> exactDecimal() = DatabaseScalarReader { value ->
-    if (value is T && value.javaClass == T::class.java) value else null
-}
-
-private val jdbcInt = DatabaseScalarReader { value ->
-    when (value) {
-        is Int -> value
-        is Long -> value.toInt().takeIf { it.toLong() == value }
-        else -> null
-    }
-}
-
-private val jdbcLong = DatabaseScalarReader { value ->
-    when (value) {
-        is Long -> value
-        is Int -> value.toLong()
-        else -> null
-    }
-}
+private val jdbcInt = JvmScalarReader(Int::class.javaObjectType, normalizeWidth = true)
+private val jdbcLong = JvmScalarReader(Long::class.javaObjectType, normalizeWidth = true)
 
 /**
  * Choose once for a JDBC result column. Only ordinary runtime types and fields have stable getters.
@@ -207,13 +211,14 @@ private fun Field.acceptsDirectParameter(value: Any): Boolean {
 }
 
 /**
- * Resolve the actual physical target before this call. Text and temporal reshaping require the ordinary
- * codec path. An exact Boolean is the one dialect-dependent primitive that binds as itself or as 0/1.
- * A mismatched logical input must return to the registry for contextual source validation.
+ * Resolve the dialect's physical target before selecting a direct binding. Exact local timestamps
+ * and Booleans have fixed physical conversions. Other temporal shapes, text formatting and mismatched
+ * logical inputs need the full registry for conversion and contextual validation.
  */
 internal actual fun Field.directDatabaseParameter(value: Any, physicalType: KType?): Any? {
     if (!acceptsDirectParameter(value)) return null
     if (physicalType == null) return value
+    if (value is LocalDateTime) return value.jdbcTimestampParameter(physicalType)
     if (value !is Boolean) return null
 
     // Only the Boolean branch can reach this point. Other physical targets are never guessed.

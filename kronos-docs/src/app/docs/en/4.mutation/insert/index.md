@@ -44,7 +44,7 @@ Use `KSelectable<Selected>.insertInto<Target>()` to insert rows from a query. Wi
 
 ```kotlin group="INSERT SELECT default 1" name="kotlin" icon="kotlin"
 Order()
-    .map { [it.id, it.userId, it.status] }
+    .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insertInto<OrderArchive>()
     .execute()
@@ -61,7 +61,7 @@ WHERE `order`.`status` = :status
 
 ```kotlin group="INSERT SELECT default 2" name="result" icon="kotlin"
 val result = Order()
-    .map { [it.id, it.userId, it.status] }
+    .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insertInto<OrderArchive>()
     .execute()
@@ -73,7 +73,7 @@ The source select list must match the target insertable field count when no expl
 
 ```kotlin group="INSERT SELECT default 3" name="column count" icon="kotlin"
 Order()
-    .map { it.id }
+    .select { it.id }
     .insertInto<OrderArchive>()
     .build()
 ```
@@ -86,14 +86,14 @@ Use explicit values when inserted values come from source expressions or scalar 
 
 ```kotlin group="INSERT SELECT values" name="kotlin" icon="kotlin"
 Order()
-    .map { [it.id, it.userId, it.status] }
+    .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
     .insertInto<OrderArchive> {
         [
             it.id,
             it.userId + 1,
             Order()
-                .map { order -> order.status }
+                .select { order -> order.status }
                 .where { order -> order.userId == 38 }
                 .take(1)
         ]
@@ -119,8 +119,9 @@ The source can also be a derived selectable. The target field order still comes 
 
 ```kotlin group="INSERT SELECT source" name="derived source" icon="kotlin"
 val paidOrders = Order()
+    .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .map { [it.id, it.userId, it.status] }
+    .select()
     .where { it.userId == 42 }
 
 paidOrders
@@ -143,7 +144,7 @@ When the target KPojo uses an identity primary key, Kronos excludes that field f
 
 ```kotlin group="INSERT SELECT identity" name="kotlin" icon="kotlin"
 Order()
-    .map { [it.userId, it.status] }
+    .select { [it.userId, it.status] }
     .where { it.status == 1 }
     .insertInto<OrderIdentityArchive>()
     .execute()
@@ -179,8 +180,8 @@ user.insert().execute(customWrapper)
 Each inner list supplies values in target column order. The archive has an identity primary key, so it accepts just the user ID and status. Each matching order produces two rows, one with its original status and one with status 2.
 
 ```kotlin
-Order().filter { it.status == 1 }
-    .map { [it.userId, it.status] }
+Order().select { [it.userId, it.status] }
+    .where { it.status == 1 }
     .insertInto<OrderIdentityArchive> {
         [
             [it.userId, it.status],

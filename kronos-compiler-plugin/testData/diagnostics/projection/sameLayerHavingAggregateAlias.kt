@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 @Table("tb_projection_diag_order")
 data class ProjectionDiagOrder(
@@ -30,7 +30,7 @@ data class ProjectionDiagOrder(
 
 fun invalidHavingAlias() {
     ProjectionDiagOrder()
-        .map { [it.userId, <!KRONOS_NULLABLE_COUNT!>count(it.id)<!>.alias("orderCount")] }
+        .select { [it.userId, <!KRONOS_NULLABLE_COUNT!>count(it.id)<!>.alias("orderCount")] }
         .groupBy { it.userId }
         .having { it.<!UNRESOLVED_REFERENCE!>orderCount<!> > 1 }
 }

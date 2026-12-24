@@ -62,6 +62,7 @@ Create one wrapper and set it on `Kronos.dataSource` before running ORM operatio
 
 ```kotlin group="Setup" name="Db.kt" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
@@ -79,10 +80,10 @@ val wrapper by lazy {
 }
 
 fun configureKronos() {
+    Kronos.naming.table = Naming.LINE_HUMP
+    Kronos.naming.column = Naming.LINE_HUMP
     with(Kronos) {
-        dataSource = { wrapper }
-        tableNamingStrategy = lineHumpNamingStrategy
-        fieldNamingStrategy = lineHumpNamingStrategy
+        dataSource = wrapper
         defaultDateFormat = "yyyy-MM-dd HH:mm:ss"
         createTimeStrategy = KronosCommonStrategy(enabled = true, field = Field("create_time", "createTime"))
         updateTimeStrategy = KronosCommonStrategy(enabled = true, field = Field("update_time", "updateTime"))
@@ -165,7 +166,7 @@ Call `configureKronos()`, create the tables, insert a director, and read it back
 
 ```kotlin group="Run 1" name="Main.kt" icon="kotlin"
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 fun main() {
     configureKronos()
@@ -180,7 +181,7 @@ fun main() {
     val affectedRows = result.affectedRows
 
     val director = Director(name = "Kronos")
-        .map()
+        .select()
         .where()
         .first()
 }

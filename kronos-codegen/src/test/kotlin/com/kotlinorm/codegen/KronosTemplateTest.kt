@@ -2,6 +2,7 @@ package com.kotlinorm.codegen
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.config.KronosCommonStrategy
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableIndex
 import com.kotlinorm.enums.KColumnType
@@ -17,8 +18,8 @@ class KronosTemplateTest {
     @BeforeTest
     fun setup() {
         with(Kronos) {
-            fieldNamingStrategy = Kronos.lineHumpNamingStrategy
-            tableNamingStrategy = Kronos.lineHumpNamingStrategy
+            naming.column = Naming.LINE_HUMP
+            naming.table = Naming.LINE_HUMP
             createTimeStrategy = KronosCommonStrategy(true, Field("create_time", "createTime"))
             updateTimeStrategy = KronosCommonStrategy(true, Field("update_time", "updateTime"))
             logicDeleteStrategy = KronosCommonStrategy(true, Field("deleted"))

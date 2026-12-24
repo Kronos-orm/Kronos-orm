@@ -168,8 +168,7 @@ Android 应用可直接参考 [Android 示例](https://github.com/Kronos-orm/kro
 import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.map
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.update.update
 
 wrapper.schema.createTable(Person())
@@ -180,7 +179,7 @@ val inserted = Person(name = "Ada", age = 28)
     .execute()
 
 val saved = Person()
-    .map()
+    .select()
     .where { it.name == "Ada" }
     .first()
 
@@ -190,7 +189,8 @@ Person(id = saved.id, name = "Grace")
     .execute()
 
 val adults = Person()
-    .filter { it.age >= 18 }
+    .select()
+    .where { it.age >= 18 }
     .toList()
 
 Person(id = saved.id)
@@ -203,18 +203,18 @@ Person(id = saved.id)
 
 ## 只取需要的列，并保留类型
 
-界面通常只需要部分列。通过 `map` 声明输出字段，后面的结果行就具有对应的 Kotlin 属性：
+界面通常只需要部分列。通过 `select` 声明输出字段，后面的结果行就具有对应的 Kotlin 属性：
 
 ```kotlin
 val names = Person()
-    .filter { it.age >= 18 }
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
+    .where { it.age >= 18 }
     .toList()
 
 val firstName: String? = names.firstOrNull()?.name
 ```
 
-同一条查询中的 `filter` 读取输入模型 `Person`，因此即使输出只包含 `id` 和 `name`，仍可以按 `age` 过滤。计算表达式通过 `.alias("name")` 指定结果属性名。投影、后续查询和排序上下文的规则见 [投影](/documentation/zh-CN/query/projection)。
+同一条查询中的 `where` 读取输入模型 `Person`，因此即使输出只包含 `id` 和 `name`，仍可以按 `age` 过滤。计算表达式通过 `.alias("name")` 指定结果属性名。投影、后续查询和排序上下文的规则见 [投影](/documentation/zh-CN/query/projection)。
 
 ## 把一组写入放进事务
 

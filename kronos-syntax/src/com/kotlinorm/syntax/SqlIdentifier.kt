@@ -7,13 +7,16 @@
 
 package com.kotlinorm.syntax
 
+import kotlin.jvm.JvmInline
+
 /**
  * Structured SQL identifier used when a name needs database/schema/table qualification.
  *
  * Existing syntax nodes may expose simple string fields for ergonomic construction. New code should
  * prefer this type when a name may contain more than one identifier part.
  */
-data class SqlIdentifier(
+@JvmInline
+value class SqlIdentifier(
     val parts: List<String>
 ) : SqlNode {
     init {

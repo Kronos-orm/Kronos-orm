@@ -19,6 +19,7 @@
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.ColumnType
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.interfaces.KPojo
@@ -67,8 +68,8 @@ fun minusParameterValue(actual: CapturedMinusCondition, expr: SqlExpr?): Any? {
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val user = MinusConditionUser(id = 1, name = "Ada", age = 36, status = 1)

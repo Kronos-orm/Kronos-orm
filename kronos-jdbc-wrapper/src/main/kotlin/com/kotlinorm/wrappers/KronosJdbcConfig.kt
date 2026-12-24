@@ -17,6 +17,7 @@
 package com.kotlinorm.wrappers
 
 import com.kotlinorm.enums.DBType
+import java.sql.Connection
 import java.sql.ResultSet
 
 /**
@@ -51,6 +52,9 @@ class KronosJdbcConfig private constructor(
         arguments: KronosArgumentRegistry = KronosArgumentRegistry.defaults(),
         columnMappers: KronosColumnMapperRegistry = KronosColumnMapperRegistry.defaults()
     ) : this(dbType, databaseProductName, url, driverName, arguments, columnMappers, null)
+
+    /** Pools may override eviction when JDBC rollback fails. Snapshot the callback with the other settings. */
+    var discardConnection: (Connection) -> Unit = source?.discardConnection ?: { it.abort { command -> command.run() } }
 
     /** Converts driver SQLExceptions after the operation has failed. */
     var exceptionTranslator: KronosSQLExceptionTranslator = source?.exceptionTranslator ?: SqlStateSQLExceptionTranslator()

@@ -19,7 +19,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 @Table("tb_projection_window_position_order")
 data class ProjectionWindowPositionOrder(
@@ -30,6 +30,6 @@ data class ProjectionWindowPositionOrder(
 
 fun invalidWhereWindowExpression() {
     ProjectionWindowPositionOrder()
-        .map()
+        .select()
         .where { <!UNRESOLVED_REFERENCE_WRONG_RECEIVER!>rowNumber<!>() == 1 }
 }

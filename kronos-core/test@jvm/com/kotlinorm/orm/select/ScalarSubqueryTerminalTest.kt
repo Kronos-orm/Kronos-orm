@@ -56,11 +56,11 @@ class ScalarSubqueryTerminalTest : MysqlTestBase() {
      */
     @Test
     fun `correlated find keeps both predicates in the same ordered query block`() {
-        val query = SubqueryUser().map { user ->
+        val query = SubqueryUser().select { user ->
             [
                 user.id,
-                SubqueryOrder().map { it.status }.where { it.userId == user.id }
-                    .sortedByDescending { it.status }.find { it.status == 9 } to "topStatus"
+                SubqueryOrder().select { it.status }.where { it.userId == user.id }
+                    .orderByDesc { it.status }.find { it.status == 9 } to "topStatus"
             ]
         }
         // Inspect the SQL tree without executing either query.
@@ -143,9 +143,9 @@ class ScalarSubqueryTerminalTest : MysqlTestBase() {
      */
     @Test
     fun `firstOrNull in a projection bounds the nested query only`() {
-        val source = SubqueryOrder().map { it.userId }.skip(3).take(5)
+        val source = SubqueryOrder().select { it.userId }.skip(3).take(5)
         val original = source.toSqlQuery()
-        val query = SubqueryUser().map { [it.name, source.firstOrNull() to "owner"] }
+        val query = SubqueryUser().select { [it.name, source.firstOrNull() to "owner"] }
 
         // Exercise both construction and parameter materialization paths.
         val statement = assertIs<SqlQuery.Select>(query.build().atomicTask.statement)

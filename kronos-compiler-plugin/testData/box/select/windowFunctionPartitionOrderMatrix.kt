@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.functions.bundled.exts.MathFunctions.abs
 import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
@@ -54,13 +55,35 @@ fun expectWindowMatrix(condition: Boolean, message: () -> String): String? =
 /** Apply one naming strategy to filter, aggregate and partition checks in the same process. */
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
+    verifyModifierReuse()
     verifyFilterEffects()
     verifyAggregateOrdering()
     return verifyWindowPartition()
+}
+
+/** Repeated execution must reuse the AST while preserving the FILTER callback's side effects. */
+private fun verifyModifierReuse() {
+    var evaluations = 0
+    fun collect() = WindowMatrixOrder().collectWindowMatrixItems { row ->
+        [
+            count().filter {
+                evaluations++
+                row.id == row.userId
+            }.over { partitionBy(row.amount); orderBy(row.createdAt.desc()) }.alias("filtered"),
+            groupConcat(row.userId).orderBy(row.amount.desc(), row.id).alias("ordered"),
+            percentileCont(0.5).withinGroup(row.amount.asc()).alias("grouped")
+        ]
+    }.map { (it as SqlSelectItem.Expr).expr }
+
+    val first = collect()
+    val second = collect()
+    check(evaluations == 2)
+    check(first.size == 3 && second.size == 3)
+    for (index in first.indices) check(first[index] === second[index])
 }
 
 /**
@@ -74,7 +97,7 @@ private fun verifyFilterEffects() {
             row.userId == row.id
             effects++
             row.amount != row.createdAt
-        }.over { sortedBy(row.id) }.alias("combined")
+        }.over { orderBy(row.id) }.alias("combined")
     }.single() as SqlSelectItem.Expr
     // Inspect the function inside OVER rather than the enclosing window.
     val aggregate = (combined.expr as SqlExpr.Window).expr as SqlExpr.Function
@@ -89,8 +112,8 @@ private fun verifyFilterEffects() {
 private fun verifyAggregateOrdering() {
     val aggregates = WindowMatrixOrder().collectWindowMatrixItems {
         [
-            count().filter { it.userId == it.id }.over { sortedBy(it.id.desc()) }.alias("matched"),
-            groupConcat(it.userId).sortedBy(it.amount.desc(), it.id).alias("users"),
+            count().filter { it.userId == it.id }.over { orderBy(it.id.desc()) }.alias("matched"),
+            groupConcat(it.userId).orderBy(it.amount.desc(), it.id).alias("users"),
             percentileCont(0.5).withinGroup(it.amount.asc()).alias("median")
         ]
     }.map { (it as SqlSelectItem.Expr).expr }
@@ -111,7 +134,7 @@ private fun verifyWindowPartition(): String {
         rowNumber()
             .over {
                 partitionBy(it.userId, abs(it.amount))
-                sortedBy(it.createdAt.asc(), it.id)
+                orderBy(it.createdAt.asc(), it.id)
             }
             .alias("rn")
     }.singleOrNull() as? SqlSelectItem.Expr ?: return "Fail: window item was not Expr"

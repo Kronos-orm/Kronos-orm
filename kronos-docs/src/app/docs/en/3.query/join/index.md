@@ -3,12 +3,12 @@
 
 ## Query from multiple sources
 
-`join(...)` creates a composable FROM source tree. Declare one relation method for every right-side source, then call `map { ... }` to turn the completed source into an executable query.
+`join(...)` creates a composable FROM source tree. Declare one relation method for every right-side source, then call `select { ... }` to turn the completed source into an executable query.
 
 ```kotlin group="Basic join" name="kotlin" icon="kotlin"
 val query = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .map { [user.id, user.name, order.status] }
+        .select { [user.id, user.name, order.status] }
         .where { user.enabled == true }
 }
 
@@ -22,7 +22,7 @@ LEFT JOIN `order` ON `user`.`id` = `order`.`user_id`
 WHERE `user`.`enabled` = :enabled
 ```
 
-The source parameters are declared once in the outer lambda and captured by relation and query clauses. Do not repeat them on `leftJoin`, `map`, `where`, or `sortedBy`.
+The source parameters are declared once in the outer lambda and captured by relation and query clauses. Do not repeat them on `leftJoin`, `select`, `where`, or `orderBy`.
 
 The example assumes a non-null `User.id`. Each enabled user without orders still produces a row. Even if `Order.status` is a `String`, the projected `status` is a `String?`. A `leftJoin` makes the right side nullable, a `rightJoin` makes the preceding left side nullable, and a `fullJoin` makes both sides nullable.
 
@@ -36,7 +36,7 @@ Use `innerJoin`, `leftJoin`, `rightJoin`, or `fullJoin` with a condition. Use co
 val rows = User().join(Order(), Product()) { user, order, product ->
     innerJoin { user.id == order.userId }
         .leftJoin { order.productId == product.id }
-        .map {
+        .select {
             [user.id, product.name.alias("productName"), order.amount]
         }
 }.toList()
@@ -45,7 +45,7 @@ val rows = User().join(Order(), Product()) { user, order, product ->
 ```kotlin group="Relation types" name="cross join" icon="kotlin"
 val combinations = User().join(Region()) { user, region ->
     crossJoin()
-        .map { [user.id, region.name.alias("regionName")] }
+        .select { [user.id, region.name.alias("regionName")] }
 }.toList()
 ```
 
@@ -53,12 +53,12 @@ val combinations = User().join(Region()) { user, region ->
 
 ## Select, filter, group, and order
 
-`map` is the type boundary between a raw JOIN source and a query. After `map`, use the same `where`, `by`, `groupBy`, `having`, `sortedBy`, `distinct`, `skip`, `take`, `lock`, `patch`, and result methods as other selected queries.
+`select` is the type boundary between a raw JOIN source and a query. After `select`, use the same `where`, `by`, `groupBy`, `having`, `orderBy`, `orderByDesc`, `distinct`, `skip`, `take`, `lock`, `patch`, and result methods as other selected queries.
 
 ```kotlin group="Join query clauses" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .map {
+        .select {
             [
                 user.id.alias("userId"),
                 count(order.id).alias("orderCount")
@@ -67,11 +67,11 @@ val rows = User().join(Order()) { user, order ->
         .where { user.enabled == true }
         .groupBy { user.id }
         .having { count(order.id) > 0 }
-        .sortedBy { it.orderCount.desc() }
+        .orderByDesc { it.orderCount }
 }.toList()
 ```
 
-`where`, `groupBy`, and `having` use the joined Source fields. `sortedBy` uses the projection context and can read selected aliases such as `orderCount`.
+`where`, `groupBy`, and `having` use the joined Source fields. `orderBy` and `orderByDesc` use the projection context and can read selected aliases such as `orderCount`.
 
 ## Join a selected or paged source
 
@@ -79,24 +79,24 @@ Any `KSelectable`, including a selected query, a joined query, a union, or an of
 
 ```kotlin group="Derived join source" name="selected source" icon="kotlin"
 val paidOrders = Order()
-    .map { [it.userId, it.status] }
+    .select { [it.userId, it.status] }
     .where { it.status == 1 }
 
 val rows = User().join(paidOrders) { user, order ->
     leftJoin { user.id == order.userId }
-        .map { [user.id, user.name, order.status] }
+        .select { [user.id, user.name, order.status] }
 }.toList()
 ```
 
 ```kotlin group="Derived join source" name="finite page source" icon="kotlin"
 val recentOrders = Order()
-    .map { [it.id, it.userId, it.createdAt] }
-    .sortedBy { it.createdAt.desc() }
+    .select { [it.id, it.userId, it.createdAt] }
+    .orderByDesc { it.createdAt }
     .page(pageIndex = 1, pageSize = 100)
 
 val rows = User().join(recentOrders) { user, order ->
     innerJoin { user.id == order.userId }
-        .map { [user.id, order.id.alias("orderId")] }
+        .select { [user.id, order.id.alias("orderId")] }
 }.toList()
 ```
 
@@ -113,33 +113,33 @@ val companyRegion = Company().join(Region()) { company, region ->
 
 val rows = User().join(companyRegion) { user, company, region ->
     leftJoin { user.companyId == company.id }
-        .map {
+        .select {
             [user.id, company.name, region.name.alias("regionName")]
         }
 }.toList()
 ```
 
-The SQL shape is `User LEFT JOIN (Company INNER JOIN Region)`. A raw `JoinSource` cannot execute, filter, sort, or page until the outer layer calls `map`.
+The SQL shape is `User LEFT JOIN (Company INNER JOIN Region)`. A raw `JoinSource` cannot execute, filter, sort, or page until the outer layer calls `select`.
 
 ## Compose a selected JOIN
 
-The value returned by JOIN `map` is a `KSelectable`. It can become a derived source, participate in `union`, feed INSERT SELECT, or be joined again.
+The value returned by JOIN `select` is a `KSelectable`. It can become a derived source, participate in `union`, feed INSERT SELECT, or be joined again.
 
 ```kotlin group="Join composition" name="derived" icon="kotlin"
 val joined = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .map { [user.id, order.status.alias("orderStatus")] }
+        .select { [user.id, order.status.alias("orderStatus")] }
 }
 
 val active = joined
-    .map { [it.id, it.orderStatus] }
+    .select { [it.id, it.orderStatus] }
     .where { it.orderStatus == 1 }
     .toList()
 ```
 
 ```kotlin group="Join composition" name="union" icon="kotlin"
 val all = union(joined, joined)
-    .map { [it.id, it.orderStatus] }
+    .select { [it.id, it.orderStatus] }
     .toList()
 ```
 
@@ -150,7 +150,7 @@ Self-joins use distinct source parameters even when both operands have the same 
 ```kotlin group="Self join" name="aliases" icon="kotlin"
 val hierarchy = Employee().join(Employee()) { manager, report ->
     leftJoin { manager.id == report.managerId }
-        .map {
+        .select {
             [
                 manager.id.alias("managerId"),
                 report.id.alias("reportId")
@@ -167,7 +167,7 @@ import com.kotlinorm.annotations.UnsafeProjectionOverride
 @OptIn(UnsafeProjectionOverride::class)
 val rows = User().join(Company()) { user, company ->
     leftJoin { user.companyId == company.id }
-        .map { [user.id, company.id] }
+        .select { [user.id, company.id] }
 }.toList()
 
 val userId = rows.first().id
@@ -178,13 +178,13 @@ See {{ $.keyword("query/projection", ["Projection"]) }} for explicit-name reserv
 
 ## Page a joined query
 
-Apply pagination after `map`. An offset page returns rows directly; call `withTotal()` on that page for a named `PageResult`.
+Apply pagination after `select`. An offset page returns rows directly; call `withTotal()` on that page for a named `PageResult`.
 
 ```kotlin group="Join page" name="kotlin" icon="kotlin"
 val query = User().join(Order()) { user, order ->
     innerJoin { user.id == order.userId }
-        .map { [user.id, order.status] }
-        .sortedBy { it.id.asc() }
+        .select { [user.id, order.status] }
+        .orderBy { it.id.asc() }
 }
 
 val records = query.page(pageIndex = 1, pageSize = 20).toList()
@@ -203,7 +203,7 @@ Joined queries support generated projection rows, DTOs, map results, single-row 
 ```kotlin group="Join result" name="wrapper" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
     leftJoin { user.id == order.userId }
-        .map { [user.id, order.status] }
+        .select { [user.id, order.status] }
         .db(order to "archive")
 }.toMapList(customWrapper)
 ```

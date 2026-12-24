@@ -25,7 +25,7 @@ Kotlin/Native 2.5.0 要求使用 Apple Silicon Mac 作为 macOS 构建主机。I
 
 使用 Kotlin Toolchain `0.13.0` 和 Kotlin `2.5.0`。[下载完整多模块示例](/assets/downloads/kotlin-toolchain.zip)，解压后保留 wrapper、共享配置和准备脚本。示例由共享模型库 `models`、JVM 应用 `jvm-app` 和 macOS 应用 `native-app` 组成。
 
-示例使用 Kronos  `{{ $.kronosVersion() }}` 的 `map` 投影。先在同一版本的 Kronos 源码根目录执行以下命令，向本机 Maven 仓库发布插件、语法库和运行库，再进入解压后的示例目录。
+示例使用 Kronos  `{{ $.kronosVersion() }}` 的 `select` 投影。先在同一版本的 Kronos 源码根目录执行以下命令，向本机 Maven 仓库发布插件、语法库和运行库，再进入解压后的示例目录。
 
 ```shell
 ./kotlin publish mavenLocal -m kronos-compiler-plugin
@@ -245,7 +245,7 @@ import com.kotlinorm.wrappers.KronosExecutionWrapper
 fun configureDatabase(source: KronosExecutionDataSource): KronosExecutionWrapper {
     initializeKronosMetadata()
     val wrapper = KronosExecutionWrapper(source)
-    Kronos.dataSource = { wrapper }
+    Kronos.dataSource = wrapper
     Kronos.timeZone = "UTC"
     return wrapper
 }
@@ -260,11 +260,11 @@ Native SQLite 连接配置见 {{ $.keyword("database/native-sqlite", ["Native SQ
 ```kotlin name="commonMain/People.kt" icon="kotlin"
 import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 wrapper.schema.createTable(Person())
 val inserted = Person(name = "Ada", age = 28).insert().execute()
-val people = Person().map().where { it.age >= 18 }.toList()
+val people = Person().select().where { it.age >= 18 }.toList()
 ```
 
 需要浮点 SQL 平均值时，使用 `avgDouble`：
@@ -273,7 +273,7 @@ val people = Person().map().where { it.age >= 18 }.toList()
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.avgDouble
 
 val average = Person()
-    .map { avgDouble(it.age).alias("average") }
+    .select { avgDouble(it.age).alias("average") }
     .first<Double>()
 ```
 

@@ -21,7 +21,7 @@ import com.kotlinorm.database.SqlManager
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
-import com.kotlinorm.orm.select.filter
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.upsert.upsert
 
 private object WriteDialect : KronosDataSourceWrapper by NoneDataSourceWrapper {
@@ -50,13 +50,31 @@ fun box(): String {
     verifyConditionalWrite(row)
     verifyReturnedIncrement(row)
     check(row == ImmutableCounter()) { row }
+    verifyCompiledScalarAssignment(row)
     return "OK"
+}
+
+/** A scalar SET slot and a predicate slot retain separate current values across builds. */
+private fun verifyCompiledScalarAssignment(row: ImmutableCounter) {
+    fun updateWith(id: Int, score: Int): Pair<String, Map<String, Any?>> {
+        val (sql, values) = row.where { it.id == id }.update { target -> target.score = score }.build(WriteDialect)
+        return sql to values
+    }
+
+    val first = updateWith(31, 101)
+    val second = updateWith(47, 202)
+    check(first.first.contains("WHERE")) { first.first }
+    check(second.first.contains("WHERE")) { second.first }
+    check(first.second.keys.count { it.startsWith("__kronos_bound_") } == 2) { first.second }
+    check(second.second.keys.count { it.startsWith("__kronos_bound_") } == 2) { second.second }
+    check(first.second.values.toSet() == setOf(31, 101)) { first.second }
+    check(second.second.values.toSet() == setOf(47, 202)) { second.second }
 }
 
 /** Exercise both paths of a captured gate without evaluating the SQL CASE against the row. */
 private fun verifyConditionalWrite(row: ImmutableCounter) {
     for (enabled in listOf(true, false)) {
-        val (sql, params) = row.filter { it.id == 17 }.update { target ->
+        val (sql, params) = row.where { it.id == 17 }.update { target ->
             var threshold = 8
             threshold = threshold + 2
             if (enabled) {

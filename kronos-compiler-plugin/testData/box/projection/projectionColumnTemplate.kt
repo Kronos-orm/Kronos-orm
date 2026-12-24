@@ -22,7 +22,7 @@ import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.NamingStrategy
 import com.kotlinorm.orm.select.SelectClause
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.utils.GeneratedColumnTemplate
 import com.kotlinorm.utils.initializeKronosMetadata
 import kotlin.reflect.KType
@@ -48,10 +48,10 @@ private class CountingNames : NamingStrategy {
  * constructor snapshot. The SQL alias is already final even under snake case.
  */
 private fun checkRows(type: KType, context: Boolean) {
-    Kronos.tableNamingStrategy = Naming.NONE
+    Kronos.naming.table = Naming.NONE
     val first = Kronos.createKPojo(type)
     check(first.javaClass.declaredFields.count { it.type == GeneratedColumnTemplate::class.java } == 1)
-    Kronos.tableNamingStrategy = Naming.LINE_HUMP
+    Kronos.naming.table = Naming.LINE_HUMP
     val next = Kronos.createKPojo(type)
     check(first.__columns.all { it.tableName == "ProjectedItem" })
     check(next.__columns.all { it.tableName == "projected_item" })
@@ -71,10 +71,10 @@ private fun checkRows(type: KType, context: Boolean) {
 /** Custom callbacks must all run before the constructor returns, once per column plus the table. */
 private fun checkCustomTable(type: KType, fields: Int) {
     val strategy = CountingNames()
-    Kronos.tableNamingStrategy = strategy
+    Kronos.naming.table = strategy
     val row = Kronos.createKPojo(type)
     check(strategy.calls == fields + 1)
-    Kronos.tableNamingStrategy = Naming.NONE
+    Kronos.naming.table = Naming.NONE
     val names = row.__columns.map { it.tableName } + row.__tableName
     check(names.toSet() == (1..(fields + 1)).map { "table${it}_ProjectedItem" }.toSet())
 }
@@ -84,12 +84,12 @@ private fun checkCustomTable(type: KType, fields: Int) {
  * same aliases while only the context retains all the original source fields.
  */
 fun box(): String {
-    val table = Kronos.tableNamingStrategy
-    val field = Kronos.fieldNamingStrategy
+    val table = Kronos.naming.table
+    val field = Kronos.naming.column
     try {
         initializeKronosMetadata()
-        Kronos.fieldNamingStrategy = Naming.LINE_HUMP
-        val query = ProjectedItem().map { [it.id.alias("itemKey"), it.payload] }
+        Kronos.naming.column = Naming.LINE_HUMP
+        val query = ProjectedItem().select { [it.id.alias("itemKey"), it.payload] }
         val (result, context) = query.rowTypes()
         checkRows(result, context = false)
         checkRows(context, context = true)
@@ -97,7 +97,7 @@ fun box(): String {
         checkCustomTable(context, 4)
         return "OK"
     } finally {
-        Kronos.tableNamingStrategy = table
-        Kronos.fieldNamingStrategy = field
+        Kronos.naming.table = table
+        Kronos.naming.column = field
     }
 }

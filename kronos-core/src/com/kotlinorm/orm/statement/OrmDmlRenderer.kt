@@ -8,6 +8,8 @@
 package com.kotlinorm.orm.statement
 
 import com.kotlinorm.beans.task.JdbcParameterTypeHints
+import com.kotlinorm.beans.dsl.SqlSlotBindings
+import com.kotlinorm.beans.task.jdbcNullType
 import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.database.SqlManager.renderStatement
 import com.kotlinorm.enums.KOperationType
@@ -25,24 +27,36 @@ internal object OrmDmlRenderer {
     fun <T : KPojo> render(
         context: OrmContext<T>,
         wrapper: KronosDataSourceWrapper?,
-        sqlStatement: SqlStatement
+        sqlStatement: SqlStatement,
+        slots: SqlSlotBindings = context.compiledSqlSlots
     ): KronosAtomicActionTask {
         val dataSource = wrapper.orDefault()
         val renderedSql = renderStatement(
             dataSource = dataSource,
             statement = sqlStatement,
             parameterValues = context.parameterValues(),
-            fieldsMap = context.parameterFields()
+            fieldsMap = context.parameterFields(),
+            slotBindings = slots.takeUnless { it.isEmpty }
         )
-        // Preserve the existing UPDATE-only stash contract for nullable assignments.
-        val hints = context.jdbcNullParameterTypeHints(renderedSql.parameters.keys)
         return KronosAtomicActionTask(
             sql = renderedSql.sql,
             paramMap = renderedSql.parameters,
             operationType = context.operationType,
             statement = sqlStatement,
             stash = if (context.operationType == KOperationType.UPDATE) {
-                JdbcParameterTypeHints.stashFor(hints)
+                // DELETE never publishes assignment hints, including when implemented as a logical UPDATE.
+                val ordinary = context.jdbcNullParameterTypeHints(renderedSql.parameters.keys)
+                var hints: MutableMap<String, Int>? = null
+                // JDBC consumes renderer-generated placeholder names, including values
+                // converted to null by a codec. Never guess a name from the target field.
+                for (occurrence in renderedSql.slotOccurrences) {
+                    if (renderedSql.parameters[occurrence.parameterName] != null) continue
+                    val binding = slots.binding(occurrence.slotRef, occurrence.occurrenceIndex)
+                    val type = binding.field?.jdbcNullType() ?: continue
+                    if (hints == null) hints = ordinary.toMutableMap()
+                    hints[occurrence.parameterName] = type
+                }
+                JdbcParameterTypeHints.stashFor(hints ?: ordinary)
             } else mutableMapOf(),
             listParameterOccurrences = renderedSql.listParameterOccurrences
         )

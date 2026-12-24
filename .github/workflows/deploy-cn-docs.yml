@@ -4,12 +4,52 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+  schedule:
+    - cron: '23 */4 * * *'
+
+concurrency:
+  group: cn-docs-deployment
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  revision:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+      changed: ${{ steps.pin.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: kronos-docs/scripts/benchmark
+      - name: Resolve the public report once and check the last deployment receipt
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=$(node kronos-docs/scripts/benchmark/build.mjs --resolve)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            receipts=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=docs-benchmark-$sha" \
+              --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | length')
+            if (( receipts > 0 )); then
+              echo "Report $sha already deployed"
+              exit 0
+            fi
+          fi
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+
   deploy:
+    needs: revision
+    if: needs.revision.outputs.changed == 'true'
     name: Build and deploy docs
     runs-on: ubuntu-latest
     steps:
@@ -34,6 +74,7 @@ jobs:
 
       - name: Build merged documentation site
         env:
+          BENCHMARK_REVISION: ${{ needs.revision.outputs.sha }}
           DOCS_ICP_NUMBER: ${{ vars.DOCS_ICP_NUMBER }}
         run: bash kronos-docs/deploy-docs.sh
 
@@ -59,3 +100,11 @@ jobs:
         run: |
           set -euo pipefail
           rsync -az --delete -e "ssh -p ${CN_DOCS_PORT:-22}" kronos-docs/dist/site/ "$CN_DOCS_USER@$CN_DOCS_HOST:$CN_DOCS_PATH/"
+
+      - name: Record the benchmark revision only after successful deployment
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: docs-benchmark-${{ needs.revision.outputs.sha }}
+          path: kronos-docs/dist/site/assets/benchmark/revision.txt
+          if-no-files-found: error
+          retention-days: 90

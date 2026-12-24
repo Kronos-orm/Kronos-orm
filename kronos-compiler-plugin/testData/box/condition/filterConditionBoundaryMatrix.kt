@@ -14,11 +14,10 @@
  * limitations under the License.
  */
 
-// Integration matrix verifying filter lowering for negation, OR, gates, and selectable subqueries.
+// Integration matrix verifying WHERE lowering for negation, OR, gates, and selectable subqueries.
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -44,16 +43,16 @@ fun box(): String {
         .select { [it.id.alias("uid"), it.name.alias("displayName")] }
 
     val negatedOr = projected
-        .filter { !(it.uid == 1 || it.displayName == "blocked") }
+        .select().where { !(it.uid == 1 || it.displayName == "blocked") }
         .toSqlQuery() as SqlQuery.Select
     val takeIfDropped = projected
-        .filter { (it.uid > 0).takeIf(false) }
+        .select().where { (it.uid > 0).takeIf(false) }
         .toSqlQuery() as SqlQuery.Select
     val takeUnlessKept = projected
-        .filter { (it.uid > 0).takeUnless(false) }
+        .select().where { (it.uid > 0).takeUnless(false) }
         .toSqlQuery() as SqlQuery.Select
     val subquery = projected
-        .filter { it.uid in FilterConditionOrder().select { order -> order.userId } }
+        .select().where { it.uid in FilterConditionOrder().select { order -> order.userId } }
         .toSqlQuery() as SqlQuery.Select
 
     val negatedRoot = negatedOr.where as? SqlExpr.Binary

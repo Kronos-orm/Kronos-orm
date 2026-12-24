@@ -14,20 +14,20 @@
  * limitations under the License.
  */
 
-// Verifies filter lowers condition functions and arithmetic operators on generated projection aliases.
+// Verifies WHERE lowers condition functions and arithmetic operators on generated projection aliases.
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.parser.NoneDataSourceWrapper
 import com.kotlinorm.database.SqlManager
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.update.update
 import com.kotlinorm.orm.upsert.upsert
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
@@ -43,8 +43,8 @@ data class FilterFunctionOperatorUser(
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     checkFilterComparisons()
@@ -57,7 +57,7 @@ fun box(): String {
     checkConflictAndLegacyAssignments()
     val statement = FilterFunctionOperatorUser()
         .select { [it.id.alias("uid"), it.username.alias("displayName")] }
-        .filter { length(it.displayName) > 2 && it.uid + 1 > 7 }
+        .select().where { length(it.displayName) > 2 && it.uid + 1 > 7 }
         .toSqlQuery() as SqlQuery.Select
 
     return checkProjectionFilter(statement)
@@ -133,26 +133,26 @@ private fun checkFilterComparisons() {
     val source = FilterValues(7L)
     val lower = 1L
     val upper = 9L
-    val included = source.filter { it.id in lower..upper }.map { it.id }.toSqlQuery().predicate()
-    val excluded = source.filter { it.id !in lower..upper }.map { it.id }.toSqlQuery().predicate()
+    val included = source.select { it.id }.where { it.id in lower..upper }.toSqlQuery().predicate()
+    val excluded = source.select { it.id }.where { it.id !in lower..upper }.toSqlQuery().predicate()
     check(included is SqlExpr.Between && !included.withNot) { included }
     check(excluded == included.copy(withNot = true)) { excluded }
 
     val nullable: String? = null
-    val either = source.filter { it.note == nullable || it.note != null }.map { it.id }.toSqlQuery().predicate()
+    val either = source.where { it.note == nullable || it.note != null }.toSqlQuery().predicate()
     check(either is SqlExpr.Binary && either.operator == SqlBinaryOperator.Or) { either }
     check((either.left as SqlExpr.Binary).operator == SqlBinaryOperator.Is(withNot = false)) { either.left }
     check((either.right as SqlExpr.Binary).operator == SqlBinaryOperator.Is(withNot = true)) { either.right }
 
-    val reversed = source.filter { 3L < it.id }.map { it.id }.toSqlQuery().predicate()
+    val reversed = source.select { it.id }.where { 3L < it.id }.toSqlQuery().predicate()
     check(reversed is SqlExpr.Binary && reversed.operator == SqlBinaryOperator.GreaterThan) { reversed }
-    val fromModel = source.filter { it.id.eq }.map { it.id }.toSqlQuery().predicate()
+    val fromModel = source.select { it.id }.where { it.id.eq }.toSqlQuery().predicate()
     check(fromModel is SqlExpr.Binary && fromModel.operator == SqlBinaryOperator.Equal) { fromModel }
 }
 
 private fun checkFilterFunctions() {
     val source = FilterValues()
-    val arithmetic = source.filter { (it.id - 1L) * 2L / 3L % 4L > 0L }.map { it.id }.toSqlQuery().predicate()
+    val arithmetic = source.select { it.id }.where { (it.id - 1L) * 2L / 3L % 4L > 0L }.toSqlQuery().predicate()
     var value = (arithmetic as SqlExpr.Binary).left
     for (operator in listOf(SqlBinaryOperator.Mod, SqlBinaryOperator.Div, SqlBinaryOperator.Times, SqlBinaryOperator.Minus)) {
         val binary = value as SqlExpr.Binary
@@ -161,13 +161,13 @@ private fun checkFilterFunctions() {
     }
     check((value as SqlExpr.Column).columnName == "id")
 
-    val prefix = source.filter { it.label.startsWith("prefix", false) }.map { it.id }.toSqlQuery().predicate()
+    val prefix = source.select { it.id }.where { it.label.startsWith("prefix", false) }.toSqlQuery().predicate()
     check(prefix is SqlExpr.Like) { prefix }
-    val suffix = source.filter { it.label.endsWith("suffix") }.map { it.id }.toSqlQuery().predicate()
+    val suffix = source.select { it.id }.where { it.label.endsWith("suffix") }.toSqlQuery().predicate()
     check(suffix is SqlExpr.Like) { suffix }
-    val normalized = source.filter {
+    val normalized = source.select { it.id }.where {
         it.label.substring(1, 4).lowercase().replace("a", "b", false) == "bob"
-    }.map { it.id }.toSqlQuery().predicate()
+    }.toSqlQuery().predicate()
     val replacement = (normalized as SqlExpr.Binary).left as SqlExpr.Function
     check(replacement.name.last == "REPLACE") { replacement }
     val lower = replacement.args.first() as SqlExpr.Function
@@ -182,15 +182,15 @@ private object FilterDialect : KronosDataSourceWrapper by NoneDataSourceWrapper 
 private fun checkMembershipBoundaries() {
     val row = FilterValues()
     val candidates: Collection<Long?>? = listOf(1L, 4L)
-    val member = row.filter { it.id in candidates }.map { it.id }.toSqlQuery().predicate()
+    val member = row.select { it.id }.where { it.id in candidates }.toSqlQuery().predicate()
     check(member is SqlExpr.In && !member.withNot) { member }
     check((member.expr as SqlExpr.Column).columnName == "id") { member }
     val empty: Collection<Long?>? = emptyList()
-    val none = row.filter { it.id in empty }.map { it.id }.toSqlQuery().predicate()
+    val none = row.select { it.id }.where { it.id in empty }.toSqlQuery().predicate()
     check(none == SqlExpr.BooleanLiteral(false)) { none }
 
     val singleton = 5L..5L
-    val bound = row.filter { it.id between singleton }.map { it.id }.toSqlQuery().predicate()
+    val bound = row.select { it.id }.where { it.id between singleton }.toSqlQuery().predicate()
     check(bound is SqlExpr.Between && bound.start == SqlExpr.NumberLiteral("5")) { bound }
     check(bound.end == bound.start) { bound }
 }
@@ -198,40 +198,46 @@ private fun checkMembershipBoundaries() {
 private fun checkStringPredicates() {
     val row = FilterValues(label = "A%_")
     val pattern = "A%"
-    val raw = row.filter { it.label like pattern }.map { it.id }.toSqlQuery().predicate()
+    val raw = row.select { it.id }.where { it.label like pattern }.toSqlQuery().predicate()
     check(raw is SqlExpr.Like && raw.escape == null) { raw }
-    val (_, escaped) = row.filter { it.label.startsWith }.map { it.id }.build(FilterDialect)
+    val (_, escaped) = row.select { it.id }.where { it.label.startsWith }.build(FilterDialect)
     check("A\\%\\_%" in escaped.values) { escaped }
-    val negative = row.filter { it.label.notLike }.map { it.id }.toSqlQuery().predicate()
+    val negative = row.select { it.id }.where { it.label.notLike }.toSqlQuery().predicate()
     check(negative is SqlExpr.Like && negative.withNot) { negative }
-    val regex = row.filter { it.label regexp "^A" }.map { it.id }.toSqlQuery().predicate()
+    val regex = row.select { it.id }.where { it.label regexp "^A" }.toSqlQuery().predicate()
     check((regex as SqlExpr.Binary).operator == SqlBinaryOperator.Regexp) { regex }
-    val (_, literal) = row.filter { it.label.contains("ab%", false) }.map { it.id }.build(FilterDialect)
+    val (_, literal) = row.select { it.id }.where { it.label.contains("ab%", false) }.build(FilterDialect)
     check("%ab\\%%" in literal.values) { literal }
 }
 
 private fun checkReversedComparisons() {
     val row = FilterValues()
     val threshold = 8L
-    val left = row.filter { threshold >= it.id }.map { it.id }.toSqlQuery().predicate()
-    val right = row.filter { it.id <= threshold }.map { it.id }.toSqlQuery().predicate()
-    check(left == right) { "$left vs $right" }
+    val left = row.select { it.id }.where { threshold >= it.id }.toSqlQuery().predicate()
+    val right = row.select { it.id }.where { it.id <= threshold }.toSqlQuery().predicate()
+    // Captured parameters carry the source call site. Normalize only that identity.
+    check(left is SqlExpr.Binary && right is SqlExpr.Binary)
+    check(left.left == right.left && left.operator == SqlBinaryOperator.LessThanEqual && left.operator == right.operator)
+    check(left.right is SqlExpr.Parameter && right.right is SqlExpr.Parameter)
+    val (_, leftValues) = row.select { it.id }.where { threshold >= it.id }.build(FilterDialect)
+    val (_, rightValues) = row.select { it.id }.where { it.id <= threshold }.build(FilterDialect)
+    check(leftValues.values.toList() == listOf(threshold) && rightValues.values.toList() == listOf(threshold))
     val missing: String? = null
-    val (sql, values) = row.filter { missing != it.note && it.id == threshold }.map { it.id }.build(FilterDialect)
+    val (sql, values) = row.where { missing != it.note && it.id == threshold }.build(FilterDialect)
     check("IS NOT NULL" in sql && threshold in values.values) { "$sql $values" }
     check(null !in values.values) { values }
-    val literal = row.filter { it.note == null }.map { it.id }.toSqlQuery().predicate()
+    val literal = row.select { it.id }.where { it.note == null }.toSqlQuery().predicate()
     check((literal as SqlExpr.Binary).operator == SqlBinaryOperator.Is(withNot = false)) { literal }
 }
 
 private fun checkFilteredMutations() {
     val row = FilterValues(11, "existing", "Text")
-    val ignored = row.filter { (it.id == 11L).takeIf(false) }
+    val ignored = row.where { (it.id == 11L).takeIf(false) }
     check(runCatching { ignored.delete() }.exceptionOrNull() is IllegalArgumentException)
     check(runCatching { ignored.update { it.label = "unsafe" } }.exceptionOrNull() is IllegalArgumentException)
 
     val missing: String? = null
-    val selected = row.filter { it.note == missing && it.id == 11L }
+    val selected = row.where { it.note == missing && it.id == 11L }
     val (delete, deleteValues) = selected.delete().build(FilterDialect)
     val (update, updateValues) = selected.update { target ->
         target.label = target.note?.lowercase() ?: target.label
@@ -248,7 +254,7 @@ data class FilterArchive(@PrimaryKey var id: Long? = null, var label: String? = 
 private fun checkInsertMapping() {
     val threshold = 13L
     val fallback = "anonymous"
-    val (sql, args) = FilterValues().filter { it.id > threshold }.map { [it.id, it.label] }
+    val (sql, args) = FilterValues().select { [it.id, it.label] }.where { it.id > threshold }
         .insertInto<FilterArchive> { [it.id, fallback] }
         .build(FilterDialect)
     check("INSERT INTO" in sql && "SELECT" in sql && "WHERE" in sql) { sql }

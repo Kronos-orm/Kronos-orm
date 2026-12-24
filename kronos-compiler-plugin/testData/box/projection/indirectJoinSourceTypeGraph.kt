@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.join.JoinSource
@@ -61,16 +62,16 @@ private fun checkIndirectOuterJoins(): String? {
     val left = JoinPositionRow().join(JoinPositionRow()) { a, b ->
         val first = leftJoin { a.id == b.id }
         val source = first
-        val selection = source.map { [a.id, b.id.alias("otherId")] }
+        val selection = source.select { [a.id, b.id.alias("otherId")] }
         selection.where { b.id != 1 }
     }
     val right = JoinPositionRow().join(JoinPositionRow()) { a, b ->
         val source = rightJoin { a.id == b.id }
-        source.map { [a.id, b.id.alias("otherId")] }
+        source.select { [a.id, b.id.alias("otherId")] }
     }
     val full = JoinPositionRow().join(JoinPositionRow()) { a, b ->
         val source = fullJoin { a.id == b.id }
-        source.map { [a.id, b.id.alias("otherId")] }
+        source.select { [a.id, b.id.alias("otherId")] }
     }
     // The same class, source field and output names must not make the three projections share types.
     val types = listOf(
@@ -95,8 +96,8 @@ private fun checkIndirectOuterJoins(): String? {
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     checkIndirectOuterJoins()?.let { return it }

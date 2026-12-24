@@ -131,7 +131,7 @@ internal fun FirFunctionCall.closedRangeReceiver(): FirFunctionCall? {
     val contains = callable()?.callableId ?: return null
     if (contains.callableName != OperatorNameConventions.CONTAINS) return null
     if (contains.classId != KTableForConditionClassId && contains.packageName != KotlinStdlib.ranges) return null
-    // The receiver of contains is the entire range expression in both filter and when.
+    // The receiver of contains is the entire range expression in both where and when.
     val range = explicitReceiver as? FirFunctionCall ?: return null
     val factory = range.callable()?.callableId ?: return null
     return range.takeIf {

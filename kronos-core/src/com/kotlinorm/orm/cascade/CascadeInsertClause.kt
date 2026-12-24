@@ -18,8 +18,11 @@ package com.kotlinorm.orm.cascade
 
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.beans.task.KronosActionTask
+import com.kotlinorm.beans.task.KronosActionTask.Companion.merge
 import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
 import com.kotlinorm.beans.task.KronosAtomicActionTask
+import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.PrimaryKeyType
 import com.kotlinorm.orm.cascade.NodeOfKPojo.Companion.toTreeNode
@@ -85,15 +88,34 @@ object CascadeInsertClause {
         generatedKeyField = generatedKeyField ?: pojo.identityGeneratedKeyField()
     }.toKronosActionTask().doAfterExecute { wrapper ->
         //因为子插入任务需要等待父插入任务执行完毕，才能获取到父插入任务的主键值（若使用了自增主键），因此级联操作放在doAfterExecute中执行：
-        val operationResult = this //当前任务的执行结果, 用于获取自增主键值
+        val operationResult = this
+        val pending = mutableListOf<KronosActionTask>()
+        var batchParent: NodeOfKPojo? = null
+        fun flush() {
+            if (pending.isEmpty()) return
+            pending.merge().execute(wrapper)
+            pending.clear()
+        }
         pojo.toTreeNode(NodeInfo(true), cascadeAllowed, KOperationType.INSERT) {
             val metadata = kPojo.resolveRuntimeMetadata()
             if(insertIgnore) return@toTreeNode // 若有子节点提升到本节点的父节点，在此层级不需要执行插入操作，而是在insertIgnore为true的子节点的下一层级执行插入操作
             val primaryKey = metadata.primaryKey ?: resolvePrimaryKey(metadata.kType, metadata.allColumns)
-            val nodeOperationResult = if (kPojo != pojo) { // 判断当前进行的插入操作是否为最外层的插入操作
-                kPojo.insert().cascade(enabled = false).withId().execute(wrapper)
+            val nodeOperationResult = if (kPojo !== pojo) {
+                val task = kPojo.insert().cascade(enabled = false).withId().build(wrapper)
+                // Preserve depth-first order and flush before any generated key or descendant is needed.
+                if (data?.parent !== batchParent) flush()
+                batchParent = data?.parent
+                if (batchParent != null && primaryKey.primaryKey != PrimaryKeyType.IDENTITY &&
+                    validCascades.none { dataMap[it.field.name].hasCascadeValue() }) {
+                    pending.add(task)
+                    if (pending.size == KronosAtomicBatchTask.MAX_ROWS) flush()
+                    dataMap[primaryKey.name] = kPojo[primaryKey.name]
+                    return@toTreeNode
+                }
+                flush()
+                task.execute(wrapper)
             } else {
-                operationResult // 若是最外层的插入操作，直接获取当前任务的执行结果
+                operationResult
             }
             if (primaryKey.primaryKey == PrimaryKeyType.IDENTITY) {
                 val lastInsertId = nodeOperationResult.lastInsertId
@@ -113,6 +135,7 @@ object CascadeInsertClause {
             }
             dataMap[primaryKey.name] = kPojo[primaryKey.name]
         }
+        flush()
     }
 
     private fun KPojo.identityGeneratedKeyField(): Field? {

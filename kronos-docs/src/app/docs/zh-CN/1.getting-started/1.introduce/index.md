@@ -59,7 +59,7 @@ val wrapper = KronosJdbcWrapper(
     }
 )
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 
 // 创建一个User对象
 val user: User = User(
@@ -80,10 +80,10 @@ user.update().set { it.name = "Kronos ORM" }.by { it.id }.execute()
 user.update { it.name }.by { it.id }.execute()
 
 // 根据对象值查询记录
-val selectedUser: User = user.map().by { it.id }.first()
+val selectedUser: User = user.select().by { it.id }.first()
 
 // 根据id查询name字段
-val selectedName: String = user.map { it.name }.where { it.id == 1 }.first<String>()
+val selectedName: String = user.select { it.name }.where { it.id == 1 }.first<String>()
 
 // 删除id为1的数据
 User().delete().where { it.id == 1 }.execute()

@@ -18,8 +18,8 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -37,13 +37,13 @@ private val unused: Int get() = error("unselected arm was evaluated")
 
 fun box(): String {
     reads = 0
-    val query = SubjectRow().filter {
+    val query = SubjectRow().select { it.id }.where {
         when (subject()) {
             1 -> it.id < unused
             2 -> it.id > 3
             else -> it.id == unused
         }
-    }.map { it.id }.toSqlQuery() as SqlQuery.Select
+    }.toSqlQuery() as SqlQuery.Select
     if (reads != 1) return "Fail: subject evaluated $reads times"
     val condition = query.where as? SqlExpr.Binary ?: return "Fail: missing condition in $query"
     if (condition.operator != SqlBinaryOperator.GreaterThan) return "Fail: unexpected condition $condition"

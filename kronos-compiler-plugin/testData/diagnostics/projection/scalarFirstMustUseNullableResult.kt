@@ -9,7 +9,7 @@
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 
 @Table("tb_scalar_first_diagnostic_user")
 data class ScalarFirstDiagnosticUser(var id: Int? = null) : KPojo
@@ -18,11 +18,11 @@ data class ScalarFirstDiagnosticUser(var id: Int? = null) : KPojo
 data class ScalarFirstDiagnosticOrder(var userId: Int? = null, var amount: Int? = null) : KPojo
 
 fun invalidScalarFirst() {
-    ScalarFirstDiagnosticUser().map { user ->
+    ScalarFirstDiagnosticUser().select { user ->
         [
             user.id,
             <!KRONOS_SCALAR_FIRST_REQUIRES_NULLABLE_RESULT!>ScalarFirstDiagnosticOrder()
-                .map { it.amount }
+                .select { it.amount }
                 .where { it.userId == user.id }
                 .first()<!> to "amount"
         ]

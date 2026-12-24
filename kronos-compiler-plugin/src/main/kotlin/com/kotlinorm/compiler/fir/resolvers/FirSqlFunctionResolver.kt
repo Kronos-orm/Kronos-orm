@@ -56,7 +56,7 @@ import org.jetbrains.kotlin.name.StandardClassIds
  * Chooses a SQL function by the resolved receiver, declaration and overload.
  *
  * ```kotlin
- * User().map { [it.username.lowercase().alias("login")] }
+ * User().select { [it.username.lowercase().alias("login")] }
  * ```
  *
  * SQL-function representation of the standard-library call
@@ -100,8 +100,26 @@ internal class FirSqlFunctionResolver(private val scalar: FirScalarExpressionRes
         val annotation = symbol.fir.getAnnotationByClassId(ClassId.topLevel(KronosFunctionAnnotationFqName), calls.session)
         val annotationName = annotation?.findArgumentByName(MappingAnnotations.name) as? FirLiteralExpression
         val name = (annotationName?.value as? String)?.takeIf { it.isNotBlank() } ?: symbol.name.asString()
-        val values = args.map { argument(it)?.expression ?: return null }
-        return Scalar(calls.function(call, name, values) ?: return null, true)
+        val operands = args.map { argument(it) ?: return null }
+        return emitFunction(call, name, operands)
+    }
+
+    /**
+     * Emit a value-free function call when each argument is either known syntax or a slot.
+     * Kotlin substring uses its start index twice in SQL. Keep that operand on the ordinary
+     * path until a repeated placeholder can be represented without re-evaluating Kotlin.
+     */
+    private fun emitFunction(origin: FirExpression, name: String, operands: List<Scalar>): Scalar? {
+        // Dialects can consume independent Kotlin arguments as literal syntax, as in
+        // Oracle repeat("x", times). Keep that path local whenever a value is dynamic.
+        val values = if (operands.none(Scalar::column)) operands else operands.mapIndexed { index, value ->
+            if (index == 1 && name in substringFunctions) value else scalar.capture(value)
+        }
+        val bound = values.any(Scalar::requiresBindings)
+        val site = if (values.all(Scalar::cacheable)) scalar.cacheSite(origin, "function", bound) else null
+        val emitted = calls.function(origin, name, values.map(Scalar::expression), site ?: calls.text("")) ?: return null
+        val label = if (name in substringFunctions) "substr" else name
+        return Scalar(emitted, true, site != null, bound, label)
     }
 
     /**
@@ -110,7 +128,7 @@ internal class FirSqlFunctionResolver(private val scalar: FirScalarExpressionRes
      * directly can read an example row or run a placeholder instead of emitting SQL.
      */
     private fun argument(expr: FirExpression): Scalar? {
-        scalar.read(expr)?.let { return it }
+        scalar.readOperand(expr)?.let { return it }
         if (expr.referencesRow(scalar.rows)) return null
         when (expr) {
             is FirPropertyAccessExpression -> {
@@ -136,7 +154,7 @@ internal class FirSqlFunctionResolver(private val scalar: FirScalarExpressionRes
         args: List<FirExpression>
     ): Scalar? {
         val owner = call.explicitReceiver ?: return null
-        val left = scalar.read(owner) ?: return null
+        val left = scalar.readOperand(owner) ?: return null
         val id = symbol.callableId
         if (id.packageName == KotlinStdlib.text || id.classId == StringClassId) {
             kotlin(call, left)?.let { return it }
@@ -161,7 +179,7 @@ internal class FirSqlFunctionResolver(private val scalar: FirScalarExpressionRes
         val right = argument(operand) ?: return null
         if (!left.column && !right.column) return null
         val name = operatorName(operator, owner, operand) ?: return null
-        return Scalar(calls.function(call, name, listOf(left.expression, right.expression)) ?: return null, true)
+        return emitFunction(call, name, listOf(left, right))
     }
 
     private fun operatorName(operator: Name, left: FirExpression, right: FirExpression): String? {
@@ -173,14 +191,24 @@ internal class FirSqlFunctionResolver(private val scalar: FirScalarExpressionRes
     private fun FirExpression.isStringType(): Boolean =
         (coneTypeOrNull as? ConeClassLikeType)?.lookupTag?.classId in stringTypes
 
+    /**
+     * Resolve the exact Kotlin overload before translating its arguments. A substring start
+     * can itself be an arithmetic tree. Suppress projection slots throughout that subtree
+     * because the generated SQL references the index twice.
+     */
     fun kotlin(selector: FirQualifiedAccessExpression, receiver: Scalar): Scalar? {
         if (!receiver.column) return null
         val rule = kotlinRule(selector) ?: return null
         val args = (selector as? FirFunctionCall)?.argumentList?.arguments.orEmpty()
         if (!rule.acceptsArguments(args)) return null
-        val values = args.take(rule.sqlValueArgumentCount).map { argument(it)?.expression ?: return null }
         val name = rule.emittedName()
-        return Scalar(calls.function(selector, name, listOf(receiver.expression) + values) ?: return null, true)
+        val operands = args.take(rule.sqlValueArgumentCount).mapIndexed { index, arg ->
+            val resolver = if (index == 0 && name in substringFunctions) {
+                FirSqlFunctionResolver(scalar.withoutProjectionSlots())
+            } else this
+            resolver.argument(arg) ?: return null
+        }
+        return emitFunction(selector, name, listOf(receiver) + operands)
     }
 
     /**
@@ -217,6 +245,7 @@ internal class FirSqlFunctionResolver(private val scalar: FirScalarExpressionRes
     }
 
     private companion object {
+        val substringFunctions = setOf("kotlin.substringFrom", "kotlin.substringRange")
         val arithmeticNames = mapOf("plus" to "add", "minus" to "sub", "times" to "mul", "div" to "div", "rem" to "mod")
         val stringTypes = setOf(StandardClassIds.String, StandardClassIds.CharSequence)
     }

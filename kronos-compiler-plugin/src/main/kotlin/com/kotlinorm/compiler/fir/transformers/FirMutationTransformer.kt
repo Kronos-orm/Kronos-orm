@@ -18,12 +18,16 @@
 
 package com.kotlinorm.compiler.fir.transformers
 
+import com.kotlinorm.compiler.fir.dsl.condition.nullArgument
+import com.kotlinorm.compiler.fir.dsl.referencesRow
 import com.kotlinorm.compiler.fir.dsl.FirMutationBody
 import com.kotlinorm.compiler.fir.dsl.MutationIncrement
 import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
 import com.kotlinorm.compiler.fir.resolvers.FirWriteValueResolver
+import com.kotlinorm.compiler.fir.dsl.compiledCallSiteId
 import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.queryOperandOfCast
+import com.kotlinorm.compiler.fir.generators.typeOfExpression
 import com.kotlinorm.compiler.utils.CompiledHelper
 import org.jetbrains.kotlin.fir.expressions.FirBlock
 import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
@@ -37,12 +41,14 @@ import org.jetbrains.kotlin.fir.expressions.builder.buildVariableAssignment
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.types.isSubtypeOf
 import org.jetbrains.kotlin.fir.types.resolvedType
+import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+import com.kotlinorm.compiler.fir.resolvers.isBindableWriteScalar
 
 /**
  * Rewrites row assignments inside update callbacks.
  *
  * ```kotlin
- * User().filter { it.id == id }.update { it.age = nextAge }
+ * User().where { it.id == id }.update { it.age = nextAge }
  * ```
  *
  * The update assignment records a write to the age column with nextAge as its value.
@@ -110,16 +116,50 @@ internal class FirMutationTransformer(private val scalar: FirScalarExpressionRes
         val field = targetField(target) ?: return null
         val rhs = statement.rValue
         val query = rhs.queryOperandOfCast(scalar.calls.session)
-        if (sqlOnly || query != null) {
+        if (query != null) {
             return sqlAssignment(target, field, rhs, query)
         }
-        // Keep the recorder inside the RHS so the original assignment evaluates it once.
+        if (sqlOnly) {
+            return compiledScalarAssignment(field, rhs) ?: sqlAssignment(target, field, rhs, null)
+        }
+        // An ordinary .set callback has a real Kotlin setter and exposes the field's
+        // named parameter to hooks and patches. Record the RHS once, then return it
+        // to that setter. Only a SQL-only .update callback owns anonymous SET slots.
         val recorded = scalar.calls.emit(rhs, CompiledHelper.ASSIGNMENT, scope(), field, rhs) ?: return null
         return buildVariableAssignment {
             source = statement.source
             lValue = target
             rValue = recorded
         }
+    }
+
+    /**
+     * Emit a scalar assignment slot for a captured Kotlin scalar. SQL expressions, generic
+     * values, value classes and user-defined values retain the established path so their
+     * Field/Codec behavior is unchanged. Nullable primitive and String values keep their resolved
+     * KType in the slot binding. The RHS remains a single evaluated argument.
+     */
+    private fun compiledScalarAssignment(
+        field: FirFunctionCall,
+        rhs: FirExpression
+    ): FirFunctionCall? {
+        if (rhs is FirLiteralExpression || rhs.referencesRow(scalar.rows)) return null
+        val type = rhs.resolvedType
+        if (!rhs.isBindableWriteScalar()) return null
+        val callSiteId = rhs.compiledCallSiteId("set") ?: return null
+        val sourceType = typeOfExpression(scalar.calls.session, type) ?: return null
+        val scope = this.scope()
+        val calls = scalar.calls
+        return calls.emit(
+            rhs,
+            CompiledHelper.SET_SLOT,
+            scope,
+            calls.text(callSiteId),
+            field,
+            rhs,
+            sourceType,
+            nullArgument()
+        )
     }
 
     /**

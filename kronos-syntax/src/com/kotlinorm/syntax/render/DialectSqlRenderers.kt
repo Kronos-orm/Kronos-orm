@@ -20,7 +20,6 @@ import com.kotlinorm.syntax.inspect.SqlParameterCollector
 import com.kotlinorm.syntax.limit.SqlFetchMode
 import com.kotlinorm.syntax.limit.SqlFetchUnit
 import com.kotlinorm.syntax.limit.SqlLimit
-import com.kotlinorm.syntax.order.SqlNullsOrdering
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.order.SqlOrderingItem
 import com.kotlinorm.syntax.quantifier.SqlQuantifier
@@ -219,23 +218,7 @@ open class MysqlSqlRenderer(
         expr.filter?.let { append(" ${renderFilter(it)}") }
     }
 
-    override fun renderOrderingItem(item: SqlOrderingItem): String {
-        val order = item.ordering ?: SqlOrdering.Asc
-        val orderSql = order.name.uppercase()
-        return when (item.nullsOrdering) {
-            null -> "${renderExpr(item.expr)} $orderSql"
-            SqlNullsOrdering.First -> if (order == SqlOrdering.Asc) {
-                "${renderExpr(item.expr)} $orderSql"
-            } else {
-                "CASE WHEN ${renderExpr(item.expr)} IS NULL THEN 1 ELSE 0 END $orderSql, ${renderExpr(item.expr)} $orderSql"
-            }
-            SqlNullsOrdering.Last -> if (order == SqlOrdering.Desc) {
-                "${renderExpr(item.expr)} $orderSql"
-            } else {
-                "CASE WHEN ${renderExpr(item.expr)} IS NULL THEN 1 ELSE 0 END $orderSql, ${renderExpr(item.expr)} $orderSql"
-            }
-        }
-    }
+    override fun renderOrderingItem(item: SqlOrderingItem): String = renderOrderingWithNullRank(item)
 
     override fun renderFunction(expr: SqlExpr.Function): String = when (expr.builtinFunction) {
         SqlBuiltinFunction.Truncate -> super.renderFunction(expr.copy(name = SqlIdentifier.of("TRUNCATE")))
@@ -563,7 +546,7 @@ open class SqliteSqlRenderer : StandardSqlRenderer(SqlDialect.SQLite) {
 
     private fun renderRight(expr: SqlExpr.Function): String {
         val source = expr.args.getOrNull(0)
-        val length = expr.args.getOrNull(1)
+        val length = expr.args.getOrNull(1)?.let(::repeatableOperand)
         return if (source != null && length != null && expr.args.size == 2) {
             super.renderFunction(
                 expr.copy(
@@ -600,7 +583,7 @@ open class SqliteSqlRenderer : StandardSqlRenderer(SqlDialect.SQLite) {
 
     private fun renderTrunc(expr: SqlExpr.Function): String {
         val value = expr.args.getOrNull(0)
-        val scale = expr.args.getOrNull(1)
+        val scale = expr.args.getOrNull(1)?.let(::repeatableOperand)
         return if (value != null && scale != null && expr.args.size == 2) {
             val power = SqlExpr.Function(
                 name = SqlIdentifier.of("POWER"),
@@ -736,12 +719,12 @@ open class OracleSqlRenderer : StandardSqlRenderer(SqlDialect.Oracle) {
                 expr.quantifier == null &&
                 expr.withinGroup.isEmpty()
             ) {
-                renderOracleGroupConcat(value, expr.orderBy)
+                renderOracleGroupConcat(if (expr.orderBy.isEmpty()) repeatableOperand(value) else value, expr.orderBy)
             } else {
                 super.renderFunction(expr)
             }
         }
-        SqlBuiltinFunction.JoinWithSeparator -> renderOracleConcatWs(expr.args)
+        SqlBuiltinFunction.JoinWithSeparator -> renderOracleConcatWs(expr.args.map(::repeatableOperand))
         SqlBuiltinFunction.Left -> {
             val source = expr.args.getOrNull(0)
             val length = expr.args.getOrNull(1)
@@ -755,7 +738,7 @@ open class OracleSqlRenderer : StandardSqlRenderer(SqlDialect.Oracle) {
         }
         SqlBuiltinFunction.Right -> {
             val source = expr.args.getOrNull(0)
-            val length = expr.args.getOrNull(1)
+            val length = expr.args.getOrNull(1)?.let(::repeatableOperand)
             if (source != null && length != null && expr.args.size == 2) {
                 super.renderFunction(
                     expr.copy(
@@ -768,7 +751,7 @@ open class OracleSqlRenderer : StandardSqlRenderer(SqlDialect.Oracle) {
             }
         }
         SqlBuiltinFunction.Repeat -> {
-            val source = expr.args.getOrNull(0)
+            val source = expr.args.getOrNull(0)?.let(::repeatableOperand)
             val times = expr.args.getOrNull(1)
             if (source != null && times != null && expr.args.size == 2) {
                 super.renderExpr(
@@ -1123,25 +1106,7 @@ open class SqlServerSqlRenderer : StandardSqlRenderer(SqlDialect.SqlServer) {
         return renderExpr(function)
     }
 
-    override fun renderOrderingItem(item: SqlOrderingItem): String {
-        val order = item.ordering ?: SqlOrdering.Asc
-        val orderSql = order.name.uppercase()
-        val exprSql = renderExpr(item.expr)
-        val nullRank = "CASE WHEN $exprSql IS NULL THEN 1 ELSE 0 END"
-        return when (item.nullsOrdering) {
-            null -> "$exprSql $orderSql"
-            SqlNullsOrdering.First -> if (order == SqlOrdering.Asc) {
-                "$exprSql $orderSql"
-            } else {
-                "$nullRank $orderSql, $exprSql $orderSql"
-            }
-            SqlNullsOrdering.Last -> if (order == SqlOrdering.Desc) {
-                "$exprSql $orderSql"
-            } else {
-                "$nullRank $orderSql, $exprSql $orderSql"
-            }
-        }
-    }
+    override fun renderOrderingItem(item: SqlOrderingItem): String = renderOrderingWithNullRank(item)
 }
 
 class UnsafeTokenSqlRenderer(dialect: SqlDialect = SqlDialect.Standard) : StandardSqlRenderer(dialect) {

@@ -2109,6 +2109,7 @@ class DatabaseStatementsTest {
         is SqlExpr.Parameter -> when (val parameter = parameter) {
             is com.kotlinorm.syntax.expr.SqlParameter.Named -> ":${parameter.name}"
             is com.kotlinorm.syntax.expr.SqlParameter.Positional -> "?${parameter.index}"
+            is com.kotlinorm.syntax.expr.SqlParameter.SlotRef -> ":slot_${parameter.callSiteId}_${parameter.slotId}"
         }
         is SqlExpr.Column -> "\"${identifier.canonical}\""
         is SqlExpr.Function -> "${name.canonical}(${args.joinToString(", ") { it.toExprShape() }})"
@@ -2295,6 +2296,6 @@ class DatabaseStatementsTest {
             override fun first(task: KAtomicQueryTask): Any? = null
             override fun update(task: KAtomicActionTask): Int = 0
             override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
-            override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? = null
+            override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T = TransactionScope().block()
         }
 }

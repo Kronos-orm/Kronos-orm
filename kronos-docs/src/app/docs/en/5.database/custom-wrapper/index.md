@@ -138,25 +138,29 @@ val affectedRows = wrapper.batchUpdate(
 `transact(...)` receives Kronos transaction options and runs the block with `TransactionScope`. Passing the Spring-managed JDBC connection enables `TransactionScope` savepoints.
 
 ```kotlin group="Spring wrapper 5" name="transaction" icon="kotlin"
-override fun transact(
+override fun <T> transact(
     isolation: TransactionIsolation?,
     timeout: Int?,
-    block: TransactionScope.() -> Any?
-): Any? {
+    block: TransactionScope.() -> T
+): T {
     val definition = DefaultTransactionDefinition().apply {
         isolation?.let { isolationLevel = it.level }
         timeout?.let { this.timeout = it }
     }
 
-    return TransactionTemplate(transactionManager, definition).execute {
+    val result = TransactionTemplate(transactionManager, definition).execute {
         val connection = DataSourceUtils.getConnection(dataSource)
         try {
-            TransactionScope(connection).block()
+            TransactionResult(TransactionScope(connection).block())
         } finally {
             DataSourceUtils.releaseConnection(connection, dataSource)
         }
     }
+    return checkNotNull(result).value
 }
+
+/** A successful transaction may itself return null. */
+private data class TransactionResult<T>(val value: T)
 ```
 
 ```kotlin group="Spring wrapper 5" name="transaction usage" icon="kotlin"
@@ -189,7 +193,7 @@ fun kronosWrapper(dataSource: DataSource): KronosDataSourceWrapper {
 
 @Bean
 fun kronosConfiguration(wrapper: KronosDataSourceWrapper): Any {
-    Kronos.dataSource = { wrapper }
+    Kronos.dataSource = wrapper
     return Any()
 }
 ```

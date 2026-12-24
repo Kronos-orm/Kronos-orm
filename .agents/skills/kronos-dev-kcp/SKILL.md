@@ -194,8 +194,11 @@ Do not mix assertion styles in one file unless there is a strong reason. Avoid c
 When a test depends on global naming strategies, default data source, serializers, or other `Kronos` singleton state, set only the required properties directly and restore/reset state if the test can leak into later cases:
 
 ```kotlin
-Kronos.fieldNamingStrategy = lineHumpNamingStrategy
-Kronos.tableNamingStrategy = lineHumpNamingStrategy
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
+
+Kronos.naming.column = Naming.LINE_HUMP
+Kronos.naming.table = Naming.LINE_HUMP
 ```
 
 Positive box tests must assert the plugin-generated result, not merely compilation. This is weak:

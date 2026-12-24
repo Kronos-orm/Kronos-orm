@@ -16,12 +16,18 @@
 
 // Verifies nested INSERT SELECT mappings preserve property references, captured calls and subquery identity.
 
-import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.beans.dsl.KTableForInsertSelect
+import com.kotlinorm.beans.dsl.KronosFunctionExpr
+import com.kotlinorm.beans.dsl.SqlSlotBindings
+import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
+import com.kotlinorm.database.SqlManager
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.syntax.expr.SqlExpr
 
-data class SourceRow(var id: Int? = null, var count: Int? = null) : KPojo
+data class SourceRow(@PrimaryKey var id: Int? = null, var count: Int? = null) : KPojo
 
 private fun SourceRow.collectValues(block: KTableForInsertSelect<SourceRow>.(SourceRow) -> Any?): List<Any?> {
     val scope = KTableForInsertSelect<SourceRow>()
@@ -54,18 +60,43 @@ fun box(): String {
 /** Check field references and captured call identity before subsequent rows increment the same counter. */
 private fun verifyFlatValues(values: List<Any?>, query: Any, calls: Int): String? {
     if (values.size != 5) return "Fail: values were $values"
-    if ((values[0] as? Field)?.name != "id" || (values[1] as? Field)?.name != "count") return "Fail: fields were $values"
-    if (calls != 1 || values[2] != 1) return "Fail: calls were $calls, values were $values"
+    val columns = listOf(SqlExpr.Column("SourceRow", "id"), SqlExpr.Column("SourceRow", "count"))
+    if (values.take(2) != columns) return "Fail: fields were $values"
+    if (calls != 1) return "Fail: calls were $calls, values were $values"
     if (values[3] !== query) return "Fail: lost query, got ${values[3]}"
     // A local function named arrayOf is evaluated as a value, even though the standard factory is expanded.
-    if (values[4] != 101) return "Fail: application function was bypassed, got ${values[4]}"
+    val actual = bindCapturedValues(values[2], values[4])
+    if (actual != listOf(1, 101)) return "Fail: captured calls bound $actual"
     return null
 }
 
 /** Check matrix dimensions, SQL operands and the exact order of captured calls across both rows. */
 private fun verifyMatrix(rows: List<List<Any?>>, calls: Int): String {
     if (rows.map { it.size } != listOf(2, 2)) return "Fail: bad row boundaries $rows"
-    if ((rows[0][0] as? Field)?.name != "id" || rows[1][0] == null) return "Fail: bad columns $rows"
-    if (calls != 3 || rows.map { it[1] } != listOf(2, 3)) return "Fail: calls $calls rows $rows"
+    if (rows[0][0] != SqlExpr.Column("SourceRow", "id")) return "Fail: bad id column $rows"
+    val addition = (rows[1][0] as? KronosFunctionExpr)?.expr as? SqlExpr.Binary
+    if (addition?.operator != SqlBinaryOperator.Plus || (addition.left as? SqlExpr.Column)?.columnName != "id" ||
+        addition.right != SqlExpr.NumberLiteral("1")) return "Fail: expected id + 1, saw $addition"
+    val bound = bindCapturedValues(rows[0][1], rows[1][1])
+    if (calls != 3 || bound != listOf(2, 3)) return "Fail: calls $calls bound $bound"
     return "OK"
+}
+
+/**
+ * Replay only the captured cells through the public INSERT planner. The source callback
+ * already ran, so inspecting its bindings must never call next() or the local arrayOf again.
+ */
+private fun bindCapturedValues(first: Any?, second: Any?): List<Any?> {
+    val replay: (KTableForInsertSelect<SourceRow>, SourceRow) -> Any? = { scope, _ ->
+        scope.addValue(first)
+        scope.addValue(second)
+        null
+    }
+    val wrapper = CompilerTestDataSourceWrapper
+    val parameters = linkedMapOf<String, Any?>()
+    val slots = SqlSlotBindings()
+    val statement = SourceRow().select().insert<SourceRow>(replay).toSqlStatement(parameters, wrapper, slots)
+    val rendered = SqlManager.renderStatement(wrapper, statement, parameters, slotBindings = slots)
+    check(rendered.slotOccurrences.size == 2)
+    return rendered.orderedParameters
 }

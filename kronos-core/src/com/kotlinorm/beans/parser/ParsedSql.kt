@@ -19,6 +19,7 @@ package com.kotlinorm.beans.parser
 import com.kotlinorm.beans.parser.NamedParameterUtils.buildValueArray
 import com.kotlinorm.beans.parser.NamedParameterUtils.buildParameterNameList
 import com.kotlinorm.beans.parser.NamedParameterUtils.substituteNamedParameters
+import kotlin.concurrent.Volatile
 
 /**
  * Created by OUSC on 2022/11/4 14:09
@@ -65,6 +66,21 @@ class ParsedSql(
     internal val simpleNames: Boolean
         get() = layout?.let { it.names === names && it.simple } == true
 
+    // No storage for ordinary Lists or arrays. A single-pass source is materialized once
+    // per bound row, never attached to a template in the global statement cache.
+    private var iterableSnapshots: MutableList<Pair<Iterable<*>, List<*>>>? = null
+
+    /** A validating batch planner must reuse these values when binding a single-pass input. */
+    internal val hasIterableSnapshot: Boolean get() = iterableSnapshots != null
+
+    /** Lists and arrays retain lazy binding. A replaced iterable invalidates the old snapshot. */
+    internal fun expansionValue(value: Any?): Any? {
+        if (value is Collection<*> || value !is Iterable<*> || cacheKey != null) return value
+        val snapshots = iterableSnapshots ?: mutableListOf<Pair<Iterable<*>, List<*>>>().also { iterableSnapshots = it }
+        for ((original, values) in snapshots) if (original === value) return values
+        return value.toList().also { snapshots.add(value to it) }
+    }
+
     /** Called only on a fresh parser-owned entry, before publishing it in the cache. */
     internal fun prepareLayout(sql: String) {
         cacheKey = sql
@@ -102,7 +118,7 @@ class ParsedSql(
         )
         row.layout = shared
         // Keep validation and list expansion eager while JDBC values remain lazy.
-        if (lists.isNotEmpty()) row.jdbcSql = substituteNamedParameters(row, parameters)
+        if (lists.isNotEmpty()) row.jdbcSql = shared.expand(row, parameters)
         return row
     }
 
@@ -155,6 +171,31 @@ private class ParameterLayout(
     val totalCount = parsed.totalParameterCount
     val parameters = SqlParameterNames(names)
     val simple = names.none { '.' in it || '[' in it }
+
+    private class Expansion(val width: Int, val sql: String)
+
+    @Volatile
+    private var recent: Expansion? = null
+
+    /**
+     * Keep one bounded SQL shape for repeated IN queries. A single simple list parameter
+     * determines all offsets and the resulting SQL width. Never retain the list or its values.
+     * Read the parameter once, even for maps with computed entries and oversized batches.
+     */
+    fun expand(row: ParsedSql, values: Map<String, Any?>): String {
+        val width = NamedParameterUtils.singleListWidth(row, values)
+            ?: return substituteNamedParameters(row, values)
+        recent?.let { if (it.width == width) return it.sql }
+        val (start, end) = indexes[0]
+        val sql = source.replaceRange(start, end, NamedParameterUtils.listPlaceholders(width))
+        // Publish immutable pairs without holding a lock through the caller's map or list access.
+        if (width <= MAX_CACHED_WIDTH) recent = Expansion(width, sql)
+        return sql
+    }
+
+    private companion object {
+        const val MAX_CACHED_WIDTH = 256
+    }
 }
 
 /** Frozen views shared by renderers and scalar typed-null binding. Repeated occurrences keep their order. */

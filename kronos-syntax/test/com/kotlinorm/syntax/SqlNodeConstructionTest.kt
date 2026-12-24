@@ -16,6 +16,7 @@ import com.kotlinorm.syntax.render.cols
 import com.kotlinorm.syntax.render.id
 import com.kotlinorm.syntax.render.num
 import com.kotlinorm.syntax.render.str
+import com.kotlinorm.syntax.render.toSql
 import com.kotlinorm.syntax.statement.SqlDdlStatement
 import com.kotlinorm.syntax.statement.SqlIndexDefinition
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -35,8 +36,37 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
+/** Compile-time and equality fixture for Kotlin 2.5 full value class support. */
+private value class FullValueClassFixture(val text: String, val ordinal: Int)
+
 /** Reject malformed syntax at construction time, even when a caller skips dialect validation. */
 class SqlNodeConstructionTest {
+    @Test
+    fun fullValueClassWithMultiplePropertiesPreservesItsValue() {
+        val value = FullValueClassFixture("identifier", 2)
+        assertEquals(FullValueClassFixture("identifier", 2), value)
+        assertEquals("identifier", value.text)
+        assertEquals(2, value.ordinal)
+        val boxed: List<Any?> = listOf(value, null, FullValueClassFixture("identifier", 3))
+        assertEquals(value, boxed.first() as FullValueClassFixture)
+        assertEquals(3, boxed.toSet().size)
+    }
+
+    /** Snapshot qualified parts before rendering and preserve a dotted single label verbatim. */
+    @Test
+    fun identifierFactoriesPreserveQuotingAndHashKeys() {
+        val parts = mutableListOf("db", "ledger")
+        val path = SqlIdentifier.of(parts)
+        val labels = mapOf(path to "table")
+        parts.clear()
+        val copy = SqlIdentifier.of("db", "ledger")
+        assertEquals("table", labels[copy])
+        assertEquals("\"db\".\"ledger\"", SqlTable.Ident("unused", identifier = path).toSql())
+        val label = SqlIdentifier.of("db.ledger")
+        assertTrue(label !in labels)
+        assertEquals("\"db.ledger\"", SqlTable.Ident("unused", identifier = label).toSql())
+    }
+
     @Test
     fun identifiersRequireEveryPartIncludingTheSchema() {
         rejects("identifier") { SqlIdentifier.of(emptyList()) }

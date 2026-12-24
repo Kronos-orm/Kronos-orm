@@ -46,6 +46,10 @@ fun box(): String {
             ]
         }
         .orderBy { it.nameLength.desc() }
+    val functionSort = ProjectionFunctionAliasUser()
+        .select { it.id }
+        .orderBy { length(it.username).desc() }
+        .toSqlQuery() as SqlQuery.Select
 
     @Suppress("UNREACHABLE_CODE")
     if (false) {
@@ -56,10 +60,15 @@ fun box(): String {
     }
 
     val statement = clause.toSqlQuery() as SqlQuery.Select
+    val functionOrder = functionSort.orderBy.singleOrNull()
     val failures = listOfNotNull(
         expect(statement.hasProjectionAlias("nameLength")) { "select aliases were ${statement.selectAliases()}" },
         expect(statement.hasProjectionAlias("totalCount")) { "select aliases were ${statement.selectAliases()}" },
         expect(statement.hasOrderByColumn("nameLength", SqlOrdering.Desc)) { "order by was ${statement.allOrderBy()}" },
+        expect(functionOrder?.ordering == SqlOrdering.Desc &&
+            (functionOrder.expr as? SqlExpr.Function)?.name?.last == "LENGTH") {
+            "direct function order was ${functionSort.orderBy}"
+        },
     )
 
     return failures.firstOrNull() ?: "OK"

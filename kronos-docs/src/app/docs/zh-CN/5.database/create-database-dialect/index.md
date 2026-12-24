@@ -278,7 +278,7 @@ val wrapper = KronosJdbcWrapper(dataSource)
 check(wrapper.dbType == DBType.YourDatabase)
 check(wrapper.sqlDialect == YourDatabaseDialect)
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 ```
 
 ```text group="Connect" name="result"
@@ -292,7 +292,7 @@ wrapper.sqlDialect == YourDatabaseDialect
 
 ```kotlin group="Verify Select" name="kotlin" icon="kotlin"
 val (sql, _) = User()
-    .map { [it.id, it.name] }
+    .select { [it.id, it.name] }
     .build(wrapper)
 
 check(sql == """SELECT "id", "name" FROM "user"""")
@@ -304,8 +304,8 @@ check(sql == """SELECT "id", "name" FROM "user"""")
 
 ```kotlin group="Verify Pagination" name="kotlin" icon="kotlin"
 val (_, pageTask) = User()
-    .map()
-    .sortedBy { it.id.asc() }
+    .select()
+    .orderBy { it.id.asc() }
     .page(2, 20)
     .withTotal()
     .build(wrapper)
@@ -352,7 +352,7 @@ created == true   // 表已存在，已执行同步
 
 ```kotlin group="Verify Function" name="kotlin" icon="kotlin"
 val (sql, _) = User()
-    .map { rand().alias("rand") }
+    .select { rand().alias("rand") }
     .build(wrapper)
 
 check(sql.contains("RAND()") || sql.contains("RANDOM()"))

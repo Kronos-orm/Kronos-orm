@@ -13,7 +13,7 @@
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.find
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
@@ -37,20 +37,20 @@ data class ScalarTerminalUser(
  */
 fun box(): String {
     verifyKotlinTerminals()
-    val firstOrNullQuery = ScalarTerminalOrder().map { order ->
+    val firstOrNullQuery = ScalarTerminalOrder().select { order ->
         [
             order.id,
             ScalarTerminalUser()
-                .map { user -> user.name }
+                .select { user -> user.name }
                 .where { user -> user.id == order.userId }
                 .firstOrNull() to "username"
         ]
     }
-    val findQuery = ScalarTerminalOrder().map { order ->
+    val findQuery = ScalarTerminalOrder().select { order ->
         [
             order.id,
             ScalarTerminalUser()
-                .map { user -> user.name }
+                .select { user -> user.name }
                 .where { user -> user.id == order.userId }
                 .find { user -> user.name == "Ada" } to "username"
         ]
@@ -95,7 +95,7 @@ private fun verifyKotlinTerminals() {
     val names = listOf("Ada", "Amy")
     val local = LocalNames(names)
     var evaluated = false
-    val query = ScalarTerminalOrder().map { order ->
+    val query = ScalarTerminalOrder().select { order ->
         // The opposite order makes accidental dispatch to the standard overload observable.
         check(names.first() == "Ada" && names.firstOrNull() == "Ada")
         check(names.take(1).find { it.startsWith("A") } == "Ada")

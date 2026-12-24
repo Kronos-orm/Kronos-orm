@@ -1,0 +1,39 @@
+diff --git a/src/main/kotlin/kotlinorm/com/example/ktor/Application.kt b/src/main/kotlin/kotlinorm/com/example/ktor/Application.kt
+index 84fdd99546f24ce764d7c24c1465f97ba96c1e3c..67322598a33a9fbcf3fc8ce07808fcd06bb1729c 100644
+--- a/src/main/kotlin/kotlinorm/com/example/ktor/Application.kt
++++ b/src/main/kotlin/kotlinorm/com/example/ktor/Application.kt
+@@ -3,0 +4 @@ import com.kotlinorm.Kronos
++import com.kotlinorm.beans.config.Naming
+@@ -28,2 +29,2 @@ fun Application.module() {
+-        fieldNamingStrategy = lineHumpNamingStrategy
+-        tableNamingStrategy = lineHumpNamingStrategy
++        naming.column = Naming.LINE_HUMP
++        naming.table = Naming.LINE_HUMP
+diff --git a/src/main/kotlin/kotlinorm/com/example/ktor/plugins/Routing.kt b/src/main/kotlin/kotlinorm/com/example/ktor/plugins/Routing.kt
+index ed442f8e33fa78f05135908dd4100a8f6b4d514d..d3e8e258064f645ced16f072bb9265ec5ae21e60 100644
+--- a/src/main/kotlin/kotlinorm/com/example/ktor/plugins/Routing.kt
++++ b/src/main/kotlin/kotlinorm/com/example/ktor/plugins/Routing.kt
+@@ -3 +2,0 @@ package kotlinorm.com.example.ktor.plugins
+-import com.kotlinorm.orm.delete.delete
+@@ -5,2 +4,2 @@ import com.kotlinorm.orm.insert.insert
+-import com.kotlinorm.orm.select.map
+-import com.kotlinorm.orm.update.update
++import com.kotlinorm.orm.select.where
++import com.kotlinorm.orm.select.select
+@@ -53 +52 @@ fun Application.configureRouting() {
+-                    val (_, users, pageCount) = User().map().orderBy { it.id }
++                    val (_, users, pageCount) = User().select().orderBy { it.id }
+@@ -101 +100 @@ fun Application.configureRouting() {
+-                val user = User(id = id).map().where().first()
++                val user = User(id = id).select().where().first()
+@@ -129,3 +128,4 @@ fun Application.configureRouting() {
+-                    User(id = id, name = name, age = age).update {
+-                        it.name + it.age
+-                    }.by { it.id }.execute()
++                    User().where { it.id == id }.update {
++                        it.name = name
++                        it.age = age
++                    }.execute()
+@@ -139 +139 @@ fun Application.configureRouting() {
+-                User(id = id).delete().execute()
++                User().where { it.id == id }.delete().execute()

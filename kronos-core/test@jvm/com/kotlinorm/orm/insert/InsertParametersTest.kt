@@ -23,6 +23,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class InsertParametersTest : MysqlTestBase() {
+    /** Inject a lookup that rejects unnecessary iteration or reads into the actual slot layout. */
+    private fun testParameters(positions: Map<String, Int>, row: Array<Any?>, order: List<String>): InsertParameters {
+        val wrapper = SampleMysqlJdbcWrapper()
+        val fields = order.map { Field(it, it) }
+        val task = insertTemplate(wrapper, "ledger", fields).bind(wrapper, emptyMap(), emptyMap(), fields, null)
+        val statement = (task.paramMap as InsertParameters).layout.statement
+        return InsertParameters(InsertSlotLayout(statement, positions, order), row)
+    }
+
+
     /**
      * Building positional bindings from scalar names should never need an editable view.
      * Refuse traversal of the shared lookup so this catches a return to copying all entries.
@@ -33,7 +43,7 @@ class InsertParametersTest : MysqlTestBase() {
             override val entries: Set<Map.Entry<String, Int>> get() = error("Unexpected parameter expansion")
         }
         val sql = "INSERT INTO ledger VALUES (:id, :amount)"
-        val params = InsertParameters(slots, arrayOf(4, null), NamedParameterUtils.parameterNames(sql).ordered)
+        val params = testParameters(slots, arrayOf(4, null), NamedParameterUtils.parameterNames(sql).ordered)
         val task = KronosAtomicActionTask(sql, params)
         assertTrue("amount" in params)
         assertEquals(null, params["amount"])
@@ -52,7 +62,7 @@ class InsertParametersTest : MysqlTestBase() {
         val positions = object : Map<String, Int> by mapOf("id" to 0, "amount" to 1) {
             override fun get(key: String): Int? = error("Unnecessary lookup of $key")
         }
-        val params = InsertParameters(positions, arrayOf(4, null), NamedParameterUtils.parameterNames(sql).ordered)
+        val params = testParameters(positions, arrayOf(4, null), NamedParameterUtils.parameterNames(sql).ordered)
         val task = KronosAtomicActionTask(sql, params)
         // A driver adapter can replace a slot in its private binding array.
         val first = task.parsed().jdbcParamList
@@ -204,7 +214,7 @@ class InsertParametersTest : MysqlTestBase() {
     @Test
     fun concurrentInspectionPublishesOneLiveView() {
         val order = listOf("id", "amount")
-        val params = InsertParameters(mapOf("id" to 0, "amount" to 1), arrayOf(1, null), order)
+        val params = testParameters(mapOf("id" to 0, "amount" to 1), arrayOf(1, null), order)
         val start = CyclicBarrier(2)
         val pool = Executors.newFixedThreadPool(2)
         try {

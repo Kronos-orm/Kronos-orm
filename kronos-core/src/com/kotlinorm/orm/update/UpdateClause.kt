@@ -17,36 +17,46 @@
 package com.kotlinorm.orm.update
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.KTableForSet.CompiledAssignment
+import com.kotlinorm.syntax.statement.SqlDmlStatement
+import com.kotlinorm.syntax.statement.SqlUpdateSetPair
+import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.beans.dsl.KTableForSet.Companion.afterSet
 import com.kotlinorm.beans.dsl.KSelectable
+import com.kotlinorm.beans.parser.NamedParameterUtils
 import com.kotlinorm.beans.task.KronosActionTask
 import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
 import com.kotlinorm.beans.task.KronosOperationResult
+import com.kotlinorm.beans.task.KronosAtomicActionTask
+import com.kotlinorm.beans.task.executeSingleAction
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.exceptions.EmptyFieldsException
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.cascade.CascadeUpdateClause
+import com.kotlinorm.orm.sql.SqlQueryPlan
 import com.kotlinorm.orm.sql.materializeSqlQuery
-import com.kotlinorm.orm.sql.toSqlExpr
-import com.kotlinorm.orm.sql.toSqlParameterEq
+import com.kotlinorm.orm.statement.slotAssignment
+import com.kotlinorm.orm.statement.assignment
+import com.kotlinorm.orm.statement.namedAssignment
+import com.kotlinorm.orm.statement.MutationSubqueries
+import com.kotlinorm.orm.statement.mutationTarget
 import com.kotlinorm.orm.statement.OrmContext
 import com.kotlinorm.orm.statement.OrmDmlRenderer
 import com.kotlinorm.orm.statement.ParameterSource
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
-import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.statement.SqlAssignmentTarget
 import com.kotlinorm.types.ToFilter
 import com.kotlinorm.types.ToReference
 import com.kotlinorm.types.ToSelect
 import com.kotlinorm.types.ToSet
 import com.kotlinorm.utils.DataSourceUtil.orDefault
-import com.kotlinorm.utils.execute
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import com.kotlinorm.utils.toLinkedSet
+import kotlin.jvm.JvmName
 import kotlin.reflect.KType
 
 class UpdateClause<T : KPojo>(
@@ -70,8 +80,23 @@ class UpdateClause<T : KPojo>(
         logicDeleteStrategy = metadata.logicDeleteStrategy,
         optimisticLockStrategy = metadata.optimisticLockStrategy
     )
-    private val planner = UpdatePlanner(context)
-    private var assignmentParameterCounter: MutableMap<String, Int>? = null
+    private var explicitAssignments = setUpdateFields != null
+    private var hasQueryAssignments = false
+    // Keep each scope attached to its own SET pair until policies and patches have run.
+    private var firstScope: AssignmentScope? = null
+    private var additionalScopes: MutableMap<String, AssignmentScope>? = null
+
+    /** Single-column UPDATE retains the FIR recorder binding directly until planning finishes. */
+    private sealed class AssignmentScope(val pair: SqlUpdateSetPair) {
+        val column = (pair.target as SqlAssignmentTarget.Column).identifier.canonical
+
+        class Scalar(pair: SqlUpdateSetPair, val compiled: CompiledAssignment) : AssignmentScope(pair)
+        class Query(
+            pair: SqlUpdateSetPair,
+            val plan: SqlQueryPlan,
+            val source: ParameterSource
+        ) : AssignmentScope(pair)
+    }
 
     init {
         if (setUpdateFields != null) {
@@ -80,7 +105,7 @@ class UpdateClause<T : KPojo>(
                 fields.forEach { field ->
                     val parameterName = "${field.name}New"
                     context.bind(parameterName, context.sourceValues[field.name], field, ParameterSource.Assignment)
-                    context.set(field, SqlExpr.Parameter(SqlParameter.Named(parameterName)))
+                    context.addOrReplaceSetPair(field.namedAssignment(parameterName))
                 }
             }
         }
@@ -92,12 +117,13 @@ class UpdateClause<T : KPojo>(
      * execute arbitrary user code. Arithmetic updates keep their original precedence.
      */
     fun set(newValue: ToSet<T, Unit>): UpdateClause<T> {
+        explicitAssignments = true
         newValue ?: throw EmptyFieldsException()
         context.pojo.afterSet {
             newValue(it)
-            if (fields.size == 1 && plusAssignFields.isEmpty() && minusAssignFields.isEmpty()) {
+            if (fields.size == 1 && !hasArithmeticAssignments) {
                 val field = fields.single()
-                assignValue(field, fieldParamMap)
+                assignValue(field, fieldParamMap, compiledAssignment(field))
                 return@afterSet
             }
             // Resolve arithmetic operations before executing any expression callbacks.
@@ -108,30 +134,16 @@ class UpdateClause<T : KPojo>(
                     plusAssignMap.containsKey(field) -> {
                         val parameterName = "${field.name}2PlusNew"
                         context.bind(parameterName, plusAssignMap[field], field, ParameterSource.Assignment)
-                        context.set(
-                            field,
-                            SqlExpr.Binary(
-                                field.toSqlExpr(false),
-                                SqlBinaryOperator.Plus,
-                                SqlExpr.Parameter(SqlParameter.Named(parameterName))
-                            )
-                        )
+                        context.addOrReplaceSetPair(field.assignment(parameterName, SqlBinaryOperator.Plus))
                     }
 
                     minusAssignMap.containsKey(field) -> {
                         val parameterName = "${field.name}2MinusNew"
                         context.bind(parameterName, minusAssignMap[field], field, ParameterSource.Assignment)
-                        context.set(
-                            field,
-                            SqlExpr.Binary(
-                                field.toSqlExpr(false),
-                                SqlBinaryOperator.Minus,
-                                SqlExpr.Parameter(SqlParameter.Named(parameterName))
-                            )
-                        )
+                        context.addOrReplaceSetPair(field.assignment(parameterName, SqlBinaryOperator.Minus))
                     }
 
-                    else -> assignValue(field, fieldParamMap)
+                    else -> assignValue(field, fieldParamMap, compiledAssignment(field))
                 }
             }
         }
@@ -139,11 +151,16 @@ class UpdateClause<T : KPojo>(
     }
 
     /** Bind literal values only; a SQL expression or subquery supplies its own parameters. */
-    private fun assignValue(field: Field, values: Map<Field, Any?>) {
+    private fun assignValue(field: Field, values: Map<Field, Any?>, compiled: CompiledAssignment?) {
+        if (compiled != null && values[field] === compiled.binding.value) {
+            val pair = field.slotAssignment(compiled.parameter)
+            context.addOrReplaceSetPair(pair)
+            rememberScope(AssignmentScope.Scalar(pair, compiled))
+            return
+        }
         val name = "${field.name}New"
         val value = values[field]
-        context.set(field, assignmentValueExpression(value, name, ParameterSource.Assignment))
-        context.bindValueIfNeeded(name, value, field, ParameterSource.Assignment)
+        assignExpression(field, value, name, ParameterSource.Assignment)
     }
 
     fun cascade(enabled: Boolean): UpdateClause<T> {
@@ -171,10 +188,7 @@ class UpdateClause<T : KPojo>(
             if (fields.isEmpty()) {
                 throw EmptyFieldsException()
             }
-            context.andWhereAll(fields.map { field ->
-                context.bind(field.name, context.sourceValues[field.name], field, ParameterSource.Condition)
-                field.toSqlParameterEq(field.name)
-            })
+            context.bindKeys(fields)
         }
         return this
     }
@@ -189,54 +203,186 @@ class UpdateClause<T : KPojo>(
         return this
     }
 
+    /**
+     * Recognize only raw predicates in the current WHERE scope. SQL string literals
+     * and comments obey the normal parameter lexer. A nested SELECT has its own scope.
+     */
+    private fun SqlExpr.collectRawParameters(names: MutableSet<String>) {
+        when (this) {
+            is SqlExpr.UnsafeRaw -> names.addAll(NamedParameterUtils.parameterNames(sql).used)
+            is SqlExpr.Binary -> {
+                left.collectRawParameters(names)
+                right.collectRawParameters(names)
+            }
+            is SqlExpr.Unary -> expr.collectRawParameters(names)
+            else -> Unit
+        }
+    }
+
+    /**
+     * An explicit patch cannot trigger a full-row update. Resolve the entire input
+     * before applying any changes so an unknown name cannot leave a partial patch.
+     * Raw WHERE parameters take precedence over similarly named SET targets.
+     */
     fun patch(vararg pairs: Pair<String, Any?>): UpdateClause<T> {
-        pairs.forEach { (fieldName, value) ->
-            val field = context.fields.firstOrNull { it.name == fieldName || it.columnName == fieldName } ?: return@forEach
-            val parameterName = "${field.name}New"
-            context.set(field, assignmentValueExpression(value, parameterName, ParameterSource.Patch))
-            context.bindValueIfNeeded(parameterName, value, field, ParameterSource.Patch)
+        explicitAssignments = true
+        if (pairs.isEmpty()) throw EmptyFieldsException()
+        val conditions = buildSet<String> { context.where?.collectRawParameters(this) }
+        val fields = pairs.map { (name, _) ->
+            val target = context.fields.firstOrNull { it.name == name || it.columnName == name }
+            require(target != null || name in conditions) { "Unknown update field or parameter '$name'" }
+            target
+        }
+        pairs.forEachIndexed { index, (name, value) ->
+            val target = fields[index]
+            if (name in conditions) {
+                context.bind(name, value, target, ParameterSource.Condition)
+            } else {
+                val field = requireNotNull(target)
+                assignExpression(field, value, "${field.name}New", ParameterSource.Patch)
+            }
         }
         return this
     }
 
     /**
-     * Only a subquery needs to rename collisions with existing parameters. Keep its
-     * counter across assignments so later subqueries cannot reuse an earlier name.
+     * Capture the query at the assignment, exactly once. The caller can subsequently
+     * mutate its builder. Only the captured plan participates in later UPDATE previews.
+     * Defer collision handling because WHERE can still introduce names and slot ids.
      */
-    private fun assignmentValueExpression(value: Any?, parameterName: String, source: ParameterSource): SqlExpr {
-        if (value !is KSelectable<*>) return context.valueExpression(value, parameterName)
-
-        val parameters = context.parameterValues().toMutableMap()
-        val existingNames = parameters.keys.toSet()
-        val parameterFields = linkedMapOf<String, Field>()
-        val query = value.materializeSqlQuery(
-            parameters,
-            assignmentParameterCounter ?: mutableMapOf<String, Int>().also { assignmentParameterCounter = it },
-            parameterFields = parameterFields
-        )
-        parameters.forEach { (name, parameterValue) ->
-            if (name !in existingNames) {
-                context.bind(name, parameterValue, parameterFields[name], source)
-            }
-        }
-        return SqlExpr.Subquery(query)
+    private fun assignExpression(field: Field, value: Any?, parameterName: String, source: ParameterSource) {
+        if (value !is KSelectable<*>) return context.assignValue(field, value, parameterName, source)
+        val plan = value.toSqlQueryPlan()
+        val expression = MutationSubqueries.expression(field.columnName, plan.query)
+        val pair = SqlUpdateSetPair(field.mutationTarget(), expression)
+        context.addOrReplaceSetPair(pair)
+        if (plan.parameters.isEmpty() && plan.compiledSqlSlots == null) return
+        rememberScope(AssignmentScope.Query(pair, plan, source))
+        hasQueryAssignments = true
     }
+
+    /** Import only surviving subqueries into this execution's reserved names and slots. */
+    private fun materializeAssignment(
+        scope: AssignmentScope.Query,
+        slots: SqlSlotBindings,
+        additions: MutableList<String>
+    ): SqlExpr {
+        val parameters = context.mutableParameterValues()
+        val fields = linkedMapOf<String, Field>()
+        val query = scope.plan.materializeSqlQuery(
+            parameters, parameterFields = fields, slotBindings = slots
+        )
+        // The builder may be previewed again with another dialect or different bindings.
+        // Record only the nested additions for removal after this task has captured them.
+        for ((name, value) in parameters) {
+            if (name in context.parameterBindings) continue
+            additions += name
+            context.bind(name, value, fields[name], scope.source)
+        }
+        return if (query === scope.plan.query) scope.pair.value else MutationSubqueries.expression(scope.column, query)
+    }
+
+    /** The latest binding wins even when the same call site returns the very same pair. */
+    private fun rememberScope(scope: AssignmentScope) {
+        if (firstScope == null || firstScope?.column == scope.column) {
+            firstScope = scope
+            return
+        }
+        val more = additionalScopes ?: mutableMapOf<String, AssignmentScope>().also { additionalScopes = it }
+        more[scope.column] = scope
+    }
+
+    /** A patch or policy may have replaced the original pair with an ordinary assignment. */
+    private fun scopeOf(pair: SqlUpdateSetPair): AssignmentScope? {
+        val first = firstScope ?: return null
+        if (first.pair === pair) return first
+        val more = additionalScopes ?: return null
+        val target = pair.target as? SqlAssignmentTarget.Column ?: return null
+        return more[target.identifier.canonical]?.takeIf { it.pair === pair }
+    }
+
+    /**
+     * Import only surviving assignments. A strategy can remove or replace a SET target.
+     * A fresh destination on each build also prevents a second preview accumulating values.
+     * Reserve WHERE first so the cascade can reuse its original expression and slot names.
+     */
+    private fun bindAssignments(
+        statement: SqlDmlStatement.Update,
+        slots: SqlSlotBindings,
+        additions: MutableList<String>?
+    ): SqlDmlStatement.Update {
+        if (firstScope == null) return statement
+        // A single captured SET can reuse the original statement unless its id collides.
+        val scalar = firstScope as? AssignmentScope.Scalar
+        if (scalar != null && statement.setPairs.singleOrNull() === scalar.pair) {
+            val expression = scalar.compiled.attach(slots)
+            if (expression === scalar.pair.value) return statement
+            return statement.copy(setPairs = listOf(scalar.pair.copy(value = expression)))
+        }
+        var rewritten: MutableList<SqlUpdateSetPair>? = null
+        for ((index, pair) in statement.setPairs.withIndex()) {
+            val scope = scopeOf(pair) ?: continue
+            val expression = when (scope) {
+                is AssignmentScope.Scalar -> scope.compiled.attach(slots)
+                is AssignmentScope.Query -> materializeAssignment(scope, slots, checkNotNull(additions))
+            }
+            if (expression === pair.value) continue
+            // A shared predicate call site can also appear in a SET subquery.
+            val pairs = rewritten ?: statement.setPairs.toMutableList().also { rewritten = it }
+            pairs[index] = pair.copy(value = expression)
+        }
+        return rewritten?.let { statement.copy(setPairs = it) } ?: statement
+    }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("buildInContext")
+    fun build(): KronosActionTask = build(wrapper)
 
     /**
      * Apply column strategies before rendering. When cascade loading is disabled,
      * skip resolving every SET target back to its mapped field. The normal task
      * wrapper retains transaction, event and JDBC null-binding behavior.
      */
-    fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask {
-        val sqlStatement = planner.plan(wrapper.orDefault())
-        val rootTask = OrmDmlRenderer.render(context, wrapper, sqlStatement)
-        // Custom Field subclasses may observe columnName reads during target resolution.
-        if (!context.cascadeEnabled && context.fields.all { it::class == Field::class }) {
-            return rootTask.toKronosActionTask()
-        }
+    fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask =
+        withUpdateTask(wrapper.orDefault(), single = { it.toKronosActionTask() }, action = { it })
 
+    /**
+     * Direct execution skips the mutable action facade for a single non-cascading task.
+     * Cascades still receive the final strategy-adjusted targets and their raw values.
+     */
+    private inline fun <R> withUpdateTask(
+        dataSource: KronosDataSourceWrapper,
+        single: (KronosAtomicActionTask) -> R,
+        action: (KronosActionTask) -> R
+    ): R {
+        // Both build and execute must reject an empty explicit SET before the planner
+        // can synthesize default assignments. Copy WHERE slots only for a nested SET.
+        if (explicitAssignments && context.setPairs.isEmpty()) throw EmptyFieldsException()
+        val slots = if (firstScope == null) context.compiledSqlSlots else context.compiledSqlSlots.detachedCopy()
+        // Keep the strategy-adjusted pair identities for cascades. Slot collision handling
+        // may rewrite the parent SQL without changing the child's original binding source.
+        val planned = UpdatePlanner.plan(context, dataSource)
+        val additions = if (hasQueryAssignments) mutableListOf<String>() else null
+        val rootTask: KronosAtomicActionTask
+        val cascadeTask: KronosActionTask?
+        try {
+            val statement = bindAssignments(planned, slots, additions)
+            rootTask = OrmDmlRenderer.render(context, dataSource, statement, slots)
+            // Custom Field subclasses may observe columnName reads during target resolution.
+            cascadeTask = if (!context.cascadeEnabled && context.fields.all { it::class == Field::class }) {
+                null
+            } else buildCascade(planned, rootTask)
+        } finally {
+            // Restore the reusable clause even if planning or codec conversion fails.
+            additions?.forEach { context.parameterBindings.remove(it) }
+        }
+        return if (cascadeTask == null) single(rootTask) else action(cascadeTask)
+    }
+
+    /** Cascades bind raw values from the pre-renumbering assignment pairs. */
+    private fun buildCascade(planned: SqlDmlStatement.Update, rootTask: KronosAtomicActionTask): KronosActionTask {
         // The cascade needs the physical target after strategy additions and removals.
-        val toUpdateFields = context.setPairs.mapNotNull { pair ->
+        val toUpdateFields = planned.setPairs.mapNotNull { pair ->
             val column = (pair.target as? SqlAssignmentTarget.Column)?.identifier?.last ?: return@mapNotNull null
             context.fields.find { it.columnName == column }
         }.toLinkedSet()
@@ -245,14 +391,34 @@ class UpdateClause<T : KPojo>(
             context.cascadeAllowed,
             context.pojo,
             targetType,
-            rootTask.paramMap,
+            cascadeParameters(planned),
             toUpdateFields,
-            context.where,
-            rootTask
+            planned.where,
+            rootTask,
+            context.compiledSqlSlots.takeUnless { it.isEmpty }?.detachedCopy()
         )
     }
 
+    /** Child updates bind raw values through their own target field codecs. */
+    private fun cascadeParameters(statement: SqlDmlStatement.Update): Map<String, Any?> {
+        if (firstScope == null) return context.parameterValues()
+        val result = context.mutableParameterValues()
+        for (pair in statement.setPairs) {
+            val scope = scopeOf(pair) as? AssignmentScope.Scalar ?: continue
+            val binding = scope.compiled.binding
+            val field = binding.field ?: continue
+            result["${field.name}New"] = binding.value
+        }
+        return result
+    }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("executeInContext")
+    fun execute(): KronosOperationResult = execute(wrapper)
+
     fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult {
-        return build(wrapper).execute(wrapper)
+        // Resolve a tenant once for SQL planning, transaction creation and cascade hooks.
+        val dataSource = wrapper.orDefault()
+        return withUpdateTask(dataSource, single = { it.executeSingleAction(dataSource) }, action = { it.execute(dataSource) })
     }
 }

@@ -1,6 +1,6 @@
 # 使用 KEFS 支持 Kronos 编辑器分析
 
-Kronos 的 DSL 很依赖 Kotlin 编译期信息。`map { ... }` 会生成查询结果行的投影字段，查询结果继续 `map { ... }` 时又会成为新的输入类型，`sortedBy { ... }` 还会拿到当前查询可排序的字段集合。
+Kronos 的 DSL 很依赖 Kotlin 编译期信息。`select { ... }` 会生成查询结果行的投影字段，查询结果继续 `select { ... }` 时又会成为新的输入类型，`orderBy { ... }` 还会拿到当前查询可排序的字段集合。
 
 <figure class="article-cover">
 <img src="/assets/images/features/img-2.png" alt="Kotlin 编辑器分析生成的投影属性、补全与跳转" width="1672" height="941">
@@ -16,9 +16,9 @@ Kronos 的 DSL 很依赖 Kotlin 编译期信息。`map { ... }` 会生成查询�
 编辑器分析覆盖这些场景：
 
 - 识别 `KPojo` 生成成员，例如 `toDataMap`、`fromMapData`、字段 metadata 和动态访问能力。
-- 识别 `map { ... }` 编译期生成的结果行字段。
-- 识别查询结果继续 `.map { ... }` 时的输入类型。
-- 在 `sortedBy { ... }` 中同时提示原始字段和当前查询生成的 alias。
+- 识别 `select { ... }` 编译期生成的结果行字段。
+- 识别查询结果继续 `.select { ... }` 时的输入类型。
+- 在 `orderBy { ... }` 中同时提示原始字段和当前查询生成的 alias。
 - 在 `where`、`groupBy`、`having` 中按 Kronos 规则提示当前可用字段。
 - 将缺 alias、投影名重复、标量子查询形态错误、谓词子查询列数错误、insert-select 字段数量和类型错误等 DSL 问题直接显示在编辑器中。
 
@@ -53,7 +53,7 @@ data class UserNameLengthOrderContext(
 
 ```kotlin
 val query = User()
-    .map {
+    .select {
         // it: User
         // 生成结果行 UserNameLengthRow(id, nameLength)
         [it.id, length(it.name).alias("nameLength")]
@@ -62,7 +62,7 @@ val query = User()
         // it: User
         it.status == 1
     }
-    .sortedBy {
+    .orderBy {
         // it: UserNameLengthOrderContext
         it.nameLength.desc()
     }
@@ -80,7 +80,7 @@ rows.first().nameLength
 
 ```kotlin
 User()
-    .map {
+    .select {
         // it: User
         [it.id, length(it.name).alias("nameLength")]
     }
@@ -95,12 +95,12 @@ User()
 
 ```kotlin
 val q = User()
-    .map {
+    .select {
         // it: User
         [it.id, length(it.name).alias("nameLength")]
     }
 
-q.map { [it.id, it.nameLength] }
+q.select { [it.id, it.nameLength] }
     .where {
         // it: UserNameLengthRow
         it.nameLength > 8
@@ -110,11 +110,11 @@ q.map { [it.id, it.nameLength] }
 
 ## 窗口函数结果过滤
 
-窗口函数 alias 可以在同一个查询的 `sortedBy` 中使用。需要按窗口函数结果过滤时，把当前查询结果继续作为输入。
+窗口函数 alias 可以在同一个查询的 `orderBy` 中使用。需要按窗口函数结果过滤时，把当前查询结果继续作为输入。
 
 ```kotlin
 val ranked = Order()
-    .map {
+    .select {
         // it: Order
         [
             it.id,
@@ -123,14 +123,14 @@ val ranked = Order()
                 .over {
                     // 这里继续引用外层 it: Order 的字段组织窗口表达式
                     partitionBy(it.userId)
-                    sortedByDescending(it.createTime)
+                    orderByDesc(it.createTime)
                 }
                 .alias("rn")
         ]
     }
 
 ranked
-    .map {
+    .select {
         // it: RankedOrderRow
         [it.id, it.userId]
     }
@@ -145,12 +145,12 @@ ranked
 
 ```kotlin
 Order()
-    .map {
+    .select {
         // it: Order
         [
             it.id,
             rowNumber()
-                .over { sortedByDescending(it.createTime) }
+                .over { orderByDesc(it.createTime) }
                 .alias("rn")
         ]
     }
@@ -163,21 +163,21 @@ Order()
 
 ```kotlin
 User()
-    .map { [it.id, length(it.name)] }
+    .select { [it.id, length(it.name)] }
 ```
 
 IDEA 会提示计算字段缺少别名。
 
 ```kotlin
 User()
-    .map { [it.id, length(it.name).alias("id")] }
+    .select { [it.id, length(it.name).alias("id")] }
 ```
 
 这里会提示投影字段名重复。下面这种 alias 和原始字段冲突的写法也会报错，因为排序上下文无法区分两个 `name`：
 
 ```kotlin
 User()
-    .map { [it.id, length(it.name).alias("name")] }
+    .select { [it.id, length(it.name).alias("name")] }
 ```
 
 ## 标量子查询报错
@@ -186,13 +186,13 @@ User()
 
 ```kotlin
 User()
-    .map { u ->
+    .select { u ->
         [
             u.id,
             Order()
-                .map { it.amount }
+                .select { it.amount }
                 .where { it.userId == u.id }
-                .sortedByDescending { it.createTime }
+                .orderByDesc { it.createTime }
                 .take(1)
                 .alias("lastAmount")
         ]
@@ -203,27 +203,27 @@ User()
 
 ```kotlin
 // 缺少 alias
-User().map { u ->
-    [u.id, Order().map { it.amount }.where { it.userId == u.id }.take(1)]
+User().select { u ->
+    [u.id, Order().select { it.amount }.where { it.userId == u.id }.take(1)]
 }
 
 // 缺少 take(1)
-User().map { u ->
+User().select { u ->
     [
         u.id,
         Order()
-            .map { it.amount }
+            .select { it.amount }
             .where { it.userId == u.id }
             .alias("lastAmount")
     ]
 }
 
 // 返回多列
-User().map { u ->
+User().select { u ->
     [
         u.id,
         Order()
-            .map { [it.amount, it.status] }
+            .select { [it.amount, it.status] }
             .where { it.userId == u.id }
             .take(1)
             .alias("lastOrder")
@@ -237,10 +237,10 @@ User().map { u ->
 
 ```kotlin
 User()
-    .map()
+    .select()
     .where { user ->
-        user.id in Order().map { it.userId } &&
-            exists(Order().map().where { it.userId == user.id })
+        user.id in Order().select { it.userId } &&
+            exists(Order().select().where { it.userId == user.id })
     }
 ```
 
@@ -248,23 +248,23 @@ User()
 
 ```kotlin
 // 单值 IN 右侧不能返回多列
-User().map().where {
-    it.id in Order().map { [it.userId, it.status] }
+User().select().where {
+    it.id in Order().select { [it.userId, it.status] }
 }
 
 // row-value tuple 左右列数必须一致
-User().map().where {
-    [it.id, it.status] in Order().map { it.userId }
+User().select().where {
+    [it.id, it.status] in Order().select { it.userId }
 }
 
 // 单元素 tuple 不合法，应该写 it.id in query
-User().map().where {
-    [it.id] in Order().map { it.userId }
+User().select().where {
+    [it.id] in Order().select { it.userId }
 }
 
 // any/some/all 右侧也必须是单列查询
-Order().map().where {
-    it.status > any(Order().map { [it.status, it.amount] })
+Order().select().where {
+    it.status > any(Order().select { [it.status, it.amount] })
 }
 ```
 
@@ -279,7 +279,7 @@ data class UserOrderSummary(
 ) : KPojo
 
 Order()
-    .map { [it.userId, count(it.id).alias("orderCount")] }
+    .select { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
     .insertInto<UserOrderSummary> { [it.userId, it.orderCount] }
     .execute()
@@ -289,7 +289,7 @@ Order()
 
 ```kotlin
 val orderCounts = Order()
-    .map { [it.userId, count(it.id).alias("orderCount")] }
+    .select { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
 
 orderCounts.insertInto<UserOrderSummary> {

@@ -62,12 +62,12 @@ Use the property names supported by the selected `DataSource` class. Add the mat
 
 Use `LINE_HUMP` when underscore table or column names should become camel-case Kotlin names. Strategy fields generate Kronos annotations when matching columns are present.
 
-The TOML keys `tableNamingStrategy` and `fieldNamingStrategy` accept `"LINE_HUMP"` or `"NONE"`. The equivalent strings `"lineHumpNamingStrategy"` and `"noneNamingStrategy"` also work.
+The TOML keys `tableNaming` and `columnNaming` accept `"LINE_HUMP"` or `"NONE"`.
 
 ```toml group="Strategy 1" name="config.toml"
 [strategy]
-tableNamingStrategy = "LINE_HUMP"
-fieldNamingStrategy = "LINE_HUMP"
+tableNaming = "LINE_HUMP"
+columnNaming = "LINE_HUMP"
 primaryKeyStrategy = "id"
 createTimeStrategy = "create_time"
 updateTimeStrategy = "update_time"

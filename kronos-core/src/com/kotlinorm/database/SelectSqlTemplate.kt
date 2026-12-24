@@ -6,146 +6,47 @@
 
 package com.kotlinorm.database
 
-import com.kotlinorm.syntax.SqlIdentifier
-import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.orm.select.SelectQueryCache
+import com.kotlinorm.syntax.expr.SqlBuiltinFunction
 import com.kotlinorm.syntax.expr.SqlExpr
-import com.kotlinorm.syntax.expr.SqlInRightOperand
-import com.kotlinorm.syntax.expr.SqlParameter
+import com.kotlinorm.syntax.group.SqlGroup
+import com.kotlinorm.syntax.group.SqlGroupingItem
 import com.kotlinorm.syntax.limit.SqlFetchMode
 import com.kotlinorm.syntax.limit.SqlFetchUnit
 import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.quantifier.SqlQuantifier
-import com.kotlinorm.syntax.render.RenderedSql
-import com.kotlinorm.syntax.render.SqlDialect
-import com.kotlinorm.syntax.render.SqlRenderContext
-import com.kotlinorm.syntax.render.toRenderedSql
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.syntax.statement.SqlSelectItemSource
-import com.kotlinorm.syntax.statement.SqlStatement
 import com.kotlinorm.syntax.table.SqlJoinCondition
 import com.kotlinorm.syntax.table.SqlJoinType
 import com.kotlinorm.syntax.table.SqlTable
-import com.kotlinorm.syntax.table.SqlTableAlias
-import kotlin.concurrent.Volatile
-
-private val selectTemplates = SelectSqlTemplates()
 
 // At most eight physical tables, even for a fully balanced binary JOIN tree.
 private const val MAX_JOIN_DEPTH = 3
-private const val MAX_MEMBERSHIP_PARAMETERS = 256
 private const val MAX_COLUMNS = 128
 private const val MAX_ORDERINGS = 16
-private const val MAX_PREDICATE_DEPTH = 6
-private const val MAX_SQL_LENGTH = 16384
-private const val MAX_NAME_LENGTH = 256
 
-// Custom quoting strings belong to the caller. Only retain built-in dialect configurations.
-private val templateDialects = setOf(
-    SqlDialect.Standard, SqlDialect.H2, SqlDialect.MySql, SqlDialect.PostgreSql,
-    SqlDialect.SQLite, SqlDialect.Oracle, SqlDialect.SqlServer
-)
-
-internal fun SqlStatement.renderWithDefaultContext(dialect: SqlDialect, values: Map<String, Any?>): RenderedSql =
-    if (this is SqlQuery.Select) selectTemplates.render(this, dialect, values)
-    else toRenderedSql(SqlRenderContext(dialect, values))
-
-/** Two immutable templates keep alternating parent and child reads warm without a shared lock. */
-internal class SelectSqlTemplates {
-    @Volatile
-    private var lastSelect: SelectSqlTemplate? = null
-
-    @Volatile
-    private var precedingSelect: SelectSqlTemplate? = null
-
-    /**
-     * Reuse the default Core renderer's output for physical tables and bounded JOINs.
-     * The public syntax API, custom planners, lowerers, validators and DDL literal inlining
-     * never enter this cache. Core resolves the dialect and applies codecs on every call.
-     */
-    fun render(query: SqlQuery.Select, dialect: SqlDialect, values: Map<String, Any?>): RenderedSql {
-        val previous = lastSelect
-        if (previous != null && previous.matches(query, dialect)) return previous.bind(values)
-
-        // Do not promote hits. Concurrent parent/child readers never need to write
-        // either slot once warm. Each candidate is checked in full even during replacement.
-        val preceding = precedingSelect
-        if (preceding != null && preceding.matches(query, dialect)) return preceding.bind(values)
-
-        // Snapshot before binding. A user-supplied Map.get may edit the original AST.
-        val snapshot = if (dialect in templateDialects) query.templateSnapshot() else null
-        val source: SqlStatement = snapshot ?: query
-        val rendered = source.toRenderedSql(SqlRenderContext(dialect, values))
-        if (snapshot != null && rendered.sql.length <= MAX_SQL_LENGTH) {
-            // A racing miss can evict a template, never change its parameter layout.
-            precedingSelect = previous
-            lastSelect = SelectSqlTemplate(snapshot, dialect, rendered)
-        }
-        return rendered
-    }
+/** Cache physical queries, keeping both dialect and every rendered clause in the key. */
+internal class SelectSqlTemplates : BoundedSqlTemplates<SqlQuery.Select>() {
+    /** A planner-owned frozen SELECT is already safe to publish as the renderer key. */
+    override fun SqlQuery.Select.templateSnapshot(): SqlQuery.Select? =
+        if (SelectQueryCache.owns(this)) this else physicalSnapshot()
 }
-
-/**
- * Store syntax only. Never keep the rendered parameter map, wrapper or field descriptors.
- * Copy occurrence names before returning the cold render because a caller can own that list.
- */
-private class SelectSqlTemplate(
-    private val query: SqlQuery.Select,
-    private val dialect: SqlDialect,
-    rendered: RenderedSql
-) {
-    private val sql = rendered.sql
-    private val keys = rendered.parameters.keys.toList()
-    private val names = buildList { addAll(rendered.parameterNames) }
-    private val lists = buildSet { addAll(rendered.listParameterOccurrences) }
-
-    /** Compare from the frozen side so nested lists use indexed equality, even for caller-owned lists. */
-    fun matches(candidate: SqlQuery.Select, current: SqlDialect): Boolean =
-        dialect == current && query == candidate
-
-    /** Read each distinct parameter once, in the order the syntax renderer discovered it. */
-    fun bind(values: Map<String, Any?>): RenderedSql =
-        RenderedSql(sql, keys.associateWith { values[it] }, names, lists)
-}
-
-/**
- * Ordinary list equality allocates iterators for both sides of every identifier, including
- * single-part column and table names. Compare by position on the private snapshot instead.
- * The surrounding data classes still check every property, including future additions.
- * Only pass newly created, privately owned lists. No caller list is retained.
- */
-private class IndexedSnapshot<T>(private val items: List<T>) : AbstractList<T>(), RandomAccess {
-    override val size: Int get() = items.size
-    override fun get(index: Int): T = items[index]
-
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is List<*> || size != other.size) return false
-        for (index in 0 until size) {
-            if (items[index] != other[index]) return false
-        }
-        return true
-    }
-
-    override fun hashCode(): Int = items.hashCode()
-}
-
-private fun String.snapshotIdentifier(): SqlIdentifier = SqlIdentifier(IndexedSnapshot(listOf(this)))
-
-private fun SqlIdentifier.snapshotIdentifier(): SqlIdentifier = SqlIdentifier(IndexedSnapshot(parts.toList()))
 
 /**
  * Copy all nested collections reachable from a supported query. Data-class equality then
  * compares every alias, ordering, operator, parameter name and list marker on a hit.
  * Decline unsupported structure instead of dropping any part of the query from the key.
  */
-private fun SqlQuery.Select.templateSnapshot(): SqlQuery.Select? {
-    if (groupBy != null || having != null || window.isNotEmpty() || qualify != null) return null
+internal fun SqlQuery.Select.physicalSnapshot(): SqlQuery.Select? {
+    if (having != null || window.isNotEmpty() || qualify != null) return null
     if (lock != null || quantifier is SqlQuantifier.UnsafeCustom) return null
     if (limit?.isFixedRowWindow() == false) return null
     if (select.size > MAX_COLUMNS || orderBy.size > MAX_ORDERINGS) return null
     val table = from.singleOrNull()?.snapshotSource(MAX_JOIN_DEPTH) ?: return null
-    val predicate = where?.let { it.snapshotPredicate(MAX_PREDICATE_DEPTH) ?: return null }
+    val predicate = where?.let { it.snapshotPredicate() ?: return null }
+    val grouping = groupBy?.let { it.snapshotGrouping() ?: return null }
     val columns = select.map { it.snapshotColumn() ?: return null }
     val ordering = orderBy.map { item ->
         item.copy(expr = item.expr.snapshotReference() ?: return null)
@@ -157,6 +58,7 @@ private fun SqlQuery.Select.templateSnapshot(): SqlQuery.Select? {
         select = IndexedSnapshot(columns),
         from = IndexedSnapshot(listOf(table)),
         where = predicate,
+        groupBy = grouping,
         orderBy = IndexedSnapshot(ordering),
         // Retain both bounds in the key. A different page size or offset forces a fresh render.
         limit = limit
@@ -179,11 +81,6 @@ private fun SqlLimit.isFixedRowWindow(): Boolean {
 private fun SqlExpr.isRowCount(): Boolean =
     this is SqlExpr.NumberLiteral && number.length in 1..19 && number.all { it in '0'..'9' }
 
-private fun String.isTemplateName(): Boolean =
-    length in 1..MAX_NAME_LENGTH && all { it.isLetterOrDigit() || it == '_' || it == '@' }
-
-private fun SqlIdentifier.simpleParts(): Boolean = parts.size in 1..3 && parts.all { it.isTemplateName() }
-
 /**
  * Snapshot a bounded tree of physical JOINs, keeping the exact nesting, aliases,
  * join kinds and ON expressions as part of the cache key. Neither a derived query
@@ -197,7 +94,7 @@ private fun SqlTable.snapshotSource(depth: Int): SqlTable? {
     // JOIN can have no condition. USING has caller-owned column lists.
     val frozenCondition = when (val clause = condition) {
         null -> null
-        is SqlJoinCondition.On -> SqlJoinCondition.On(clause.condition.snapshotPredicate(MAX_PREDICATE_DEPTH) ?: return null)
+        is SqlJoinCondition.On -> SqlJoinCondition.On(clause.condition.snapshotPredicate() ?: return null)
         is SqlJoinCondition.Using -> return null
     }
     return SqlTable.Join(
@@ -208,18 +105,6 @@ private fun SqlTable.snapshotSource(depth: Int): SqlTable? {
     )
 }
 
-/** Column alias lists and temporal table expressions require normal statement rendering. */
-private fun SqlTable.Ident.snapshot(): SqlTable.Ident? {
-    if (periodForMode != null || matchRecognize != null || sample != null) return null
-    if (!identifier.simpleParts()) return null
-    val frozenAlias = alias?.let {
-        if (!it.alias.isTemplateName() || !it.identifier.simpleParts()) return null
-        SqlTableAlias(it.alias, identifier = it.alias.snapshotIdentifier(), columnIdentifiers = emptyList())
-    }
-    val frozenName = identifier.snapshotIdentifier()
-    return SqlTable.Ident(frozenName.canonical, frozenAlias, identifier = frozenName)
-}
-
 /**
  * Retain the alias metadata used by dialect-specific quoting. Only accept a metadata
  * expression equal to the projected column, so no hidden literal or user AST is captured.
@@ -227,7 +112,7 @@ private fun SqlTable.Ident.snapshot(): SqlTable.Ident? {
 private fun SqlSelectItem.snapshotColumn(): SqlSelectItem.Expr? {
     val item = this as? SqlSelectItem.Expr ?: return null
     if (item.alias?.isTemplateName() == false) return null
-    val column = item.expr.snapshotReference() ?: return null
+    val column = item.expr.snapshotProjection() ?: return null
     val metadata = item.metadata?.let {
         if (!it.outputName.isTemplateName() || column != it.expression) return null
         val source = it.source?.let { origin ->
@@ -245,68 +130,36 @@ private fun SqlSelectItem.snapshotColumn(): SqlSelectItem.Expr? {
 }
 
 /**
- * Reconstruct identifiers so mutable part lists owned by the caller cannot escape.
- * Ordinary columns must match their declared table and column spellings. Source references
- * have no separate spellings, so copy their complete identifier parts instead.
+ * Only ordinary grouping keys are immutable after rebuilding their identifiers.
+ * Preserve the grouping order and duplicates. A CUBE, ROLLUP or GROUPING SETS
+ * can own nested mutable lists, so leave it to the normal renderer.
  */
-private fun SqlExpr.snapshotReference(): SqlExpr? = when (this) {
-    is SqlExpr.Column -> if (columnName.isTemplateName() && tableName?.isTemplateName() != false) {
-        SqlExpr.Column(
-            tableName = tableName,
-            columnName = columnName,
-            qualifier = tableName?.snapshotIdentifier(),
-            identifier = columnName.snapshotIdentifier()
-        )
-    } else null
-    is SqlExpr.SourceColumn -> if (identifier.simpleParts() && qualifier?.simpleParts() != false) {
-        SqlExpr.SourceColumn(identifier.snapshotIdentifier(), qualifier?.snapshotIdentifier())
-    } else null
-    else -> null
-}
-
-private fun SqlExpr.snapshotParameter(): SqlExpr.Parameter? {
-    val placeholder = this as? SqlExpr.Parameter ?: return null
-    val named = placeholder.parameter as? SqlParameter.Named ?: return null
-    return placeholder.takeIf { named.name.isTemplateName() }
-}
-
-/**
- * Only built-in operators and placeholders may enter a shared predicate. Values, literal
- * SQL, custom tokens and subqueries take the ordinary route. Bound depth prevents copying
- * an arbitrarily large predicate on a miss.
- */
-private fun SqlExpr.snapshotPredicate(depth: Int): SqlExpr? {
-    if (depth == 0) return null
-    return when (this) {
-        is SqlExpr.Parameter -> snapshotParameter()
-        is SqlExpr.Binary -> {
-            if (operator is SqlBinaryOperator.UnsafeCustom) return null
-            copy(
-                left = left.snapshotPredicate(depth - 1) ?: return null,
-                right = right.snapshotPredicate(depth - 1) ?: return null
-            )
-        }
-        is SqlExpr.Between -> copy(
-            expr = expr.snapshotReference() ?: return null,
-            start = start.snapshotParameter() ?: return null,
-            end = end.snapshotParameter() ?: return null
-        )
-        is SqlExpr.In -> snapshotMembership()
-        else -> snapshotReference()
+private fun SqlGroup.snapshotGrouping(): SqlGroup? {
+    if (quantifier != null || items.size !in 1..MAX_COLUMNS) return null
+    val keys = items.map { key ->
+        val reference = (key as? SqlGroupingItem.Expr)?.item?.snapshotReference() ?: return null
+        SqlGroupingItem.Expr(reference)
     }
+    return SqlGroup(items = IndexedSnapshot(keys))
 }
 
 /**
- * A cascade binds one named placeholder per parent key. Freeze their order, count and
- * expansion flags, never the parent values. A single expanding parameter still leaves
- * the collection size to JDBC. Larger lists use the unrestricted syntax renderer.
+ * A plain aggregate has either one column argument or, for COUNT(*), no arguments.
+ * Rebuild the function from its built-in identity to drop all caller-owned collections.
+ * The final statement equality check also guards the spelling of the function name.
+ * Custom functions, filters, ordered aggregates and windows keep normal rendering.
  */
-private fun SqlExpr.In.snapshotMembership(): SqlExpr.In? {
-    val values = `in` as? SqlInRightOperand.Values ?: return null
-    if (values.items.size !in 1..MAX_MEMBERSHIP_PARAMETERS) return null
-    val parameters = values.items.map { it.snapshotParameter() ?: return null }
-    return copy(
-        expr = expr.snapshotReference() ?: return null,
-        `in` = SqlInRightOperand.Values(IndexedSnapshot(parameters))
-    )
+private fun SqlExpr.snapshotProjection(): SqlExpr? {
+    if (this !is SqlExpr.Function) return snapshotReference()
+    val builtin = builtinFunction ?: return null
+    when (builtin) {
+        SqlBuiltinFunction.Count -> if (args.size > 1) return null
+        SqlBuiltinFunction.Sum, SqlBuiltinFunction.Average,
+        SqlBuiltinFunction.Minimum, SqlBuiltinFunction.Maximum -> if (args.size != 1) return null
+        else -> return null
+    }
+    // Reject modifiers before walking their arguments. None can be dropped from a template.
+    if (filter != null || quantifier != null || orderBy.isNotEmpty() || withinGroup.isNotEmpty()) return null
+    val columns = if (args.isEmpty()) emptyList() else listOf(args[0].snapshotReference() ?: return null)
+    return SqlExpr.Function(builtin.standardSqlName.snapshotIdentifier(), args = columns, builtinFunction = builtin)
 }

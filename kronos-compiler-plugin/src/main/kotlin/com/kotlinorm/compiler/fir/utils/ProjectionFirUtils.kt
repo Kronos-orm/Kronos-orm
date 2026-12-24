@@ -89,6 +89,21 @@ internal fun FirStatement.stringLiteralValue(): String? {
     return literal.value as? String
 }
 
+/**
+ * A label can be written directly or read from a local val initialized by a string literal.
+ * Resolve only an immutable, non-delegated local. A parameter, getter, delegate or mutable
+ * variable can produce another label at runtime and cannot declare a stable projection.
+ * This is deliberately separate from literal operands so captured strings stay bound values.
+ */
+@OptIn(SymbolInternals::class)
+internal fun FirStatement.projectionAliasValue(): String? {
+    stringLiteralValue()?.let { return it }
+    val access = projectionStatementOrNull() as? FirPropertyAccessExpression ?: return null
+    val property = (access.callable() as? FirPropertySymbol)?.fir ?: return null
+    if (!property.isLocal || property.isVar || property.delegate != null) return null
+    return (property.initializer as? FirLiteralExpression)?.value as? String
+}
+
 internal data class ProjectionSourceValueAccessors(
     val names: Set<Name>,
     val symbols: Set<FirValueParameterSymbol>

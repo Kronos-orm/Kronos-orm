@@ -13,6 +13,86 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 class NamedParameterCacheTest {
+    /**
+     * Reuse of an IN layout must not retain live values, share arrays or leak the previous width.
+     * An empty parameter must still fail at parse time even after a successful cached expansion.
+     */
+    @Test
+    fun repeatedListShapesRetainOnlySql() {
+        val sql = "select id from list_cache where id in (:ids)"
+        fun bind(values: List<Int?>) = parseSqlStatement(sql, mapOf("ids" to values), setOf(0))
+        val input = mutableListOf<Int?>(1, null, 1)
+        val first = bind(input)
+        input[0] = 5
+        assertEquals(listOf<Int?>(5, null, 1), first.jdbcParamList.toList())
+        // Rebinding the same shape uses the new values but never mutates an older bound array.
+        input[0] = 9
+        val second = bind(input)
+        assertEquals(5, first.jdbcParamList[0])
+        assertEquals(9, second.jdbcParamList[0])
+        assertEquals(List(3) { "ids" }, second.jdbcParameterNames)
+        assertFailsWith<IndexOutOfBoundsException> { second.jdbcParameterNames[3] }
+        for (size in listOf(1, 100, 100, 256, 257, 2)) {
+            val row = bind(List(size) { it })
+            assertEquals(size, row.jdbcSql.count { it == '?' })
+            assertEquals(size, row.jdbcParameterNames.size)
+            assertEquals(List(size) { it }, row.jdbcParamList.toList())
+        }
+        assertFailsWith<InvalidDataAccessApiUsageException> { bind(emptyList()) }
+    }
+
+    /** SQL generation and null hints should obtain width without iterating the input. */
+    @Test
+    fun collectionWidthDoesNotConsumeElements() {
+        var traversals = 0
+        val source = object : AbstractCollection<Int>() {
+            override val size = 100
+            override fun iterator(): Iterator<Int> {
+                traversals++
+                return (1..size).iterator()
+            }
+        }
+        val row = parseSqlStatement("select id from width_test where id in (:ids)", mapOf("ids" to source), setOf(0))
+        assertEquals(100, row.jdbcSql.count { it == '?' })
+        assertEquals(100, row.jdbcParameterNames.size)
+        assertEquals(0, traversals)
+        assertEquals((1..100).toList(), row.jdbcParamList.toList())
+        assertEquals(1, traversals)
+    }
+
+    /** Non-collection sources can only be consumed once, including repeated list positions. */
+    @Test
+    fun nestedListExpansionOwnsSinglePassValues() {
+        val sql = "select id where id in (:ids) and state = :state and other_id in (:ids)"
+        for (start in listOf(0, 7)) {
+            var reads = 0
+            val ids = Iterable {
+                check(++reads == 1)
+                listOf(start, start + 1).iterator()
+            }
+            val row = parseSqlStatement(sql, mapOf("ids" to ids, "state" to "ready"), setOf(0, 2))
+            assertEquals(listOf("ids", "ids", "state", "ids", "ids"), row.jdbcParameterNames)
+            assertEquals(listOf(start, start + 1, "ready", start, start + 1), row.jdbcParamList.toList())
+            assertEquals(1, reads)
+        }
+    }
+
+    /** Primitive arrays are read lazily while bound JDBC arrays remain independent snapshots. */
+    @Test
+    fun primitiveArraysDoNotLeakAcrossWidths() {
+        val sql = "select id from primitive_width where id in (:ids)"
+        val ids = IntArray(100) { it }
+        val first = parseSqlStatement(sql, mapOf("ids" to ids), setOf(0))
+        ids[0] = 123
+        assertEquals(123, first.jdbcParamList[0])
+        ids[0] = 99
+        val second = parseSqlStatement(sql, mapOf("ids" to longArrayOf(7, 9)), setOf(0))
+        assertEquals(123, first.jdbcParamList[0])
+        assertEquals(100, first.jdbcParameterNames.size)
+        assertEquals(listOf(7L, 9L), second.jdbcParamList.toList())
+        assertEquals(2, second.jdbcSql.count { it == '?' })
+    }
+
     /** Bind each map on first access, even when the initial parse populated the shared cache. */
     @Test
     fun scalarRowsOwnTheirLazyValues() {

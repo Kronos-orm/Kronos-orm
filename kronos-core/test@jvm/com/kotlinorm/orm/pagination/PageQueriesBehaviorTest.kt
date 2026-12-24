@@ -5,6 +5,8 @@ package com.kotlinorm.orm.pagination
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.dsl.KSelectable
+import com.kotlinorm.beans.dsl.SqlSlotBinding
+import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.beans.task.KronosQueryTask
 import com.kotlinorm.beans.task.KronosQueryTask.Companion.toKronosQueryTask
@@ -13,6 +15,7 @@ import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.TransactionIsolation
 import com.kotlinorm.enums.ValueCodecDirection
+import com.kotlinorm.database.renderForCore
 import com.kotlinorm.interfaces.KAtomicActionTask
 import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KPojo
@@ -93,6 +96,78 @@ class PageQueriesBehaviorTest {
                     "WHERE `status` = :status AND `status` IN (:statuses)) AS `total_count`",
                 task.sql
             )
+        } finally {
+            registration.close()
+        }
+    }
+
+    @Test
+    fun `total page count re-render keeps prepared compiled slot values`() {
+        var codecCalls = 0
+        val registration = Kronos.registerValueCodec(
+            valueCodec(
+                supports = { value, context ->
+                    context.direction == ValueCodecDirection.ENCODE && value is PreparedPageStatus
+                },
+                convert = { value, _ ->
+                    codecCalls++
+                    (value as PreparedPageStatus).name
+                }
+            )
+        )
+        val selectable = object : KSelectable<PageQueryStubRow>(PageQueryStubRow()) {
+            override val selectedType = typeOf<PageQueryStubRow>()
+
+            override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask =
+                KronosAtomicQueryTask(
+                    sql = "SELECT id FROM paged_clause_stub",
+                    targetType = selectedType
+                ).toKronosQueryTask()
+
+            override fun buildTotalCountTask(wrapper: KronosDataSourceWrapper?): KronosQueryTask {
+                val dataSource = requireNotNull(wrapper)
+                val slot = SqlParameter.SlotRef("total_page_slot_test", 0)
+                val bindings = SqlSlotBindings().apply {
+                    bind(slot, SqlSlotBinding(value = PreparedPageStatus.ACTIVE, field = null))
+                }
+                val statement = SqlQuery.Select(
+                    select = listOf(SqlSelectItem.Expr(SqlExpr.Column(columnName = "id"))),
+                    from = listOf(SqlTable.Ident("paged_clause_stub")),
+                    where = SqlExpr.Binary(
+                        SqlExpr.Column(columnName = "id"),
+                        SqlBinaryOperator.Equal,
+                        SqlExpr.Parameter(slot)
+                    )
+                )
+                val prepared = statement.renderForCore(dataSource, emptyMap(), slotBindings = bindings)
+                return KronosQueryTask(
+                    KronosAtomicQueryTask(
+                        sql = prepared.sql,
+                        paramMap = prepared.parameters,
+                        operationType = KOperationType.SELECT,
+                        statement = statement,
+                        targetType = typeOf<Int>(),
+                        listParameterOccurrences = prepared.listParameterOccurrences
+                    )
+                ).also { it.preparedSqlSlots = bindings.preparedFor(prepared) }
+            }
+
+            override fun toSqlQueryPlan(wrapper: KronosDataSourceWrapper?): SqlQueryPlan =
+                SqlQueryPlan(SqlQuery.Select(select = emptyList()), emptyMap())
+        }
+
+        try {
+            val task = OffsetPageQuery(selectable, pageIndex = 1, pageSize = 2)
+                .withTotal()
+                .build(RecordingWrapper())
+                .countTask.atomicTask
+
+            assertEquals(
+                "SELECT COUNT(*) FROM (SELECT `id` FROM `paged_clause_stub` WHERE `id` = :__kronos_bound_20_total_page_slot_test_0_0) AS `total_count`",
+                task.sql
+            )
+            assertEquals("ACTIVE", task.paramMap.values.single())
+            assertEquals(1, codecCalls)
         } finally {
             registration.close()
         }
@@ -389,10 +464,10 @@ class PageQueriesBehaviorTest {
 
         override fun update(task: KAtomicActionTask): Int = 1
         override fun batchUpdate(task: com.kotlinorm.beans.task.KronosAtomicBatchTask): IntArray = intArrayOf(1)
-        override fun transact(
+        override fun <T> transact(
             isolation: TransactionIsolation?,
             timeout: Int?,
-            block: TransactionScope.() -> Any?
-        ): Any? = TransactionScope().block()
+            block: TransactionScope.() -> T
+        ): T = TransactionScope().block()
     }
 }

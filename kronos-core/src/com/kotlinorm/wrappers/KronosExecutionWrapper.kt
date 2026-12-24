@@ -24,11 +24,15 @@ import com.kotlinorm.interfaces.KronosTransactionOptions
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.utils.hasRegisteredKPojoFactory
+import com.kotlinorm.utils.SUCCESS_NO_INFO
 import com.kotlinorm.utils.createKPojo
 import com.kotlinorm.utils.decodeDatabaseValue
 import com.kotlinorm.utils.isKPojoType
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import kotlin.reflect.KType
+
+/** Kotlin shorthand for [KronosExecutionWrapper]. */
+typealias KronosExecutionConnector = KronosExecutionWrapper
 
 /** Adapts the shared ORM planner to an application-owned physical execution adapter. */
 class KronosExecutionWrapper(val execution: KronosExecutionDataSource) : KronosRowMappingDataSourceWrapper {
@@ -96,26 +100,47 @@ class KronosExecutionWrapper(val execution: KronosExecutionDataSource) : KronosR
         return result.affectedRows
     }
 
+    /**
+     * Validate all rows before calling the adapter, then commit each ordered chunk in
+     * the same transaction. Publish generated keys only after the final chunk succeeds.
+     */
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray {
-        val parsed = task.parsedSqlArr()
-        if (parsed.isEmpty()) return intArrayOf()
-        val sql = parsed.first().jdbcSql
-        val names = parsed.first().jdbcParamList.indices.map { "__kronos_p$it" }
-        require(parsed.all { it.jdbcSql == sql && it.jdbcParamList.size == names.size }) {
-            "Batch entries must have the same expanded SQL and binding shape"
+        val plan = task.planBatch()
+        if (plan == null) {
+            task.generatedKeys.clear()
+            task.lastInsertId = null
+            return intArrayOf()
         }
-        val results = execution.executeBatch(KronosBatchExecutionPlan(
-            sql, parsed.map { names.zip(it.jdbcParamList.toList()).toMap() }, task.operationType,
-            task.generatedKeyField?.let { KronosGeneratedKeyRequest(it.columnName) }, names
-        ))
-        check(results.size == parsed.size) { "Execution adapter returned an incomplete batch result" }
+        val names = plan.names.indices.map { "__kronos_p$it" }
+        val counts = IntArray(plan.size)
+        val keys = mutableListOf<Any?>()
+        var firstId: Long? = null
+        // Adapter counts are chunk-local. Rebase each index before publishing the result.
+        fun executeChunks() {
+            for (chunk in plan.chunks) {
+                val results = execution.executeBatch(KronosBatchExecutionPlan(
+                    plan.jdbcSql, chunk.map { index -> names.zip(plan.values(index)).toMap() }, task.operationType,
+                    task.generatedKeyField?.let { KronosGeneratedKeyRequest(it.columnName) }, names
+                ))
+                check(results.size == chunk.count()) { "Execution adapter returned an incomplete batch result" }
+                results.forEachIndexed { offset, result ->
+                    check(result.affectedRows >= 0 || result.affectedRows == SUCCESS_NO_INFO) {
+                        "Batch entry ${chunk.first + offset} failed (update count ${result.affectedRows})"
+                    }
+                    counts[chunk.first + offset] = result.affectedRows
+                    keys.addAll(result.generatedKeys)
+                    if (firstId == null) firstId = result.lastInsertId
+                }
+            }
+        }
+        if (plan.chunks.size == 1) executeChunks() else execution.transact { executeChunks() }
         task.generatedKeys.clear()
-        results.forEach { task.generatedKeys.addAll(it.generatedKeys) }
-        task.lastInsertId = results.firstNotNullOfOrNull { it.lastInsertId }
-        return results.map { it.affectedRows }.toIntArray()
+        task.generatedKeys.addAll(keys)
+        task.lastInsertId = firstId
+        return counts
     }
 
-    override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? {
+    override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T {
         require(isolation == null) { "Execution adapters do not expose JDBC isolation levels" }
         return execution.transact(KronosTransactionOptions(timeoutSeconds = timeout)) {
             executionTransactionScope(this).block()
@@ -132,7 +157,14 @@ class KronosExecutionWrapper(val execution: KronosExecutionDataSource) : KronosR
             ) }, names)
     }
 
+    private class PlannedColumn(
+        val label: String,
+        val property: String,
+        val metadata: ResultColumnMetadata?
+    )
+
     private inner class ResultMapper(private val task: KAtomicQueryTask) {
+        private var columns: List<PlannedColumn>? = null
         private val instances = com.kotlinorm.utils.IdentityHashMap<KPojo, Unit>()
         private val mapShape = task.targetType.mapResultShapeOrNull(task.targetTypeInfo)
         fun map(row: KronosPhysicalRow): Any? {
@@ -147,27 +179,36 @@ class KronosExecutionWrapper(val execution: KronosExecutionDataSource) : KronosR
                 val pojo = createKPojo(target)
                 check(!instances.containsKey(pojo)) { "KPojo factory reused an instance across result rows" }
                 instances[pojo] = Unit
-                val fields = pojo.resolveRuntimeMetadata().allColumns
-                val values = mapColumns(row) { label, position ->
-                    val declared = task.resultColumns.column(label)
-                    val field = fields.resultField(label, declared?.field?.name)
-                    val column = declared?.let { metadata -> field?.kType?.let { metadata.withTargetType(it, field.typeInfo) } ?: metadata }
-                        ?: field?.kType?.let {
-                        ResultColumnMetadata(it, field, columnLabel = label)
-                    }
-                    read(row, position, column)
+                val plan = columns?.takeIf { cached ->
+                    cached.size == row.columnCount && cached.indices.all { cached[it].label == row.columnLabel(it + 1) }
+                } ?: planColumns(row, pojo).also { columns = it }
+                val values = linkedMapOf<String, Any?>()
+                plan.forEachIndexed { index, item ->
+                    values[item.property] = read(row, index + 1, item.metadata)
                 }
-                val byProperty = values.mapKeys { (label, _) ->
-                    val declaredName = task.resultColumns.column(label)?.field?.name
-                    fields.resultField(label, declaredName)?.name ?: label
-                }
-                return pojo.fromMapData<KPojo>(byProperty)
+                return pojo.fromMapData<KPojo>(values)
             }
             require(row.columnCount > 0) { "Scalar result has no columns" }
             val label = row.columnLabel(1)
             val column = task.resultColumns.column(label) ?: task.resultColumns.values.singleOrNull()
             val metadata = resultColumnForType(target, column, label, task.targetTypeInfo)
             return requireResultValueType(read(row, 1, metadata), target, label)
+        }
+
+        /** Resolve labels against the current model once for consecutive rows of the same shape. */
+        private fun planColumns(row: KronosPhysicalRow, pojo: KPojo): List<PlannedColumn> {
+            val fields = pojo.resolveRuntimeMetadata().allColumns
+            val seen = mutableSetOf<String>()
+            return List(row.columnCount) { index ->
+                val label = row.columnLabel(index + 1)
+                require(seen.add(label)) { "Ambiguous row column label '$label'; use a physical row mapper" }
+                val declared = task.resultColumns.column(label)
+                val field = fields.resultField(label, declared?.field?.name)
+                val metadata = field?.kType?.let { type ->
+                    declared?.withTargetType(type, field.typeInfo) ?: ResultColumnMetadata(type, field, columnLabel = label)
+                } ?: declared
+                PlannedColumn(label, field?.name ?: label, metadata)
+            }
         }
 
         private fun read(row: KronosPhysicalRow, position: Int, column: ResultColumnMetadata?): Any? {

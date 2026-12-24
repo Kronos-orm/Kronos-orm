@@ -19,7 +19,7 @@ data class OrderArchive(
 ) : KPojo
 
 val paidOrders = Order()
-    .map { [it.id, it.userId, it.status] }
+    .select { [it.id, it.userId, it.status] }
     .where { it.status == 16 }
 
 Kronos.dataSource.schema.createTable(OrderArchive(), paidOrders)
@@ -42,7 +42,7 @@ select 列表决定目标表字段。计算值和标量子查询使用 `.alias("
 
 ```kotlin group="Alias" name="kotlin" icon="kotlin"
 val archiveSource = Order()
-    .map {
+    .select {
         [
             it.id,
             it.userId,
@@ -69,12 +69,12 @@ GROUP BY `id`, `user_id`
 
 ```kotlin group="Scalar" name="kotlin" icon="kotlin"
 val source = Order()
-    .map {
+    .select {
         [
             it.id,
             it.userId,
             Order()
-                .map { order -> order.status }
+                .select { order -> order.status }
                 .where { order -> order.status == 38 }
                 .take(1)
                 .alias("latestStatus")

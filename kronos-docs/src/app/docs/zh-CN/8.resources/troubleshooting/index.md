@@ -68,7 +68,7 @@ tb_user
 
 ```kotlin group="Projection 1" name="alias" icon="kotlin"
 User()
-    .map { [it.id, length(it.name).alias("nameLength")] }
+    .select { [it.id, length(it.name).alias("nameLength")] }
     .toList()
 ```
 
@@ -76,11 +76,11 @@ User()
 
 ```kotlin group="Projection 2" name="scalar" icon="kotlin"
 User()
-    .map { user ->
+    .select { user ->
         [
             user.id,
             Order()
-                .map { it.amount }
+                .select { it.amount }
                 .where { it.userId == user.id }
                 .take(1)
                 .alias("lastAmount")
@@ -98,16 +98,16 @@ Kronos ORM 操作需要配置 `Kronos.dataSource`。
 ```kotlin group="DataSource 1" name="kotlin" icon="kotlin"
 val wrapper = KronosJdbcWrapper(dataSource)
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 
-val users = User().map().toList()
+val users = User().select().toList()
 ```
 
 某次操作需要指定数据源时，可以直接通过 wrapper 执行。
 
 ```kotlin group="DataSource 2" name="wrapper" icon="kotlin"
 val users = User()
-    .map()
+    .select()
     .toList(wrapper)
 ```
 
@@ -126,13 +126,13 @@ println(wrapper.sqlDialect)
 
 ## 检查 `where()` 条件
 
-`map()` 只选择表和投影。空 `where()` 会按当前对象的可查询非空字段生成 query-by-example 条件。
+`select()` 只选择表和投影。空 `where()` 会按当前对象的可查询非空字段生成 query-by-example 条件。
 
 ```kotlin group="Where 1" name="select" icon="kotlin"
-User(id = 1).map()
+User(id = 1).select()
 // SELECT ... FROM user
 
-User(id = 1).map().where()
+User(id = 1).select().where()
 // WHERE id = 1
 ```
 
@@ -140,7 +140,7 @@ User(id = 1).map().where()
 
 ```kotlin group="Where 2" name="lambda" icon="kotlin"
 User(id = 1)
-    .map()
+    .select()
     .where { it.name == "Ada" }
 // WHERE name = 'Ada'
 ```
@@ -202,7 +202,7 @@ data class User(
 ```kotlin group="SQL" name="kotlin" icon="kotlin"
 val task = Kronos.dataSource.schema.buildCreateTableAsSelectTask(
     OrderArchive(),
-    Order().map { [it.id, it.userId] }
+    Order().select { [it.id, it.userId] }
 )
 
 println(task.sql)

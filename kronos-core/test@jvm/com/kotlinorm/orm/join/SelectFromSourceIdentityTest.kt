@@ -93,7 +93,7 @@ class SelectFromSourceIdentityTest : MysqlTestBase() {
         val label = RequiredJoinedLabel(1, "example")
         val query = customer.join(label) { first, second ->
             innerJoin { first.id == second.id }
-                .map { [first.name] }
+                .select { [first.name] }
                 .groupBy { [first.name, RequiredJoinedLabel::name] }
                 .orderBy { (RequiredJoinedLabel::name).desc() }
         }
@@ -115,17 +115,17 @@ class SelectFromSourceIdentityTest : MysqlTestBase() {
     @Test
     fun joinProjectionNullabilityFollowsOperandPositionInSelfJoins() {
         val inner = OuterJoinRow().join(OuterJoinRow()) { a, b ->
-            innerJoin { a.id == b.id }.map { [a.id, b.id.alias("otherId")] }
+            innerJoin { a.id == b.id }.select { [a.id, b.id.alias("otherId")] }
         }
         assertEquals(typeOf<Int>(), fieldType { inner.toList().first().otherId })
         val left = OuterJoinRow().join(OuterJoinRow()) { a, b ->
-            leftJoin { a.id == b.id }.map { [a.id, b.id.alias("otherId")] }
+            leftJoin { a.id == b.id }.select { [a.id, b.id.alias("otherId")] }
         }
         val right = OuterJoinRow().join(OuterJoinRow()) { a, b ->
-            rightJoin { a.id == b.id }.map { [a.id, b.id.alias("otherId")] }
+            rightJoin { a.id == b.id }.select { [a.id, b.id.alias("otherId")] }
         }
         val full = OuterJoinRow().join(OuterJoinRow()) { a, b ->
-            fullJoin { a.id == b.id }.map { [a.id, b.id.alias("otherId")] }
+            fullJoin { a.id == b.id }.select { [a.id, b.id.alias("otherId")] }
         }
         assertEquals(typeOf<Int>(), fieldType { left.toList().first().id })
         assertEquals(typeOf<Int?>(), fieldType { left.toList().first().otherId })
@@ -140,12 +140,12 @@ class SelectFromSourceIdentityTest : MysqlTestBase() {
         val left = OuterJoinRow().join(OuterJoinRow()) { a, b ->
             val joined = leftJoin { a.id == b.id }
             val source = joined
-            val projected = source.map { [a.id, b.id.alias("otherId")] }
+            val projected = source.select { [a.id, b.id.alias("otherId")] }
             projected.where { b.id != 1 }
         }
         val right = OuterJoinRow().join(OuterJoinRow()) { a, b ->
             val source = rightJoin { a.id == b.id }
-            source.map { [a.id, b.id.alias("otherId")] }
+            source.select { [a.id, b.id.alias("otherId")] }
         }
         assertEquals(typeOf<Int>(), fieldType { left.toList().first().id })
         assertEquals(typeOf<Int?>(), fieldType { left.toList().first().otherId })

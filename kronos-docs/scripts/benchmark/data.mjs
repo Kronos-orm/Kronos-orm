@@ -8,7 +8,8 @@ const flat = ['entity1', 'entity100', 'map1', 'map100', 'scalar1', 'scalar100'];
 const relational = [1, 4].flatMap(n => ['page', 'seek', 'join', 'load'].map(op => op + n));
 const writes = ['insert1', 'insert100', 'batch1', 'update1', 'delete1'];
 const extra = ['lookupHit', 'lookupMiss', 'in10', 'in100', 'firstFiltered', 'filteredPage', 'countChildren', 'grouped'];
-const paired = [...flat, ...relational, ...writes];
+const originalPairs = [...flat, ...relational, ...writes];
+const workloads = [...originalPairs, ...extra];
 const versions = ['kronos', 'kotlin', 'hibernate', 'mybatisPlus', 'jimmer', 'ktorm', 'jmh', 'druid',
     'mysql-jdbc-driver', 'postgresql-jdbc-driver'];
 
@@ -35,10 +36,14 @@ export function validate(report) {
     keys(report.versions, versions);
     for (const v of Object.values(report.versions)) assert.match(v, /^[\dA-Za-z.-]{1,48}$/);
     keys(report.databases, ['mysql', 'postgres']);
+    // The original report paired 19 workloads. The expanded report pairs all
+    // 27. Both database shards must use the same complete set in a single run.
+    const paired = Object.keys(report.databases.mysql.paired).length === originalPairs.length
+        ? originalPairs : workloads;
     for (const [name, db] of Object.entries(report.databases)) {
         keys(db, ['server', 'matrix', 'paired']);
         assert.match(db.server, name === 'mysql' ? /^8\.\d+(\.\d+)?$/ : /^17\.\d+(\.\d+)?$/);
-        keys(db.matrix, [...paired, ...extra]);
+        keys(db.matrix, workloads);
         for (const [id, row] of Object.entries(db.matrix)) {
             keys(row, adapters);
             const count = writes.includes(id) ? id.startsWith('insert') ? 5 : 10 : 3;
@@ -49,7 +54,10 @@ export function validate(report) {
             keys(row, ['baseline', 'candidate']);
             for (const group of Object.values(row)) {
                 assert(Array.isArray(group) && group.length === 5, 'Expected five paired JVM forks');
-                for (const fork of group) samples(fork, writes.includes(id) ? 60 : flat.includes(id) ? 5 : 9);
+                // The benchmark uses nine iterations for ExtendedBenchmark
+                // reads and five for both flat and supplemental reads.
+                const iterations = writes.includes(id) ? 60 : relational.includes(id) ? 9 : 5;
+                for (const fork of group) samples(fork, iterations);
             }
         }
     }

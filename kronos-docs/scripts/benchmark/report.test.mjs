@@ -5,7 +5,7 @@ import {validate, download} from './data.mjs';
 import {desktop} from './build.mjs';
 
 // Independent schema fixture. No test observations are ever copied into the built site.
-function fixture() {
+function fixture(pairCount = 19) {
     const adapters = ['Jdbc', 'Kronos', 'Jpa', 'Jimmer', 'Ktorm', 'Mybatis'];
     const rows = 'entity1 entity100 map1 map100 scalar1 scalar100 page1 seek1 join1 load1 page4 seek4 join4 load4 insert1 insert100 batch1 update1 delete1 lookupHit lookupMiss in10 in100 firstFiltered filteredPage countChildren grouped'.split(' ');
     const matrix = {}, paired = {};
@@ -13,15 +13,41 @@ function fixture() {
         const write = i >= 14 && i < 19;
         const n = write ? i < 16 ? 5 : 10 : 3;
         matrix[name] = Object.fromEntries(adapters.map((a, index) => [a, Array.from({length:n}, (_,j) => j+1+index)]));
-        if (i >= 19) return;
-        const group = () => Array.from({length:5}, () => Array(write ? 60 : i < 6 ? 5 : 9).fill(1));
+        if (i >= pairCount) return;
+        const group = () => Array.from({length:5}, () => Array(write ? 60 : i < 6 || i >= 19 ? 5 : 9).fill(1));
         paired[name] = {baseline:group(), candidate:group()};
     });
     return {schemaVersion:1, unit:'us/op', publishedAt:'2026-12-01T00:00:00Z', run:'1', benchmark:'a'.repeat(40),
         baseline:'b'.repeat(40), candidate:'c'.repeat(40),
         versions:Object.fromEntries('kronos kotlin hibernate mybatisPlus jimmer ktorm jmh druid mysql-jdbc-driver postgresql-jdbc-driver'.split(' ').map(k => [k,'1'])),
-        databases:{mysql:{server:'8.0.46',matrix,paired},postgres:{server:'17.2',matrix,paired}}};
+        databases:{mysql:{server:'8.0.46',matrix,paired},postgres:{server:'17.2',matrix:structuredClone(matrix),paired:structuredClone(paired)}}};
 }
+
+test('accept only matching complete 19- or 27-workload pairs across both engines', () => {
+    validate(fixture(19));
+    validate(fixture(27));
+    for (let count = 20; count < 27; count++) {
+        assert.throws(() => validate(fixture(count)));
+    }
+    for (const engine of ['mysql', 'postgres']) {
+        const mixed = fixture(27);
+        mixed.databases[engine].paired = fixture(19).databases[engine].paired;
+        assert.throws(() => validate(mixed));
+
+        const substituted = fixture(19);
+        const pairs = substituted.databases[engine].paired;
+        pairs.grouped = pairs.entity1;
+        delete pairs.entity1;
+        assert.throws(() => validate(substituted));
+
+        const incomplete = fixture(27);
+        incomplete.databases[engine].paired.countChildren.baseline.pop();
+        assert.throws(() => validate(incomplete));
+        const wrongIterations = fixture(27);
+        wrongIterations.databases[engine].paired.grouped.candidate[0] = Array(9).fill(1);
+        assert.throws(() => validate(wrongIterations));
+    }
+});
 
 test('reject partial, unsafe, and incomparable input before build', async () => {
     validate(fixture());

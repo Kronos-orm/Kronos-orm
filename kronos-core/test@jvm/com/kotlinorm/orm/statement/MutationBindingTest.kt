@@ -106,7 +106,8 @@ class MutationBindingTest : PostgresTestBase() {
      */
     @Test
     fun compiledScalarUpdatePredicateBindsEachExecutionValue() {
-        fun updateWith(id: Int) = TestUser().update { it.username = "updated" }.cascade(false).also { clause ->
+        // Entity.update { ... } selects columns. Record the assignment through the SET receiver.
+        fun updateWith(id: Int) = TestUser().update().set { it.username = "updated" }.cascade(false).also { clause ->
             clause.context.captureCondition { row ->
                 val predicate = compiledScalarComparison(
                     this,
@@ -126,6 +127,8 @@ class MutationBindingTest : PostgresTestBase() {
 
         val first = updateWith(31)
         val second = updateWith(47)
+        assertEquals("updated", first.paramMap["usernameNew"])
+        assertEquals("updated", second.paramMap["usernameNew"])
         assertEquals(31, first.paramMap["__kronos_bound_22_mutation_update_site_1_0_0"])
         assertEquals(47, second.paramMap["__kronos_bound_22_mutation_update_site_1_0_0"])
         assertTrue(first.statement is SqlDmlStatement.Update)

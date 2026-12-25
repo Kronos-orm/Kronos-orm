@@ -72,16 +72,19 @@ val rows = User()
 val firstLength = rows.first().nameLength
 ```
 
-The no-argument call above returns a compiler-generated projection type. Use `select(UserSummary::class) { ... }` when you want a named DTO in your code.
+The no-argument call above returns a compiler-generated projection type. With `select { UserDTO(it.id, it.name) }.toList()` the inferred type is `List<UserDTO>`. For a DTO implementing `KPojo`, you can also use `select<User, UserSummary> { ... }`.
 
 ```kotlin group="toList projection 2" name="dto" icon="kotlin"
+import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.select
+
 data class UserSummary(
     var id: Int? = null,
     var nameLength: Int? = null
 ) : KPojo
 
 val summaries: List<UserSummary> = User()
-    .select(UserSummary::class) {
+    .select<User, UserSummary> {
         [it.id, length(it.name).alias("nameLength")]
     }
     .toList()
@@ -274,3 +277,14 @@ val users: List<User> = User()
 ```
 
 Wrapper configuration is covered in {{ $.keyword("database/datasource-wrapper", ["Kronos Data Source Wrapper"]) }}.
+
+## Find the first matching row
+
+`take(n)` and `skip(n)` build the query. A terminal `find { ... }` filters selected rows and returns the first match or `null`. Inside `select`, alias a single-column `firstOrNull()` or `find { ... }` to read the scalar when the outer query executes.
+
+Import `com.kotlinorm.orm.select.find`. The predicate below can read only the projected fields `id` and `name`.
+
+```kotlin
+val user = User().select { [it.id, it.name] }.find { it.id == 42 }
+val name = user?.name
+```

@@ -37,11 +37,6 @@ val releaseModules =
         "kronos-jdbc-wrapper",
         "kronos-maven-plugin",
     )
-val finalRepository =
-    repositoryRoot.resolve(
-        "build/tasks/_kronos-logging_finalizeNativePublication@kronos-native/repository"
-    )
-
 fun gradleMarker(repository: Path, version: String): Path {
     val plugin = "com.kotlinorm.kronos-gradle-plugin"
     val artifact = "$plugin.gradle.plugin"
@@ -204,6 +199,29 @@ fun refreshSnapshotMetadata(repository: Path, version: String) {
     }
 }
 
+/**
+ * KEFS resolves by the embedded IDE compiler version. Validate the actual publication
+ * in addition to the sandbox's locally staged copy so CI catches a missing IDE variant,
+ * a stray CLI-prefixed variant or a rebuild with different bytes.
+ */
+fun verifyEditorPublication(repository: Path, version: String) {
+    val artifact = "kronos-compiler-plugin"
+    val base = repository.resolve("com/kotlinorm/$artifact")
+    val editor = "${editorCompilerVersion()}-$version"
+    // Other releases may coexist in local repositories. Only inspect this release.
+    val variants = Files.list(base).use { paths ->
+        paths.filter { it.fileName.toString().endsWith("-$version") && Files.isDirectory(it) }
+            .map { it.fileName.toString() }.toList()
+    }
+    require(variants == listOf(editor)) { "Expected only the KEFS variant $editor, found $variants" }
+    val pom = xml(base.resolve("$editor/$artifact-$editor.pom")).documentElement
+    require(pom.value("groupId") == "com.kotlinorm" && pom.value("artifactId") == artifact &&
+        pom.value("version") == editor) { "Wrong KEFS POM coordinates for $editor" }
+    require(digest(base.resolve("$editor/$artifact-$editor.jar")) == digest(base.resolve("$version/$artifact-$version.jar"))) {
+        "KEFS artifact $editor does not match CLI artifact $version"
+    }
+}
+
 fun finishStage(repository: Path, version: String) {
     gradleMarker(repository, version)
     script(
@@ -218,12 +236,14 @@ fun finishStage(repository: Path, version: String) {
             versions().getValue("kotlin"),
         ),
     )
+    verifyEditorPublication(repository, version)
     addDocumentation(repository, version)
     refreshSnapshotMetadata(repository, version)
     checksums(repository)
 }
 
 fun verify(repository: Path) {
+    verifyEditorPublication(repository, versions().getValue("version"))
     script(
         repositoryRoot.resolve(".github/scripts/kmp-publication-gate.main.kts").toString(),
         listOf(
@@ -248,11 +268,9 @@ fun verify(repository: Path) {
 }
 
 fun stage(repository: Path) {
-    require(macos) { "The complete Apple and fifteen-target publication must be staged on macOS" }
-    require(
-        repository.toAbsolutePath().normalize() != finalRepository.toAbsolutePath().normalize()
-    ) {
-        "Choose a separate output repository for release staging"
+    requireAppleBuildHost()
+    require(!repository.toAbsolutePath().normalize().startsWith(bootstrapRepository.toAbsolutePath().normalize())) {
+        "Choose an output repository outside the local publication repository"
     }
     require(!repository.exists()) { "Stage output must be a new directory: $repository" }
     bootstrap()
@@ -260,8 +278,9 @@ fun stage(repository: Path) {
         listOf("publish", "kronosBootstrap", "--non-transitive") +
             releaseModules.flatMap { listOf("-m", it) }
     )
-    runToolchain(listOf("do", "finalizeNativePublication", "-m", "kronos-logging"))
-    copyTree(finalRepository, repository)
+    copyTree(bootstrapRepository, repository)
+    addCoreRegistration(repository)
+    refreshModuleFiles(repository)
     finishStage(repository, versions().getValue("version"))
     verify(repository)
 }
@@ -321,16 +340,22 @@ fun jvmStage(repository: Path) {
 }
 
 val publicationGroups = linkedMapOf(
-    "ios" to listOf("iosArm64", "iosSimulatorArm64"),
-    "macos" to listOf("macosArm64", "macosX64", "iosX64"),
-    "tvos" to listOf("tvosArm64", "tvosSimulatorArm64", "tvosX64"),
-    "watchos" to listOf("watchosArm64", "watchosDeviceArm64", "watchosSimulatorArm64", "watchosX64"),
+    "ios" to listOf("iosArm64", "iosSimulatorArm64", "iosX64"),
+    "macos" to listOf("macosArm64"),
+    "tvos" to listOf("tvosArm64", "tvosSimulatorArm64"),
+    "watchos" to listOf("watchosArm64", "watchosDeviceArm64", "watchosSimulatorArm64"),
     "linux" to listOf("linuxX64", "linuxArm64"),
     "windows" to listOf("mingwX64"),
-)
-val nativeConsumerTargets = publicationGroups.map { (group, targets) ->
-    "sqlite-$group" to if (group == "macos") targets.filter { it.startsWith("macos") } else targets
-}.toMap() + ("sqlite-macos-intel" to listOf("macosX64"))
+).also { groups ->
+    // Every published target must have exactly one producing runner.
+    val inventory = repositoryRoot.resolve("plugins/kronos-native/native-targets.json")
+    val expected = jsonMapper.readTree(inventory.toFile()).map { it.asText() }
+    val assigned = groups.values.flatten()
+    require(expected.size == expected.distinct().size && assigned.sorted() == expected.sorted()) {
+        "Native publication groups differ from $inventory"
+    }
+}
+val nativeConsumerTargets = publicationGroups.mapKeys { (group, _) -> "sqlite-$group" }
 val requiredConsumers = nativeConsumerTargets.mapValues { "native" } + mapOf(
     "server" to "jvm", "ide" to "jvm", "android-build" to "jvm", "android-api-26" to "apk", "android-api-35" to "apk")
 val kmpModules = listOf("kronos-syntax", "kronos-core", "kronos-logging")
@@ -342,20 +367,40 @@ fun candidateManifest(repository: Path, group: String) {
             .associate { repository.relativize(it).toString().replace('\\', '/') to digest(it) },
     ))
 }
+/**
+ * Verify the requested artifact family as well as its manifest and bytes. Only the
+ * Android instrumentation workflow explicitly requests an APK pair. All repository
+ * candidates, including platform shards, must still contain the editor publication.
+ */
 fun readCandidate(repository: Path, group: String? = null, payloadsOnly: Boolean = false): com.fasterxml.jackson.databind.JsonNode {
     val model = jsonMapper.readTree(repository.resolve("ci-candidate.json").toFile())
     require(model["sha"].asText() == sourceRevision()) { "Candidate belongs to a different source revision" }
     require(model["versions"] == jsonMapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(versions())) { "Candidate tool versions differ" }
     require(model["toolchain"].asText() == digest(repositoryRoot.resolve("kotlin"))) { "Candidate Toolchain wrapper mismatch" }
     if (group != null) require(model["group"].asText() == group) { "Wrong candidate group: $group" }
-    val actual = tree(repository).filter { it.isRegularFile() && it.name != "ci-candidate.json" }
-        .map { repository.relativize(it).toString().replace('\\', '/') }.toSet()
-    require(payloadsOnly || actual == model["files"].fieldNames().asSequence().toSet()) { "Candidate inventory changed" }
+    verifyCandidateInventory(repository, group, payloadsOnly, model["files"])
     for ((name, hash) in model["files"].properties().asSequence().filter { !payloadsOnly || it.key.endsWith(".jar") || it.key.endsWith(".klib") || it.key.endsWith(".apk") }) {
         val file = repository.resolve(name).normalize()
         require(file.startsWith(repository.normalize()) && digest(file) == hash.asText()) { "Candidate digest mismatch: $name" }
     }
     return model
+}
+
+/**
+ * APK pairs have no Maven directories. Only the installing workflow may request
+ * that layout. Full repository checks always require the editor compiler artifact.
+ * Consumer receipts can cover a subset of the published files.
+ */
+fun verifyCandidateInventory(repository: Path, group: String?, payloadsOnly: Boolean, files: com.fasterxml.jackson.databind.JsonNode) {
+    val actual = tree(repository).filter { it.isRegularFile() && it.name != "ci-candidate.json" }
+        .map { repository.relativize(it).toString().replace('\\', '/') }.toSet()
+    // Do not allow a manifest to opt itself out of compiler publication checks.
+    if (group == "android") {
+        require(actual == setOf("app.apk", "test.apk")) { "Expected only the application and instrumentation APKs" }
+    } else if (!payloadsOnly) {
+        verifyEditorPublication(repository, versions().getValue("version"))
+    }
+    require(payloadsOnly || actual == files.fieldNames().asSequence().toSet()) { "Candidate inventory changed" }
 }
 fun validateConsumedPayloads(files: Set<String>, family: String, consumer: String) {
     require(family in setOf("jvm", "native", "apk")) { "Unexpected consumer artifact family" }
@@ -364,7 +409,7 @@ fun validateConsumedPayloads(files: Set<String>, family: String, consumer: Strin
         return
     }
     val targets = if (family == "jvm") setOf("jvm") else
-        (nativeConsumerTargets[consumer] ?: publicationGroups.values.flatten()).map { it.lowercase() }.toSet()
+        nativeConsumerTargets.getValue(consumer).map { it.lowercase() }.toSet()
     fun consumedTargets(module: String): Set<String> = files.mapNotNull { path ->
         val parts = path.split('/')
         val artifact = parts.getOrNull(2).orEmpty()
@@ -451,8 +496,72 @@ fun projectPlatforms(projected: Path, platforms: List<String>) {
         path.write(pattern.replace(original) { it.groupValues[1] + platforms.joinToString("") { p -> "    - $p\n" } })
     }
 }
+/** Kotlin/Native 2.5 ships the Apple compiler only for Apple Silicon. */
+fun requireAppleBuildHost() {
+    require(macos && System.getProperty("os.arch") in setOf("aarch64", "arm64")) {
+        "Kotlin/Native 2.5 requires an Apple Silicon Mac and an ARM64 JDK for Apple targets"
+    }
+}
+
+/** Validate provider identities before changing the published archive. */
+fun validateCoreProviders(text: String) {
+    val qualifiedName = Regex("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)+")
+    val providers = mutableMapOf<String, String>()
+    for (line in text.lineSequence().filter(String::isNotBlank)) {
+        val fields = line.split('\t')
+        require(fields.size == 2 && fields.first().isNotBlank() && qualifiedName.matches(fields.last())) {
+            "Invalid Core Native metadata entry"
+        }
+        val previous = providers.put(fields.first(), fields.last())
+        require(previous == null || previous == fields.last()) { "Conflicting Native provider entries" }
+    }
+    require(providers.isNotEmpty()) { "Missing Core Native provider" }
+    require(providers.values.toSet().size == providers.size) { "Duplicate Native registration function" }
+}
+
+/**
+ * Consumers read Core's registration entry from the root metadata JAR before linking.
+ * Keep the compiler's project structure and all Kotlin metadata unchanged. Replace the
+ * archive only after writing a complete copy, even if a previous manifest was present.
+ */
+fun attachCoreMetadata(jar: Path, manifest: Path) {
+    val bytes = Files.readAllBytes(manifest)
+    validateCoreProviders(bytes.decodeToString(throwOnInvalidSequence = true))
+    val key = "META-INF/kronos/native-metadata-v1.tsv"
+    val output = Files.createTempFile(jar.parent, "kronos-metadata-", ".jar")
+    try {
+        ZipOutputStream(Files.newOutputStream(output)).use { target ->
+            ZipFile(jar.toFile()).use { source ->
+                for (entry in source.entries().asSequence()) {
+                    if (entry.name == key) continue
+                    target.putNextEntry(ZipEntry(entry.name).apply { time = 0 })
+                    source.getInputStream(entry).use { it.copyTo(target) }
+                    target.closeEntry()
+                }
+            }
+            target.putNextEntry(ZipEntry(key).apply { time = 0 })
+            target.write(bytes)
+            target.closeEntry()
+        }
+        Files.move(output, jar, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+        Files.deleteIfExists(output)
+    }
+}
+
+/** Both local and sharded staging must carry the same generated Core provider. */
+fun addCoreRegistration(repository: Path) {
+    val version = versions().getValue("version")
+    val resources = repositoryRoot.resolve("build/tasks/_kronos-core_generateNativeMetadata@kronos-native/resources")
+    attachCoreMetadata(
+        repository.resolve("com/kotlinorm/kronos-core/$version/kronos-core-$version.jar"),
+        resources.resolve("META-INF/kronos/native-metadata-v1.tsv"),
+    )
+}
+
 fun metadataStage(repository: Path, seed: Path) {
-    require(macos && !repository.exists()) { "Full metadata requires macOS and a new output directory" }
+    requireAppleBuildHost()
+    require(!repository.exists()) { "Metadata output must be a new directory" }
     readCandidate(seed, "jvm")
     bootstrap()
     runToolchain(listOf("task") + kmpModules.map { ":$it:assembleMetadata" })
@@ -462,30 +571,10 @@ fun metadataStage(repository: Path, seed: Path) {
         val base = repository.resolve("com/kotlinorm/$module/$version")
         val assembled = repositoryRoot.resolve("build/tasks/_${module}_assembleMetadata")
         val metadata = assembled.resolve("$module-metadata-$version.jar")
-        val entries = linkedMapOf<String, ByteArray>()
-        ZipFile(metadata.toFile()).use { zip -> zip.entries().asSequence().filterNot { it.isDirectory }.forEach {
-            entries[it.name] = zip.getInputStream(it).use { input -> input.readBytes() }
-        } }
-        val key = "META-INF/kotlin-project-structure-metadata.json"
-        val structure = jsonMapper.readTree(requireNotNull(entries[key]))
-        val project = structure["projectStructure"]
-        val variants = project["variants"] as com.fasterxml.jackson.databind.node.ArrayNode
-        val sourceSets = project["sourceSets"].map { it["name"].asText() }.toSet()
-        val templates = variants.filter { it["name"].asText().startsWith("watchosArm64") }
-        require(templates.isNotEmpty()) { "Missing full watchOS metadata" }
-        for (template in templates) variants.add(jsonMapper.createObjectNode().apply {
-            put("name", template["name"].asText().replace("watchosArm64", "watchosX64"))
-            set<com.fasterxml.jackson.databind.JsonNode>("sourceSet", jsonMapper.valueToTree(
-                listOf("commonMain", "nativeMain", "appleMain", "watchosMain").filter { it in sourceSets }))
-        })
-        entries[key] = jsonMapper.writeValueAsBytes(structure)
-        val manifest = repositoryRoot.resolve("build/tasks/_${module}_generateNativeMetadata@kronos-native/resources/META-INF/kronos/native-metadata-v1.tsv")
-        if (manifest.isRegularFile()) entries["META-INF/kronos/native-metadata-v1.tsv"] = manifest.readBytes()
-        ZipOutputStream(Files.newOutputStream(base.resolve("$module-$version.jar"))).use { zip ->
-            entries.forEach { (name, bytes) -> zip.putNextEntry(ZipEntry(name).apply { time = 0 }); zip.write(bytes); zip.closeEntry() }
-        }
+        Files.copy(metadata, base.resolve("$module-$version.jar"), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         Files.copy(assembled.resolve("$module-kotlin-$version-sources.jar"), base.resolve("$module-$version-sources.jar"), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
+    addCoreRegistration(repository)
     refreshModuleFiles(repository)
     candidateManifest(repository, "metadata")
 }
@@ -519,10 +608,9 @@ fun appendGroup(base: Path, addition: Path, group: String) {
         val stagedTooling = jsonMapper.readTree(addition.resolve("$directory/$toolingName").toFile())
         for (target in targets) {
             val nativeName = Regex("([a-z])([A-Z])").replace(target) { "${it.groupValues[1]}_${it.groupValues[2]}" }.lowercase()
-            val from = stagedTooling["projectTargets"].firstOrNull { it.path("extras").path("native").path("konanTarget").asText() == nativeName }
-                ?: stagedTooling["projectTargets"].first { target == "watchosX64" && it.path("extras").path("native").path("konanTarget").asText() == "watchos_arm64" }
-            val node = from.deepCopy<com.fasterxml.jackson.databind.node.ObjectNode>()
-            (node["extras"]["native"] as com.fasterxml.jackson.databind.node.ObjectNode).put("konanTarget", nativeName)
+            val node = stagedTooling["projectTargets"].single {
+                it.path("extras").path("native").path("konanTarget").asText() == nativeName
+            }
             require(toolingTargets.none { it.path("extras").path("native").path("konanTarget").asText() == nativeName }) { "Duplicate tooling target" }
             toolingTargets.add(node)
         }
@@ -531,6 +619,7 @@ fun appendGroup(base: Path, addition: Path, group: String) {
 }
 fun shardStage(repository: Path, seed: Path, group: String) {
     val targets = publicationGroups.getValue(group)
+    if (group in setOf("ios", "macos", "watchos", "tvos")) requireAppleBuildHost()
     require(!repository.exists()) { "Shard output must be a new directory" }
     readCandidate(seed, "metadata")
     val projected = repositoryRoot.resolve("build/ci-projects/$group")
@@ -540,26 +629,16 @@ fun shardStage(repository: Path, seed: Path, group: String) {
     projected.resolve("project.yaml").write("modules:\n" + (kmpModules + "plugins/kronos-native").sorted().joinToString("") { "  - $it\n" } + "plugins:\n  - ./plugins/kronos-native\n")
     // Keep JVM in the compilation model: Kotlin optional JVM expectations in common
     // sources require the complete common/native distinction during metadata compilation.
-    projectPlatforms(projected, listOf("jvm") + targets.filter { it != "watchosX64" })
-    if (group == "watchos") for (module in kmpModules) {
-        val model = projected.resolve("$module/module.yaml")
-        model.write(model.text() + "\n")
-        model.write(model.text().replace("    enabled: true\n", "    enabled: true\n    publicationTemplateTarget: watchosArm64\n"))
-    }
+    projectPlatforms(projected, listOf("jvm") + targets)
     script("build", listOf("publish", "kronosBootstrap", "--non-transitive") + kmpModules.flatMap { listOf("-m", it) }, root = projected, environment = mapOf("KRONOS_SOURCE_SHA" to sourceRevision()))
-    var staged = projected.resolve("build/repository/bootstrap")
-    if (group == "watchos") {
-        script("build", listOf("do", "finalizeNativePublication", "-m", "kronos-logging"), root = projected, environment = mapOf("KRONOS_SOURCE_SHA" to sourceRevision()))
-        staged = projected.resolve("build/tasks/_kronos-logging_finalizeNativePublication@kronos-native/repository")
-    }
+    val staged = projected.resolve("build/repository/bootstrap")
     copyTree(seed, repository)
     appendGroup(repository, staged, group)
     addDocumentation(repository, versions().getValue("version"))
     refreshModuleFiles(repository)
     candidateManifest(repository, group)
-    val macTarget = if (System.getProperty("os.arch") in listOf("x86_64", "amd64")) "macosX64" else "macosArm64"
     val runtimeTarget = mapOf(
-        "ios" to "iosSimulatorArm64", "macos" to macTarget,
+        "ios" to "iosSimulatorArm64", "macos" to "macosArm64",
         "tvos" to "tvosSimulatorArm64", "watchos" to "watchosSimulatorArm64",
         "linux" to "linuxX64", "windows" to "mingwX64",
     ).getValue(group)
@@ -921,7 +1000,7 @@ cli {
             "metadata-stage" -> metadataStage(repository, Path.of(requireNotNull(options.one("--seed"))).toAbsolutePath().normalize())
             "shard-stage" -> shardStage(repository, Path.of(requireNotNull(options.one("--seed"))).toAbsolutePath().normalize(), requireNotNull(options.one("--group")))
             "assemble" -> assembleShards(repository, Path.of(requireNotNull(options.one("--seed"))).toAbsolutePath().normalize(), options.values.getValue("--input").map { Path.of(it).toAbsolutePath().normalize() })
-            "check-candidate" -> readCandidate(repository)
+            "check-candidate" -> readCandidate(repository, options.one("--group"))
             "stamp" -> candidateManifest(repository, requireNotNull(options.one("--group")))
             "receipt" -> consumerReceipt(repository, output, requireNotNull(options.one("--group")), requireNotNull(options.one("--family")))
             "verify-consumers" -> verifyConsumers(repository, Path.of(requireNotNull(options.one("--seed"))), Path.of(requireNotNull(options.one("--input"))))

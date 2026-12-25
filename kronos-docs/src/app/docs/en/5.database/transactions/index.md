@@ -7,7 +7,7 @@ Use `Kronos.transact` to run multiple database operations in one transaction. Th
 
 ## {{ $.title("Kronos.transact")}} transaction entry
 
-`Kronos.transact` uses the default `Kronos.dataSource` when no wrapper is passed. Pass a `KronosDataSourceWrapper` as the first argument when the transaction should run on a specific data source.
+`Kronos.transact` uses an explicit wrapper first, then the Kotlin context at the call site, then the global `Kronos.dataSource`. Passing a wrapper to `transact(wrapper)` only selects the transaction wrapper. Pass the same instance to each operation or enclose the entire transaction in `with(wrapper)`.
 
 ```kotlin group="Transaction 1" name="kotlin" icon="kotlin"
 import com.kotlinorm.Kronos.transact
@@ -19,30 +19,82 @@ val result = transact {
 }
 
 val customResult = transact(wrapper) {
-    User(name = "Grace").insert().execute()
+    User(name = "Grace").insert().execute(wrapper)
     "committed on wrapper"
 }
 ```
 
 ```kotlin group="Transaction 1" name="signature" icon="kotlin"
-fun transact(
+fun <T> transact(
     wrapper: KronosDataSourceWrapper? = null,
     isolation: TransactionIsolation? = null,
     timeout: Int? = null,
-    block: TransactionScope.() -> Any?
-): Any?
+    block: TransactionScope.() -> T
+): T
 ```
 
-Return a typed value by returning the value from the block.
+Kotlin infers the result type from the last expression, including nullable results.
 
 ```kotlin group="Transaction 2" name="return value" icon="kotlin"
 fun createUser(): String {
     return transact {
         User(name = "Ada").insert().execute()
         "ok"
-    } as String
+    }
 }
 ```
+
+## JDBC transactions in coroutines
+
+`KronosJdbcWrapper` stores its transaction connection in a `ThreadLocal`. Switch to `Dispatchers.IO` before opening the transaction and run the whole block synchronously. Finish suspending network calls beforehand. Do not launch child coroutines for SQL that must commit together.
+
+```kotlin group="Coroutine transaction" name="kotlin" icon="kotlin"
+import com.kotlinorm.Kronos
+import com.kotlinorm.interfaces.KronosConnector
+import com.kotlinorm.orm.insert.insert
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+suspend fun createUsers(wrapper: KronosConnector): Int =
+    withContext(Dispatchers.IO) {
+        with(wrapper) {
+            Kronos.transact {
+                val first = User(name = "Ada").insert().execute()
+                val second = User(name = "Grace").insert().execute()
+                first.affectedRows + second.affectedRows
+            }
+        }
+    }
+```
+
+## Spring @Transactional
+
+Give Spring’s `DataSourceTransactionManager` the underlying data source. Configure Kronos once at startup with a `TransactionAwareDataSourceProxy` for that same data source.
+
+```kotlin group="Spring transaction" name="kotlin" icon="kotlin"
+import com.kotlinorm.Kronos
+import com.kotlinorm.orm.insert.insert
+import com.kotlinorm.wrappers.KronosJdbcConnector
+import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import javax.sql.DataSource
+
+fun configureKronos(pool: DataSource) {
+    Kronos.dataSource = KronosJdbcConnector(TransactionAwareDataSourceProxy(pool))
+}
+
+@Service
+open class UserService {
+    @Transactional
+    open fun createUsers() {
+        User(name = "Ada").insert().execute()
+        User(name = "Grace").insert().execute()
+    }
+}
+```
+
+Call the synchronous method through the Spring proxy. In a coroutine use `withContext(Dispatchers.IO) { userService.createUsers() }`. Let Spring commit or roll back. If you also need nested `Kronos.transact` calls, use a {{ $.keyword("database/custom-wrapper", ["custom wrapper"]) }} that delegates to `TransactionTemplate` so the plain JDBC wrapper cannot commit early.
 
 ## Roll back on exception
 

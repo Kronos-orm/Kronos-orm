@@ -44,15 +44,15 @@ Use {{ $.keyword("query/projection", ["Projection"]) }} when choosing between ma
 
 ## Filter a selected projection
 
-`KSelectable<Selected>.filter { ... }` starts the next query layer and keeps `Selected` as its result type. The filter receiver contains only the fields and aliases selected by the inner query.
+Call `select()` on an inner query to keep its result shape. The outer `where` can read only the fields and aliases that the inner query selected.
 
 ```kotlin group="Derived source" name="kotlin" icon="kotlin"
 val activeUsers = User()
-    .where { it.status == 1 }
     .select { [it.id, it.name] }
+    .where { it.status == 1 }
 
 val rows = activeUsers
-    .filter { it.name like "A%" }
+    .select().where { it.name like "A%" }
     .toList()
 ```
 
@@ -66,11 +66,11 @@ FROM (
 WHERE `q`.`name` LIKE :name
 ```
 
-This pattern is useful when a selected alias should be filtered after it has been computed. `activeUsers.filter { ... }` is equivalent to `activeUsers.select().where { ... }`; use an explicit outer `select { ... }` when the next layer should change the result shape.
+To change the output columns too, use `activeUsers.select { ... }.where { ... }`.
 
 ## Select a scalar subquery
 
-A scalar subquery returns one value. It selects exactly one column and uses `limit(1)`.
+A scalar subquery returns one value. It selects exactly one column and uses `take(1)`.
 
 ```kotlin group="Scalar subquery 1" name="kotlin" icon="kotlin"
 val users = User()
@@ -81,7 +81,7 @@ val users = User()
             Order()
                 .select { order -> order.status }
                 .where { order -> order.userId == user.id }
-                .limit(1)
+                .take(1)
                 .alias("lastOrderStatus")
         ]
     }
@@ -100,7 +100,7 @@ SELECT `id`,
 FROM `user`
 ```
 
-When Kotlin needs a type hint, cast the scalar subquery after `limit(1)`. The cast only guides the DSL type.
+When Kotlin needs a type hint, cast the scalar subquery after `take(1)`. The cast only guides the DSL type.
 
 ```kotlin group="Scalar subquery 2" name="type hint" icon="kotlin"
 User()
@@ -109,7 +109,7 @@ User()
         it.id > (Order()
             .select { order -> order.userId }
             .where { order -> order.status == 3 }
-            .limit(1) as Int?)
+            .take(1) as Int?)
     }
 ```
 
@@ -124,7 +124,7 @@ val users = User()
         it.id > Order()
             .select { order -> order.userId }
             .where { order -> order.status == 1 }
-            .limit(1)
+            .take(1)
     }
     .toList()
 ```
@@ -300,7 +300,7 @@ val users = User()
             Order()
                 .select { order -> order.status }
                 .where { order -> order.userId == 29 }
-                .limit(1),
+                .take(1),
             SqlOrdering.Desc
         )
     }
@@ -325,7 +325,7 @@ ORDER BY (
 ```kotlin group="Sort subquery 2" name="selected alias" icon="kotlin"
 val rows = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
-    .orderBy { it.nameLength.desc() }
+    .orderByDesc { it.nameLength }
     .toList()
 ```
 
@@ -337,15 +337,15 @@ ORDER BY `nameLength` DESC
 
 ## Page a derived source
 
-`page(pageIndex, pageSize).withTotal()` can be used after `filter` establishes the derived query.
+`page(pageIndex, pageSize).withTotal()` can be used after `select().where` establishes the derived query.
 
 ```kotlin group="Paged source" name="kotlin" icon="kotlin"
 val nameLengths = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
 
 val page = nameLengths
-    .filter { it.nameLength > 8 }
-    .orderBy { it.nameLength.desc() }
+    .select().where { it.nameLength > 8 }
+    .orderByDesc { it.nameLength }
     .page(1, 10)
     .withTotal()
     .toList()
@@ -379,9 +379,11 @@ SELECT COUNT(*) FROM (
 
 ## Filter a window result
 
-Window function aliases are selected fields. Use `filter` to establish a derived query and apply the predicate to that selected result.
+Window function aliases are selected fields. Use `qualify` to establish a derived query and apply the predicate to that selected result.
 
 ```kotlin group="Window source" name="kotlin" icon="kotlin"
+import com.kotlinorm.orm.select.qualify
+
 val ranked = Order()
     .select {
         [
@@ -398,7 +400,7 @@ val ranked = Order()
     }
 
 val firstOrders = ranked
-    .filter { it.rn == 1 }
+    .qualify { it.rn == 1 }
     .toList()
 ```
 
@@ -414,7 +416,7 @@ FROM (
 WHERE `q`.`rn` = :rn
 ```
 
-The `filter` receiver exposes `id`, `userId`, `status`, and `rn`, exactly matching `ranked`'s `Selected` projection. It cannot read an `Order` field that was not selected.
+The `qualify` receiver exposes `id`, `userId`, `status`, and `rn`, exactly matching `ranked`'s `Selected` projection. It cannot read an `Order` field that was not selected.
 
 ## Join a selectable source
 
@@ -472,12 +474,12 @@ UNION
  WHERE `order`.`status` = :status@1)
 ```
 
-The union result also supports ordering and limiting before the terminal method.
+Order a union by its output column names. `orderBy("id")` sorts ascending and `orderByDesc("id")` sorts descending. To mix directions, use `orderBy("status" to SqlOrdering.Asc, "id" to SqlOrdering.Desc)`.
 
 ```kotlin group="Union source 2" name="order and limit" icon="kotlin"
 val latest = union(paid, shipped)
-    .orderBy("id" to SqlOrdering.Desc)
-    .limit(10)
+    .orderByDesc("id")
+    .take(10)
     .toList()
 ```
 
@@ -495,13 +497,13 @@ LIMIT 10
 
 ## Insert from a query
 
-`KSelectable<Selected>.insert<Target>()` creates an INSERT SELECT statement. Without an explicit value list, Kronos maps the source select list to the target insertable fields.
+`KSelectable<Selected>.insertInto<Target>()` creates an INSERT SELECT statement. Without an explicit value list, Kronos maps the source select list to the target insertable fields.
 
 ```kotlin group="INSERT SELECT 1" name="default mapping" icon="kotlin"
 Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .execute()
 ```
 
@@ -517,7 +519,7 @@ The default source select list must have the same column count as the target ins
 ```kotlin group="INSERT SELECT 2" name="column count" icon="kotlin"
 Order()
     .select { it.id }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .build()
 ```
 
@@ -531,7 +533,7 @@ Identity primary keys are excluded from the target field list.
 Order()
     .select { [it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderIdentityArchive>()
+    .insertInto<OrderIdentityArchive>()
     .execute()
 ```
 
@@ -548,7 +550,7 @@ WHERE `order`.`status` = :status
 val result = Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .execute()
 
 val insertedRows = result.affectedRows
@@ -560,14 +562,14 @@ Use an explicit value list when the target values come from expressions, constan
 Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive> {
+    .insertInto<OrderArchive> {
         [
             it.id,
             it.userId + 1,
             Order()
                 .select { order -> order.status }
                 .where { order -> order.userId == 38 }
-                .limit(1)
+                .take(1)
         ]
     }
     .execute()
@@ -589,14 +591,14 @@ WHERE `order`.`status` = :status
 
 ## Create a table from a query
 
-`wrapper.table.createTable(target, query)` creates a table with `CREATE TABLE AS SELECT`.
+`wrapper.schema.createTable(target, query)` creates a table with `CREATE TABLE AS SELECT`.
 
 ```kotlin group="CTAS 1" name="kotlin" icon="kotlin"
 val paidOrders = Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
 
-wrapper.table.createTable(OrderArchive(), paidOrders)
+wrapper.schema.createTable(OrderArchive(), paidOrders)
 ```
 
 ```sql group="CTAS 1" name="Mysql" icon="mysql"
@@ -652,7 +654,7 @@ Order()
         it.status = (Order()
             .select { order -> order.status }
             .where { order -> order.userId == 44 }
-            .limit(1) as Int?)
+            .take(1) as Int?)
     }
     .where { it.id == 3 }
     .execute()
@@ -719,7 +721,7 @@ User(id = 1, name = "seed")
         "name" to Order()
             .select { it.status }
             .where { it.status == 1 }
-            .limit(1)
+            .take(1)
     )
     .on { it.id }
     .onConflict()
@@ -750,14 +752,14 @@ ON CONFLICT ("id") DO UPDATE SET "name" = (
 
 ## Visibility and alias rules
 
-`where`, `groupBy`, and `having` read the current source fields. `orderBy` reads the source fields and the selected fields. `filter` starts an outer layer whose source is exactly the current `Selected` result.
+`where`, `groupBy`, and `having` read the current source fields. `orderBy` reads the source fields and the selected fields. `select().where` starts an outer layer whose source is exactly the current `Selected` result.
 
 ```kotlin group="Rules 1" name="next layer" icon="kotlin"
 val nameLengths = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
-    .filter { it.nameLength > 8 }
+    .select().where { it.nameLength > 8 }
     .toList()
 ```
 
@@ -784,3 +786,30 @@ WHERE `order`.`status` = :status
 ```
 
 For operation-specific entry points, see {{ $.keyword("query/select", ["Select Records"]) }}, {{ $.keyword("mutation/insert", ["Insert Records"]) }}, {{ $.keyword("mutation/update", ["Update Records"]) }}, {{ $.keyword("mutation/delete", ["Delete Records"]) }}, {{ $.keyword("mutation/upsert", ["Upsert Records"]) }}, and {{ $.keyword("query/join", ["Select Join Tables"]) }}.
+
+## Scalar subqueries in projections
+
+Use `firstOrNull()` inside a projection when a related query may have no row. FIR lowers it to a nullable scalar subquery, so the outer query remains one database operation. `first()` keeps its throwing execution meaning outside projections and is rejected inside a scalar projection. `take(n)` and `skip(n)` compose query limits and offsets without executing the query; `find { ... }` is the nullable filtered result form.
+
+```kotlin
+Order().select { order ->
+    [order.id, User().select { it.name }
+        .where { it.id == order.userId }.firstOrNull() to "username"]
+}.toList()
+```
+
+Use `find` to filter a single-column projection. Here `where` reads the source column `id`, while `find` reads the projected `name`. An order with no match still appears with `username` set to `null`.
+
+```kotlin
+import com.kotlinorm.orm.select.find
+import com.kotlinorm.orm.select.select
+
+val orders = Order().select { order ->
+    [
+        order.id,
+        User().select { it.name }
+            .where { it.id == order.userId }
+            .find { it.name == "Ada" } to "username"
+    ]
+}.toList()
+```

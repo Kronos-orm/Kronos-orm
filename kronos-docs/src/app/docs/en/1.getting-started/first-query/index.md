@@ -33,6 +33,10 @@ Set the default wrapper once before using terminal methods such as `execute()`, 
 
 ```kotlin group="Wrapper" name="Main.kt" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
+import com.kotlinorm.orm.ddl.schema
+import com.kotlinorm.orm.insert.insert
+import com.kotlinorm.orm.select.select
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 import org.apache.commons.dbcp2.BasicDataSource
 
@@ -45,7 +49,8 @@ val wrapper = KronosJdbcWrapper(
     }
 )
 
-Kronos.dataSource = { wrapper }
+Kronos.naming.column = Naming.LINE_HUMP
+Kronos.dataSource = wrapper
 ```
 
 Connection details are covered in {{ $.keyword("database/connect-to-db", ["Connect to DB"]) }}.
@@ -55,7 +60,7 @@ Connection details are covered in {{ $.keyword("database/connect-to-db", ["Conne
 Use table operations when you want Kronos to create a table from the KPojo definition.
 
 ```kotlin group="DDL" name="create table" icon="kotlin"
-wrapper.table.createTable(User())
+wrapper.schema.createTable(User())
 ```
 
 ```sql group="DDL" name="mysql" icon="mysql"

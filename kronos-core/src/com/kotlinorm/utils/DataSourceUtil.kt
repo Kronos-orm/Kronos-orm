@@ -21,6 +21,6 @@ import com.kotlinorm.interfaces.KronosDataSourceWrapper
 
 object DataSourceUtil {
     fun KronosDataSourceWrapper?.orDefault(): KronosDataSourceWrapper {
-        return this ?: Kronos.dataSource()
+        return this ?: Kronos.defaultDataSource()
     }
 }

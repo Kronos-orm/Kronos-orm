@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.interfaces.KPojo
@@ -47,14 +48,24 @@ fun expectMinusReference(condition: Boolean, message: () -> String): String? =
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val source = MinusPropertyReferenceUser()
     val single = source.collectMinusReferenceSelect { it - MinusPropertyReferenceUser::password }
     val list = source.collectMinusReferenceSelect {
         it - listOf(MinusPropertyReferenceUser::password, MinusPropertyReferenceUser::token)
+    }
+
+    val combined = source.collectMinusReferenceSelect { row ->
+        listOf<Any?>(
+            row - row.password - listOf(MinusPropertyReferenceUser::token, row::name),
+            arrayOf(row::token, MinusPropertyReferenceUser::name)
+        )
+    }
+    if (combined.map { it.name } != listOf("id", "token", "name")) {
+        return "Fail: combined fields were ${combined.map { it.name }}"
     }
 
     val failures = listOfNotNull(

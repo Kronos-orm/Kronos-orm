@@ -18,6 +18,7 @@
 package com.kotlinorm.codegen
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableIndex
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
@@ -45,7 +46,7 @@ class TemplateConfig(
     }
     val classNames: List<String> by lazy {
         table.map {
-            it.className ?: Kronos.tableNamingStrategy.db2k(it.name).replaceFirstChar(Char::titlecase)
+            it.className ?: Kronos.naming.table.db2k(it.name).replaceFirstChar(Char::titlecase)
         }
     }
     val tableComments: List<String> by lazy {
@@ -67,13 +68,13 @@ class TemplateConfig(
     }
 
     init {
-        Kronos.tableNamingStrategy = strategy.tableNamingStrategy ?: Kronos.lineHumpNamingStrategy
-        Kronos.fieldNamingStrategy = strategy.fieldNamingStrategy ?: Kronos.lineHumpNamingStrategy
+        Kronos.naming.table = strategy.tableNaming ?: Naming.LINE_HUMP
+        Kronos.naming.column = strategy.columnNaming ?: Naming.LINE_HUMP
         Kronos.createTimeStrategy = strategy.createTimeStrategy ?: Kronos.createTimeStrategy
         Kronos.updateTimeStrategy = strategy.updateTimeStrategy ?: Kronos.updateTimeStrategy
         Kronos.logicDeleteStrategy = strategy.logicDeleteStrategy ?: Kronos.logicDeleteStrategy
         Kronos.optimisticLockStrategy = strategy.optimisticLockStrategy ?: Kronos.optimisticLockStrategy
-        Kronos.dataSource = { wrapper }
+        Kronos.dataSource = wrapper
         targetDir = output.targetDir
         tableCommentLineWords = output.tableCommentLineWords ?: MAX_COMMENT_LINE_WORDS
         packageName = output.packageName ?: targetDir.split("main/kotlin/").lastOrNull()?.replace('/', '.')

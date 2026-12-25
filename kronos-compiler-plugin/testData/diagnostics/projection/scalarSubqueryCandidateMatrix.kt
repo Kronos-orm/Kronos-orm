@@ -51,7 +51,7 @@ fun validScalarCandidateFormsWithLimit() {
             ProjectionCandidateOrder()
                 .select { order -> order.status }
                 .where { order -> order.userId == it.id }
-                .limit(1)
+                .take(1)
                 .asc()
         }
 }

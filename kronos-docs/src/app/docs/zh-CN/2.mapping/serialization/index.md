@@ -4,6 +4,8 @@
 
 需要把设置对象、列表等属性保存为 JSON 文本时，在属性上添加 {{ $.annotation("Serialize") }}。JSON 库会把属性编码为一个字符串，Kronos 将该字符串作为 JDBC 参数写入数据库；查询结果中的文本会恢复为原来的 Kotlin 属性类型。选择与 JSON 库对应的模型标签页，并在应用启动时完成配置。
 
+`@Serialize` 依赖已注册的转换器。`AUTO`、`STRICT` 和 `CUSTOM_ONLY` 都能使用下面的注册方式。`DISABLED` 会跳过这些转换器，无法读写非空的序列化值。各模式的区别见 {{ $.keyword("configuration/global-config", ["全局配置"]) }}。
+
 ```kotlin group="JSON 模型" name="Gson" icon="kotlin"
 import com.kotlinorm.annotations.Serialize
 import com.kotlinorm.annotations.Table

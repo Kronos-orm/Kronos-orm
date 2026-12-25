@@ -284,7 +284,7 @@ Order(id = 1, status = 0)
       it.status = (Order()
           .select { order -> order.status }
           .where { order -> order.userId == 44 }
-          .limit(1) as Int?)
+          .take(1) as Int?)
   }
   .onConflict()
   .execute()
@@ -365,7 +365,7 @@ User(id = 1, name = "seed")
       "name" to Order()
           .select { it.status }
           .where { it.status == 15 }
-          .limit(1)
+          .take(1)
   )
   .onConflict()
   .execute()
@@ -450,4 +450,15 @@ user
   .upsert { [it.name, it.age] }
   .on { it.id }
   .execute(customWrapper)
+```
+
+## Rows in a conflict update
+
+`current` is the existing row and `incoming` is the proposed insert. Only columns on `current` can be assigned.
+
+```kotlin
+user.upsert().onConflict { it.username }.update { current, incoming ->
+    current.age = incoming.age
+    current.loginCount += 1
+}.execute()
 ```

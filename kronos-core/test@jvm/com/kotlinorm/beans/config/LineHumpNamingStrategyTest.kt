@@ -1,13 +1,12 @@
 package com.kotlinorm.beans.config
 
-import com.kotlinorm.Kronos.lineHumpNamingStrategy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class LineHumpNamingStrategyTest {
     @Test
     fun testHump2Line() {
-        val strategy = lineHumpNamingStrategy
+        val strategy = Naming.LINE_HUMP
         assertEquals("hello_world", strategy.k2db("helloWorld"))
         assertEquals("hello_world", strategy.k2db("HelloWorld"))
         assertEquals("hello_world_hello", strategy.k2db("helloWorldHello"))
@@ -26,8 +25,16 @@ class LineHumpNamingStrategyTest {
     }
 
     @Test
+    fun separatorsAndWhitespacePreserveWordBoundaries() {
+        assertEquals("UserId", Naming.LINE_HUMP.db2k("  __user___id_ "))
+        assertEquals("", Naming.LINE_HUMP.db2k("____"))
+        assertEquals("x_m_l_parser", Naming.LINE_HUMP.k2db("  XMLParser  "))
+        assertEquals("ä_é", Naming.LINE_HUMP.k2db("Ä_É"))
+    }
+
+    @Test
     fun testLine2Hump() {
-        val strategy = lineHumpNamingStrategy
+        val strategy = Naming.LINE_HUMP
         assertEquals("helloWorld", strategy.db2k("hello_world"))
         assertEquals("HelloWorld", strategy.db2k("Hello_world"))
         assertEquals("helloWorldHello", strategy.db2k("hello_world_hello"))

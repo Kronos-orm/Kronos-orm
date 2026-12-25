@@ -30,7 +30,17 @@ for (const page of pages) {
     const article = document.querySelector('article');
     for (const demo of article.querySelectorAll('ng-doc-demo')) {
         if (demo.getAttribute('componentname') === 'AnimateLogoComponent') demo.remove();
-        else {
+        else if (demo.getAttribute('componentname') === 'BenchmarkComponent') {
+            // Static routes use the same self-contained report as Angular without a remote request.
+            const stats = document.createElement('kronos-statistics');
+            stats.lang = page.locale;
+            stats.setAttribute('dark', '');
+            const script = document.createElement('script');
+            script.defer = true;
+            const revision = readFileSync(join(output, 'assets/benchmark/revision.txt'), 'utf8').trim();
+            script.src = `/assets/benchmark/report.js?v=${revision}`;
+            demo.replaceWith(stats, script);
+        } else {
             const link = document.createElement('a');
             link.href = `/#${page.route}`;
             link.textContent = page.locale === 'en' ? 'Open interactive example' : '打开交互示例';

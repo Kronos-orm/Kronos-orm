@@ -42,13 +42,36 @@ inline fun <reified T : KPojo> T.select(noinline fields: ToSelect<T, Any?> = nul
     return selectWithType(typeOf<T>(), typeOf<T?>(), fields)
 }
 
-inline fun <reified T : KPojo> T.where(noinline selectCondition: ToFilter<T, Boolean?>? = null): SelectClause<T, T, T> {
-    return selectWithType(typeOf<T>(), typeOf<T?>()).where(selectCondition)
+/** Limit a generic selectable while retaining it as a composable SQL query. */
+inline fun <reified S : KPojo> KSelectable<S>.take(count: Int): SelectClause<S, S, S> {
+    require(count >= 0) { "take count must be non-negative" }
+    return select().take(count)
 }
 
+/** Skip rows in a generic selectable while retaining the query for later composition. */
+inline fun <reified S : KPojo> KSelectable<S>.skip(count: Int): SelectClause<S, S, S> {
+    require(count >= 0) { "skip count must be non-negative" }
+    return select().skip(count)
+}
+
+/**
+ * No explicit predicate means read using the entity's populated values. Only a
+ * non-null predicate can enter the separate, mutation-capable [FilteredRows] API.
+ */
+@Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+@kotlin.internal.LowPriorityInOverloadResolution
+inline fun <reified T : KPojo> T.where(noinline selectCondition: ToFilter<T, Boolean?>? = null): FilteredQuery<T> {
+    return FilteredQuery(this, typeOf<T>(), typeOf<T?>(), selectCondition)
+}
+
+/**
+ * Start a derived SELECT using the preceding query's actual result type. The fresh
+ * row exposes its output names and prevents the outer clause changing the inner plan.
+ */
 inline fun <reified S : KPojo> KSelectable<S>.select(
     noinline fields: ToSelect<S, Any?> = null
 ): SelectClause<S, S, S> {
+    // A generated projection may differ from the original entity retained by this query.
     val source = Kronos.createKPojo(selectedType) as S
     return SelectClause(
         source,
@@ -61,21 +84,43 @@ inline fun <reified S : KPojo> KSelectable<S>.select(
 }
 
 /**
+ * Executes this query with [predicate] and returns the first matching row, or `null`.
+ * In a FIR projection the compiler can preserve the query boundary as a scalar subquery.
+ */
+inline fun <reified S : KPojo> KSelectable<S>.find(
+    noinline predicate: ToFilter<S, Boolean?>
+): S? = where(predicate).firstOrNull()
+
+/**
  * Filters this query's selected result rows through a derived-query boundary.
  *
  * Unlike [SelectClause.where], whose receiver is the current query layer's source type,
  * this predicate receives only the [KSelectable] result type emitted by the current query.
  */
-inline fun <reified Selected : KPojo> KSelectable<Selected>.filter(
+inline fun <reified Selected : KPojo> KSelectable<Selected>.where(
     noinline predicate: ToFilter<Selected, Boolean?>
 ): SelectClause<Selected, Selected, Selected> = select().where(predicate)
 
+/**
+ * Filter the projected row after window evaluation, e.g. ranked.qualify { it.rn == 1 }.
+ * Use the same derived table as select().where so that dialects without QUALIFY
+ * also bind generated aliases, parameters and result metadata in the outer query.
+ */
+inline fun <reified Selected : KPojo> KSelectable<Selected>.qualify(
+    noinline predicate: ToFilter<Selected, Boolean?>
+): SelectClause<Selected, Selected, Selected> = select().where(predicate)
+
+/**
+ * FIR supplies both the projected row and the receiver used by sorting. Reuse
+ * the entity when the latter is unchanged, preserving the original table identity.
+ */
 @PublishedApi
 internal inline fun <T : KPojo, reified R : KPojo, reified C : KPojo> T.selectGeneratedProjection(
     noinline fields: ToSelect<T, Any?> = null
 ): SelectClause<T, R, C> {
     val projectionType = typeOf<R>()
     @Suppress("UNCHECKED_CAST")
+    // Computed aliases need an additional receiver with their generated properties.
     val contextPojo = if (this is C) {
         this as C
     } else {
@@ -84,10 +129,15 @@ internal inline fun <T : KPojo, reified R : KPojo, reified C : KPojo> T.selectGe
     return SelectClause(this, fields, projectionType, typeOf<R?>(), contextPojo)
 }
 
+/**
+ * Bind fields against the inner query's output. The next result and sorting context
+ * are generated independently, since computed aliases can change their property types.
+ */
 @PublishedApi
 internal inline fun <S : KPojo, reified R : KPojo, reified C : KPojo> KSelectable<S>.selectGeneratedProjection(
     noinline fields: ToSelect<S, Any?> = null
 ): SelectClause<S, R, C> {
+    // A generated projection may differ from the original entity retained by this query.
     val source = Kronos.createKPojo(selectedType) as S
     val projectionType = typeOf<R>()
     return SelectClause(

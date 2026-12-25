@@ -9,13 +9,15 @@ Kronos 在查询构建器上提供排序、分页、分组、聚合函数和聚�
 
 ## 使用 {{ $.title("orderBy") }} 排序
 
-使用 `orderBy { ... }` 配合 `asc()` 或 `desc()` 排序。多个排序项使用 `[]`。
+未指定方向的字段在 `orderBy` 中按升序排列，在 `orderByDesc` 中按降序排列。使用 `[]` 指定多个排序字段。单个字段上的 `asc()` 或 `desc()` 优先于默认方向。
+
+下面先按年龄降序排列，年龄相同时按姓名升序排列。
 
 ```kotlin group="Sort 1" name="kotlin" icon="kotlin"
 val users = User()
     .select { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
-    .orderBy { [it.age.desc(), it.name.asc()] }
+    .orderByDesc { [it.age, it.name.asc()] }
     .toList()
 ```
 
@@ -26,7 +28,7 @@ WHERE `user`.`age` >= :ageMin
 ORDER BY `age` DESC, `name` ASC
 ```
 
-字段没有调用方向方法时，按升序排序。
+`orderBy { it.id }` 等价于 `orderBy { it.id.asc() }`。
 
 ```kotlin group="Sort 2" name="default asc" icon="kotlin"
 User()
@@ -42,7 +44,7 @@ User()
 ```kotlin group="Alias sort" name="kotlin" icon="kotlin"
 val rows = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
-    .orderBy { it.nameLength.desc() }
+    .orderByDesc { it.nameLength }
     .toList()
 ```
 
@@ -52,7 +54,7 @@ FROM `user`
 ORDER BY `nameLength` DESC
 ```
 
-谓词需要读取 selected alias 时，使用 `filter` 建立派生查询，见 {{ $.keyword("query/subqueries", ["子查询"]) }}。
+谓词需要读取 selected alias 时，使用 `select().where` 建立派生查询，见 {{ $.keyword("query/subqueries", ["子查询"]) }}。
 
 ## 按窗口函数 alias 排序
 
@@ -67,7 +69,7 @@ val rows = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    orderBy(it.status.desc())
+                    orderByDesc(it.status)
                 }
                 .alias("rn")
         ]
@@ -84,17 +86,17 @@ FROM `order`
 ORDER BY `rn` ASC
 ```
 
-过滤窗口 alias 时使用 `filter` 建立派生查询，见 {{ $.keyword("query/subqueries", ["子查询"]) }}。函数入口见 {{ $.keyword("query/functions", ["内置函数"]) }}。
+过滤窗口 alias 时使用 `qualify` 建立派生查询，见 {{ $.keyword("query/subqueries", ["子查询"]) }}。函数入口见 {{ $.keyword("query/functions", ["内置函数"]) }}。
 
 ## 限制返回行数
 
-只需要前几行时，使用 `limit(count)`。
+只需要前几行时，使用 `take(count)`。使用 `skip(count)` 跳过前面的行，查询仍可继续组合。
 
 ```kotlin group="Limit" name="kotlin" icon="kotlin"
 val users = User()
     .select()
     .orderBy { it.id.asc() }
-    .limit(10)
+    .take(10)
     .toList()
 ```
 
@@ -244,7 +246,7 @@ val rows = User()
     }
     .groupBy { it.gender }
     .having { count(1) > 5 && avg(it.score) > 50 }
-    .orderBy { it.scoreAvg.desc() }
+    .orderByDesc { it.scoreAvg }
     .toList()
 ```
 
@@ -267,7 +269,7 @@ listOf(
 )
 ```
 
-下一步谓词需要读取聚合 alias，而不是在同层 `having` 中重复聚合表达式时，使用 `filter`。
+下一步谓词需要读取聚合 alias，而不是在同层 `having` 中重复聚合表达式时，使用 `select().where`。
 
 ```kotlin group="Aggregate result filter" name="kotlin" icon="kotlin"
 val scoredGroups = User()
@@ -282,7 +284,7 @@ val scoredGroups = User()
     .having { count(1) > 5 }
 
 val rows = scoredGroups
-    .filter { it.scoreAvg > 80 }
+    .select().where { it.scoreAvg > 80 }
     .toList()
 ```
 
@@ -299,7 +301,7 @@ FROM (
 WHERE `q`.`scoreAvg` > :scoreAvgMin
 ```
 
-`having` 在内层聚合查询中筛选分组，`filter` 始终建立外层派生查询。它的 receiver 只暴露 `scoredGroups` 的 `Selected` 字段：`gender`、`count` 和 `scoreAvg`。与 query-by-example 的 `where()` 不同，`filter` 没有无参形式，必须传入 predicate lambda。
+`having` 筛选内层聚合结果。调用 `scoredGroups.select()` 后，外层 `where` 只能读取内层选出的 `gender`、`count` 和 `scoreAvg`。
 
 多个分组键使用 `[]`。
 
@@ -312,7 +314,7 @@ User()
 
 ## 在 join 后使用相同 API
 
-JOIN 调用 `select` 后，可以使用同样的 `orderBy`、`page`、`withTotal`、`groupBy` 和 `having` API。
+JOIN 调用 `select` 后，可以使用同样的 `orderBy`、`orderByDesc`、`page`、`withTotal`、`groupBy` 和 `having` API。
 
 ```kotlin group="Join aggregate" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
@@ -340,3 +342,7 @@ HAVING COUNT(`order`.`id`) > :countMin
 ORDER BY `user`.`id` ASC
 LIMIT 20 OFFSET 0
 ```
+
+## 跳过记录并限制返回行数
+
+用 `User().select().orderBy { it.id.asc() }.skip(20).take(10).toList()` 按编号读取第 21 到 30 行。两个参数都必须非负。`take(0)` 返回空结果。

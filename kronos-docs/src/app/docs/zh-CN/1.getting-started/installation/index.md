@@ -1,15 +1,17 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " 迁移指南"]) }}
+
 ## Kotlin Multiplatform
 
-共享模型、Native 目标与版本目录配置见 {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}。
+共享模型、12 个 Native 目标、构建主机要求与版本目录配置见 {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}。
 
 ## 运行时和编译插件
 
 添加 `kronos-core` 作为 ORM 运行时，并启用 Kronos 编译插件来获得编译期 DSL 支持。
 
-可复制依赖片段使用 `{{ $.kronosVersion() }}`。只有在测试未发布源码改动时才使用 snapshot 版本。
+运行 `where`、`select` 和 `schema` 示例时，插件和运行库均使用 Kronos `{{ $.kronosVersion() }}`。
 
 ## Kotlin Toolchain
 
@@ -23,7 +25,7 @@ dependencies:
 
 settings:
   kotlin:
-    version: 2.4.21
+    version: 2.5.0
     compileIncrementally: false
     freeCompilerArgs:
       - -Xcollection-literals
@@ -54,7 +56,7 @@ com.kotlinorm.generated.factory.AppGeneratedTypeProvider
 
 ```kotlin group="Gradle" name="build.gradle.kts" icon="gradlekts"
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     id("com.kotlinorm.kronos-gradle-plugin") version "{{ $.kronosVersion() }}"
 }
 
@@ -71,7 +73,7 @@ dependencies {
 
 ```groovy group="Gradle" name="build.gradle" icon="gradle"
 plugins {
-    id 'org.jetbrains.kotlin.jvm' version '2.4.21'
+    id 'org.jetbrains.kotlin.jvm' version '2.5.0'
     id 'com.kotlinorm.kronos-gradle-plugin' version '{{ $.kronosVersion() }}'
 }
 
@@ -91,7 +93,7 @@ dependencies {
 ```xml group="Maven" name="pom.xml" icon="maven"
 <project>
     <properties>
-        <kotlin.version>2.4.21</kotlin.version>
+        <kotlin.version>2.5.0</kotlin.version>
         <kronos.version>{{ $.kronosVersion() }}</kronos.version>
     </properties>
 
@@ -181,10 +183,10 @@ dependencies {
 ## 最小环境
 
 - JDK 8 或更高版本。
-- Kotlin 2.4.21 或更高版本。
-- Kotlin Toolchain 0.13.0、Maven 3.9+，或 Kotlin 2.4.21 支持的 Gradle 版本。
+- Kotlin 2.5.0 或更高版本。
+- Kotlin Toolchain 0.13.0、Maven 3.9+，或 Kotlin 2.5.0 支持的 Gradle 版本。
 
 > **Warning**
-> 请确保 IDE 使用的 Kotlin 插件支持 Kotlin 2.4.21 或更高版本。
+> 请确保 IDE 使用的 Kotlin 插件支持 Kotlin 2.5.0 或更高版本。
 
 下一步按 {{ $.keyword("getting-started/first-query", ["第一次查询"]) }} 完成最小模型、建表、插入和查询流程。

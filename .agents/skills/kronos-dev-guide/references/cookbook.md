@@ -276,6 +276,9 @@ scripts/run build test -m kronos-compiler-plugin -p jvm --include-classes='*Cond
 File: `kronos-testing/src/test/kotlin/com/kotlinorm/testing/MyDbTest.kt`
 
 ```kotlin
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
+
 class MyFeatureTest {
     companion object {
         val mysqlWrapper by lazy {
@@ -290,8 +293,8 @@ class MyFeatureTest {
         @BeforeAll @JvmStatic
         fun setup() {
             Kronos.dataSource = { mysqlWrapper }
-            Kronos.fieldNamingStrategy = lineHumpNamingStrategy
-            Kronos.tableNamingStrategy = lineHumpNamingStrategy
+            Kronos.naming.column = Naming.LINE_HUMP
+            Kronos.naming.table = Naming.LINE_HUMP
             mysqlWrapper.table.syncTable(TestEntity())
         }
 
@@ -378,10 +381,10 @@ kronos {
 
 ## Release a New Version
 
-1. Set the release version with `scripts/run version set 0.4.0`.
+1. Set the release version with `scripts/run version set 0.5.0`.
 2. Complete the release checklist in `references/testing-and-ci.md`, including bilingual release notes and dependency examples.
 3. Run the affected Toolchain tests and publication/editor gates.
-4. Stage and verify the complete Maven repository on macOS with Xcode.
+4. Stage and verify the complete Maven repository on an Apple Silicon Mac with Xcode 16 or newer.
 5. Create the signed Central bundle and publish it.
 
 ```bash

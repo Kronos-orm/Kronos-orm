@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.interfaces.KPojo
@@ -55,8 +56,8 @@ fun ScalarSelectUser.collectSelectItems(block: ToSelect<ScalarSelectUser, Any?>)
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val capture = ScalarSelectUser().collectSelectItems {
@@ -64,7 +65,7 @@ fun box(): String {
             it.id,
             ScalarSelectOrder()
                 .select { order -> order.amount }
-                .limit(1)
+                .take(1)
                 .alias("lastAmount"),
             it.name
         ]

@@ -16,6 +16,8 @@
 
 package com.kotlinorm.compiler.utils
 
+import com.kotlinorm.compiler.backend.utils.getAnnotationStringValue
+import com.kotlinorm.compiler.backend.utils.getAnnotationValueArgument
 import kotlin.test.Test
 import kotlin.test.assertNull
 

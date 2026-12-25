@@ -2,6 +2,7 @@ package com.kotlinorm.codegen
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.config.KronosCommonStrategy
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.enums.KColumnType
 import org.apache.commons.dbcp2.BasicDataSource
@@ -28,8 +29,8 @@ class TemplateConfigTest {
     fun setup() {
         codeGenConfig = null
         with(Kronos) {
-            fieldNamingStrategy = Kronos.lineHumpNamingStrategy
-            tableNamingStrategy = Kronos.lineHumpNamingStrategy
+            naming.column = Naming.LINE_HUMP
+            naming.table = Naming.LINE_HUMP
             createTimeStrategy = KronosCommonStrategy(true, Field("create_time", "createTime"))
             updateTimeStrategy = KronosCommonStrategy(true, Field("update_time", "updateTime"))
             logicDeleteStrategy = KronosCommonStrategy(true, Field("deleted"))
@@ -43,7 +44,7 @@ class TemplateConfigTest {
         val config = TemplateConfig(
             table = [TableConfig("tb_user", "User")],
             strategy = StrategyConfig(
-                Kronos.lineHumpNamingStrategy, Kronos.lineHumpNamingStrategy,
+                Naming.LINE_HUMP, Naming.LINE_HUMP,
                 null, null, null, null, null
             ),
             output = OutputConfig(
@@ -62,7 +63,7 @@ class TemplateConfigTest {
         val config = TemplateConfig(
             table = [TableConfig("tb_user", "User")],
             strategy = StrategyConfig(
-                Kronos.lineHumpNamingStrategy, Kronos.lineHumpNamingStrategy,
+                Naming.LINE_HUMP, Naming.LINE_HUMP,
                 null, null, null, null, null
             ),
             output = OutputConfig(
@@ -81,7 +82,7 @@ class TemplateConfigTest {
         val config = TemplateConfig(
             table = [TableConfig("tb_user", "User")],
             strategy = StrategyConfig(
-                Kronos.lineHumpNamingStrategy, Kronos.lineHumpNamingStrategy,
+                Naming.LINE_HUMP, Naming.LINE_HUMP,
                 null, null, null, null, null
             ),
             output = OutputConfig(
@@ -103,7 +104,7 @@ class TemplateConfigTest {
                 TableConfig("tb_order", "Order")
             ],
             strategy = StrategyConfig(
-                Kronos.lineHumpNamingStrategy, Kronos.lineHumpNamingStrategy,
+                Naming.LINE_HUMP, Naming.LINE_HUMP,
                 null, null, null, null, null
             ),
             output = OutputConfig(
@@ -136,7 +137,7 @@ class TemplateConfigTest {
         val config = TemplateConfig(
             table = [TableConfig("tb_user", "User")],
             strategy = StrategyConfig(
-                Kronos.lineHumpNamingStrategy, Kronos.lineHumpNamingStrategy,
+                Naming.LINE_HUMP, Naming.LINE_HUMP,
                 null, null, null, null, null
             ),
             output = OutputConfig(
@@ -155,7 +156,7 @@ class TemplateConfigTest {
         val config = TemplateConfig(
             table = [TableConfig("tb_user", "User")],
             strategy = StrategyConfig(
-                Kronos.lineHumpNamingStrategy, Kronos.lineHumpNamingStrategy,
+                Naming.LINE_HUMP, Naming.LINE_HUMP,
                 null, null, null, null, null
             ),
             output = OutputConfig(
@@ -175,7 +176,7 @@ class TemplateConfigTest {
         val config = TemplateConfig(
             table = [TableConfig("tb_user", null)],
             strategy = StrategyConfig(
-                Kronos.lineHumpNamingStrategy, Kronos.lineHumpNamingStrategy,
+                Naming.LINE_HUMP, Naming.LINE_HUMP,
                 null, null, null, null, null
             ),
             output = OutputConfig(
@@ -185,7 +186,7 @@ class TemplateConfigTest {
             ),
             dataSource = wrapper
         )
-        // lineHumpNamingStrategy converts "tb_user" -> "tbUser", then titlecase -> "TbUser"
+        // Naming.LINE_HUMP converts "tb_user" -> "tbUser", then titlecase -> "TbUser"
         assertTrue(config.classNames[0].isNotEmpty())
         assertEquals(config.classNames[0][0], config.classNames[0][0].uppercaseChar())
     }
@@ -196,7 +197,7 @@ class TemplateConfigTest {
         codeGenConfig = TemplateConfig(
             table = [TableConfig("tb_user", "User")],
             strategy = StrategyConfig(
-                Kronos.lineHumpNamingStrategy, Kronos.lineHumpNamingStrategy,
+                Naming.LINE_HUMP, Naming.LINE_HUMP,
                 null, null, null, null, null
             ),
             output = OutputConfig(

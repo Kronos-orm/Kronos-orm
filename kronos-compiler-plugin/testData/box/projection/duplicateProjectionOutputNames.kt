@@ -23,7 +23,9 @@ import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.TransactionIsolation
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
+import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.interfaces.KAtomicActionTask
 import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KPojo
@@ -71,11 +73,11 @@ class DuplicateProjectionWrapper(
 
     override fun update(task: KAtomicActionTask): Int = 0
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?,
-    ): Any? = null
+        block: TransactionScope.() -> T,
+    ): T = TransactionScope().block()
 }
 
 @OptIn(UnsafeProjectionOverride::class)
@@ -181,6 +183,24 @@ private fun verifyUnionOutputNames(wrapper: DuplicateProjectionWrapper): String?
     ).firstOrNull()
 }
 
+/** Resolve both projections before reading either getter, so a later registration cannot replace the first. */
+private fun verifyWindowThenCount(): String? {
+    val ranked = DuplicateProjectionUser().select { [rowNumber().over { orderBy(it.id) }.alias("metric")] }
+    val counted = DuplicateProjectionUser().select { [count().alias("metric")] }
+    val rank: Int? = ranked.first(DuplicateProjectionWrapper(mapOf("metric" to 2))).metric
+    val total: Long? = counted.first(DuplicateProjectionWrapper(mapOf("metric" to 3L))).metric
+    return expect(rank == 2 && total == 3L) { "window then count: $rank, $total" }
+}
+
+/** A fresh shared label keeps the reverse registration order independent of the previous projection pair. */
+private fun verifyCountThenWindow(): String? {
+    val counted = DuplicateProjectionUser().select { [count().alias("score")] }
+    val ranked = DuplicateProjectionUser().select { [rowNumber().over { orderBy(it.id) }.alias("score")] }
+    val total: Long? = counted.first(DuplicateProjectionWrapper(mapOf("score" to 3L))).score
+    val rank: Int? = ranked.first(DuplicateProjectionWrapper(mapOf("score" to 2))).score
+    return expect(total == 3L && rank == 2) { "count then window: $total, $rank" }
+}
+
 fun box(): String {
     val wrapper = DuplicateProjectionWrapper()
     Kronos.dataSource = { wrapper }
@@ -188,6 +208,8 @@ fun box(): String {
         verifyPrimaryDuplicateNames(wrapper),
         verifyMixedSourceAndExpressionAliases(),
         verifyRepeatedExplicitAliases(),
+        verifyWindowThenCount(),
+        verifyCountThenWindow(),
         verifyUnionOutputNames(wrapper),
     )
     return failures.firstOrNull() ?: "OK"

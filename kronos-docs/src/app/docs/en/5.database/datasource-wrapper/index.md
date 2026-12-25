@@ -240,11 +240,11 @@ val affectedRows = wrapper.batchUpdate(
 `transact(...)` runs the block with a `TransactionScope` receiver. JDBC wrappers can use `savepoint`, `rollbackToSavepoint`, and `releaseSavepoint` inside the block.
 
 ```kotlin group="transact" name="signature" icon="kotlin"
-fun transact(
+fun <T> transact(
     isolation: TransactionIsolation? = null,
     timeout: Int? = null,
-    block: TransactionScope.() -> Any?
-): Any?
+    block: TransactionScope.() -> T
+): T
 ```
 
 ```kotlin group="transact" name="kotlin" icon="kotlin"

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-// Verifies scalar subqueries used as values must declare limit(1).
+// Verifies scalar subqueries used as values must declare take(1).
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.max
@@ -76,7 +76,7 @@ fun validScalarSubqueriesWithLimit() {
                 ProjectionLimitOrder()
                     .select { order -> order.amount }
                     .where { order -> order.userId == it.id }
-                    .limit(1)
+                    .take(1)
                     .alias("lastAmount")
             ]
         }
@@ -87,7 +87,7 @@ fun validScalarSubqueriesWithLimit() {
             it.status > ProjectionLimitOrder()
                 .select { other -> other.status }
                 .where { other -> other.userId == it.userId }
-                .limit(1)
+                .take(1)
         }
 
     ProjectionLimitOrder()
@@ -96,7 +96,7 @@ fun validScalarSubqueriesWithLimit() {
             ProjectionLimitOrder()
                 .select { other -> other.status }
                 .where { other -> other.userId == it.userId }
-                .limit(1) < it.status
+                .take(1) < it.status
         }
 }
 

@@ -1,7 +1,13 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " 迁移指南"]) }}
+
 安装、SQL 生成或运行结果需要检查时，可以从本页按入口定位。
+
+## Intel Mac 无法启动 Kotlin/Native
+
+运行 `uname -m` 检查主机架构。Kotlin/Native 2.5.0 需要 Apple Silicon Mac。Intel Mac 仍可执行 JVM 任务，例如 `./kotlin test -m models -p jvm`。支持的目标见 {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}。
 
 ## 检查依赖坐标
 
@@ -68,7 +74,7 @@ User()
     .toList()
 ```
 
-标量子查询作为值使用时，选择一个字段并使用 `limit(1)`。
+标量子查询只选一列。投影中可以用 `take(1)` 并设置别名，也可以写成 `firstOrNull() to "lastAmount"`。读取最近一笔金额时，先按时间降序排列。没有匹配行时结果为 `null`。
 
 ```kotlin group="Projection 2" name="scalar" icon="kotlin"
 User()
@@ -78,7 +84,8 @@ User()
             Order()
                 .select { it.amount }
                 .where { it.userId == user.id }
-                .limit(1)
+                .orderByDesc { it.createTime }
+                .take(1)
                 .alias("lastAmount")
         ]
     }
@@ -94,7 +101,7 @@ Kronos ORM 操作需要配置 `Kronos.dataSource`。
 ```kotlin group="DataSource 1" name="kotlin" icon="kotlin"
 val wrapper = KronosJdbcWrapper(dataSource)
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 
 val users = User().select().toList()
 ```
@@ -196,7 +203,7 @@ data class User(
 页面说明了 `build...Task` 形式时，可以先构建任务再查看 SQL。
 
 ```kotlin group="SQL" name="kotlin" icon="kotlin"
-val task = Kronos.dataSource.table.buildCreateTableAsSelectTask(
+val task = Kronos.dataSource.schema.buildCreateTableAsSelectTask(
     OrderArchive(),
     Order().select { [it.id, it.userId] }
 )

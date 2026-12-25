@@ -31,6 +31,9 @@ import com.kotlinorm.utils.isKPojoType
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import kotlin.reflect.KType
 
+/** Kotlin shorthand for [KronosExecutionWrapper]. */
+typealias KronosExecutionConnector = KronosExecutionWrapper
+
 /** Adapts the shared ORM planner to an application-owned physical execution adapter. */
 class KronosExecutionWrapper(val execution: KronosExecutionDataSource) : KronosRowMappingDataSourceWrapper {
     override val url: String get() = execution.identity.url ?: execution.identity.databaseName
@@ -97,6 +100,10 @@ class KronosExecutionWrapper(val execution: KronosExecutionDataSource) : KronosR
         return result.affectedRows
     }
 
+    /**
+     * Validate all rows before calling the adapter, then commit each ordered chunk in
+     * the same transaction. Publish generated keys only after the final chunk succeeds.
+     */
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray {
         val plan = task.planBatch()
         if (plan == null) {
@@ -108,6 +115,7 @@ class KronosExecutionWrapper(val execution: KronosExecutionDataSource) : KronosR
         val counts = IntArray(plan.size)
         val keys = mutableListOf<Any?>()
         var firstId: Long? = null
+        // Adapter counts are chunk-local. Rebase each index before publishing the result.
         fun executeChunks() {
             for (chunk in plan.chunks) {
                 val results = execution.executeBatch(KronosBatchExecutionPlan(
@@ -132,7 +140,7 @@ class KronosExecutionWrapper(val execution: KronosExecutionDataSource) : KronosR
         return counts
     }
 
-    override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? {
+    override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T {
         require(isolation == null) { "Execution adapters do not expose JDBC isolation levels" }
         return execution.transact(KronosTransactionOptions(timeoutSeconds = timeout)) {
             executionTransactionScope(this).block()
@@ -187,6 +195,7 @@ class KronosExecutionWrapper(val execution: KronosExecutionDataSource) : KronosR
             return requireResultValueType(read(row, 1, metadata), target, label)
         }
 
+        /** Resolve labels against the current model once for consecutive rows of the same shape. */
         private fun planColumns(row: KronosPhysicalRow, pojo: KPojo): List<PlannedColumn> {
             val fields = pojo.resolveRuntimeMetadata().allColumns
             val seen = mutableSetOf<String>()

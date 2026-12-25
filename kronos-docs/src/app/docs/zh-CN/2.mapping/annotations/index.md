@@ -24,7 +24,7 @@ data class User(
 用于指定数据表的索引。
 
 > **Note**
-> 在使用`wrapper.table.createTable(instance)`、`wrapper.table.createTable<T>()`、`wrapper.table.syncTable(instance)`或`wrapper.table.syncTable<T>()`时生效。
+> 在使用`wrapper.schema.createTable(instance)`、`wrapper.schema.createTable<T>()`、`wrapper.schema.syncTable(instance)`或`wrapper.schema.syncTable<T>()`时生效。
 
 **参数**：
 {{$.params([

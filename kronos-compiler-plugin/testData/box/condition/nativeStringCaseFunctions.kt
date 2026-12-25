@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
 import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
@@ -198,10 +199,14 @@ fun expectNativeStringCaseSubqueryIn(
     }
 }
 
+/**
+ * Compare native Kotlin case calls that operate on SQL columns with calls bound as Kotlin values.
+ * Check SQL function names, pattern escaping, parameter contents and membership on both sides.
+ */
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val user = NativeStringCaseUser(userName = "Ada", initial = 'A', requiredName = "Ada")
@@ -264,6 +269,9 @@ fun box(): String {
     val charLowercase = nativeStringCaseWhere(user) {
         it.userName == it.initial?.lowercase()
     }
+    val charResultLowercase = nativeStringCaseWhere(user) {
+        it.userName == it.requiredInitial.lowercaseChar().toString()
+    }
     val valueBeforeLowercase = nativeStringCaseWhere(user) {
         it.userName == it.userName.value?.lowercase()
     }
@@ -319,6 +327,7 @@ fun box(): String {
         expectNativeStringCaseSubqueryIn("uppercase selectable contains", uppercaseSelectableContains, "UPPER"),
         expectNativeStringCaseRuntimeValue("local lowercase", localLowercase, "ada"),
         expectNativeStringCaseRuntimeValue("char lowercase", charLowercase, "a"),
+        expectNativeStringCaseRuntimeValue("char lowercaseChar", charResultLowercase, "a"),
         expectNativeStringCaseRuntimeValue("value-before lowercase", valueBeforeLowercase, "ada"),
         expectNativeStringCaseRuntimeValue("value-after uppercase", valueAfterUppercase, "ADA"),
         expectNativeStringCaseEquality(

@@ -1,17 +1,18 @@
 # Kronos Native build plugin
 
-Local Kotlin Toolchain plugin registered as `plugins/kronos-native` in the root `project.yaml`.
-It generates Native metadata entry points and JVM provider resources, builds `watchosX64`,
-and completes the Maven publications for all Native targets.
+The root `project.yaml` registers this local Kotlin Toolchain plugin.
+Its `generateNativeMetadata` task generates main and test entry points for Native
+and JVM service descriptors for the corresponding source sets. The main entry
+collects providers from `dependencyMetadata`. The test entry calls the main
+aggregate before registering its own provider.
 
-Release staging first publishes the unsigned artifacts, then runs the finalizer chain
-syntax → core → logging. Syntax reads that preceding CLI publication through
-`bootstrapStageRepository`; core and logging use `stageRepository` to depend on the
-previous module's finalized output. Both inputs participate in incremental checks.
+The release scripts package Core's generated `META-INF/kronos/native-metadata-v1.tsv`
+in the root metadata JAR. JVM service descriptors are already attached to their
+respective resource fragments by `plugin.yaml`.
 
-`native-targets.json` is the shared target list for the plugin and publication gates.
-The plugin owns its `module.yaml`, `plugin.yaml`, `src/` implementation and `test/` tests.
-Production modules enable it explicitly in their own `module.yaml`.
+`native-targets.json` lists the Native targets declared by the Core, Syntax and
+Logging modules. Kotlin Toolchain compiles and publishes their platform artifacts.
+Only modules that generate provider metadata need to enable this plugin.
 
 Shared Kotlin, JDK and publishing settings live in `templates/common.module-template.yaml`.
 Runtime consumer modules declare the compiler dependency and module coordinate through

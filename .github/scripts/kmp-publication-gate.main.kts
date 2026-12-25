@@ -7,9 +7,11 @@ import kotlin.io.path.fileSize
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 
-val nativeTargets = listOf("iosArm64", "iosSimulatorArm64", "iosX64", "macosArm64", "macosX64",
-    "tvosArm64", "tvosSimulatorArm64", "tvosX64", "watchosArm64", "watchosDeviceArm64",
-    "watchosSimulatorArm64", "watchosX64", "linuxX64", "linuxArm64", "mingwX64")
+val nativeTargets = listOf(
+    "iosArm64", "iosSimulatorArm64", "iosX64", "macosArm64",
+    "tvosArm64", "tvosSimulatorArm64", "watchosArm64", "watchosDeviceArm64",
+    "watchosSimulatorArm64", "linuxX64", "linuxArm64", "mingwX64"
+)
 val runtimeModules = listOf("kronos-core", "kronos-syntax", "kronos-logging")
 val publicationGroup = "com.kotlinorm"
 val pluginMarker = "com.kotlinorm.kronos-gradle-plugin"
@@ -108,6 +110,31 @@ fun verifyComponent(path: Path, artifact: String, version: String) {
         component.path("version").asText() == version) { "Wrong publication component: $path" }
 }
 
+/**
+ * Compare published API variants with the supported target set independently of the producer.
+ * Toolchain records all fragment dependencies on each variant, but only compiled shared
+ * fragments in sourceSets. macosArm64 can reference macosMain without publishing a
+ * separate metadata fragment because there is only one macOS target.
+ */
+fun verifyProjectStructure(structure: com.fasterxml.jackson.databind.JsonNode, module: String) {
+    // JVM may also publish runtime elements. Count API variants once per target.
+    val variants = structure["variants"].filter { it["name"].asText().endsWith("ApiElements") }
+    val expected = (nativeTargets + "jvm").map { "${it}ApiElements" }.sorted()
+    require(variants.map { it["name"].asText() }.sorted() == expected) { "Project-structure targets differ: $module" }
+
+    val macos = variants.single { it["name"].asText() == "macosArm64ApiElements" }
+    val inherited = macos["sourceSet"].map { it.asText() }.toSet()
+    require(inherited.containsAll(setOf("commonMain", "nativeMain", "appleMain"))) {
+        "Missing macOS source-set ancestry: $module"
+    }
+    val shared = setOf("commonMain", "nativeMain", "appleMain", "iosMain", "tvosMain", "watchosMain", "linuxMain")
+    val sourceSets = structure["sourceSets"].map { it["name"].asText() }.toSet()
+    // Validate the compiled fragments independently of target-specific dependencies.
+    require(sourceSets == shared) {
+        "Unexpected source-set hierarchy for $module: $sourceSets"
+    }
+}
+
 fun verifyRepository(repository: Path, version: String): Map<String, Any> {
     require(repository.isDirectory()) { "Private M2 missing: $repository" }
     for (path in tree(repository)) require(!Regex("kronos-(sqlite|ios|kmp)-wrapper").containsMatchIn(path.toString())) {
@@ -122,20 +149,20 @@ fun verifyRepository(repository: Path, version: String): Map<String, Any> {
         ZipFile(metadataJar.toFile()).use { zip ->
             val entry = requireNotNull(zip.getEntry("META-INF/kotlin-project-structure-metadata.json"))
             val structure = jsonMapper.readTree(zip.getInputStream(entry))["projectStructure"]
-            val sourceSets = structure["sourceSets"].map { it["name"].asText() }.toSet()
-            require(sourceSets == setOf("commonMain", "nativeMain", "appleMain", "iosMain", "tvosMain", "watchosMain", "linuxMain", "macosMain")) { "Incomplete shared source-set hierarchy: $module" }
-            val variants = structure["variants"].map { it["name"].asText() }.toSet()
-            require((nativeTargets + "jvm").all { "${it}ApiElements" in variants }) { "Incomplete project-structure targets: $module" }
+            verifyProjectStructure(structure, module)
             if (module == "kronos-core") require(zip.getEntry("META-INF/kronos/native-metadata-v1.tsv") != null) { "Native provider manifest missing" }
         }
         val tooling = jsonMapper.readTree(safeFile(repository, root, "$module-$version-kotlin-tooling-metadata.json").toFile())
         val toolingNative = tooling["projectTargets"].mapNotNull { it.path("extras").path("native").path("konanTarget").takeIf { node -> node.isTextual }?.asText() }.toSet()
         require(toolingNative == nativeTargets.map { target -> Regex("([a-z])([A-Z])").replace(target) { "${it.groupValues[1]}_${it.groupValues[2]}" }.lowercase() }.toSet()) { "Tooling metadata targets differ: $module" }
         val redirects = verifyModule(repository, metadata, runtime = true)
-        for (suffix in listOf("jvm") + nativeTargets.map { it.lowercase() }) {
+        val suffixes = listOf("jvm") + nativeTargets.map { it.lowercase() }
+        require(redirects == suffixes.map { Triple(publicationGroup, "$module-$it", version) }.toSet()) {
+            "Unexpected root available-at targets for $module: $redirects"
+        }
+        for (suffix in suffixes) {
             val artifact = "$module-$suffix"
             val location = coordinate(repository, artifact, version)
-            require(Triple(publicationGroup, artifact, version) in redirects) { "Missing root available-at for $artifact" }
             verifyPom(safeFile(repository, location, "$artifact-$version.pom"), runtime = true)
             val targetModule = safeFile(repository, location, "$artifact-$version.module")
             verifyModule(repository, targetModule, runtime = true)
@@ -195,7 +222,7 @@ fun verifyRepository(repository: Path, version: String): Map<String, Any> {
 }
 
 cli {
-    if (args.any { it in setOf("--help", "-h") }) {
+    if (args.isEmpty() || args.any { it in setOf("--help", "-h") }) {
         println("Usage: kmp-publication-gate.main.kts verify --repository PATH --version VERSION [--report PATH]")
     } else {
         val options = Options(args)

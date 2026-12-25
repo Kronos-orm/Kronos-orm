@@ -149,9 +149,24 @@ fun downloadVerified(url: String, target: Path, checksumUrl: String? = "$url.sha
         if (trusted != null && target.isRegularFile() && digest(target, algorithm).equals(trusted, ignoreCase = true)) return@withArtifactCacheLock target
         val temporary = Files.createTempFile(target.parent, "${target.fileName}.", ".part")
         val record = Files.createTempFile(target.parent, "${target.fileName}.", ".metadata")
-        fun download(source: String) = run(listOf("curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3",
-            "--retry-all-errors", "--retry-max-time", "600", "--connect-timeout", "30", "--max-time", "600",
-            "--output", temporary.toString(), source))
+        fun download(source: String) {
+            val central = "https://repo.maven.apache.org/maven2/"
+            val sources = if (source.startsWith(central) && (checksumUrl != null || pinnedDigest != null)) {
+                val path = source.removePrefix(central)
+                listOf("https://maven-central.storage-download.googleapis.com/maven2/$path", source, "https://repo1.maven.org/maven2/$path")
+            } else listOf(source)
+            for ((index, remote) in sources.withIndex()) {
+                val command = listOf("curl", "--fail", "--silent", "--show-error", "--location",
+                    "--retry", if (sources.size == 1) "3" else "1", "--retry-all-errors", "--retry-max-time", "600",
+                    "--connect-timeout", "30", "--max-time", "600", "--output", temporary.toString(), remote)
+                val status = run(command, check = false).exitCode
+                if (status == 0) return
+                if (index == sources.lastIndex || status !in setOf(6, 7, 18, 22, 28, 35, 52, 56)) {
+                    error("Command failed ($status): curl $remote")
+                }
+                println("Central download failed (curl $status). Trying the next host.")
+            }
+        }
         try {
             val expected = pinnedDigest ?: if (checksumUrl == null) null else trusted ?: checksumUrl.let { source ->
                 download(source)
@@ -329,6 +344,12 @@ fun script(
     return run(command, cwd = root, check = check, environment = environment)
 }
 
+/** Exact KEFS lookup key. A missing IDE compiler version must never select the CLI version. */
+fun editorCompilerVersion(): String =
+    catalog().path("versions").path("ideaKotlin").asText().also { version ->
+        require(version.matches(Regex("[A-Za-z0-9_.+-]+"))) { "Missing or invalid versions.ideaKotlin" }
+    }
+
 fun versions(root: Path = repositoryRoot): Map<String, String> {
     val model = catalog(root)
     val version = model["libraries"]["kronos-compiler-plugin"]["version"].asText()
@@ -432,16 +453,78 @@ fun toolchainEnvironment(repository: Path = bootstrapRepository): Map<String, St
         put("KOTLIN_CLI_NO_WELCOME_BANNER", "1")
     }
 
-/** Warnings and stack frames can push the compiler error out of the final log lines. */
-fun reportToolchainFailure(output: String) {
+/**
+ * Prefer JUnit failures and compiler diagnostics over exceptions from tests that
+ * deliberately exercise error paths. GitHub truncates long annotations, so start
+ * with the failed case and include the assertion before any trailing stack trace.
+ */
+fun toolchainFailureExcerpt(output: String): String {
     val lines = output.lines()
-    val error = Regex("ERROR:|^e: |^Failed |^Failures [(][0-9]+|Exception:|Diagnostic mismatch|Compilation failed", RegexOption.IGNORE_CASE)
-    val mismatch = lines.indexOfFirst { it.contains("Diagnostic mismatch ") }
-    val first = if (mismatch >= 0) mismatch else lines.indexOfFirst { error.containsMatchIn(it) && !it.contains("WARNING:") }
+    val failure = Regex("^Failed |^Failures [(][0-9]+|Diagnostic mismatch |^e: |Compilation failed")
+    val fallback = Regex("ERROR:|Exception:", RegexOption.IGNORE_CASE)
+    val first = lines.indexOfFirst { failure.containsMatchIn(it) }
+        .takeIf { it >= 0 }
+        ?: lines.indexOfFirst { fallback.containsMatchIn(it) && !it.contains("WARNING:") }
     val excerpt = if (first < 0) lines.takeLast(60) else lines.drop(first).take(60)
-    val message = excerpt.joinToString("\n").take(3800)
+    return excerpt.joinToString("\n").take(3800)
+}
+
+fun reportToolchainFailure(output: String) {
+    val message = toolchainFailureExcerpt(output)
         .replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     println("::error title=Kotlin Toolchain failed::$message")
+}
+
+/**
+ * Locate the wrapper's distribution without changing shared CLI files.
+ * Use the same cache override and OS defaults as the Kotlin bootstrap scripts.
+ * Return the expected path even before the wrapper has populated a cold cache.
+ */
+fun toolchainJarPath(root: Path): Path? {
+    val wrapper = root.resolve(if (windows) "kotlin.bat" else "kotlin")
+    if (!wrapper.isRegularFile()) return null
+    val prefix = if (windows) "set kotlin_cli_version=" else "kotlin_cli_version="
+    val version = wrapper.readLines().firstOrNull { it.startsWith(prefix) }
+        ?.substringAfter('=') ?: return null
+    // A custom relative cache location belongs to the wrapper working directory.
+    val cache = System.getenv("KOTLIN_CLI_BOOTSTRAP_CACHE_DIR")?.takeIf { it.isNotBlank() }?.let { root.resolve(it) }
+        ?: when {
+            windows -> Path.of(System.getenv("LOCALAPPDATA"), "JetBrains", "Kotlin", "cli")
+            macos -> Path.of(System.getProperty("user.home"), "Library", "Caches", "JetBrains", "Kotlin", "cli")
+            else -> Path.of(System.getProperty("user.home"), ".cache", "JetBrains", "Kotlin", "cli")
+        }
+    return cache.resolve("kotlin-cli-$version/lib/amper-cli-jvm.jar")
+}
+
+/**
+ * The CLI prepends its JUnit listeners to the module test classpath. An older bundled
+ * stdlib then masks the project's version and breaks kotlin-reflect method linkage.
+ * Supply only a resource list to the CLI JVM. The listeners themselves stay in the
+ * distribution, and the test JVM resolves Kotlin from its normal module dependencies.
+ */
+fun junitListenerResources(root: Path, distribution: Path, install: () -> Unit): Path? {
+    // CI can import a compiler candidate without ever launching the wrapper.
+    // Resolve its listener manifest before that first test, even on a fresh runner.
+    if (!distribution.isRegularFile()) install()
+    if (!distribution.isRegularFile()) return null
+    val resource = "junit-listeners/classpath.txt"
+    val entries = java.util.zip.ZipFile(distribution.toFile()).use { archive ->
+        val entry = archive.getEntry(resource) ?: return null
+        archive.getInputStream(entry).bufferedReader().use { it.readLines() }
+    }
+    val projectStdlib = "kotlin-stdlib-${versions().getValue("kotlin")}.jar"
+    val listeners = entries.filterNot { it.startsWith("kotlin-stdlib-") && it != projectStdlib }
+    if (listeners == entries) return null
+
+    // Only expose our own manifest to the launcher, never existing build output.
+    val directory = java.nio.file.Files.createTempDirectory(root.resolve("build").createDirectories(), "junit-resources-")
+    directory.toFile().deleteOnExit()
+    val manifest = directory.resolve(resource)
+    manifest.parent.createDirectories().toFile().deleteOnExit()
+    manifest.toFile().deleteOnExit()
+    // The CLI treats every line as a jar resource, including a trailing empty line.
+    manifest.writeText(listeners.joinToString("\n"))
+    return directory
 }
 
 fun runToolchain(
@@ -455,7 +538,16 @@ fun runToolchain(
         (if (windows) listOf(System.getenv("COMSPEC") ?: "cmd.exe", "/d", "/c", wrapper)
         else listOf(wrapper)) + arguments
     println("Kronos: ${arguments.joinToString(" ")}")
-    val environment = toolchainEnvironment(repository)
+    val environment = toolchainEnvironment(repository).toMutableMap()
+    if (arguments.firstOrNull() == "test") {
+        val distribution = toolchainJarPath(root)
+        if (distribution != null) junitListenerResources(root, distribution) {
+            runToolchain(listOf("--version"), root = root, repository = repository)
+        }?.let { directory ->
+            val option = quote("-Xbootclasspath/a:" + directory.toString().replace('\\', '/'))
+            environment["KOTLIN_CLI_JAVA_OPTIONS"] = environment.getValue("KOTLIN_CLI_JAVA_OPTIONS") + " " + option
+        }
+    }
     var attempt = 1
     var result: CommandResult
     while (true) {

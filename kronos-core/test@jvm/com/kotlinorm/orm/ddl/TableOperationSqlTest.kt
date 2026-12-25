@@ -17,6 +17,7 @@
 package com.kotlinorm.orm.ddl
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.subquery.SubqueryOrderArchive
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.statement.SqlDdlStatement
 import com.kotlinorm.syntax.statement.SqlDmlStatement
@@ -24,13 +25,43 @@ import com.kotlinorm.syntax.table.SqlTable
 import com.kotlinorm.testutils.MysqlTestBase
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class TableOperationSqlTest : MysqlTestBase() {
 
     @Test
+    fun explicitAlterationsRespectMappedNamesAndOrder() {
+        val plan = Kronos.dataSource.schema.alterTable<SubqueryOrderArchive> {
+            addColumn(SubqueryOrderArchive::userId)
+            dropColumn(SubqueryOrderArchive::status)
+        }
+        val sql = plan.toSql()
+        assertEquals(2, sql.size)
+        assertTrue(sql.first().startsWith("ALTER TABLE `tb_subquery_order_archive` ADD COLUMN `user_id`"), sql.first())
+        assertEquals("ALTER TABLE `tb_subquery_order_archive` DROP COLUMN `status`", sql.last())
+        assertEquals(sql, plan.toSql())
+    }
+
+    @Test
+    fun explicitAlterationsRejectUnsafePlans() {
+        val schema = Kronos.dataSource.schema
+        assertFailsWith<IllegalArgumentException> { schema.alterTable<SubqueryOrderArchive> {} }
+        assertFailsWith<IllegalArgumentException> {
+            schema.alterTable(SubqueryOrderArchive()) { dropColumn(SubqueryOrderArchive::id) }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            schema.alterTable<SubqueryOrderArchive> {
+                addColumn(SubqueryOrderArchive::status)
+                modifyColumn(SubqueryOrderArchive::status)
+            }
+        }
+    }
+
+    @Test
     fun `drop table task renders syntax statement metadata`() {
-        val (sql, params, tasks) = Kronos.dataSource.table.buildDropTableTask("tb_archive")
+        val (sql, params, tasks) = Kronos.dataSource.schema.buildDropTableTask("tb_archive")
 
         assertEquals("DROP TABLE IF EXISTS `tb_archive`", sql)
         assertEquals(emptyMap(), params)
@@ -42,7 +73,7 @@ class TableOperationSqlTest : MysqlTestBase() {
 
     @Test
     fun `truncate table task renders syntax statement metadata`() {
-        val task = Kronos.dataSource.table.buildTruncateTableTask("tb_archive", restartIdentity = false)
+        val task = Kronos.dataSource.schema.buildTruncateTableTask("tb_archive", restartIdentity = false)
         val atomic = task.atomicTasks.single()
 
         assertEquals("TRUNCATE TABLE `tb_archive`", atomic.sql)

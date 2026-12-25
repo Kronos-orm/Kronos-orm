@@ -4,22 +4,33 @@
 
 将 `KPojo` 模型和查询代码放在共享源码目录：Toolchain 使用 `src/`，Gradle 使用 `commonMain`。应用按平台提供数据库连接：JVM 使用 JDBC，Android/JVM 使用 `SQLiteDatabase`，Apple、Linux 和 Windows 使用 Native SQLite 适配器。
 
-Native 目标包括：
+Kronos 同时发布 JVM 构件和以下 12 个 Kotlin/Native 目标。
 
 - iOS：`iosArm64`、`iosSimulatorArm64`、`iosX64`。
-- macOS：`macosArm64`、`macosX64`。
-- tvOS：`tvosArm64`、`tvosSimulatorArm64`、`tvosX64`。
-- watchOS：`watchosArm64`、`watchosDeviceArm64`、`watchosSimulatorArm64`、`watchosX64`。
+- macOS：`macosArm64`。
+- tvOS：`tvosArm64`、`tvosSimulatorArm64`。
+- watchOS：`watchosArm64`、`watchosDeviceArm64`、`watchosSimulatorArm64`。
 - Linux：`linuxX64`、`linuxArm64`。
 - Windows：`mingwX64`。
 
 Android 应用按 {{ $.keyword("database/android-sqlite", ["Android SQLite"]) }} 配置。Android 使用 JVM 字节码；AndroidX SQLite 是 Native 示例使用的数据库驱动库。
 
-构建 Apple 目标需要 macOS 和 Xcode 16 或更新版本。用 `xcodebuild -version` 检查当前选中的 Xcode；安装多个版本时，通过 `DEVELOPER_DIR` 指定构建使用的 `Contents/Developer` 目录。
+## 在 macOS 上构建
+
+Kotlin/Native 2.5.0 要求使用 Apple Silicon Mac 作为 macOS 构建主机。Intel Mac 仍可构建和运行 JVM 应用。`iosX64` 面向 x86-64 架构的 iOS 模拟器，可以在 Apple Silicon Mac 上交叉编译。
+
+使用 Xcode 16 或更新版本。用 `xcodebuild -version` 检查当前选中的 Xcode。安装多个版本时，通过 `DEVELOPER_DIR` 指定构建使用的 `Contents/Developer` 目录。
 
 ## 配置 Kotlin Toolchain
 
-使用 Kotlin Toolchain `0.13.0` 和 Kotlin `2.4.21`。[下载完整多模块示例](/assets/downloads/kotlin-toolchain.zip)，解压后保留 wrapper、共享配置和准备脚本。示例由共享模型库 `models`、JVM 应用 `jvm-app` 和 macOS 应用 `native-app` 组成。
+使用 Kotlin Toolchain `0.13.0` 和 Kotlin `2.5.0`。[下载完整多模块示例](/assets/downloads/kotlin-toolchain.zip)，解压后保留 wrapper、共享配置和准备脚本。示例由共享模型库 `models`、JVM 应用 `jvm-app` 和 macOS 应用 `native-app` 组成。
+
+示例使用 Kronos  `{{ $.kronosVersion() }}` 的 `select` 投影。先在同一版本的 Kronos 源码根目录执行以下命令，向本机 Maven 仓库发布插件、语法库和运行库，再进入解压后的示例目录。
+
+```shell
+./kotlin publish mavenLocal -m kronos-compiler-plugin
+./kotlin publish mavenLocal -m kronos-syntax -m kronos-core
+```
 
 ```text name="项目目录"
 project.yaml
@@ -48,11 +59,15 @@ modules:
 ```
 
 ```yaml group="Toolchain project" name="common.module-template.yaml"
+repositories:
+  - id: stagedKronos
+    url: mavenLocal
+
 settings:
   kotlin:
-    version: 2.4.21
-    languageVersion: 2.4
-    apiVersion: 2.4
+    version: 2.5.0
+    languageVersion: 2.5
+    apiVersion: 2.5
     compileIncrementally: false
     freeCompilerArgs:
       - -Xcollection-literals
@@ -68,7 +83,7 @@ settings:
 ```yaml name="models/module.yaml"
 product:
   type: kmp/lib
-  platforms: [jvm, macosArm64, macosX64, iosArm64, iosSimulatorArm64, linuxX64]
+  platforms: [jvm, macosArm64, iosArm64, iosSimulatorArm64, linuxX64]
 
 apply:
   - //common.module-template.yaml
@@ -110,7 +125,7 @@ settings:
 ```yaml group="Toolchain applications" name="native-app/module.yaml"
 product:
   type: macos/app
-  platforms: [macosArm64, macosX64]
+  platforms: [macosArm64]
 
 apply:
   - //common.module-template.yaml
@@ -134,13 +149,15 @@ settings:
 
 安装标准 Kotlin SDK，用 `kotlinc` 执行准备脚本；`./kotlin` 则是示例自带的 Toolchain wrapper。脚本从每个模块的 `module-coordinate` 自动生成主源码和测试源码的类型注册文件。新增模块时，在 `project.yaml` 注册模块，并同步准备脚本中的 `modules` 列表：`jvmScope` 指定 JVM source set，`nativeDependencies` 列出 Native 模块依赖。修改模块坐标或依赖后再次运行脚本，不需要手写生成的类型名称。
 
+生成的 Kotlin 注册文件要放在共享的 `src/` 和 `test/` 目录中，编译器才能在解析共享代码时找到 `initializeKronosMetadata()` 对应的入口。JVM 服务文件仍放在 JVM 资源目录中。
+
 ```bash name="JVM" icon="terminal"
 kotlinc -script prepare.main.kts
 ./kotlin run -m jvm-app
 ./kotlin test -m models -p jvm
 ```
 
-在 Apple Silicon Mac 上运行 Native 应用和共享模型测试；Intel Mac 将平台改为 `macosX64`：
+在 Apple Silicon Mac 上运行 Native 应用和共享模型测试：
 
 ```bash name="macOS" icon="terminal"
 ./kotlin run -m native-app -p macosArm64
@@ -151,11 +168,11 @@ Toolchain 的共享源码放在 `src/`，平台源码使用 `src@jvm/`、`src@na
 
 ## 配置 Gradle
 
-使用 Kotlin `2.4.21`。通过版本目录统一管理 Kronos 库和 Gradle 插件的版本。
+使用 Kotlin `2.5.0`。通过版本目录统一管理 Kronos 库和 Gradle 插件的版本。
 
 ```toml name="gradle/libs.versions.toml" icon="code"
 [versions]
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 kronos = "{{ $.kronosVersion() }}"
 
 [libraries]
@@ -166,7 +183,7 @@ kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref 
 kronos = { id = "com.kotlinorm.kronos-gradle-plugin", version.ref = "kronos" }
 ```
 
-在依赖仓库中配置 `mavenCentral()`，在插件仓库中配置 `gradlePluginPortal()`，再按应用需要选择目标平台。
+在依赖仓库中配置 `mavenCentral()`，在插件仓库中配置 `gradlePluginPortal()`，再按应用需要选择目标平台。从源码构建时，还需将同一提交的 Gradle 插件发布到本机，并在插件和依赖仓库中优先配置 `mavenLocal()`。
 
 ```kotlin name="shared/build.gradle.kts" icon="gradlekts"
 plugins {
@@ -228,7 +245,7 @@ import com.kotlinorm.wrappers.KronosExecutionWrapper
 fun configureDatabase(source: KronosExecutionDataSource): KronosExecutionWrapper {
     initializeKronosMetadata()
     val wrapper = KronosExecutionWrapper(source)
-    Kronos.dataSource = { wrapper }
+    Kronos.dataSource = wrapper
     Kronos.timeZone = "UTC"
     return wrapper
 }
@@ -241,11 +258,11 @@ Native SQLite 连接配置见 {{ $.keyword("database/native-sqlite", ["Native SQ
 模型和查询代码通过已配置的连接执行。
 
 ```kotlin name="commonMain/People.kt" icon="kotlin"
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 
-wrapper.table.createTable(Person())
+wrapper.schema.createTable(Person())
 val inserted = Person(name = "Ada", age = 28).insert().execute()
 val people = Person().select().where { it.age >= 18 }.toList()
 ```

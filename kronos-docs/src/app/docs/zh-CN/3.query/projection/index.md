@@ -3,9 +3,46 @@
 
 ## 投影
 
+用 `select` 选择字段，用 `where` 筛选行。调用 `toList()` 时才执行查询。
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+val rows = User().select { [it.id, it.name] }.where { it.id == 1 }.toList()
+```
+
+
 投影是传给 `select { ... }` 或 `join { select { ... } }` 的字段列表。它用于选择返回列、用 `alias` 命名表达式，并决定 `toMapList()`、`toList()`、`first()` 和 join 查询的结果形态。
 
 结果方法和可空单行方法见 {{ $.keyword("query/result-methods", ["结果方法"]) }}。
+
+## 构造器投影
+
+直接在 `select` 中调用 DTO 构造器。Kronos 根据构造器参数选出 `id` 和 `name`，`toList()` 的返回类型推断为 `List<UserDTO>`。DTO 可以是普通的 Kotlin 数据类，无需实现 `KPojo` 或为参数提供默认值。
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+data class UserDTO(val id: Int?, val name: String?)
+
+val users = User().select { UserDTO(it.id, it.name) }.toList()
+```
+
+构造器参数必须能转换成 SQL 表达式。Kronos 按列位置读取结果，每行调用一次构造器。`first()` 返回首个 DTO，空结果会抛出异常；`firstOrNull()` 在空结果时返回 `null`。自定义数据源包装器需要实现 `KronosRowMappingDataSourceWrapper`。
+
+左连接没有匹配的订单时，订单列会返回 `NULL`。即使订单主键在表内非空，`orderId` 也要声明为可空类型。
+
+```kotlin
+import com.kotlinorm.orm.join.join
+
+data class UserOrder(val userId: Int?, val orderId: Int?)
+
+val rows = User().join(Order()) { user, order ->
+    leftJoin { user.id == order.userId }
+        .select { UserOrder(user.id, order.id) }
+        .orderByDesc { user.id }
+}.toList()
+```
 
 ## 选择字段
 
@@ -47,6 +84,8 @@ val name: String? = first.name
 运行时生成类是内部的 `KronosSelectResult_...` 类型。文档中的 data class 用来说明公开可用的属性形态，不表示稳定类名。
 
 ## 使用 alias 命名结果属性
+
+在字段列表中，`it.id.alias("ID")` 也可以写成 `it.id alias "ID"` 或 `it.id to "ID"`。右侧使用字符串字面量。这里的 `ID` 是结果属性名，属性类型保留 `it.id` 的类型和可空性。
 
 当列、函数、聚合、标量子查询或原生 SQL 表达式需要指定结果名时，使用 `.alias("name")`。
 
@@ -122,7 +161,7 @@ Kronos 会先保留全部显式请求名，再分配后缀。因此 `id`、`id`�
 val ordered = User()
     .select { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }       // Source.name
-    .orderBy { it.name.desc() }      // 选中的 Int? name
+    .orderByDesc { it.name }      // 选中的 Int? name
 ```
 
 如果本意就是替换源字段，可以先移除源字段，再用相同 alias 恢复；这种写法不需要 opt-in。
@@ -130,7 +169,7 @@ val ordered = User()
 ```kotlin group="Context shadow" name="source minus" icon="kotlin"
 val replaced = User()
     .select { [it - it.name, length(it.name).alias("name")] }
-    .orderBy { it.name.desc() }
+    .orderByDesc { it.name }
 ```
 
 ## 使用原生 SQL select item
@@ -189,16 +228,19 @@ val one = User()
 val username: String? = one.username
 ```
 
-结果类型需要在业务代码中显式命名时，定义 DTO，并把 class 传给 `select(...)`。
+已有实现 `KPojo` 的 DTO 时，也可以用 `select<User, UserSummary>` 明确指定源类型和结果类型，按字段名或别名填充属性。
 
 ```kotlin group="Consume projection 3" name="dto" icon="kotlin"
+import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.select
+
 data class UserSummary(
     var id: Int? = null,
     var username: String? = null
 ) : KPojo
 
 val rows: List<UserSummary> = User()
-    .select(UserSummary::class) {
+    .select<User, UserSummary> {
         [it.id, it.name.alias("username")]
     }
     .toList()
@@ -290,7 +332,7 @@ join 语法和 join 过滤见 {{ $.keyword("query/join", ["连表查询"]) }}。
 
 ## 投影标量子查询
 
-标量子查询返回一列时，可以放进 select 列表。配合 `limit(1)` 使用，并为子查询设置 alias。
+标量子查询返回一列时，可以放进 select 列表。配合 `take(1)` 使用，并为子查询设置 alias。
 
 ```kotlin group="Scalar projection" name="kotlin" icon="kotlin"
 val rows = User()
@@ -302,7 +344,7 @@ val rows = User()
                 .select { order -> order.status }
                 .where { order -> order.userId == user.id }
                 .orderBy { order -> order.id.desc() }
-                .limit(1)
+                .take(1)
                 .alias("lastOrderStatus")
         ]
     }
@@ -326,7 +368,7 @@ FROM `user`
 
 ## 筛选派生查询结果
 
-已选择的投影可以成为下一层查询源。alias 需要在选择后参与筛选，并且输出形态应保持不变时，使用 `filter { ... }`。
+已选择的投影可以成为下一层查询源。alias 需要在选择后参与筛选，并且输出形态应保持不变时，使用 `select().where { ... }`。
 
 ```kotlin group="Derived projection" name="kotlin" icon="kotlin"
 val nameLengths = User()
@@ -339,7 +381,7 @@ val nameLengths = User()
     }
 
 val rows = nameLengths
-    .filter { it.nameLength > 8 }
+    .select().where { it.nameLength > 8 }
     .toList()
 ```
 
@@ -354,4 +396,49 @@ WHERE `q`.`nameLength` > :nameLengthMin
 
 投影需要排序、分页、分组或聚合时，见 {{ $.keyword("query/sorting-pagination-aggregation", ["排序、分页与聚合"]) }}。
 
-`filter` 的 receiver 是第一层查询生成的 `Selected` 投影。它暴露 `id`、`name` 和 `nameLength`，没有被第一层选出的 source 字段不会出现在这个 receiver 上。`nameLengths.filter { ... }` 等价于 `nameLengths.select().where { ... }`；外层还需要改变返回字段时，继续使用显式 `select { ... }`。
+`nameLengths.select()` 将第一层投影作为查询源。外层 `where` 只能读取 `id`、`name` 和 `nameLength`。如果还要改变输出字段，在外层使用 `select { ... }.where { ... }`。
+
+再次调用 `select` 会将前一次查询放进外层 SQL 的 `FROM` 子句。即使中间有 `where` 或查询保存在变量中，规则也相同。只想过滤原表字段时，用一次 `select` 即可。
+
+## 用 CASE WHEN 和 COALESCE 计算投影值
+
+假设 `name` 是 `String?`，`age` 是 `Int?`。可以用 Kotlin 表达式为每行生成显示名和年龄分组。
+
+```kotlin
+val rows = User().select {
+    [
+        (it.name?.lowercase() ?: "guest") to "displayName",
+        (if (it.age == null) 0 else 1).alias("hasAge"),
+        (when (it.age) {
+            null -> "unknown"
+            0 -> "newborn"
+            else -> "older"
+        }).alias("ageGroup")
+    ]
+}.toList()
+```
+
+数据库执行 `COALESCE(LOWER(name), 'guest')` 和两个 `CASE WHEN` 表达式。年龄为空时，`IS NULL` 命中第一个分支。`?:` 只替换空值，因此空字符串仍保留为空字符串。
+
+返回标量的 `when` 可以使用 `in` 或 `!in` 判断闭区间，包含上下界。下例将缺失的年龄按零处理。这条规则只适用于 `..` 闭区间，不涵盖 `until`、`step` 或自定义 `contains`。
+
+```kotlin
+val categories = User().select {
+    (when (it.age ?: 0) {
+        in 18..65 -> "adult"
+        else -> "other"
+    }).alias("category")
+}.toList()
+```
+
+## 可空值的相等比较
+
+比较两个可空列时，两边都为 `null`，`==` 返回 `true`，`!=` 返回 `false`。只有一边为 `null` 时，结果相反。对可空列投影比较结果时，PostgreSQL 使用 `IS NOT DISTINCT FROM`，MySQL 使用 `<=>`。与空字面量比较使用 `IS NULL` 或 `IS NOT NULL`。
+
+```kotlin
+val rows = User().select { (it.email == it.backupEmail).alias("sameEmail") }.toList()
+```
+
+## 可空标量投影
+
+单列子查询可以写成 `User().select { it.name }.firstOrNull() to "username"`。即使 `name` 非空，没有匹配行时 `username` 仍为 `null`。多列查询或直接调用 `first()` 会触发编译错误。

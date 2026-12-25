@@ -42,8 +42,13 @@ import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.interfaces.infoIfEnabled
 import com.kotlinorm.syntax.statement.SqlDmlStatement
 import com.kotlinorm.utils.DataSourceUtil.orDefault
+import kotlin.jvm.JvmName
 import kotlin.reflect.typeOf
 import kotlin.time.TimeSource
+
+context(wrapper: KronosDataSourceWrapper)
+@JvmName("executeInContext")
+fun KAtomicActionTask.execute(): KronosOperationResult = execute(wrapper)
 
 /**
  * Executes the given atomic action task using the provided data source wrapper.

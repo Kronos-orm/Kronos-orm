@@ -201,7 +201,7 @@ class StableKeyPropagationBehaviorTest : MysqlTestBase() {
         val unioned = union(
             TestUser().select { it.id },
             TestUser().select { it.id }
-        ).limit(2, 0)
+        ).skip(0).take(2)
         val unionPage = OffsetPageQuery(unioned, pageIndex = 1, pageSize = 2)
 
         assertEquals(emptyList(), joined.outputStableKeyCandidates())

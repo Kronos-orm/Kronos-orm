@@ -103,7 +103,7 @@ class DeleteSubquerySqlTest : MysqlTestBase() {
                 it.status > SubqueryOrder()
                     .select { order -> order.status }
                     .where { order -> order.userId == 26 }
-                    .limit(1)
+                    .take(1)
             }
             .build()
 

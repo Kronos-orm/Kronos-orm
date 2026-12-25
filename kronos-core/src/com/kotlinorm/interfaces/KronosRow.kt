@@ -21,6 +21,9 @@ import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
+/** Kotlin shorthand for [KronosRowMappingDataSourceWrapper]. */
+typealias KronosRowMappingConnector = KronosRowMappingDataSourceWrapper
+
 /**
  * One active query row exposed to a synchronous row mapper.
  *

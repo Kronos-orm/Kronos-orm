@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-// Verifies KPojo.where delegates to select().where() and toList() returns Source rows.
+// Verifies entity WHERE returns source rows and an explicit SELECT opens a derived query layer.
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
@@ -58,11 +58,11 @@ class WhereSugarWrapper : KronosDataSourceWrapper {
 
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
 
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? = null
+        block: TransactionScope.() -> T
+    ): T = TransactionScope().block()
 }
 
 fun box(): String {
@@ -79,7 +79,7 @@ fun box(): String {
         .where { it.id == 7 }
         .toList(wrapper)
     val row = rows.singleOrNull()
-    val derived = WhereSugarUser()
+    val derived = WhereSugarUser().select()
         .where { it.id == 7 }
         .select { [it.id] }
         .where { it.name == "Ada" }
@@ -89,8 +89,8 @@ fun box(): String {
     @Suppress("UNREACHABLE_CODE")
     if (false) {
         val selected = WhereSugarUser()
-            .where { it.id == 7 }
             .select { [it.id] }
+            .where { it.id == 7 }
             .first()
         val id: Int? = selected.id
         return "Fail: selected projection unexpectedly evaluated as $id"

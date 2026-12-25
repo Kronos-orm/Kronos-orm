@@ -1,8 +1,8 @@
 {% import "../../../macros/macros-en.njk" as $ %}
 
-## Conditions for {{ $.title("where") }}, {{ $.title("having") }}, `filter`, and {{ $.title("on") }}
+## Conditions for {{ $.title("where") }}, {{ $.title("having") }}, and {{ $.title("on") }}
 
-Kronos condition DSL is used in `where`, `having`, `filter`, and `on` blocks. You can write Kotlin operators and Kronos condition helpers in the same expression.
+Use the condition DSL in `where`, `having` and join predicates such as `leftJoin { user.id == order.userId }`. The join predicate becomes the SQL `ON` clause.
 
 ```kotlin group="Condition entry" name="kotlin" icon="kotlin"
 val users = User()
@@ -19,10 +19,27 @@ WHERE (`user`.`age` >= :ageMin AND `user`.`name` LIKE :name) OR `user`.`id` = :i
 
 ## Choose the filtering layer
 
-`where` filters the current SQL layer's source fields. `having` filters grouped rows with source expressions and aggregates. Use `filter` after `select { ... }` when the predicate must read the selected result, including generated aliases.
+Calling `select` before `where` selects fields and filters the source in one SQL layer. Calling `where` before `select` puts the filtered full-row query in the outer `FROM`. IDEA shows an informational hint on this `select`.
+
+```kotlin
+val users = User().select { [it.id, it.name] }.where { it.id == 7 }.toList()
+
+// These two expressions generate the same derived query
+val filtered = User().where { it.id == 7 }.select { [it.name] }
+val explicit = User().select().where { it.id == 7 }.select { [it.name] }
+```
+
+| Predicate | Visible fields | Evaluation |
+|---|---|---|
+| `where` | Current source fields | Before grouping and window evaluation |
+| `having` | Group keys and aggregate expressions | After grouping |
+| `qualify` | Selected fields and aliases | After the inner projection and window evaluation |
+
+## Filter window results with {{ $.title("qualify") }}
 
 ```kotlin group="Result filter" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
+import com.kotlinorm.orm.select.qualify
 
 val rows = Order()
     .select {
@@ -33,7 +50,7 @@ val rows = Order()
                 .alias("rn")
         ]
     }
-    .filter { it.rn > 1 }
+    .qualify { it.rn > 1 }
     .toList()
 ```
 
@@ -47,7 +64,7 @@ FROM (
 WHERE `q`.`rn` > :rnMin
 ```
 
-`filter` always creates this derived-query boundary. Its receiver is only the `Selected` result, so this example exposes `id` and `rn`, but no unselected `Order` fields. It preserves that result shape and is equivalent to calling `select().where { ... }` on the selected query explicitly.
+`qualify { it.rn > 1 }` is equivalent to `select().where { it.rn > 1 }`. Kronos filters the projected rows with an outer `WHERE` in a single SQL statement. Only `id` and `rn` are visible here. Apply `orderBy`, `take` and `skip` after `qualify` to sort and page the filtered rows. A limit applied earlier stays inside the derived table.
 
 ## Choose the {{ $.title("where") }} call
 
@@ -110,7 +127,7 @@ FROM `user`
 WHERE `user`.`email` IS NULL
 ```
 
-Dynamic nullable values still use the no-value strategy. When `email` is `null`, the default `SELECT` behavior omits this condition.
+In `where`, dynamic nullable values follow the no-value strategy. When `email` is `null`, the default `SELECT` behavior omits this condition.
 
 ```kotlin group="Where calls 4b" name="dynamic null" icon="kotlin"
 val email: String? = null
@@ -209,6 +226,17 @@ WHERE `user`.`id` = :id
 ```
 
 Logic-delete fields, cascade properties, ignored fields, and non-column properties are handled by their own strategies. Empty `where()` reads queryable database columns for query-by-example conditions.
+
+## Equality inside a safe call
+
+```kotlin
+val value = "ada@example.org"
+val users = User().select { it.id }.where { row -> row.email?.let { it == value } }
+```
+
+For a non-null string `value`, `email?.let { it == value }` translates to `email = ?`. A missing email produces `null`, so the filter excludes that row.
+
+When `value` is null, a missing email still yields `null`, while a present email yields `false` for `==` and `true` for `!=`. In contrast, plain `email == value` yields `true` when both are null.
 
 ## Compare field values
 
@@ -361,6 +389,14 @@ An empty iterable, or an iterable whose generated child conditions all have no v
 `!` retains the `FALSE` condition. This keeps the predicate present for `select`, `update`, and `delete` operations.
 
 ## Match a range
+
+For a non-null `Int` column, `in` with a closed range emits `BETWEEN`. Both bounds are inclusive. Use `!in` for `NOT BETWEEN`.
+
+```kotlin
+val lower = 18
+val upper = 40
+val users = User().select { it.id }.where { it.age in lower..upper }.toList()
+```
 
 Use `between` and `notBetween` with Kotlin ranges.
 
@@ -628,7 +664,7 @@ WHERE (`score` + 10) > (`score` - 10)
 
 Function details are covered in {{ $.keyword("query/functions", ["Built-in Functions"]) }}.
 
-Window functions are selected expressions. Use them in `select { ... }`, then use `filter` to apply a predicate to their aliases through a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
+Window functions are selected expressions. Use them in `select { ... }`, then use `qualify` to apply a predicate to their aliases through a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
 
 ## Expand object equality
 
@@ -730,7 +766,11 @@ val users = User()
     .toList()
 ```
 
-The Boolean arguments of `takeIf`/`takeUnless` and the conditions of `if`/`when` are ordinary Kotlin control flow.
+The Boolean arguments of `takeIf` and `takeUnless` are evaluated in Kotlin. An `if` or `when` whose test depends only on captured values also chooses its branch in Kotlin. When the test reads a query column, Kronos emits a SQL `CASE` expression.
+
+Update and delete reject a supplied `where` callback if it fails to record a SQL predicate. Explicitly returning `null` or disabling a condition with a supported gate still follows the configured no-value strategy.
+
+For `where { ... }.update { ... }` and `where { ... }.delete()`, Kronos requires a remaining predicate. If `takeIf(false)` removes the only condition, the operation fails before execution. A filtered update also requires at least one assignment.
 
 Properties of ordinary Kotlin objects are runtime values in SQL comparisons, so `it.id == filter.id` uses the direct form. This includes regular classes, data classes, objects, companion or `@JvmStatic` properties, and top-level properties. Current source fields also participate directly in condition expressions.
 
@@ -759,7 +799,7 @@ HAVING COUNT(1) > :countMin
 
 ## Use conditions in {{ $.title("on") }}
 
-`leftJoin`, `rightJoin`, `innerJoin`, and `fullJoin` use the same condition DSL for join predicates. `crossJoin()` is conditionless.
+`leftJoin`, `rightJoin`, `innerJoin`, and `fullJoin` use the same condition DSL for join predicates. Equality in `ON` uses standard SQL equality, so two null column values do not match. `crossJoin()` is conditionless.
 
 ```kotlin group="On" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->

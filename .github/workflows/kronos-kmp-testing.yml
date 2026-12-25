@@ -63,7 +63,7 @@ jobs:
         persist-credentials: false
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
       with:
-        distribution: temurin
+        distribution: ${{ runner.os == 'macOS' && 'zulu' || 'temurin' }}
         java-version: ${{ matrix.java }}
     - uses: ./.github/actions/setup-toolchain
       with:
@@ -114,7 +114,7 @@ jobs:
       group: ios
       runner: macos-26
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: 5875c152c4e64d2bbe4890d2bfc30c1c6e20757f
   native-macos:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -128,18 +128,7 @@ jobs:
       group: macos
       runner: macos-26
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
-  sqlite-macos-intel:
-    needs: publication
-    uses: ./.github/workflows/kronos-native-sqlite-example.yml
-    with:
-      group: macos
-      runner: macos-26-intel
-      developer-directory: /Applications/Xcode_26.4.1.app/Contents/Developer
-      consumer-id: sqlite-macos-intel
-      shared-suites: true
-      publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: 5875c152c4e64d2bbe4890d2bfc30c1c6e20757f
   native-tvos:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -153,7 +142,7 @@ jobs:
       group: tvos
       runner: macos-26
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: 5875c152c4e64d2bbe4890d2bfc30c1c6e20757f
   native-watchos:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -167,7 +156,7 @@ jobs:
       group: watchos
       runner: macos-26
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: 5875c152c4e64d2bbe4890d2bfc30c1c6e20757f
   native-linux:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -181,7 +170,7 @@ jobs:
       group: linux
       runner: ubuntu-24.04
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: 5875c152c4e64d2bbe4890d2bfc30c1c6e20757f
   native-windows:
     needs: metadata
     uses: ./.github/workflows/kronos-kmp-publication.yml
@@ -195,7 +184,7 @@ jobs:
       group: windows
       runner: windows-2025
       publication-artifact: kmp-publication-repository
-      example-ref: c06df87c6358bb9d054137068f65a837cfd70048
+      example-ref: 5875c152c4e64d2bbe4890d2bfc30c1c6e20757f
   native-arm64:
     name: KMP Native (linuxArm64 runtime)
     needs: native-linux
@@ -207,7 +196,7 @@ jobs:
         persist-credentials: false
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
       with:
-        distribution: temurin
+        distribution: zulu
         java-version: '21'
     - uses: ./.github/actions/setup-toolchain
       with:
@@ -243,7 +232,7 @@ jobs:
         persist-credentials: false
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
       with:
-        distribution: temurin
+        distribution: zulu
         java-version: '21'
     - uses: ./.github/actions/setup-toolchain
       with:
@@ -294,7 +283,7 @@ jobs:
       with:
         pattern: ci-*
         path: build/ci-inputs
-    - name: Assemble all six groups and verify all fifteen Native targets
+    - name: Assemble all six groups and verify all twelve Native targets
       run: |
         scripts/run release assemble --seed build/ci-inputs/ci-metadata --repository build/ci-complete \
           --input build/ci-inputs/ci-ios --input build/ci-inputs/ci-macos \
@@ -343,7 +332,7 @@ jobs:
         persist-credentials: false
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
       with:
-        distribution: temurin
+        distribution: ${{ runner.os == 'macOS' && 'zulu' || 'temurin' }}
         java-version: '21'
     - uses: ./.github/actions/setup-toolchain
       with:
@@ -666,6 +655,11 @@ jobs:
     - name: Check bilingual documentation routes and links
       working-directory: kronos-docs
       run: pnpm check:links
+    - name: Pin the published dual-database results before the docs build
+      working-directory: kronos-docs
+      run: |
+        revision=$(node scripts/benchmark/build.mjs --resolve)
+        echo "BENCHMARK_REVISION=$revision" >> "$GITHUB_ENV"
     - name: Build documentation site
       working-directory: kronos-docs
       env:
@@ -710,6 +704,19 @@ jobs:
           "/opt/mssql-tools18/bin/sqlcmd -S localhost -U '${SQLSERVER_USERNAME}' -P '${SQLSERVER_PASSWORD}' -C -Q \"IF DB_ID('${SQLSERVER_DATABASE}') IS NULL CREATE DATABASE ${SQLSERVER_DATABASE}; SELECT DB_NAME(DB_ID('${SQLSERVER_DATABASE}'));\" || /opt/mssql-tools/bin/sqlcmd -S localhost -U '${SQLSERVER_USERNAME}' -P '${SQLSERVER_PASSWORD}' -Q \"IF DB_ID('${SQLSERVER_DATABASE}') IS NULL CREATE DATABASE ${SQLSERVER_DATABASE}; SELECT DB_NAME(DB_ID('${SQLSERVER_DATABASE}'));\""
     - name: Run integration tests
       run: scripts/run build test -m kronos-testing -p jvm
+    - name: Verify schema, nullable equality and outer joins on all seven databases
+      shell: bash
+      run: |
+        required=()
+        for db in Sqlite H2 Mysql Postgres SqlServer Oracle Dm8; do
+          suite="com.kotlinorm.integration.$db"
+          required+=(
+            --require-test "${suite}SchemaSyncRegressionTest#typedAlterationsChangeOnlyTheRequestedColumns"
+            --require-test "${suite}ComplexQueryProjectionIntegrationTest#nullableEqualityMatchesKotlinInPredicatesAndCaseBranches"
+            --require-test "${suite}ComplexQueryProjectionIntegrationTest#leftJoinExtendsNonNullColumnsBeforeWhereAndCase"
+          )
+        done
+        scripts/run .github/scripts/verify-kmp-test-results.main.kts "${required[@]}" build/reports/kronos-testing/jvm
     - name: Stop integration databases
       if: always()
       run: docker compose -f kronos-testing/docker-compose.integration.yml down -v
@@ -743,7 +750,6 @@ jobs:
     - sqlite-ios
     - native-macos
     - sqlite-macos
-    - sqlite-macos-intel
     - native-tvos
     - sqlite-tvos
     - native-watchos

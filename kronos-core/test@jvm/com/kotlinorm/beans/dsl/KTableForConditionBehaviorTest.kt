@@ -22,11 +22,37 @@ import com.kotlinorm.utils.codec.PreparedValueKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.reflect.typeOf
 
 class KTableForConditionBehaviorTest {
     private val id = Field("id", "id", tableName = "tb_user")
     private val username = Field("user_name", "username", tableName = "u")
+
+    /** A custom planner must still see the original absent wrapper during predicate capture. */
+    @Test
+    fun customSubqueryKeepsItsOwnRoutingContract() {
+        val seen = mutableListOf<KronosDataSourceWrapper?>()
+        val query = ConditionSelectable { seen.add(it) }
+        val scope = KTableForCondition<KPojo>()
+        scope.existsExpr(query, false)
+        assertEquals(1, seen.size)
+        assertNull(seen.single())
+    }
+
+    /** Each scope owns its default and accepts a live caller map without copying or clearing it. */
+    @Test
+    fun sourceSnapshotsPreserveOwnershipAndReplacement() {
+        val scope = KTableForCondition<KPojo>()
+        val original = scope.sourceValues
+        original["id"] = 1
+        assertSame(original, scope.sourceValues)
+        assertNull(KTableForCondition<KPojo>().sourceValues["id"])
+        val replacement = mutableMapOf<String, Any?>("id" to null)
+        scope.sourceValues = replacement
+        assertSame(replacement, scope.sourceValues)
+        assertEquals(1, original["id"])
+    }
 
     @Test
     fun `comparison expressions bind unique named parameters`() {
@@ -603,7 +629,9 @@ private fun String.toStringBuilder(): StringBuilder = StringBuilder(this)
 @Table("runtime_condition_pojo")
 data class RuntimeConditionPojo(val id: Int? = null) : KPojo
 
-private class ConditionSelectable : KSelectable<RuntimeConditionPojo>(RuntimeConditionPojo()) {
+private class ConditionSelectable(
+    private val onPlan: (KronosDataSourceWrapper?) -> Unit = {}
+) : KSelectable<RuntimeConditionPojo>(RuntimeConditionPojo()) {
     override val selectedType = typeOf<RuntimeConditionPojo>()
 
     val query = SqlQuery.Select(
@@ -614,6 +642,8 @@ private class ConditionSelectable : KSelectable<RuntimeConditionPojo>(RuntimeCon
     override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask =
         error("ConditionSelectable is only used for syntax materialization tests.")
 
-    internal override fun toSqlQueryPlan(wrapper: KronosDataSourceWrapper?): SqlQueryPlan =
-        SqlQueryPlan(query, emptyMap())
+    internal override fun toSqlQueryPlan(wrapper: KronosDataSourceWrapper?): SqlQueryPlan {
+        onPlan(wrapper)
+        return SqlQueryPlan(query, emptyMap())
+    }
 }

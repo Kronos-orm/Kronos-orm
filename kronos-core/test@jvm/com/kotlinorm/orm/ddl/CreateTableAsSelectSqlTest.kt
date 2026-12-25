@@ -41,7 +41,7 @@ import kotlin.test.assertEquals
 class CreateTableAsSelectSqlTest : MysqlTestBase() {
     @Test
     fun `selectable source renders create table as select`() {
-        val (sql, params) = Kronos.dataSource.table
+        val (sql, params) = Kronos.dataSource.schema
             .buildCreateTableAsSelectTask(
                 SubqueryOrderArchive(),
                 SubqueryOrder()
@@ -64,7 +64,7 @@ class CreateTableAsSelectSqlTest : MysqlTestBase() {
 
     @Test
     fun `scalar subquery select item renames colliding params`() {
-        val (sql, params) = Kronos.dataSource.table
+        val (sql, params) = Kronos.dataSource.schema
             .buildCreateTableAsSelectTask(
                 SubqueryOrderArchive(),
                 SubqueryOrder()
@@ -75,7 +75,7 @@ class CreateTableAsSelectSqlTest : MysqlTestBase() {
                             SubqueryOrder()
                                 .select { order -> order.status }
                                 .where { order -> order.status == 38 }
-                                .limit(1)
+                                .take(1)
                                 .alias("latestStatus")
                         ]
                     }
@@ -100,7 +100,7 @@ class CreateTableAsSelectSqlTest : MysqlTestBase() {
                 from = listOf(SqlTable.Ident("tb_subquery_order"))
             )
         )
-        val (sql, params) = Kronos.dataSource.table.buildCreateTableAsSelectTaskFromQuery(
+        val (sql, params) = Kronos.dataSource.schema.buildCreateTableAsSelectTaskFromQuery(
             statement,
             mapOf("status" to 37, "status@1" to 38)
         )
@@ -128,7 +128,7 @@ class CreateTableAsSelectSqlTest : MysqlTestBase() {
                 )
             )
         )
-        val (sql, params) = Kronos.dataSource.table.buildCreateTableAsSelectTaskFromQuery(
+        val (sql, params) = Kronos.dataSource.schema.buildCreateTableAsSelectTaskFromQuery(
             statement,
             mapOf("status@1" to "16"),
             fieldsMapCache[SubqueryOrder().__kType]!!
@@ -143,10 +143,11 @@ class CreateTableAsSelectSqlTest : MysqlTestBase() {
 
     @Test
     fun `derived selectable source renders create table as select`() {
-        val (sql, params) = Kronos.dataSource.table
+        val (sql, params) = Kronos.dataSource.schema
             .buildCreateTableAsSelectTask(
                 SubqueryOrderArchive(),
                 SubqueryOrder()
+                    .select()
                     .where { it.status == 43 }
                     .select {
                         [
@@ -177,7 +178,7 @@ class CreateTableAsSelectSqlTest : MysqlTestBase() {
             }.where { user.id == 30 }
         }
 
-        val (sql, params) = Kronos.dataSource.table
+        val (sql, params) = Kronos.dataSource.schema
             .buildCreateTableAsSelectTask(SubqueryOrderArchive(), joinQuery)
 
         assertEquals(
@@ -198,7 +199,7 @@ class CreateTableAsSelectSqlTest : MysqlTestBase() {
                 .where { it.status == 32 }
         )
 
-        val (sql, params) = Kronos.dataSource.table
+        val (sql, params) = Kronos.dataSource.schema
             .buildCreateTableAsSelectTask(SubqueryOrderArchive(), unionQuery)
 
         assertEquals(
@@ -220,7 +221,7 @@ class CreateTableAsSelectSqlTest : MysqlTestBase() {
         )
         val parameterValues = mutableMapOf<String, Any?>()
         val parameterFields = mutableMapOf<String, Field>()
-        val statement = Kronos.dataSource.table.buildCreateTableAsSelectStatement(
+        val statement = Kronos.dataSource.schema.buildCreateTableAsSelectStatement(
             SubqueryOrderArchive(),
             unionQuery,
             parameterValues,
@@ -229,7 +230,7 @@ class CreateTableAsSelectSqlTest : MysqlTestBase() {
         parameterValues["status"] = "31"
         parameterValues["status@1"] = "32"
 
-        val (sql, params) = Kronos.dataSource.table.buildCreateTableAsSelectTaskFromQuery(
+        val (sql, params) = Kronos.dataSource.schema.buildCreateTableAsSelectTaskFromQuery(
             statement,
             parameterValues,
             parameterFields

@@ -16,6 +16,8 @@
 
 package com.kotlinorm.utils.codec
 
+import com.kotlinorm.Kronos
+import com.kotlinorm.utils.isRuntimeType
 import kotlinx.datetime.number
 import java.time.Instant
 import java.time.LocalDate
@@ -23,9 +25,11 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.util.TimeZone
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
@@ -48,8 +52,10 @@ private data class JdbcTemporalTypes(
     val timestamp: JdbcTemporalType
 )
 
-private val jdbcTemporalTypes: JdbcTemporalTypes? by lazy {
-    try {
+// Class initialization supplies both deferred linkage and a final, safely published
+// value. Ordinary java.time calls must still work on runtimes without java.sql.
+private object JdbcTypeHolder {
+    val types: JdbcTemporalTypes? = try {
         JdbcTemporalTypes(
             date = JdbcTemporalType(
                 typeOf<java.sql.Date>(),
@@ -65,6 +71,129 @@ private val jdbcTemporalTypes: JdbcTemporalTypes? by lazy {
             )
         )
     } catch (_: LinkageError) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
+/**
+ * Standard JDBC local values have a direct wall-clock conversion. Keep optional SQL classes behind the
+ * same guarded holder as ordinary temporal conversion. Vendor subclasses take the full registry route
+ * because their conversion methods can be observable and must never be invoked twice.
+ */
+internal enum class JdbcLocalReader(private val target: Class<*>) : DatabaseScalarConversion {
+    DATE(LocalDate::class.java),
+    TIME(LocalTime::class.java),
+    TIMESTAMP(LocalDateTime::class.java);
+
+    override val codec: RegistryCodec get() = TemporalValueCodec
+
+    override fun read(value: Any): Any? = if (value.javaClass == target) value else null
+
+    /**
+     * Accept only matching driver pairs. The configured zone is validated even for wall-clock values
+     * because TemporalValueCodec resolves it before conversion. A text formatter is never needed here.
+     */
+    override fun normalize(value: Any, timeZone: String?): Any? {
+        if (JdbcTypeHolder.types == null) return null
+        val source: Class<*> = value.javaClass
+        // Dispatch just once. Vendor subclasses must reach the full registry
+        // before any zone validation or call to their overridable date methods.
+        return when (this) {
+            DATE -> {
+                if (source !== java.sql.Date::class.java) return null
+                validateJdbcLocalZone(timeZone)
+                (value as java.sql.Date).localCalendarDate()
+            }
+            TIME -> {
+                if (source !== java.sql.Time::class.java) return null
+                validateJdbcLocalZone(timeZone)
+                (value as java.sql.Time).toLocalTime()
+            }
+            TIMESTAMP -> {
+                if (source !== java.sql.Timestamp::class.java) return null
+                validateJdbcLocalZone(timeZone)
+                (value as java.sql.Timestamp).localTimestamp()
+            }
+        }
+    }
+}
+
+private const val MILLIS_PER_DAY = 86_400_000L
+private const val MILLIS_PER_SECOND = 1_000L
+
+// java.sql uses the hybrid Julian/Gregorian calendar, whereas java.time
+// applies Gregorian rules throughout. Keep the historical boundary and JDBC
+// infinity sentinels on the JDK conversion path. Bounds leave room for zone shifts.
+private const val MODERN_START_MILLIS = -11_676_096_000_000L // 1600-01-01 UTC
+private const val MODERN_END_MILLIS = 253_402_300_800_000L // 10000-01-01 UTC
+
+// Keep only the platform implementation class. Class.getClassLoader() can
+// inspect the caller and security context on every cell. An exact class check
+// also excludes application implementations loaded by a platform class loader.
+private val platformTimeZoneClass = TimeZone.getTimeZone("UTC").javaClass
+
+/**
+ * Read the offset at this instant, including DST. Never retain the JVM default
+ * between rows. Application-defined time zones can override calendar behavior,
+ * so only platform implementations use the arithmetic conversion.
+ */
+private inline fun <T> java.util.Date.localMillisOrElse(
+    legacy: () -> T,
+    modern: (Long) -> T
+): T {
+    val instant = time
+    if (instant < MODERN_START_MILLIS || instant >= MODERN_END_MILLIS) return legacy()
+    val zone = TimeZone.getDefault()
+    if (zone.javaClass !== platformTimeZoneClass) return legacy()
+    return modern(instant + zone.getOffset(instant))
+}
+
+/** Resolve the wall date without creating java.util.Date's mutable calendar object. */
+private fun java.sql.Date.localCalendarDate(): LocalDate =
+    localMillisOrElse({ toLocalDate() }) { LocalDate.ofEpochDay(it.floorDiv(MILLIS_PER_DAY)) }
+
+/** Use floor division before the epoch and retain the Timestamp's full nanosecond part. */
+private fun java.sql.Timestamp.localTimestamp(): LocalDateTime =
+    localMillisOrElse({ toLocalDateTime() }) {
+        LocalDateTime.ofEpochSecond(it.floorDiv(MILLIS_PER_SECOND), nanos, ZoneOffset.UTC)
+    }
+
+// One successful validation can serve repeated wall-clock values. Do not hold a
+// ZoneId, a default zone or a failed lookup across calls.
+@Volatile
+private var validatedJdbcZone: String? = null
+
+/**
+ * Validate configuration where the JDBC contract uses only local date and
+ * time components. Sample the configured ID on every value and publish it
+ * only after resolution succeeds. The JVM default can change independently
+ * of Kronos, so a null setting must consult it on every conversion.
+ */
+internal fun validateJdbcLocalZone(timeZone: String?) {
+    if (timeZone == null) {
+        ZoneId.systemDefault()
+    } else if (timeZone != validatedJdbcZone) {
+        ZoneId.of(timeZone)
+        validatedJdbcZone = timeZone
+    }
+}
+
+/**
+ * Bind an exact LocalDateTime directly when the dialect requests its JDBC wall-clock representation.
+ * The caller has already checked the declared type, serialization policy and codec registrations.
+ * Only the known platform target is eligible so custom type implementations still go through dispatch.
+ * Returning null on a conversion error lets the registry attach its usual codec and parameter details.
+ */
+internal fun LocalDateTime.jdbcTimestampParameter(target: KType): Any? {
+    val jdbc = JdbcTypeHolder.types ?: return null
+    if (target.javaClass != jdbc.timestamp.nonNull.javaClass || target != jdbc.timestamp.nonNull) return null
+    return try {
+        // The regular adapter validates the configured zone even for a local, non-epoch value.
+        validateJdbcLocalZone(Kronos.timeZone)
+        java.sql.Timestamp.valueOf(this)
+    } catch (_: java.time.DateTimeException) {
         null
     } catch (_: IllegalArgumentException) {
         null
@@ -91,6 +220,27 @@ private enum class TemporalRuntimeKind {
     KOTLIN_INSTANT
 }
 
+/** Cache both complete KTypes per target. Keep optional java.sql classes inside their own guarded holder. */
+private val temporalTargets by lazy {
+    buildMap<KType, TemporalTargetKind> {
+        registerTarget<LocalDateTime>(TemporalTargetKind.LOCAL_DATE_TIME)
+        registerTarget<LocalDate>(TemporalTargetKind.LOCAL_DATE)
+        registerTarget<LocalTime>(TemporalTargetKind.LOCAL_TIME)
+        registerTarget<Instant>(TemporalTargetKind.JAVA_INSTANT)
+        registerTarget<ZonedDateTime>(TemporalTargetKind.ZONED_DATE_TIME)
+        registerTarget<OffsetDateTime>(TemporalTargetKind.OFFSET_DATE_TIME)
+        registerTarget<kotlin.time.Instant>(TemporalTargetKind.KOTLIN_INSTANT)
+        registerTarget<java.util.Date>(TemporalTargetKind.UTIL_DATE)
+        registerTarget<Long>(TemporalTargetKind.LONG)
+        registerTarget<String>(TemporalTargetKind.STRING)
+    }
+}
+
+private inline fun <reified T> MutableMap<KType, TemporalTargetKind>.registerTarget(kind: TemporalTargetKind) {
+    put(typeOf<T>(), kind)
+    put(typeOf<T?>(), kind)
+}
+
 /**
  * Resolves the conversion target from the complete [KType].
  *
@@ -104,27 +254,16 @@ private enum class TemporalRuntimeKind {
  * an assignable value for this type
  */
 internal fun KType.temporalTargetKind(): TemporalTargetKind? {
-    val jdbcTypes = jdbcTemporalTypes
-    return when {
-        matchesType<LocalDateTime>() -> TemporalTargetKind.LOCAL_DATE_TIME
-        matchesType<LocalDate>() -> TemporalTargetKind.LOCAL_DATE
-        matchesType<LocalTime>() -> TemporalTargetKind.LOCAL_TIME
-        matchesType<Instant>() -> TemporalTargetKind.JAVA_INSTANT
-        matchesType<ZonedDateTime>() -> TemporalTargetKind.ZONED_DATE_TIME
-        matchesType<OffsetDateTime>() -> TemporalTargetKind.OFFSET_DATE_TIME
-        matchesType<kotlin.time.Instant>() -> TemporalTargetKind.KOTLIN_INSTANT
-        matchesType<java.util.Date>() -> TemporalTargetKind.UTIL_DATE
-        matchesType<Long>() -> TemporalTargetKind.LONG
-        matchesType<String>() -> TemporalTargetKind.STRING
+    val jdbcTypes = JdbcTypeHolder.types
+    // Synthetic KTypes may implement equality without a usable hash code. Preserve their ordered comparisons.
+    val standard = if (isRuntimeType()) temporalTargets[this] else temporalTargets.entries.firstOrNull { this == it.key }?.value
+    return standard ?: when {
         jdbcTypes?.date?.matches(this) == true -> TemporalTargetKind.SQL_DATE
         jdbcTypes?.time?.matches(this) == true -> TemporalTargetKind.SQL_TIME
         jdbcTypes?.timestamp?.matches(this) == true -> TemporalTargetKind.SQL_TIMESTAMP
         else -> null
     }
 }
-
-private inline fun <reified T> KType.matchesType(): Boolean =
-    this == typeOf<T>() || this == typeOf<T?>()
 
 private fun JdbcTemporalType.matches(type: KType): Boolean =
     type == nonNull || type == nullable
@@ -193,7 +332,7 @@ private fun Any.temporalRuntimeKind(): TemporalRuntimeKind? {
 }
 
 private fun Any.optionalJdbcRuntimeKind(): TemporalRuntimeKind? {
-    if (jdbcTemporalTypes == null) return null
+    if (JdbcTypeHolder.types == null) return null
     return when (this) {
         is java.sql.Timestamp -> TemporalRuntimeKind.SQL_TIMESTAMP
         is java.sql.Date -> TemporalRuntimeKind.SQL_DATE

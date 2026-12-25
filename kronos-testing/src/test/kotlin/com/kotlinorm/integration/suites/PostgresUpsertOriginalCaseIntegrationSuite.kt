@@ -9,7 +9,7 @@ import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
 import com.kotlinorm.interfaces.KIdGenerator
 import com.kotlinorm.interfaces.serializedValueCodec
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.upsert.upsert
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
@@ -76,13 +76,13 @@ abstract class PostgresUpsertOriginalCaseIntegrationSuite(
 
                 override fun nextId(): String = "generated-${++sequence}"
             }
-            wrapper.table.dropTable(table)
-            wrapper.table.createTable(table)
+            wrapper.schema.dropTable(table)
+            wrapper.schema.createTable(table)
             block()
         } finally {
             serializationRegistration.close()
             customIdGenerator = originalIdGenerator
-            wrapper.table.dropTable(table)
+            wrapper.schema.dropTable(table)
         }
     }
 

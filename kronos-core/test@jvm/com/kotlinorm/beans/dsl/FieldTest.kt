@@ -17,6 +17,8 @@
 package com.kotlinorm.beans.dsl
 
 import com.kotlinorm.enums.KColumnType
+import com.kotlinorm.enums.IgnoreAction
+import com.kotlinorm.enums.IgnoreRules
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.PrimaryKeyType
 import com.kotlinorm.utils.StaticContainerKind
@@ -24,13 +26,48 @@ import com.kotlinorm.utils.StaticTypeInfo
 import com.kotlinorm.utils.StaticTypeRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.reflect.typeOf
 
 class FieldTest {
+
+    /** A subclass may compute metadata lazily. Failed reads must retry and a successful false must stick. */
+    @Test
+    fun collectionClassificationRetriesThenCachesFalse() {
+        var reads = 0
+        val field = object : Field("items", kType = typeOf<List<Int>>()) {
+            override val typeInfo: StaticTypeInfo
+                get() {
+                    if (++reads == 1) error("not ready")
+                    return StaticTypeInfo(StaticTypeRef("kotlin.String", nullable = false))
+                }
+        }
+        // Reading the element token must not trigger the independent collection lookup.
+        assertEquals(typeOf<Int>(), field.elementKType)
+        assertEquals(0, reads)
+        assertFailsWith<IllegalStateException> { field.cascadeIsCollectionOrArray }
+        assertFalse(field.cascadeIsCollectionOrArray)
+        assertFalse(field.cascadeIsCollectionOrArray)
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun `field copies retain immutable ignore rules without rebuilding them`() {
+        val rules = IgnoreRules.of(IgnoreAction.SELECT, IgnoreAction.CASCADE_SELECT)
+        val field = Field("note", ignoreRules = rules)
+
+        assertSame(rules, field.copy().ignoreRules)
+        assertSame(rules, (field + "Alias").ignoreRules)
+        assertTrue(IgnoreAction.SELECT in field.ignoreRules)
+        assertFalse(IgnoreAction.TO_MAP in field.ignoreRules)
+        assertTrue(IgnoreRules.of(IgnoreAction.ALL).let { IgnoreAction.CASCADE_SELECT in it })
+        assertSame(IgnoreRules.NONE, IgnoreRules.of())
+    }
 
     @Test
     fun testFieldCreation() {

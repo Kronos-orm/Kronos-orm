@@ -13,7 +13,10 @@ import com.kotlinorm.database.DatabaseStatements
 import com.kotlinorm.database.DatabaseSyncTable
 import com.kotlinorm.database.asInt
 import com.kotlinorm.database.cell
+import com.kotlinorm.database.decimalColumnType
+import com.kotlinorm.database.precisionColumnType
 import com.kotlinorm.database.sameColumnAttributesAs
+import com.kotlinorm.database.sizedColumnType
 import com.kotlinorm.database.toColumnDefinition
 import com.kotlinorm.database.toCreateIndexStatement
 import com.kotlinorm.enums.KColumnType
@@ -44,7 +47,7 @@ object MssqlStatements : DatabaseStatements() {
     override fun databaseName(wrapper: KronosDataSourceWrapper): String =
         wrapper.url.substringAfter("//").substringBefore(";")
 
-    private fun table(tableName: String) = SqlIdentifier.of("dbo", tableName)
+    override fun table(tableName: String) = SqlIdentifier.of("dbo", tableName)
 
     override fun lastInsertIdFallback(insert: SqlDmlStatement.Insert, generatedKey: Field): SqlQuery =
         SqlQuery.Select(
@@ -245,53 +248,42 @@ object MssqlStatements : DatabaseStatements() {
         return result
     }
 
-    private fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
-        KColumnType.BIT -> "BIT"
-        KColumnType.TINYINT -> "TINYINT"
-        KColumnType.SMALLINT -> "SMALLINT"
-        KColumnType.INT, KColumnType.MEDIUMINT, KColumnType.SERIAL, KColumnType.YEAR -> "INT"
-        KColumnType.BIGINT -> "BIGINT"
-        KColumnType.REAL -> "REAL"
-        KColumnType.FLOAT -> if (length > 0) "FLOAT($length)" else "FLOAT"
-        KColumnType.DOUBLE -> "FLOAT(53)"
-        KColumnType.DECIMAL -> when {
-            length > 0 && scale > 0 -> "DECIMAL($length,$scale)"
-            length > 0 -> "DECIMAL($length,0)"
-            else -> "DECIMAL(18,0)"
+    private const val MAX_VARCHAR_LENGTH = 8_000
+    private const val MAX_NVARCHAR_LENGTH = 4_000
+
+    private val physicalNames = mapOf(
+        KColumnType.MEDIUMINT to "INT", KColumnType.SERIAL to "INT", KColumnType.YEAR to "INT",
+        KColumnType.DOUBLE to "FLOAT(53)", KColumnType.NCHAR to "NVARCHAR", KColumnType.DATETIME to "DATETIME2",
+        KColumnType.LONGVARBINARY to "VARBINARY(MAX)", KColumnType.BLOB to "VARBINARY(MAX)",
+        KColumnType.MEDIUMBLOB to "VARBINARY(MAX)", KColumnType.LONGBLOB to "VARBINARY(MAX)",
+        KColumnType.MEDIUMTEXT to "TEXT", KColumnType.LONGTEXT to "TEXT", KColumnType.CLOB to "TEXT",
+        KColumnType.ENUM to "NVARCHAR(255)", KColumnType.SET to "NVARCHAR(255)",
+        KColumnType.NCLOB to "NTEXT", KColumnType.UUID to "CHAR(36)",
+        KColumnType.POINT to "GEOMETRY", KColumnType.LINESTRING to "GEOMETRY",
+        KColumnType.UNDEFINED to "NVARCHAR(255)",
+    )
+
+    /**
+     * Render the SQL Server storage type for both schema comparisons and DDL.
+     * A positive fractional precision requires DATETIME2, while an omitted one retains DATETIME.
+     */
+    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String {
+        val name = physicalNames[type] ?: type.type
+        return when (type) {
+            KColumnType.FLOAT -> precisionColumnType(name, length)
+            KColumnType.DECIMAL, KColumnType.NUMERIC -> decimalColumnType(name, length, scale, defaultPrecision = 18)
+            KColumnType.CHAR, KColumnType.NCHAR, KColumnType.BINARY, KColumnType.VARBINARY -> sizedColumnType(name, length)
+            KColumnType.VARCHAR, KColumnType.NVARCHAR -> varyingType(type, length)
+            // SQL Server only uses DATETIME2 when a fractional precision is requested.
+            KColumnType.TIME, KColumnType.DATETIME -> precisionColumnType(name, scale, unsized = type.type)
+            else -> name
         }
-        KColumnType.NUMERIC -> when {
-            length > 0 && scale > 0 -> "NUMERIC($length,$scale)"
-            length > 0 -> "NUMERIC($length,0)"
-            else -> "NUMERIC(18,0)"
-        }
-        KColumnType.CHAR -> "CHAR(${length.takeIf { it > 0 } ?: 255})"
-        KColumnType.VARCHAR -> "VARCHAR(${if (length <= 0) 255 else if (length > 8000) "MAX" else length})"
-        KColumnType.NCHAR -> "NVARCHAR(${length.takeIf { it > 0 } ?: 255})"
-        KColumnType.NVARCHAR -> "NVARCHAR(${if (length <= 0) 255 else if (length > 4000) "MAX" else length})"
-        KColumnType.BINARY -> "BINARY(${length.takeIf { it > 0 } ?: 255})"
-        KColumnType.VARBINARY -> "VARBINARY(${length.takeIf { it > 0 } ?: 255})"
-        KColumnType.LONGVARBINARY,
-        KColumnType.BLOB,
-        KColumnType.MEDIUMBLOB,
-        KColumnType.LONGBLOB -> "VARBINARY(MAX)"
-        KColumnType.TEXT,
-        KColumnType.MEDIUMTEXT,
-        KColumnType.LONGTEXT,
-        KColumnType.CLOB -> "TEXT"
-        KColumnType.DATE -> "DATE"
-        KColumnType.TIME -> if (scale > 0) "TIME($scale)" else "TIME"
-        KColumnType.DATETIME -> if (scale > 0) "DATETIME2($scale)" else "DATETIME"
-        KColumnType.TIMESTAMP -> "TIMESTAMP"
-        KColumnType.JSON -> "JSON"
-        KColumnType.ENUM -> "NVARCHAR(255)"
-        KColumnType.NCLOB -> "NTEXT"
-        KColumnType.UUID -> "CHAR(36)"
-        KColumnType.SET -> "NVARCHAR(255)"
-        KColumnType.GEOMETRY,
-        KColumnType.POINT,
-        KColumnType.LINESTRING -> "GEOMETRY"
-        KColumnType.XML -> "XML"
-        else -> "NVARCHAR(255)"
+    }
+
+    /** NVARCHAR counts UTF-16 code units, so it reaches MAX at a shorter length than VARCHAR. */
+    private fun varyingType(type: KColumnType, length: Int): String {
+        val limit = if (type == KColumnType.NVARCHAR) MAX_NVARCHAR_LENGTH else MAX_VARCHAR_LENGTH
+        return if (length > limit) "${type.type}(MAX)" else sizedColumnType(type.type, length)
     }
 
     private fun getKColumnType(type: String, length: Int, scale: Int): KColumnType =

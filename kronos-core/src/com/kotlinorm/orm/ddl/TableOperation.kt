@@ -74,6 +74,11 @@ class TableOperation(private val wrapper: KronosDataSourceWrapper) {
      * @param instance Table instance
      */
     inline fun <reified T : KPojo> createTable(instance: T = createKPojo<T>()) {
+        createPlan(instance).execute()
+    }
+
+    @PublishedApi
+    internal inline fun <reified T : KPojo> createPlan(instance: T): SchemaChange {
         val metadata = instance.resolveRuntimeMetadata()
         val statements = statementsOf(dataSource.dbType).createTable(
             DatabaseCreateTable(
@@ -83,7 +88,7 @@ class TableOperation(private val wrapper: KronosDataSourceWrapper) {
                 indexes = metadata.tableIndexes
             )
         )
-        executeDdlStatements(statements, KOperationType.CREATE)
+        return SchemaChange(this, statements, KOperationType.CREATE)
     }
 
     inline fun <reified T : KPojo> createTable(
@@ -192,16 +197,32 @@ class TableOperation(private val wrapper: KronosDataSourceWrapper) {
      * @param instance Table instance
      * @return `true` when the table already existed and was synchronized; `false` when it was created
      */
-    inline fun <reified T : KPojo> syncTable(instance: T = createKPojo<T>()): Boolean {
+    inline fun <reified T : KPojo> syncTable(instance: T = createKPojo<T>()): Boolean =
+        diff(instance).execute()
+
+    /** Plan only the requested changes to an existing table. No schema reads or writes. */
+    inline fun <reified T : KPojo> alterTable(
+        instance: T = createKPojo<T>(),
+        block: TableAlteration<T>.() -> Unit
+    ): SchemaChange {
+        val metadata = instance.resolveRuntimeMetadata()
+        return TableAlteration<T>(
+            this,
+            metadata.tableName,
+            metadata.allColumns.forDdlSync(dataSource.dbType),
+            metadata.primaryKey
+        ).apply(block).plan()
+    }
+
+    /** Read the database schema and plan the same statements that syncTable would execute. */
+    inline fun <reified T : KPojo> diff(instance: T = createKPojo<T>()): SchemaChange {
         // 表名
         val metadata = instance.resolveRuntimeMetadata()
         val tableName = metadata.tableName
 
         // 不存在就创建
         if (!queryTableExistence(tableName, dataSource)) {
-            createTable(instance)
-            // Table does not exist, create it successfully and return false
-            return false
+            return createPlan(instance)
         }
         // 数据库类型
         val dbType = dataSource.dbType
@@ -235,8 +256,7 @@ class TableOperation(private val wrapper: KronosDataSourceWrapper) {
                 diffIndexes
             )
         )
-        executeDdlStatements(statements, KOperationType.ALTER)
-        return true
+        return SchemaChange(this, statements, KOperationType.ALTER)
     }
 
     @PublishedApi
@@ -498,3 +518,18 @@ class TableOperation(private val wrapper: KronosDataSourceWrapper) {
             KColumnType.UNDEFINED -> SqlType.Named(type)
         }
     }
+
+/** A snapshot of planned DDL. Previewing it never executes DDL. */
+class SchemaChange @PublishedApi internal constructor(
+    private val owner: TableOperation,
+    private val statements: List<SqlStatement>,
+    private val operation: KOperationType
+) {
+    fun toSql(): List<String> = statements.map { renderStatement(owner.dataSource, it).sql }
+
+    /** Returns false for a create plan and true for an alteration plan. */
+    fun execute(): Boolean {
+        owner.executeDdlStatements(statements, operation)
+        return operation != KOperationType.CREATE
+    }
+}

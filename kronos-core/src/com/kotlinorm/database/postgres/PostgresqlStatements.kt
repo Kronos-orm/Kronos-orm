@@ -14,7 +14,10 @@ import com.kotlinorm.database.DatabaseStatements
 import com.kotlinorm.database.DatabaseSyncTable
 import com.kotlinorm.database.asInt
 import com.kotlinorm.database.cell
+import com.kotlinorm.database.decimalColumnType
+import com.kotlinorm.database.precisionColumnType
 import com.kotlinorm.database.sameColumnAttributesAs
+import com.kotlinorm.database.sizedColumnType
 import com.kotlinorm.database.toColumnDefinition
 import com.kotlinorm.database.toCreateIndexStatement
 import com.kotlinorm.enums.KColumnType
@@ -46,7 +49,7 @@ object PostgresqlStatements : DatabaseStatements() {
     override fun databaseName(wrapper: KronosDataSourceWrapper): String =
         wrapper.url.substringBefore("?").substringAfterLast("/")
 
-    private fun table(tableName: String) = SqlIdentifier.of("public", tableName)
+    override fun table(tableName: String) = SqlIdentifier.of("public", tableName)
 
     override fun lastInsertIdFallback(insert: SqlDmlStatement.Insert, generatedKey: Field): SqlQuery =
         SqlQuery.Select(
@@ -207,43 +210,38 @@ object PostgresqlStatements : DatabaseStatements() {
     private fun normalizeDefaultValue(defaultValue: String?): String? =
         defaultValue?.replace(Regex("""::[\w\s]+"""), "")
 
-    private fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
-        BIT -> "BOOLEAN"
-        TINYINT, SMALLINT -> "SMALLINT"
-        INT, MEDIUMINT -> "INTEGER"
-        BIGINT -> "BIGINT"
-        SERIAL -> "SERIAL"
-        YEAR -> "INTEGER"
-        REAL -> "REAL"
-        FLOAT -> if (length > 0) "FLOAT($length)" else "DOUBLE PRECISION"
-        DOUBLE -> "DOUBLE PRECISION"
-        DECIMAL -> when {
-            length > 0 && scale > 0 -> "DECIMAL($length,$scale)"
-            length > 0 -> "DECIMAL($length,0)"
-            else -> "DECIMAL"
+    private const val MAX_VARCHAR_LENGTH = 10_485_760
+    private const val MAX_TIME_PRECISION = 6
+
+    private val physicalNames = mapOf(
+        UNDEFINED to "TEXT", BIT to "BOOLEAN", TINYINT to "SMALLINT",
+        INT to "INTEGER", MEDIUMINT to "INTEGER", YEAR to "INTEGER", DOUBLE to "DOUBLE PRECISION",
+        NCHAR to "CHAR", CLOB to "TEXT", MEDIUMTEXT to "TEXT", LONGTEXT to "TEXT", NCLOB to "TEXT",
+        BINARY to "BYTEA", VARBINARY to "BYTEA", LONGVARBINARY to "BYTEA",
+        BLOB to "BYTEA", MEDIUMBLOB to "BYTEA", LONGBLOB to "BYTEA",
+        DATETIME to "TIMESTAMP", JSON to "JSONB", SET to "TEXT", ENUM to "VARCHAR",
+    )
+
+    /**
+     * Keep unconstrained numeric types unbounded and temporal precision within PostgreSQL's
+     * supported range. The ENUM mapping uses a bounded VARCHAR even when length is omitted.
+     */
+    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String {
+        val name = physicalNames[type] ?: type.type
+        return when (type) {
+            FLOAT -> precisionColumnType(name, length, unsized = "DOUBLE PRECISION")
+            DECIMAL, NUMERIC -> decimalColumnType(name, length, scale)
+            CHAR, NCHAR, ENUM -> sizedColumnType(name, length)
+            // ENUM above has a default bound. These strings can be unbounded.
+            VARCHAR, NVARCHAR -> varyingType(length)
+            TIME, DATETIME, TIMESTAMP -> "$name(${scale.coerceIn(0, MAX_TIME_PRECISION)})"
+            else -> name
         }
-        NUMERIC -> when {
-            length > 0 && scale > 0 -> "NUMERIC($length,$scale)"
-            length > 0 -> "NUMERIC($length,0)"
-            else -> "NUMERIC"
-        }
-        CHAR, NCHAR -> "CHAR(${length.takeIf { it > 0 } ?: 255})"
-        VARCHAR, NVARCHAR -> if (length > 0 && length <= 10485760) "VARCHAR($length)" else "TEXT"
-        TEXT, CLOB, MEDIUMTEXT, LONGTEXT -> "TEXT"
-        BINARY, VARBINARY, LONGVARBINARY, BLOB, MEDIUMBLOB, LONGBLOB -> "BYTEA"
-        DATE -> "DATE"
-        TIME -> "TIME(${scale.coerceIn(0, 6)})"
-        DATETIME, TIMESTAMP -> "TIMESTAMP(${scale.coerceIn(0, 6)})"
-        JSON -> "JSONB"
-        XML -> "XML"
-        UUID -> "UUID"
-        ENUM -> if (length > 0) "VARCHAR($length)" else "VARCHAR(255)"
-        SET -> "TEXT"
-        GEOMETRY -> "GEOMETRY"
-        POINT -> "POINT"
-        LINESTRING -> "LINESTRING"
-        else -> "TEXT"
     }
+
+    /** An omitted or oversized VARCHAR modifier requires the unbounded TEXT type. */
+    private fun varyingType(length: Int): String =
+        if (length in 1..MAX_VARCHAR_LENGTH) "VARCHAR($length)" else "TEXT"
 
     private fun getKColumnType(type: String, length: Int, scale: Int): KColumnType = when (type.uppercase()) {
         "INTEGER" -> INT

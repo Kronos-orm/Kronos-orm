@@ -16,9 +16,10 @@ import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
 import com.kotlinorm.orm.ddl.queryTableColumns
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.update.update
 import com.kotlinorm.orm.upsert.upsert
@@ -35,10 +36,10 @@ abstract class EdgeCaseIntegrationSuite(
         requireDatabaseAvailable()
         configureKronos()
 
-        wrapper.table.dropTable(SchemaSyncShapeV1())
-        wrapper.table.createTable(SchemaSyncShapeV1())
+        wrapper.schema.dropTable(SchemaSyncShapeV1())
+        wrapper.schema.createTable(SchemaSyncShapeV1())
 
-        assertEquals(true, wrapper.table.syncTable(SchemaSyncShapeV2()))
+        assertEquals(true, wrapper.schema.syncTable(SchemaSyncShapeV2()))
 
         val columns = queryTableColumns("kt_schema_sync_shape", wrapper)
         val columnNames = columns.map { it.columnName.lowercase() }.toSet()
@@ -119,7 +120,7 @@ abstract class EdgeCaseIntegrationSuite(
     fun jdbcWrapperKPojoMappingAcceptsColumnLabelsWithoutTestSideConversion() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(IntegrationTypedValue())
             syncTable(IntegrationTypedValue())
             truncateTable(IntegrationTypedValue(), restartIdentity = restartIdentity)
@@ -144,6 +145,34 @@ abstract class EdgeCaseIntegrationSuite(
         assertEquals(1, value.id)
         assertEquals(1_000_000_001L, value.longValue)
         assertEquals(7, value.optionalScore)
+    }
+
+    /**
+     * Expand one filtered row into three projected rows with one INSERT statement.
+     * Three branches exercise compound UNION ALL rendering, while the excluded row
+     * makes a missing source filter observable independently of expression binding.
+     */
+    @Test
+    fun insertSelectExpandsEachFilteredSourceRowAgainstRealDatabase() {
+        recreateInsertSelectEdgeTables()
+        EdgeAccount(id = 1, name = "Ada", balance = 10, state = "active").insert().execute()
+        EdgeAccount(id = 9, name = "Skip", balance = 10, state = "active").insert().execute()
+
+        // Arithmetic must run on the actual source column, not the placeholder entity.
+        val result = EdgeAccount().select { [it.id, it.name] }.where { it.id == 1 }
+            .insertInto<EdgeTupleInsertSelect> {
+                [[it.id, 11, it.name], [it.id + 1, 22, it.name], [it.id + 2, 33, it.name]]
+            }.execute()
+
+        assertEquals(3, result.affectedRows)
+        assertEquals(
+            listOf(
+                EdgeTupleInsertSelect(id = 1, age = 11, name = "Ada"),
+                EdgeTupleInsertSelect(id = 2, age = 22, name = "Ada"),
+                EdgeTupleInsertSelect(id = 3, age = 33, name = "Ada"),
+            ),
+            EdgeTupleInsertSelect().select().orderBy { it.id }.toList<EdgeTupleInsertSelect>(),
+        )
     }
 
     @Test
@@ -209,7 +238,7 @@ abstract class EdgeCaseIntegrationSuite(
     private fun recreateEdgeAccountTable() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(EdgeAccount())
             syncTable(EdgeAccount())
             truncateTable(EdgeAccount(), restartIdentity = restartIdentity)
@@ -219,7 +248,7 @@ abstract class EdgeCaseIntegrationSuite(
     private fun recreateInsertSelectEdgeTables() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(EdgeTailNullInsertSelect())
             dropTable(EdgeTupleInsertSelect())
             dropTable(EdgeWideInsertSelect())

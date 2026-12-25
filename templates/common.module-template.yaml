@@ -5,9 +5,9 @@ repositories:
 
 settings:
   kotlin:
-    version: 2.4.21
-    languageVersion: 2.4
-    apiVersion: 2.4
+    version: 2.5.0
+    languageVersion: 2.5
+    apiVersion: 2.5
     freeCompilerArgs:
       - -Xcollection-literals
       - -Xcontext-sensitive-resolution
@@ -19,7 +19,7 @@ settings:
   publishing:
     enabled: true
     group: com.kotlinorm
-    version: 0.4.1-SNAPSHOT
+    version: 0.5.0
     publishSources: true
     checksums: [md5, sha1, sha256, sha512]
     pom:

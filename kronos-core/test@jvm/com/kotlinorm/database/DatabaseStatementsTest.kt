@@ -23,6 +23,7 @@ import com.kotlinorm.orm.ddl.TableIndexDiff
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.expr.SqlType
 import com.kotlinorm.syntax.render.SqlDialect
 import com.kotlinorm.syntax.render.toSql
@@ -42,6 +43,43 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class DatabaseStatementsTest {
+
+    /**
+     * Cold rendering and template rebinding must both take a private snapshot. Reusing
+     * the input map or a cached binding would change previously constructed tasks.
+     */
+    @Test
+    fun scalarBindingsAreOwnedByEachRender() {
+        val source = wrapper(DBType.H2, "jdbc:h2:mem:owned")
+        val item = SqlSelectItem.Expr(SqlExpr.Parameter(SqlParameter.Named("key")), "item_key")
+        val query = SqlQuery.Select(select = listOf(item))
+        val input = linkedMapOf<String, Any?>("key" to null, "unused" to 42)
+        val first = query.renderForCore(source, input)
+        input["key"] = 7
+        val second = query.renderForCore(source, input)
+        // Neither the source nor the template may own a returned task's values.
+        input.clear()
+        assertEquals(mapOf<String, Any?>("key" to null), first.parameters)
+        assertEquals(mapOf<String, Any?>("key" to 7), second.parameters)
+    }
+
+    /**
+     * Render the same query twice with different values. Dialect placeholders may repeat,
+     * so names must remain in lexical order even when values are already prepared.
+     */
+    @Test
+    fun repeatedParameterRenderingKeepsOccurrenceOrder() {
+        val source = wrapper(DBType.H2, "jdbc:h2:mem:render")
+        val item = SqlSelectItem.Expr(SqlExpr.Parameter(SqlParameter.Named("id")), "first_id")
+        val duplicate = SqlSelectItem.Expr(SqlExpr.Parameter(SqlParameter.Named("id")), "second_id")
+        val query = SqlQuery.Select(select = listOf(item, duplicate))
+        val first = query.renderForCore(source, mapOf("id" to 1, "unused" to "abc"))
+        val second = query.renderPreparedForCore(source, mapOf("id" to 2))
+        assertEquals(listOf("id", "id"), first.parameterNames)
+        assertEquals(listOf<Any?>(1, 1), first.orderedParameters)
+        assertEquals(listOf<Any?>(2, 2), second.orderedParameters)
+        assertEquals(setOf("id"), first.parameters.keys)
+    }
 
     @Test
     fun `H2 registers its statements while reusing the standard dialect`() {
@@ -691,6 +729,26 @@ class DatabaseStatementsTest {
             ),
             actual
         )
+    }
+
+    /** Oracle NUMERIC discards an unscaled precision, unlike DECIMAL and the other dialects. */
+    @Test
+    fun exactNumberDefaultsRespectTheDialect() {
+        val numeric = type("value", KColumnType.NUMERIC, length = 12)
+        assertEquals("NUMERIC(10,0)", columnType(OracleStatements, numeric))
+        assertEquals("NUMERIC(10,0)", columnType(Dm8Statements, numeric))
+        assertEquals("NUMERIC(12,0)", columnType(MysqlStatements, numeric))
+        assertEquals("NUMERIC(12,0)", columnType(MssqlStatements, numeric))
+        assertEquals("NUMERIC(12,0)", columnType(PostgresqlStatements, numeric))
+        assertEquals("NUMERIC(12,0)", columnType(H2Statements, numeric))
+    }
+
+    /** At the exact size limit the column stays bounded. Existing cases cover the next larger size. */
+    @Test
+    fun varyingStringsStayBoundedAtTheDialectLimit() {
+        assertEquals("VARCHAR(8000)", columnType(MssqlStatements, type("text", KColumnType.VARCHAR, 8_000)))
+        assertEquals("NVARCHAR(4000)", columnType(MssqlStatements, type("text", KColumnType.NVARCHAR, 4_000)))
+        assertEquals("VARCHAR(10485760)", columnType(PostgresqlStatements, type("text", KColumnType.VARCHAR, 10_485_760)))
     }
 
     @Test
@@ -2051,6 +2109,7 @@ class DatabaseStatementsTest {
         is SqlExpr.Parameter -> when (val parameter = parameter) {
             is com.kotlinorm.syntax.expr.SqlParameter.Named -> ":${parameter.name}"
             is com.kotlinorm.syntax.expr.SqlParameter.Positional -> "?${parameter.index}"
+            is com.kotlinorm.syntax.expr.SqlParameter.SlotRef -> ":slot_${parameter.callSiteId}_${parameter.slotId}"
         }
         is SqlExpr.Column -> "\"${identifier.canonical}\""
         is SqlExpr.Function -> "${name.canonical}(${args.joinToString(", ") { it.toExprShape() }})"
@@ -2237,6 +2296,6 @@ class DatabaseStatementsTest {
             override fun first(task: KAtomicQueryTask): Any? = null
             override fun update(task: KAtomicActionTask): Int = 0
             override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
-            override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? = null
+            override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T = TransactionScope().block()
         }
 }

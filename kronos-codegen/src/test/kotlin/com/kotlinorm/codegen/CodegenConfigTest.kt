@@ -2,6 +2,7 @@ package com.kotlinorm.codegen
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.config.KronosCommonStrategy
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import org.apache.commons.dbcp2.BasicDataSource
 import java.io.File
@@ -20,8 +21,8 @@ class CodegenConfigTest {
     fun setup() {
         codeGenConfig = null
         with(Kronos) {
-            fieldNamingStrategy = Kronos.lineHumpNamingStrategy
-            tableNamingStrategy = Kronos.lineHumpNamingStrategy
+            naming.column = Naming.LINE_HUMP
+            naming.table = Naming.LINE_HUMP
             createTimeStrategy = KronosCommonStrategy(true, Field("create_time", "createTime"))
             updateTimeStrategy = KronosCommonStrategy(true, Field("update_time", "updateTime"))
             logicDeleteStrategy = KronosCommonStrategy(true, Field("deleted"))
@@ -228,8 +229,8 @@ class CodegenConfigTest {
                 packageName = "com.example"
 
                 [strategy]
-                tableNamingStrategy = "lineHumpNamingStrategy"
-                fieldNamingStrategy = "noneNamingStrategy"
+                tableNaming = "LINE_HUMP"
+                columnNaming = "NONE"
                 createTimeStrategy = "create_time"
                 updateTimeStrategy = "update_time"
                 logicDeleteStrategy = "deleted"
@@ -242,8 +243,8 @@ class CodegenConfigTest {
             assertNotNull(config)
             assertEquals(setOf("dataSource", "output", "strategy", "table"), config.keys)
             val strategy = config["strategy"] as Map<*, *>
-            assertEquals("lineHumpNamingStrategy", strategy["tableNamingStrategy"])
-            assertEquals("noneNamingStrategy", strategy["fieldNamingStrategy"])
+            assertEquals("LINE_HUMP", strategy["tableNaming"])
+            assertEquals("NONE", strategy["columnNaming"])
         } finally {
             tomlFile.delete()
         }

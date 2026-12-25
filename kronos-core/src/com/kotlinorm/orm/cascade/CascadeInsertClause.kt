@@ -90,7 +90,7 @@ object CascadeInsertClause {
         //因为子插入任务需要等待父插入任务执行完毕，才能获取到父插入任务的主键值（若使用了自增主键），因此级联操作放在doAfterExecute中执行：
         val operationResult = this
         val pending = mutableListOf<KronosActionTask>()
-        var parent: NodeOfKPojo? = null
+        var batchParent: NodeOfKPojo? = null
         fun flush() {
             if (pending.isEmpty()) return
             pending.merge().execute(wrapper)
@@ -103,9 +103,9 @@ object CascadeInsertClause {
             val nodeOperationResult = if (kPojo !== pojo) {
                 val task = kPojo.insert().cascade(enabled = false).withId().build(wrapper)
                 // Preserve depth-first order and flush before any generated key or descendant is needed.
-                if (data?.parent !== parent) flush()
-                parent = data?.parent
-                if (parent != null && primaryKey.primaryKey != PrimaryKeyType.IDENTITY &&
+                if (data?.parent !== batchParent) flush()
+                batchParent = data?.parent
+                if (batchParent != null && primaryKey.primaryKey != PrimaryKeyType.IDENTITY &&
                     validCascades.none { dataMap[it.field.name].hasCascadeValue() }) {
                     pending.add(task)
                     if (pending.size == KronosAtomicBatchTask.MAX_ROWS) flush()
@@ -147,21 +147,29 @@ object CascadeInsertClause {
         return identity
     }
 
+    /**
+     * Resolve allowed references in both ownership directions before reading entity values.
+     * If no relationship can insert a child, avoid materializing the entire row a second time.
+     */
     private fun KPojo.hasInsertCascadeValue(cascadeAllowed: Set<Field>?): Boolean {
-        val dataMap = toDataMap()
         val metadata = resolveRuntimeMetadata()
         val tableName = metadata.tableName
         val allowed = cascadeAllowed
             ?.filter { it.tableName == tableName }
             ?.map { it.name }
             ?.toSet()
-        return findValidRefs(
+        val references = findValidRefs(
             metadata.kType,
             metadata.allFields,
             KOperationType.INSERT,
             allowed,
             cascadeAllowed.isNullOrEmpty()
-        ).any { validRef -> dataMap[validRef.field.name].hasCascadeValue() }
+        )
+        if (references.isEmpty()) return false
+
+        // Read one snapshot for all references, including reverse mappings on the same field.
+        val dataMap = toDataMap()
+        return references.any { validRef -> dataMap[validRef.field.name].hasCascadeValue() }
     }
 
     private fun Any?.hasCascadeValue(): Boolean =

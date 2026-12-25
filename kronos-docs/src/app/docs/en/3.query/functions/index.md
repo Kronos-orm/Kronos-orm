@@ -33,7 +33,7 @@ val rows = User()
         ]
     }
     .where { length(it.name) > 3 && abs(it.score) > 10 }
-    .orderBy { it.nameLength.desc() }
+    .orderByDesc { it.nameLength }
     .toList()
 ```
 
@@ -65,11 +65,13 @@ In `select`, apply each modifier at most once in the order shown. Put `alias` la
 |---|---|
 | Scalar functions | None |
 | Ordinary aggregates such as `count`, `sum`, `avgDouble`, `min` and `max` | [`filter`] → [`over`] |
-| `groupConcat` | [`orderBy`] → [`filter`] |
+| `groupConcat` | [`orderBy` / `orderByDesc`] → [`filter`] |
 | `percentileCont` | `withinGroup` → [`filter`] |
 | `rowNumber` | `over` |
 
-`filter` restricts rows for one aggregate. Aggregate `orderBy` sorts concatenated values. `withinGroup` supplies the percentile sort key. Ordering inside `over` controls the window. The compiler rejects duplicates, reversed order, missing required modifiers and unsupported combinations such as `count().withinGroup(it.id)`.
+Inside aggregates and windows, `orderBy` defaults to ascending order and `orderByDesc` to descending order. An explicit `asc()` or `desc()` overrides that default for one field.
+
+`filter` restricts rows for one aggregate. Use `orderBy` or `orderByDesc` to sort concatenated values. `withinGroup` supplies the percentile sort key. Ordering inside `over` controls the window. The compiler rejects duplicates, reversed order, missing required modifiers and unsupported combinations such as `count().withinGroup(it.id)`.
 
 ```kotlin
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
@@ -80,7 +82,7 @@ User().select {
     count().filter { it.age == 18 }.over { orderBy(it.id) }.alias("runningCount")
 }
 User().select {
-    groupConcat(it.username).orderBy(it.id.desc()).alias("names")
+    groupConcat(it.username).orderByDesc(it.id).alias("names")
 }
 User().select {
     percentileCont(0.5).withinGroup(it.age).alias("medianAge")
@@ -320,7 +322,7 @@ See {{ $.keyword("query/conditions", ["Conditions"]) }} for condition matching r
 
 ## Use Window Functions
 
-Kronos currently exposes `rowNumber()` for window queries. Import `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber` before using it and include an `orderBy(...)` clause in `over { ... }`.
+Kronos currently exposes `rowNumber()` for window queries. Import `com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber` before using it and include a `orderBy(...)` or `orderByDesc(...)` clause in `over { ... }`.
 
 ```kotlin group="Window function 1" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
@@ -334,7 +336,7 @@ val ranked = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    orderBy(it.status.desc())
+                    orderByDesc(it.status)
                 }
                 .alias("rn")
         ]
@@ -354,7 +356,7 @@ FROM `order`
 ORDER BY `rn` ASC
 ```
 
-Window aliases can be sorted in the same query. When a predicate needs a window alias, select it first and use `filter` to apply the predicate through a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
+Window aliases can be sorted in the same query. When a predicate needs a window alias, select it first and use `qualify` to apply the predicate through a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
 
 ```kotlin group="Window function 2" name="consume result" icon="kotlin"
 val first = rows.first()
@@ -362,8 +364,10 @@ val rowNumber: Int? = first.rn
 ```
 
 ```kotlin group="Window function 2" name="filter alias" icon="kotlin"
+import com.kotlinorm.orm.select.qualify
+
 val firstPerUser = ranked
-    .filter { it.rn == 1 }
+    .qualify { it.rn == 1 }
     .toList()
 ```
 

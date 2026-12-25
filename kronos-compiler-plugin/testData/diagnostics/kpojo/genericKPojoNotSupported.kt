@@ -37,3 +37,15 @@ open class ConcreteKPojo(
 ) : ConcreteKPojo()
 
 fun validPlainGenericUsage(): PlainGeneric<String> = PlainGeneric("ok")
+
+open class PayloadBase<A, B> {
+    var values: A? = null
+    var lookup: B? = null
+    var history: List<A?> = emptyList()
+}
+
+/** Kotlin includes captured function parameters in the local class's FIR type parameters. */
+fun <E : Iterable<String>, A : E, B : Map<String, Int>> capturedModel(): KPojo {
+    <!KRONOS_GENERIC_KPOJO_NOT_SUPPORTED!>class ScopedRow<!> : PayloadBase<A, B>(), KPojo
+    return ScopedRow()
+}

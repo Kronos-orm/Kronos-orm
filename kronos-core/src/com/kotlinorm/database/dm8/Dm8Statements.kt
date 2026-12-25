@@ -30,6 +30,11 @@ object Dm8Statements : DatabaseStatements() {
     override val defaultIndexType: String = OracleStatements.defaultIndexType
     override val defaultIndexMethod: String = OracleStatements.defaultIndexMethod
 
+    override fun table(tableName: String) = OracleStatements.table(tableName)
+
+    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String =
+        OracleStatements.getColumnType(type, length, scale)
+
     override fun canonicalColumnName(name: String): String = OracleStatements.canonicalColumnName(name)
 
     override fun sameColumnDefinition(expected: Field, current: Field): Boolean =

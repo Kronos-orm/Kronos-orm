@@ -1,15 +1,17 @@
 {% import "../../../macros/macros-en.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " migration guide"]) }}
+
 ## Kotlin Multiplatform
 
-For shared models, Native targets and version-catalog configuration, see {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}.
+For shared models, the 12 Native targets, host requirements and version-catalog configuration, see {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}.
 
 ## Runtime and compiler plugin
 
 Add `kronos-core` for the ORM runtime and the Kronos compiler plugin for compile-time DSL support.
 
-Use `{{ $.kronosVersion() }}` for copyable dependency examples. Use the snapshot version only when you are testing unreleased source changes.
+Use matching Kronos `{{ $.kronosVersion() }}` plugins and runtime for the `where`, `select` and `schema` examples.
 
 ## Kotlin Toolchain
 
@@ -23,7 +25,7 @@ dependencies:
 
 settings:
   kotlin:
-    version: 2.4.21
+    version: 2.5.0
     compileIncrementally: false
     freeCompilerArgs:
       - -Xcollection-literals
@@ -54,7 +56,7 @@ For modules, test source sets and KMP, see {{ $.keyword("configuration/compiler-
 
 ```kotlin group="Gradle" name="build.gradle.kts" icon="gradlekts"
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     id("com.kotlinorm.kronos-gradle-plugin") version "{{ $.kronosVersion() }}"
 }
 
@@ -71,7 +73,7 @@ dependencies {
 
 ```groovy group="Gradle" name="build.gradle" icon="gradle"
 plugins {
-    id 'org.jetbrains.kotlin.jvm' version '2.4.21'
+    id 'org.jetbrains.kotlin.jvm' version '2.5.0'
     id 'com.kotlinorm.kronos-gradle-plugin' version '{{ $.kronosVersion() }}'
 }
 
@@ -91,7 +93,7 @@ dependencies {
 ```xml group="Maven" name="pom.xml" icon="maven"
 <project>
     <properties>
-        <kotlin.version>2.4.21</kotlin.version>
+        <kotlin.version>2.5.0</kotlin.version>
         <kronos.version>{{ $.kronosVersion() }}</kronos.version>
     </properties>
 
@@ -181,10 +183,10 @@ dependencies {
 ## Minimum environment
 
 - JDK 8 or later.
-- Kotlin 2.4.21 or later.
-- Kotlin Toolchain 0.13.0, Maven 3.9+, or a Gradle version supported by Kotlin 2.4.21.
+- Kotlin 2.5.0 or later.
+- Kotlin Toolchain 0.13.0, Maven 3.9+, or a Gradle version supported by Kotlin 2.5.0.
 
 > **Warning**
-> Make sure the Kotlin plugin used by your IDE supports Kotlin 2.4.21 or later.
+> Make sure the Kotlin plugin used by your IDE supports Kotlin 2.5.0 or later.
 
 Next, follow {{ $.keyword("getting-started/first-query", ["First Query"]) }} for the smallest model, table creation, insert, and select flow.

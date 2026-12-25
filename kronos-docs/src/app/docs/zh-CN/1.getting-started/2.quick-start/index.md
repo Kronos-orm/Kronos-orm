@@ -1,6 +1,8 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " 迁移指南"]) }}
+
 ## 准备项目
 
 添加 ORM 运行时、Kronos 编译插件、JDBC wrapper 和本示例使用的数据库驱动。
@@ -16,7 +18,7 @@ dependencies:
 
 settings:
   kotlin:
-    version: 2.4.21
+    version: 2.5.0
     compileIncrementally: false
     freeCompilerArgs:
       - -Xcollection-literals
@@ -33,7 +35,7 @@ Toolchain 项目还需添加类型注册文件，完整内容见 {{ $.keyword("g
 
 ```kotlin group="Build setup" name="Gradle · build.gradle.kts" icon="gradlekts"
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     id("com.kotlinorm.kronos-gradle-plugin") version "{{ $.kronosVersion() }}"
 }
 
@@ -62,6 +64,7 @@ dependencies {
 
 ```kotlin group="Setup" name="Db.kt" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
@@ -79,10 +82,10 @@ val wrapper by lazy {
 }
 
 fun configureKronos() {
+    Kronos.naming.table = Naming.LINE_HUMP
+    Kronos.naming.column = Naming.LINE_HUMP
     with(Kronos) {
-        dataSource = { wrapper }
-        tableNamingStrategy = lineHumpNamingStrategy
-        fieldNamingStrategy = lineHumpNamingStrategy
+        dataSource = wrapper
         defaultDateFormat = "yyyy-MM-dd HH:mm:ss"
         createTimeStrategy = KronosCommonStrategy(enabled = true, field = Field("create_time", "createTime"))
         updateTimeStrategy = KronosCommonStrategy(enabled = true, field = Field("update_time", "updateTime"))
@@ -164,14 +167,15 @@ data class Movie(
 调用 `configureKronos()`，创建表，插入一个导演，再用 query-by-example 查询回来。
 
 ```kotlin group="Run 1" name="Main.kt" icon="kotlin"
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 
 fun main() {
     configureKronos()
 
-    wrapper.table.createTable(Director())
-    wrapper.table.createTable(Movie())
+    wrapper.schema.createTable(Director())
+    wrapper.schema.createTable(Movie())
 
     val result = Director(name = "Kronos")
         .insert()

@@ -24,6 +24,9 @@ data class SourceBinding(
     val derived: Boolean = false,
     val derivedOutputNamesByColumn: Map<String, String> = emptyMap()
 ) {
+    /** Only aliases and redirected table names can change an existing SQL column. */
+    internal val requiresRebinding: Boolean get() = alias != null || dynamicTableNames.isNotEmpty()
+
     fun bindField(field: Field): Field =
         if (field.tableName in dynamicTableNames && field.columnName in sourceColumnNames) {
             field.copy(tableName = tableName ?: field.tableName)
@@ -38,12 +41,17 @@ data class SourceBinding(
             field.columnName
         }
 
-    fun column(field: Field, fallbackTableName: String? = field.tableName): SqlExpr.Column {
+    /** Return the resolved source qualifier without allocating a SQL column node. */
+    fun columnTableName(field: Field, fallbackTableName: String? = field.tableName): String? {
         val boundField = bindField(field)
         val sourceName = alias ?: boundField.tableName.ifBlank { tableName ?: fallbackTableName.orEmpty() }
+        return sourceName.takeIf { it.isNotBlank() }
+    }
+
+    fun column(field: Field, fallbackTableName: String? = field.tableName): SqlExpr.Column {
         return SqlExpr.Column(
-            tableName = sourceName.takeIf { it.isNotBlank() },
-            columnName = columnName(boundField)
+            tableName = columnTableName(field, fallbackTableName),
+            columnName = columnName(bindField(field))
         )
     }
 
@@ -67,7 +75,7 @@ data class SourceBinding(
         }
 
     fun bindSelectItem(item: SqlSelectItem): SqlSelectItem =
-        when (item) {
+        if (!requiresRebinding) item else when (item) {
             is SqlSelectItem.Asterisk -> item
             is SqlSelectItem.Expr -> item.copy(
                 expr = bindExpr(item.expr),
@@ -75,8 +83,14 @@ data class SourceBinding(
             )
         }
 
+    /**
+     * Ordinary single-table expressions already carry their final column names.
+     * Preserve their tree unchanged. An alias or a redirected table can affect any
+     * child expression, including aggregate filters and window ordering, so traverse
+     * those trees recursively while respecting independent subquery boundaries.
+     */
     fun bindExpr(expr: SqlExpr): SqlExpr =
-        when (expr) {
+        if (!requiresRebinding) expr else when (expr) {
             is SqlExpr.Column -> bindColumn(expr)
             is SqlExpr.Unary -> expr.copy(expr = bindExpr(expr.expr))
             is SqlExpr.Binary -> expr.copy(left = bindExpr(expr.left), right = bindExpr(expr.right))

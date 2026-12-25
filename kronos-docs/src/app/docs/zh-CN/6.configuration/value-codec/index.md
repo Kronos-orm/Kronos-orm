@@ -4,6 +4,8 @@
 
 自定义值映射让 Kotlin 保留领域值，同时以数据库易处理的值保存到一个列。下面的发票使用 {{ $.code("Money") }}，并以整数分值写入 `BIGINT` 列。
 
+默认的 `Kronos.codec.mode = CodecMode.AUTO` 优先使用已注册的转换器。`STRICT` 保留自定义转换器并限制读取时的隐式转换。`CUSTOM_ONLY` 仅使用已注册的转换器，`DISABLED` 会跳过所有转换器。设置方式见 {{ $.keyword("configuration/global-config", ["全局配置"]) }}。
+
 ## 定义模型
 
 ```kotlin name="model" icon="kotlin"

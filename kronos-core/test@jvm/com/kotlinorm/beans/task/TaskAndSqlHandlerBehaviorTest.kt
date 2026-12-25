@@ -4,6 +4,10 @@ package com.kotlinorm.beans.task
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.parser.NamedParameterUtils
+import com.kotlinorm.syntax.render.SqlDialect
+import com.kotlinorm.beans.task.KronosActionTask.Companion.merge
+import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
 import com.kotlinorm.database.SqlExecutor
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.KOperationType
@@ -20,7 +24,7 @@ import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper
 import com.kotlinorm.interfaces.valueCodec
-import com.kotlinorm.utils.codec.ExactScalarDecoder
+import com.kotlinorm.utils.decodeDatabaseValue
 import com.kotlinorm.utils.execute
 import com.kotlinorm.utils.handleLogResult
 import java.time.LocalDateTime
@@ -30,11 +34,14 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 
 class TaskAndSqlExecutorBehaviorTest {
+    /** The same column must consult live codecs, labels and time-zone state on each read. */
     @Test
     fun exactScalarDecoderMatchesEachValueAndPreservesCurrentFailureContext() {
-        val decoder = ExactScalarDecoder(typeOf<Int>())
+        val column = ResultColumnMetadata(typeOf<Int>())
         val originalZone = Kronos.timeZone
         val registration = Kronos.registerValueCodec(valueCodec(
             supports = { value, context ->
@@ -45,17 +52,17 @@ class TaskAndSqlExecutorBehaviorTest {
             convert = { _, _ -> 12 }
         ))
         try {
-            assertEquals(1, decoder.decode(1, "first", null))
+            assertEquals(1, decodeDatabaseValue(1, column, valueName = "first"))
             Kronos.timeZone = if (originalZone == "UTC") "Asia/Shanghai" else "UTC"
-            assertEquals(12, decoder.decode(2, "second", null))
-            val failure = assertFailsWith<ValueMappingException> { decoder.decode(3, "third", null) }
+            assertEquals(12, decodeDatabaseValue(2, column, valueName = "second"))
+            val failure = assertFailsWith<ValueMappingException> { decodeDatabaseValue(3, column, valueName = "third") }
             assertEquals("third", failure.valueName)
             assertEquals("probe", failure.cause?.message)
         } finally {
             Kronos.timeZone = originalZone
             registration.close()
         }
-        assertEquals(2, decoder.decode(2, "second", null))
+        assertEquals(2, decodeDatabaseValue(2, column, valueName = "second"))
     }
 
     @Test
@@ -75,6 +82,7 @@ class TaskAndSqlExecutorBehaviorTest {
         assertEquals(listOf(0..0, 1..1, 2..2), task.planBatch()?.chunks)
     }
 
+    /** Split only at adjacent shape changes and keep unknown success counts out of affected rows. */
     @Test
     fun expandedBatchesPreserveBindingOrderAndSplitAtShapeChanges() {
         val sql = "UPDATE t SET v = :v WHERE id IN (:ids)"
@@ -110,6 +118,7 @@ class TaskAndSqlExecutorBehaviorTest {
         assertFailsWith<IllegalArgumentException> { task.planBatch() }
     }
 
+    /** Check both sides of the row, value count and estimated payload limits. */
     @Test
     fun batchPlanningHandlesEmptyInputsAndExactLimits() {
         val task = KronosAtomicBatchTask("DELETE FROM t WHERE id IN (:ids)")
@@ -127,6 +136,7 @@ class TaskAndSqlExecutorBehaviorTest {
         assertEquals(listOf(0..0, 1..1), text.planBatch()?.chunks)
     }
 
+    /** Empty plans still complete. Nonempty groups must preserve their own metadata. */
     @Test
     fun actionGroupsRespectMetadataAndEmptyPlansStillRunHooks() {
         val wrapper = RecordingWrapper()
@@ -144,6 +154,58 @@ class TaskAndSqlExecutorBehaviorTest {
         assertEquals(listOf(0, 5), callbacks)
         assertEquals<List<KAtomicActionTask>>(task.atomicTasks, wrapper.actions)
         assertEquals(emptyList(), wrapper.batchActions)
+    }
+
+    /** A second execution replays the original child plans, not the prior expanded list. */
+    @Test
+    fun mergedHooksStayLocalToEachAttempt() {
+        val events = mutableListOf<String>()
+        val first = KronosAtomicActionTask("first").toKronosActionTask().doBeforeExecute {
+            atomicTasks += KronosAtomicActionTask("added")
+            doAfterExecute { events += "first:$affectedRows" }
+        }
+        val second = KronosAtomicActionTask("second").toKronosActionTask()
+            .doAfterExecute { events += "second:$affectedRows" }
+        val merged = listOf(first, second).merge()
+        val wrapper = RecordingWrapper()
+        repeat(2) { assertEquals(3, merged.execute(wrapper).affectedRows) }
+        assertEquals(List(2) { listOf("first", "added", "second") }.flatten(), wrapper.actions.map { it.sql })
+        assertEquals(listOf("first:3", "second:3", "first:3", "second:3"), events)
+    }
+
+    /** Planning must not consume a row's sole iterator before its chunk is bound. */
+    @Test
+    fun expandedBatchReusesSinglePassInputs() {
+        fun row(value: Int): Map<String, Any?> {
+            val sequence = sequenceOf(value, value + 1).constrainOnce()
+            return mapOf("ids" to sequence.asIterable())
+        }
+        val sql = "DELETE FROM t WHERE id IN (:ids)"
+        val entries = arrayOf(row(1), row(3))
+        val actions = entries.map { KronosAtomicActionTask(sql, it, listParameterOccurrences = setOf(0)) }
+        assertEquals<List<KAtomicActionTask>>(actions, actions.adjacentActions())
+        val batch = KronosAtomicBatchTask(sql, entries, listParameterOccurrences = setOf(0))
+        val plan = requireNotNull(batch.planBatch())
+        assertEquals(listOf(1, 2), plan.values(0).toList())
+        assertEquals(listOf(3, 4), plan.values(1).toList())
+    }
+
+    /**
+     * MySQL treats the suffix as a comment. The default parser sees a second parameter.
+     * A scalar fast path cannot reuse the first row's offsets in either order.
+     */
+    @Test
+    fun dialectSpecificOffsetsSplitGroupsAndRejectMixedBatchPlans() {
+        val sql = "DELETE FROM t WHERE id = :id # :comment"
+        val layout = requireNotNull(NamedParameterUtils.dialectLayout(sql, SqlDialect.MySql))
+        val mysql = NamedParameterUtils.DialectBindings(sql, layout, mutableMapOf("id" to 1))
+        val ordinary = mapOf<String, Any?>("id" to 2, "comment" to 3)
+        for (rows in listOf(listOf(mysql, ordinary), listOf(ordinary, mysql))) {
+            val actions = rows.map { KronosAtomicActionTask(sql, it) }
+            assertEquals<List<KAtomicActionTask>>(actions, actions.adjacentActions())
+            val task = KronosAtomicBatchTask(sql, rows.toTypedArray())
+            assertFailsWith<IllegalArgumentException> { task.planBatch() }
+        }
     }
 
     private enum class RawStatus {
@@ -546,6 +608,101 @@ class TaskAndSqlExecutorBehaviorTest {
     }
 
     @Test
+    fun `clearing a prepared action still completes inside the transaction`() {
+        val wrapper = RecordingWrapper()
+        val task = KronosAtomicActionTask("discard").toKronosActionTask()
+            .doBeforeExecute { atomicTasks.clear() }
+            .doAfterExecute { wrapper.recordTransactionProbe("empty") }
+
+        assertEquals(KronosOperationResult(), task.execute(wrapper))
+        assertEquals(listOf(TransactionProbe("empty", true)), wrapper.transactionProbes)
+    }
+
+    /**
+     * The wrapper fills the original task while the logger retains its atomic result.
+     * Completion hooks can mutate the aggregate without leaking those changes into
+     * either object, even when preparation provides the only statement.
+     */
+    @Test
+    fun `single prepared insert isolates the hook result and preserves generated keys`() {
+        val wrapper = object : RecordingWrapper() {
+            override fun update(task: KAtomicActionTask): Int {
+                task.generatedKeys.add(42L)
+                task.lastInsertId = 42L
+                task.stash["driver"] = "key"
+                return super.update(task)
+            }
+        }
+        val insert = KronosAtomicActionTask("insert", operationType = KOperationType.INSERT)
+        val task = KronosActionTask().doBeforeExecute { atomicTasks.add(insert) }.doAfterExecute {
+            wrapper.recordTransactionProbe("complete")
+            stash["hook"] = lastInsertId
+        }
+
+        // Capture only this action. Restore the process-wide logger even if a hook throws.
+        val previous = handleLogResult
+        lateinit var logged: KronosOperationResult
+        handleLogResult = { action, result, query ->
+            if (action === insert) logged = result as KronosOperationResult else previous(action, result, query)
+        }
+        val result = try {
+            task.execute(wrapper)
+        } finally {
+            handleLogResult = previous
+        }
+
+        assertSame(insert, wrapper.actions.single())
+        assertEquals(42L, insert.generatedKeys.single())
+        assertEquals(KronosOperationResult(1, 42L), result)
+        assertNotSame(logged, result)
+        assertEquals(mapOf<String, Any?>("driver" to "key"), logged.stash)
+        assertEquals(logged.stash, insert.stash)
+        assertEquals(mapOf<String, Any?>("driver" to "key", "hook" to 42L), result.stash)
+        assertEquals(listOf(TransactionProbe("action:insert", true), TransactionProbe("complete", true)),
+            wrapper.transactionProbes)
+    }
+
+    /** Later typed nulls contribute their hints without overwriting the first row or conflicting hints. */
+    @Test
+    fun `adjacent writes merge later null hints and isolate incompatible types`() {
+        val sql = "update users set name = :name"
+        val first = KronosAtomicActionTask(sql, mapOf("name" to "Ana"))
+        val second = KronosAtomicActionTask(sql, mapOf("name" to null),
+            stash = JdbcParameterTypeHints.stashFor(mapOf("name" to java.sql.Types.VARCHAR)))
+        val third = second.copy(stash = JdbcParameterTypeHints.stashFor(mapOf("name" to java.sql.Types.DATE)))
+        val groups = listOf(first, second, third).adjacentActions()
+        assertEquals(2, groups.size)
+        assertEquals(java.sql.Types.VARCHAR, JdbcParameterTypeHints.from(groups.first().stash)["name"])
+        assertEquals(true, groups.last() === third)
+        assertEquals(true, first.stash.isEmpty())
+    }
+
+    /**
+     * A repeated statement after an intervening update must run separately.
+     * Its key and stash replace the batch output while all row counts accumulate.
+     */
+    @Test
+    fun `only adjacent statements batch and final action supplies output`() {
+        val wrapper = RecordingWrapper(batchResult = intArrayOf(2, 3))
+        val last = KronosAtomicActionTask("a", lastInsertId = 9L, stash = mutableMapOf("end" to true))
+        val result = listOf(
+            KronosAtomicActionTask("a", stash = mutableMapOf("start" to true)),
+            KronosAtomicActionTask("a", stash = mutableMapOf("start" to true)),
+            KronosAtomicActionTask("b"),
+            last
+        ).toKronosActionTask().execute(wrapper)
+
+        assertEquals(KronosOperationResult(7, 9L), result)
+        assertEquals(mapOf<String, Any?>("end" to true), result.stash)
+        assertEquals(listOf(TransactionProbe("batch:a:2", true), TransactionProbe("action:b", true),
+            TransactionProbe("action:a", true)), wrapper.transactionProbes)
+    }
+
+    /**
+     * Preparation turns one insert into a batch. Both the preparation query
+     * and the completion audit must share its transaction.
+     */
+    @Test
     fun `action task executes before main and after hooks in one transaction boundary`() {
         val wrapper = RecordingWrapper(batchResult = intArrayOf(1, 1))
         val insertUserSql = "INSERT INTO user (id, name) VALUES (:id, :name)"
@@ -655,11 +812,11 @@ class TaskAndSqlExecutorBehaviorTest {
             return batchResult
         }
 
-        override fun transact(
+        override fun <T> transact(
             isolation: TransactionIsolation?,
             timeout: Int?,
-            block: TransactionScope.() -> Any?
-        ): Any? {
+            block: TransactionScope.() -> T
+        ): T {
             val wasInTransaction = inTransaction
             inTransaction = true
             return try {

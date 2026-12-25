@@ -8,6 +8,28 @@
 
 ## 同步 KPojo 表
 
+也可以在同一数据源的 `schema` 块中依次执行多项操作。
+
+```kotlin
+import com.kotlinorm.orm.ddl.schema
+
+Kronos.dataSource.schema {
+    syncTable<User>()
+    syncTable<Order>()
+}
+```
+
+调用 `diff` 时读取表结构，`toSql()` 仅预览语句。确认后调用 `execute()` 执行该次比较生成的计划。
+
+```kotlin
+val changes = Kronos.dataSource.schema.diff<User>()
+changes.toSql().forEach(::println)
+changes.execute()
+```
+
+若只需操作指定列，请使用 `alterTable<User> { addColumn(User::status) }`。它同样返回可预览的计划，执行前请确认该列尚不存在。
+
+
 配置数据源后，调用 `syncTable(User())` 或 `syncTable<User>()`。
 
 ```kotlin group="Sync 1" name="kotlin" icon="kotlin"
@@ -30,7 +52,7 @@ data class User(
     var status: String? = null
 ) : KPojo
 
-val existed = Kronos.dataSource.table.syncTable(User())
+val existed = Kronos.dataSource.schema.syncTable(User())
 ```
 
 表不存在时，Kronos 会创建表并返回 `false`。
@@ -72,7 +94,7 @@ data class User(
     var email: String? = null
 ) : KPojo
 
-Kronos.dataSource.table.syncTable(User())
+Kronos.dataSource.schema.syncTable(User())
 ```
 
 ```sql group="Index 1" name="Mysql" icon="mysql"
@@ -107,7 +129,7 @@ DataGuardPlugin.enable {
     }
 }
 
-Kronos.dataSource.table.syncTable(User())
+Kronos.dataSource.schema.syncTable(User())
 ```
 
 `dropTable()` 和 `truncateTable()` 等破坏性表操作见 {{ $.keyword("advanced/data-guard", ["DataGuard"]) }}。

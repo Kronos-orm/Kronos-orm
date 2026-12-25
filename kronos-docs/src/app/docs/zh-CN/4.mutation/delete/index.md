@@ -455,3 +455,13 @@ val user: User = User(
 
 user.delete().by { it.id }.execute(customWrapper)
 ```
+
+## 按条件删除
+
+未生成过滤条件时，删除操作会在执行前终止。
+
+```kotlin
+import com.kotlinorm.orm.select.where
+
+User().where { it.id == 7 }.delete().execute()
+```

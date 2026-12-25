@@ -51,7 +51,7 @@ class DslIntegrationBoxTest : AbstractKronosJvmBoxSuite("dslIntegration") {
     fun localTypedProjection() = box("localTypedProjection")
 
     /**
-     * Verifies KPojo.where is select().where() sugar and keeps Source as the query result type.
+     * Verifies KPojo.where returns source rows and explicit SELECT preserves the derived-query boundary.
      */
     @Test
     fun kpojoWhereSugar() = box("kpojoWhereSugar")
@@ -174,6 +174,12 @@ class DslIntegrationBoxTest : AbstractKronosJvmBoxSuite("dslIntegration") {
     fun scopeValuesAcrossDsl() = box("scopeValuesAcrossDsl")
 
     @Test
+    fun callbackControlFlow() = box("callbackControlFlow")
+
+    @Test
+    fun callbackAliases() = box("callbackAliases")
+
+    @Test
     fun scopeSelectorDelegation() = box("scopeSelectorDelegation")
 
     @Test
@@ -182,4 +188,7 @@ class DslIntegrationBoxTest : AbstractKronosJvmBoxSuite("dslIntegration") {
     @Test
     fun scopeReceiverTailResults() = box("scopeReceiverTailResults")
 
+
+    @Test
+    fun primitiveSelectorReturns() = box("primitiveSelectorReturns")
 }

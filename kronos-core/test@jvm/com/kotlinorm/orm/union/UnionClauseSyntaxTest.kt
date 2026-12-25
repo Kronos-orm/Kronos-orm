@@ -77,7 +77,7 @@ class UnionClauseSyntaxTest : MysqlTestBase() {
         val statement = union(
             TestUser().select<TestUser, TestUser> { it.id }.where { it.id == 1 },
             TestUser().select<TestUser, TestUser> { it.id }.where { it.id == 2 }
-        ).limit(10, 5).toSqlQuery()
+        ).skip(5).take(10).toSqlQuery()
 
         val set = assertIs<SqlQuery.Set>(statement)
         assertEquals(10, set.limit!!.fetch!!.limit.numberLiteral())

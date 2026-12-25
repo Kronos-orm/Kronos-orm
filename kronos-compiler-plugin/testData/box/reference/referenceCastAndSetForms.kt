@@ -19,6 +19,7 @@
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
 import com.kotlinorm.interfaces.KPojo
@@ -50,8 +51,8 @@ fun expectReference(condition: Boolean, message: () -> String): String? {
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val user = ReferenceCastUser()
@@ -66,6 +67,13 @@ fun box(): String {
             ReferenceCastUser::id as KProperty1<ReferenceCastUser, Int?>,
             ReferenceCastUser::name as KProperty1<ReferenceCastUser, String?>
         ]
+    }
+
+    val nested = user.collectReferenceItems { row ->
+        listOf<Any?>(arrayOf(row::status), listOf(ReferenceCastUser::name as KProperty1<ReferenceCastUser, String?>))
+    }
+    if (nested != listOf(user.column("status"), user.column("name"))) {
+        return "Fail: nested references were ${nested.map { it.name }}"
     }
 
     val failures = listOfNotNull(

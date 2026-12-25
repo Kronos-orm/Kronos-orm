@@ -5,7 +5,7 @@ import com.kotlinorm.integration.fixtures.IntegrationStrategyAccount
 import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
@@ -175,7 +175,7 @@ abstract class StrategyIntegrationSuite(
     private fun recreateStrategyAccountTable() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(IntegrationStrategyAccount())
             syncTable(IntegrationStrategyAccount())
             truncateTable(IntegrationStrategyAccount(), restartIdentity = restartIdentity)

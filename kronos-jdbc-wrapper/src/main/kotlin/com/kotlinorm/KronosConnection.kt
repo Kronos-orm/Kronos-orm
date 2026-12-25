@@ -50,6 +50,6 @@ fun Kronos.connect(
 ): KronosJdbcWrapper {
     val dataSource = DriverManagerDataSource(url, userName, password, driverClassName)
     val wrapper = KronosJdbcWrapper(dataSource, databaseType, configure)
-    this.dataSource = { wrapper }
+    this.dataSource = wrapper
     return wrapper
 }

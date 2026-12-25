@@ -3,7 +3,7 @@ import QueryCategory from "../ng-doc.category";
 import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
- * 本章介绍 orderBy、limit、page、withTotal、聚合函数、groupBy 和 having。
+ * 本章介绍 orderBy、orderByDesc、take、skip、page、withTotal、聚合函数、groupBy 和 having。
  * @status:info NEW
  */
 const SortingPaginationAggregationPage: NgDocPage = {

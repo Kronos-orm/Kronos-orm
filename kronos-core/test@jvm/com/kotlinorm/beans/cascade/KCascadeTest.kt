@@ -1,6 +1,7 @@
 package com.kotlinorm.beans.cascade
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.testfixtures.cascade.manytomany.Course
 import com.kotlinorm.testfixtures.cascade.manytomany.Student
 import com.kotlinorm.testfixtures.cascade.manytomany.StudentCourse
@@ -15,8 +16,8 @@ import kotlin.test.assertEquals
 class KCascadeTest {
     init {
         with(Kronos) {
-            fieldNamingStrategy = lineHumpNamingStrategy
-            tableNamingStrategy = lineHumpNamingStrategy
+            naming.column = Naming.LINE_HUMP
+            naming.table = Naming.LINE_HUMP
         }
     }
 

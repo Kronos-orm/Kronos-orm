@@ -47,7 +47,7 @@ data class ProjectionInsertIdentityTarget(
 fun invalidExplicitValueCountMismatch() {
     ProjectionInsertSource()
         .select { [it.id, it.userId, it.status] }
-        .insert<ProjectionInsertTarget> {
+        .insertInto<ProjectionInsertTarget> {
             <!KRONOS_INSERT_SELECT_VALUE_COUNT_MISMATCH!>[it.id, it.userId]<!>
         }
 }
@@ -55,7 +55,7 @@ fun invalidExplicitValueCountMismatch() {
 fun validExplicitValueCount() {
     ProjectionInsertSource()
         .select { [it.id, it.userId, it.status] }
-        .insert<ProjectionInsertTarget> {
+        .insertInto<ProjectionInsertTarget> {
             [it.id, it.userId, it.status]
         }
 }
@@ -63,7 +63,7 @@ fun validExplicitValueCount() {
 fun validExplicitValueCountWithIdentityTarget() {
     ProjectionInsertSource()
         .select { [it.id, it.userId, it.status] }
-        .insert<ProjectionInsertIdentityTarget> {
+        .insertInto<ProjectionInsertIdentityTarget> {
             [it.userId, it.status]
         }
 }

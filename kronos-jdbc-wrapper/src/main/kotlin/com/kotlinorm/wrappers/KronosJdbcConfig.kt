@@ -32,41 +32,56 @@ import java.sql.ResultSet
  * @param driverName JDBC driver name used for diagnostics and plugin matching
  * @param arguments ordered physical parameter binders
  * @param columnMappers ordered physical result readers and vendor normalizers
+ * @param source settings to copy once for a new handle, or null for a fresh wrapper
  */
-class KronosJdbcConfig(
+class KronosJdbcConfig private constructor(
     val dbType: DBType,
     val databaseProductName: String,
     val url: String,
     val driverName: String,
-    val arguments: KronosArgumentRegistry = KronosArgumentRegistry.defaults(),
-    val columnMappers: KronosColumnMapperRegistry = KronosColumnMapperRegistry.defaults()
+    val arguments: KronosArgumentRegistry,
+    val columnMappers: KronosColumnMapperRegistry,
+    source: KronosJdbcConfig?
 ) {
-    /** Evict a connection after rollback failure. Pools may supply their own eviction API. */
-    var discardConnection: (Connection) -> Unit = { it.abort { command -> command.run() } }
+    /** Create a wrapper configuration with fresh settings and the requested registries. */
+    constructor(
+        dbType: DBType,
+        databaseProductName: String,
+        url: String,
+        driverName: String,
+        arguments: KronosArgumentRegistry = KronosArgumentRegistry.defaults(),
+        columnMappers: KronosColumnMapperRegistry = KronosColumnMapperRegistry.defaults()
+    ) : this(dbType, databaseProductName, url, driverName, arguments, columnMappers, null)
+
+    /** Pools may override eviction when JDBC rollback fails. Snapshot the callback with the other settings. */
+    var discardConnection: (Connection) -> Unit = source?.discardConnection ?: { it.abort { command -> command.run() } }
 
     /** Converts driver SQLExceptions after the operation has failed. */
-    var exceptionTranslator: KronosSQLExceptionTranslator = SqlStateSQLExceptionTranslator()
+    var exceptionTranslator: KronosSQLExceptionTranslator = source?.exceptionTranslator ?: SqlStateSQLExceptionTranslator()
 
     /** Controls whether collected JDBC warnings are ignored or raised. */
-    var warningPolicy: KronosSqlWarningPolicy = KronosSqlWarningPolicy.IGNORE
+    var warningPolicy: KronosSqlWarningPolicy = source?.warningPolicy ?: KronosSqlWarningPolicy.IGNORE
 
     /** Statement-level fetch, row-limit, timeout, and lifecycle settings. */
-    var statement: KronosStatementSettings = KronosStatementSettings()
+    var statement: KronosStatementSettings = source?.statement?.copy() ?: KronosStatementSettings()
 
     /** Result-set type, concurrency, and holdability requested at prepare time. */
-    var resultSet: KronosResultSetSettings = KronosResultSetSettings()
+    var resultSet: KronosResultSetSettings = source?.resultSet?.copy() ?: KronosResultSetSettings()
 
     /** Optional Oracle `LONG`/`LONG RAW` read-order workaround. */
-    var oracleLongColumnStrategy: KronosOracleLongColumnStrategy = KronosOracleLongColumnStrategy.DISABLED
+    var oracleLongColumnStrategy: KronosOracleLongColumnStrategy =
+        source?.oracleLongColumnStrategy ?: KronosOracleLongColumnStrategy.DISABLED
 
     /** Names of automatically applied database plugins, in installation order. */
-    val loadedPlugins: MutableList<String> = mutableListOf()
+    val loadedPlugins: MutableList<String> = if (source == null) mutableListOf() else ArrayList(source.loadedPlugins)
 
     /**
      * Captures current settings and registry order for one statement handle.
      *
-     * Mutable settings and registration lists are copied so later wrapper configuration
-     * changes do not alter an operation already in progress.
+     * Mutable settings and plugin names belong to this handle. Registry copies isolate
+     * subsequent registrations even when a nested write starts while a batch is binding.
+     * The constructor initializes each setting directly from the source without keeping
+     * a parent reference or creating throwaway defaults. The translator is reused.
      *
      * @return independently mutable configuration with equivalent current values
      */
@@ -77,16 +92,9 @@ class KronosJdbcConfig(
             url = url,
             driverName = driverName,
             arguments = arguments.copy(),
-            columnMappers = columnMappers.copy()
-        ).also { copy ->
-            copy.discardConnection = discardConnection
-            copy.exceptionTranslator = exceptionTranslator
-            copy.warningPolicy = warningPolicy
-            copy.statement = statement.copy()
-            copy.resultSet = resultSet.copy()
-            copy.oracleLongColumnStrategy = oracleLongColumnStrategy
-            copy.loadedPlugins.addAll(loadedPlugins)
-        }
+            columnMappers = columnMappers.copy(),
+            source = this
+        )
 }
 
 /** Settings applied to every prepared statement created from a configuration snapshot. */

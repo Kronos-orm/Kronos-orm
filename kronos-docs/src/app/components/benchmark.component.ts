@@ -1,15 +1,14 @@
-import {Component} from '@angular/core';
-import {MarkdownComponent} from 'ngx-markdown';
+import {Component, CUSTOM_ELEMENTS_SCHEMA, inject} from '@angular/core';
+import {LocaleService} from '../locale/locale.service';
+import '../../assets/benchmark/report.js';
 
 @Component({
     selector: 'kronos-benchmark-markdown',
-    imports: [MarkdownComponent],
-    template: `
-        <markdown class="benchmark-report markdown-body"
-                  [src]="'https://raw.githubusercontent.com/Kronos-orm/orm-benchmark-project/result/readme.md'"
-                  />
-  `,
     standalone: true,
+    schemas: [CUSTOM_ELEMENTS_SCHEMA],
+    template: '<kronos-statistics [attr.lang]="locale.current()" />',
     styleUrl: './benchmark.component.css',
 })
-export class BenchmarkComponent {}
+export class BenchmarkComponent {
+    protected readonly locale = inject(LocaleService);
+}

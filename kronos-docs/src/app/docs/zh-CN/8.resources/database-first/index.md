@@ -60,12 +60,14 @@ maxTotal = 10
 
 ## 将数据库命名映射为 KPojo 字段
 
-下划线表名或列名需要生成驼峰 Kotlin 名称时，使用 `lineHumpNamingStrategy`。策略字段匹配到数据库列时，会生成 Kronos 注解。
+下划线表名或列名需要生成驼峰 Kotlin 名称时，使用 `LINE_HUMP`。策略字段匹配到数据库列时，会生成 Kronos 注解。
+
+TOML 中的 `tableNaming` 和 `columnNaming` 都可以填 `"LINE_HUMP"` 或 `"NONE"`。
 
 ```toml group="Strategy 1" name="config.toml"
 [strategy]
-tableNamingStrategy = "lineHumpNamingStrategy"
-fieldNamingStrategy = "lineHumpNamingStrategy"
+tableNaming = "LINE_HUMP"
+columnNaming = "LINE_HUMP"
 primaryKeyStrategy = "id"
 createTimeStrategy = "create_time"
 updateTimeStrategy = "update_time"

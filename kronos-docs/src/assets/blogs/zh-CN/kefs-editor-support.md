@@ -67,14 +67,14 @@ val query = User()
         it.nameLength.desc()
     }
 
-val rows = query.queryList()
+val rows = query.toList()
 // rows: List<UserNameLengthRow>
 
 rows.first().id
 rows.first().nameLength
 ```
 
-这类代码里，IDEA 可以围绕 `id`、`nameLength` 做补全和类型分析。`queryList()` 的返回结果会展示当前结果行形状，包含编译期生成的投影字段。
+这类代码里，IDEA 可以围绕 `id`、`nameLength` 做补全和类型分析。`toList()` 的返回结果会展示当前结果行形状，包含编译期生成的投影字段。
 
 同一个查询里的 `where` 读取输入字段。刚刚 select 出来的 alias 要等查询结果继续作为输入时再过滤。IDEA 会在下面的 `nameLength` 上提示错误：
 
@@ -88,7 +88,7 @@ User()
         // it: User
         it.nameLength > 8
     }
-    .queryList()
+    .toList()
 ```
 
 查询结果继续作为输入时，`it` 就是上一段查询生成的结果行：
@@ -105,7 +105,7 @@ q.select { [it.id, it.nameLength] }
         // it: UserNameLengthRow
         it.nameLength > 8
     }
-    .queryList()
+    .toList()
 ```
 
 ## 窗口函数结果过滤
@@ -123,7 +123,7 @@ val ranked = Order()
                 .over {
                     // 这里继续引用外层 it: Order 的字段组织窗口表达式
                     partitionBy(it.userId)
-                    orderBy(it.createTime.desc())
+                    orderByDesc(it.createTime)
                 }
                 .alias("rn")
         ]
@@ -138,7 +138,7 @@ ranked
         // it: RankedOrderRow
         it.rn == 1
     }
-    .queryList()
+    .toList()
 ```
 
 如果直接写成下面这样，IDEA 会把 `rn` 标红：
@@ -150,7 +150,7 @@ Order()
         [
             it.id,
             rowNumber()
-                .over { orderBy(it.createTime.desc()) }
+                .over { orderByDesc(it.createTime) }
                 .alias("rn")
         ]
     }
@@ -159,14 +159,14 @@ Order()
 
 ## alias 相关报错
 
-直接字段可以继承字段名，函数、聚合、窗口函数、标量子查询和计算表达式作为 select item 时必须显式写 `.alias("name")`。
+直接字段可以继承字段名，函数、聚合、窗口函数、标量子查询和计算表达式作为投影项时需要通过 `.alias("name")` 或 `to "name"` 指定别名。
 
 ```kotlin
 User()
     .select { [it.id, length(it.name)] }
 ```
 
-IDEA 会提示：非直接字段投影需要 `.alias("name")`。
+IDEA 会提示计算字段缺少别名。
 
 ```kotlin
 User()
@@ -182,7 +182,7 @@ User()
 
 ## 标量子查询报错
 
-标量子查询只能返回一列，并且通常需要显式 `.limit(1)`。作为 select item 时还需要 alias。
+标量子查询只能返回一列。在投影中，`.firstOrNull()` 将子查询限制为一行，无匹配时返回空值。也可以使用 `.take(1)` 并指定别名。
 
 ```kotlin
 User()
@@ -192,8 +192,8 @@ User()
             Order()
                 .select { it.amount }
                 .where { it.userId == u.id }
-                .orderBy { it.createTime.desc() }
-                .limit(1)
+                .orderByDesc { it.createTime }
+                .take(1)
                 .alias("lastAmount")
         ]
     }
@@ -204,10 +204,10 @@ User()
 ```kotlin
 // 缺少 alias
 User().select { u ->
-    [u.id, Order().select { it.amount }.where { it.userId == u.id }.limit(1)]
+    [u.id, Order().select { it.amount }.where { it.userId == u.id }.take(1)]
 }
 
-// 缺少 limit(1)
+// 缺少 take(1)
 User().select { u ->
     [
         u.id,
@@ -225,7 +225,7 @@ User().select { u ->
         Order()
             .select { [it.amount, it.status] }
             .where { it.userId == u.id }
-            .limit(1)
+            .take(1)
             .alias("lastOrder")
     ]
 }
@@ -270,7 +270,7 @@ Order().select().where {
 
 ## insert-select 的提示
 
-`insert<Target> { ... }` 的 lambda receiver 来自源查询生成的结果行。Kotlin 编辑器分析会让你在 values 中访问源投影字段，并提示数量或类型不匹配的问题。
+`insertInto<Target> { ... }` 的 lambda receiver 来自源查询生成的结果行。Kotlin 编辑器分析会让你在 values 中访问源投影字段，并提示数量或类型不匹配的问题。
 
 ```kotlin
 data class UserOrderSummary(
@@ -281,7 +281,7 @@ data class UserOrderSummary(
 Order()
     .select { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
-    .insert<UserOrderSummary> { [it.userId, it.orderCount] }
+    .insertInto<UserOrderSummary> { [it.userId, it.orderCount] }
     .execute()
 ```
 
@@ -292,11 +292,11 @@ val orderCounts = Order()
     .select { [it.userId, count(it.id).alias("orderCount")] }
     .groupBy { it.userId }
 
-orderCounts.insert<UserOrderSummary> {
+orderCounts.insertInto<UserOrderSummary> {
     [it.userId]
 }
 
-orderCounts.insert<UserOrderSummary> {
+orderCounts.insertInto<UserOrderSummary> {
     [it.orderCount, it.userId]
 }
 ```

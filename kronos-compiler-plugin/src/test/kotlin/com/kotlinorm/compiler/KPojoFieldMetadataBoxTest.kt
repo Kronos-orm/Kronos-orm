@@ -31,11 +31,63 @@ class KPojoFieldMetadataBoxTest : AbstractKronosJvmBoxSuite("kpojoFieldMetadata"
     @Test
     fun tableMetadata() = box("tableMetadata")
 
+    /** Check naming precedence on entities, inherited fields, strategy fields and generated projections. */
+    @Test
+    fun entityNaming() = box("entityNaming")
+
     /**
      * Verifies generated column metadata from column-related annotations.
      */
     @Test
     fun columnMetadata() = box("columnMetadata")
+
+    /** Request generated members before an inferred field type and a custom getter are resolved. */
+    @Test
+    fun resolvedEntityMembers() = box("resolvedEntityMembers")
+
+    /** Empty read-only descriptor lists can be shared while columns and strategies stay local. */
+    @Test
+    fun constructionMetadata() = box("constructionMetadata")
+
+    /** Reuse immutable type graphs for complete substituted types without aliasing different projections. */
+    @Test
+    fun sharedTypeDescriptors() = box("sharedTypeDescriptors")
+
+    /** Delayed materialization captures configuration and retains complete, instance-local metadata. */
+    @Test
+    fun deferredColumns() = box("deferredColumns")
+
+    /** Java platform fields keep Kotlin nullability separate from SQL constraints. */
+    @Test
+    fun platformFieldMetadata() = box("platformFieldMetadata")
+
+    /** Verify substituted parent columns and the strategy bound to the same inherited field. */
+    @Test
+    fun inheritedColumnMetadata() = box("inheritedColumnMetadata")
+
+    /** Verify annotations and runtime storage on an anonymous object with no named entity declaration. */
+    @Test
+    fun anonymousFieldMetadata() = box("anonymousFieldMetadata")
+
+    /** Kotlin owns the KPojo contract only when that interface is delegated. */
+    @Test
+    fun delegatedEntityContract() = box("delegatedEntityContract")
+
+    /** Verify that a local model binds its generic ancestors to concrete iterable and map types. */
+    @Test
+    fun scopedParameterMetadata() = box("scopedParameterMetadata")
+
+    /** Verify that binary visibility and local overrides affect inherited strategies and columns together. */
+    @Test
+    fun binaryFieldPolicies() = box("binaryFieldPolicies")
+
+    /** Verify compound relation policies and explicitly empty annotation arrays. */
+    @Test
+    fun cascadeFieldPolicies() = box("cascadeFieldPolicies")
+
+    /** Preserve nested projection variance and unsigned array elements in the runtime descriptors. */
+    @Test
+    fun projectedContainerMetadata() = box("projectedContainerMetadata")
 
     /**
      * Verifies generated common strategy metadata such as primary key and lifecycle fields.

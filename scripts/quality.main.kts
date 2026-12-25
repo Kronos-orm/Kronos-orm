@@ -245,6 +245,7 @@ fun mergeCoverageInputs(cli: Path, ide: Path, modules: List<String> = coverageMo
     val verification = jsonMapper.readTree(ide.resolve("verification.json").toFile())
     require(verification == ideManifest["tests"] && verification["tests"].asInt() > 0 &&
         verification["suite"].asText() == "com.kotlinorm.ide.KefsProjectionFixtureTest" &&
+        verification.path("ideKotlinVersion").asText() == editorCompilerVersion() &&
         verification["cliSha256"].asText() == ideManifest["compilerJarSha256"].asText()) {
         "IDE coverage has no verified editor contract execution"
     }

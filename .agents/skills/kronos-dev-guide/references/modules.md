@@ -32,7 +32,7 @@ TOML config file
 
 **ConfigReader** (`codegen/ConfigReader.kt`)
 - `init(path: String)` — parses TOML, supports config extension via `extend` key
-- Resolves naming strategies by name: `"lineHumpNamingStrategy"`, `"noneNamingStrategy"`
+- Resolves naming strategies by name: `"LINE_HUMP"`, `"NONE"`
 - Maps string field names to `KronosCommonStrategy` objects
 
 **TemplateConfig** (`codegen/TemplateConfig.kt`)
@@ -110,8 +110,8 @@ className = "User"
 name = "order"
 
 [strategy]
-tableNamingStrategy = "lineHumpNamingStrategy"
-fieldNamingStrategy = "lineHumpNamingStrategy"
+tableNaming = "LINE_HUMP"
+columnNaming = "LINE_HUMP"
 createTimeStrategy = "createTime"
 updateTimeStrategy = "updateTime"
 ```

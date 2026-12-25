@@ -11,6 +11,8 @@ package com.kotlinorm.orm.join
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.dsl.KSelectable
+import com.kotlinorm.beans.subquery.SubqueryOrder
+import com.kotlinorm.beans.subquery.SubqueryUser
 import com.kotlinorm.beans.task.KronosQueryTask
 import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KPojo
@@ -24,9 +26,13 @@ import com.kotlinorm.testutils.MysqlTestBase
 import com.kotlinorm.utils.KPojoFactory
 import com.kotlinorm.utils.createKPojo
 import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
+import com.kotlinorm.wrappers.SamplePostgresJdbcWrapper
 import kotlin.reflect.KType
 import kotlin.reflect.full.withNullability
 import kotlin.reflect.typeOf
+import com.kotlinorm.syntax.limit.SqlLimit
+import com.kotlinorm.syntax.statement.SqlQuery
+import kotlin.test.assertIs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -35,6 +41,17 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SelectFromBehaviorTest : MysqlTestBase() {
+    /** Rejected counts leave the query unchanged. A later bound cannot reopen an empty window. */
+    @Test
+    fun `join pagination preserves offset and zero across repeated calls`() {
+        val query = joinQuery().skip(2).take(3).skip(4)
+        assertFailsWith<IllegalArgumentException> { query.skip(-1) }
+        assertFailsWith<IllegalArgumentException> { query.take(-1) }
+        assertEquals(SqlLimit.limit(3, 6), assertIs<SqlQuery.Select>(query.toSqlQuery()).limit)
+        query.take(0).take(1)
+        assertEquals(SqlLimit.limit(0, 6), assertIs<SqlQuery.Select>(query.toSqlQuery()).limit)
+    }
+
     @Test
     fun `build retains the recursive query statement and result column types`() {
         val query = TestUser().join(UserRelation()) { user, relation ->
@@ -46,6 +63,33 @@ class SelectFromBehaviorTest : MysqlTestBase() {
         assertEquals(query.toSqlQuery(), task.statement)
         assertEquals(typeOf<String?>(), task.resultColumns["username"]?.type)
         assertEquals(typeOf<Int?>(), task.resultColumns["id2"]?.type)
+    }
+
+    /**
+     * Reuse the same five-column projection with both dialects. The second id
+     * needs a distinct, case-sensitive output label. Task creation must preserve
+     * this label and the converted parameters when switching cascade modes.
+     */
+    @Test
+    fun disablingCascadeKeepsJoinProjectionMetadata() {
+        val query = SubqueryUser().join(SubqueryOrder()) { user, order ->
+            innerJoin { user.id == order.userId }
+                .select { [user.id, user.name, order.id.alias("childId"), order.userId, order.status.alias("childStatus")] }
+                .where { user.id >= 9001 && user.id < 9101 }
+                .orderBy { [user.id, order.id] }
+        }
+        for (wrapper in listOf(SampleMysqlJdbcWrapper(), SamplePostgresJdbcWrapper())) {
+            val direct = query.cascade(false).build(wrapper).atomicTask
+            val withCascade = query.cascade(true).build(wrapper).atomicTask
+            // Mixed-case output labels must not fold to lower case in PostgreSQL.
+            val identifier = if (wrapper is SamplePostgresJdbcWrapper) "\"childId\"" else "`childId`"
+            assertTrue(identifier in direct.sql, direct.sql)
+            assertEquals(typeOf<Int?>(), direct.resultColumns["childId"]?.type)
+            assertEquals("childStatus", direct.resultColumns["childStatus"]?.columnLabel)
+            assertEquals(withCascade.sql, direct.sql)
+            assertEquals(withCascade.paramMap, direct.paramMap)
+            assertEquals(withCascade.resultColumns, direct.resultColumns)
+        }
     }
 
     @Test
@@ -198,7 +242,7 @@ class SelectFromBehaviorTest : MysqlTestBase() {
     fun `joined query modifiers keep optional paths observable`() {
         val query = joinQuery()
 
-        assertSame(query, query.limit(-1))
+        assertFailsWith<IllegalArgumentException> { query.take(-1) }
         assertSame(query, query.patch("id" to 9).lock(null).cascade(false).where(null))
         assertFailsWith<EmptyFieldsException> { query.orderBy(null) }
         assertFailsWith<EmptyFieldsException> { query.groupBy(null) }

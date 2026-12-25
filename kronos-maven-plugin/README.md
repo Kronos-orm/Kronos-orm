@@ -10,7 +10,7 @@ Configure `kotlin-maven-plugin` in the project's `<build><plugins>` section:
 <plugin>
     <groupId>org.jetbrains.kotlin</groupId>
     <artifactId>kotlin-maven-plugin</artifactId>
-    <version>2.4.21</version>
+    <version>2.5.0</version>
     <extensions>true</extensions>
     <configuration>
         <args>
@@ -25,7 +25,7 @@ Configure `kotlin-maven-plugin` in the project's `<build><plugins>` section:
         <dependency>
             <groupId>com.kotlinorm</groupId>
             <artifactId>kronos-maven-plugin</artifactId>
-            <version>0.4.0</version>
+            <version>0.5.0</version>
         </dependency>
     </dependencies>
 </plugin>

@@ -59,7 +59,9 @@ object SqlSyntaxValidator {
     }
 
     fun validateOrThrow(node: SqlNode) {
-        val errors = validate(node).filter { it.severity == SqlValidationSeverity.Error }
+        val diagnostics = validate(node)
+        if (diagnostics.isEmpty()) return
+        val errors = diagnostics.filter { it.severity == SqlValidationSeverity.Error }
         if (errors.isNotEmpty()) {
             throw SqlValidationException(errors)
         }
@@ -151,6 +153,10 @@ object SqlSyntaxValidator {
         }
     }
 
+    /**
+     * Validate query clauses in source order. Check names before validating individual
+     * window definitions, and report row arity before walking individual VALUES expressions.
+     */
     private fun validateQuery(query: SqlQuery, diagnostics: MutableList<SqlValidationDiagnostic>) {
         when (query) {
             is SqlQuery.Select -> {
@@ -166,7 +172,9 @@ object SqlSyntaxValidator {
                         diagnostics.warning("select.having.without.group", "HAVING is present without GROUP BY.")
                     }
                 }
-                validateDuplicateNames("select.window.duplicate", "WINDOW name", query.window.map { it.name.canonical }, diagnostics)
+                if (query.window.size > 1) {
+                    validateDuplicateNames("select.window.duplicate", "WINDOW name", query.window.map { it.name.canonical }, diagnostics)
+                }
                 query.window.forEach { validateWindowItem(it, diagnostics) }
                 query.qualify?.let { validateExpr(it, diagnostics) }
                 validateOrdering(query.orderBy, diagnostics)
@@ -186,7 +194,7 @@ object SqlSyntaxValidator {
             }
             is SqlQuery.Values -> {
                 validateRowsArity("values.row.arity", "VALUES query", query.values, diagnostics)
-                query.values.flatten().forEach { validateExpr(it, diagnostics) }
+                validateRowExpressions(query.values, diagnostics)
             }
             is SqlQuery.With -> {
                 validateDuplicateNames("with.duplicate.name", "CTE", query.withItems.map { it.name }, diagnostics)
@@ -199,6 +207,17 @@ object SqlSyntaxValidator {
         }
     }
 
+    /** Visit every value in row-major order without constructing a flattened copy of the batch. */
+    private fun validateRowExpressions(rows: List<List<SqlExpr>>, diagnostics: MutableList<SqlValidationDiagnostic>) {
+        for (row in rows) {
+            for (value in row) validateExpr(value, diagnostics)
+        }
+    }
+
+    /**
+     * Compare row widths with explicit columns, or with the first row if columns are implicit.
+     * Validate all expressions afterward so malformed rows still receive their own diagnostics.
+     */
     private fun validateInsertMode(
         columns: List<com.kotlinorm.syntax.SqlIdentifier>,
         mode: SqlInsertMode,
@@ -218,7 +237,7 @@ object SqlSyntaxValidator {
                 } else {
                     validateRowsArity("insert.values.row.arity", "INSERT VALUES", mode.values, diagnostics)
                 }
-                mode.values.flatten().forEach { validateExpr(it, diagnostics) }
+                validateRowExpressions(mode.values, diagnostics)
             }
             is SqlInsertMode.Subquery -> validateQuery(mode.query, diagnostics)
         }
@@ -789,19 +808,23 @@ object SqlSyntaxValidator {
         }
     }
 
+    /**
+     * Report each repeated name once, in order of its first appearance. The ordered map
+     * tracks only whether a name has repeated, avoiding counts and a filtered copy.
+     */
     private fun validateDuplicateNames(
         code: String,
         label: String,
         names: List<String>,
         diagnostics: MutableList<SqlValidationDiagnostic>
     ) {
-        duplicates(names).forEach { name ->
-            diagnostics.error(code, "Duplicate $label `$name`.")
+        if (names.size < 2) return
+        val repeated = LinkedHashMap<String, Boolean>(names.size)
+        for (name in names) repeated[name] = name in repeated
+        for ((name, duplicate) in repeated) {
+            if (duplicate) diagnostics.error(code, "Duplicate $label `$name`.")
         }
     }
-
-    private fun duplicates(names: List<String>): Set<String> =
-        names.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
 
     private val SqlAssignmentTarget.canonicalName: String
         get() = when (this) {

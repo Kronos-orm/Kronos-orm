@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 
-// Verifies `limit(1) as T` remains a scalar subquery type hint in syntax condition lowering.
+// Verifies `take(1) as T` remains a scalar subquery type hint in syntax condition lowering.
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
@@ -45,15 +46,15 @@ fun scalarHintWhere(order: ScalarHintOrder, block: ToFilter<ScalarHintOrder, Boo
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val condition = scalarHintWhere(ScalarHintOrder(status = 3)) {
         it.status > (ScalarHintOrder()
             .select { other -> other.status }
             .where { other -> other.userId == 1 }
-            .limit(1) as Int?)
+            .take(1) as Int?)
     } as? SqlExpr.Binary
     val column = condition?.left as? SqlExpr.Column
     val scalar = condition?.right as? SqlExpr.Subquery

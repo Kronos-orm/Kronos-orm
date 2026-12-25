@@ -278,7 +278,7 @@ val wrapper = KronosJdbcWrapper(dataSource)
 check(wrapper.dbType == DBType.YourDatabase)
 check(wrapper.sqlDialect == YourDatabaseDialect)
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 ```
 
 ```text group="Connect" name="result"
@@ -334,10 +334,10 @@ check(sql.contains("ON CONFLICT"))
 表结构同步验证覆盖 metadata 查询、字段差异、索引差异和 DDL 执行。
 
 ```kotlin group="Verify DDL" name="kotlin" icon="kotlin"
-val created = wrapper.table.syncTable(User())
+val created = wrapper.schema.syncTable(User())
 
 if (created) {
-    wrapper.table.truncateTable(User())
+    wrapper.schema.truncateTable(User())
 }
 ```
 

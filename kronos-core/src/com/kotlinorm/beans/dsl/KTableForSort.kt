@@ -19,6 +19,7 @@ package com.kotlinorm.beans.dsl
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.order.SqlOrdering
+import com.kotlinorm.functions.compiledColumn
 
 /**
  * KTableForSort
@@ -27,60 +28,95 @@ import com.kotlinorm.syntax.order.SqlOrdering
  * @param T the type of the table
  */
 class KTableForSort<T : KPojo>(
-    sourceBinding: SourceBinding? = null
+    sourceBinding: SourceBinding? = null,
+    internal val defaultOrdering: SqlOrdering = SqlOrdering.Asc
 ) : KTableForSelect<T>(sourceBinding) {
-    val sortedItems = mutableListOf<SortItem>()
+    // A single ORDER BY key needs no mutable list unless a callback requests one.
+    internal var singleSortItem: SortItem? = null
+        private set
+    private var items: MutableList<SortItem>? = null
 
-    @Suppress("UNCHECKED_CAST", "UNUSED")
+    /** Once exposed, this exact list stays live through further DSL additions and removals. */
+    val sortedItems: MutableList<SortItem>
+        get() = items ?: ArrayList<SortItem>(2).also { list ->
+            singleSortItem?.let(list::add)
+            singleSortItem = null
+            items = list
+        }
+
+    /** Promote the first key only when a second key is appended or the list is inspected. */
+    private fun append(item: SortItem) {
+        if (items == null && singleSortItem == null) singleSortItem = item
+        else sortedItems.add(item)
+    }
+
+    /** Public callbacks may pass an explicit pair, a raw SQL string or a bare sort key. */
     fun addSortField(field: Any) {
         when (field) {
-            is Pair<*, *> -> {
-                val value = field.first
-                val ordering = field.second as SqlOrdering
-                when (value) {
-                    is Field -> addFieldSort(value, ordering)
-                    is SqlExpr -> addExpressionSort(value, ordering)
-                    is KSelectable<*> -> addSelectableSort(value, ordering)
-                    else -> addFieldSort(value as Field, ordering)
-                }
-            }
-
-            is String -> {
-                addExpressionSort(field.toRawSqlExpr(), SqlOrdering.Asc)
-            }
-
-            is SqlExpr -> {
-                addExpressionSort(field, SqlOrdering.Asc)
-            }
-
-            is KSelectable<*> -> {
-                addSelectableSort(field, SqlOrdering.Asc)
-            }
-
-            else -> {
-                addFieldSort(field as Field, SqlOrdering.Asc)
-            }
+            is Pair<*, *> -> addOrdered(field.first, field.second as SqlOrdering)
+            is String -> addExpressionSort(field.toRawSqlExpr(), defaultOrdering)
+            else -> addOrdered(field, defaultOrdering)
         }
     }
 
-    fun addSortExpression(expression: SqlExpr, ordering: SqlOrdering = SqlOrdering.Asc) {
+    /** Compiled callbacks already know the direction. Avoid constructing and unpacking a Pair per key. */
+    internal fun addOrdered(value: Any?, ordering: SqlOrdering) {
+        when (value) {
+            is SqlExpr -> addExpressionSort(value, ordering)
+            is KSelectable<*> -> addSelectableSort(value, ordering)
+            else -> addFieldSort(value as Field, ordering)
+        }
+    }
+
+    /** Add one compiler-resolved field order without allocating a candidate column AST. */
+    internal fun addCompiledColumn(
+        owner: KPojo,
+        name: String,
+        ordering: SqlOrdering,
+        callSiteId: String,
+        shapeCode: Long
+    ) {
+        val sourceField = compiledColumn(owner, name)
+        val expression = compiledProjectionColumn(sourceField, callSiteId, shapeCode)
+        append(SortItem.FieldItem(sourceField, ordering, expression))
+    }
+
+    /** Cache a unary SQL function node while keeping the selected sort direction local. */
+    internal fun addCompiledFunctionSort(
+        owner: KPojo,
+        name: String,
+        functionName: String,
+        direction: String,
+        callSiteId: String,
+        shapeCode: Long
+    ) {
+        val expression = compiledUnaryFunction(compiledColumn(owner, name), functionName, callSiteId, shapeCode)
+        val ordering = when (direction) {
+            "desc" -> SqlOrdering.Desc
+            "asc" -> SqlOrdering.Asc
+            else -> defaultOrdering
+        }
+        append(SortItem.ExpressionItem(expression, ordering))
+    }
+
+    fun addSortExpression(expression: SqlExpr, ordering: SqlOrdering = defaultOrdering) {
         addExpressionSort(expression, ordering)
     }
 
-    fun addSortSubquery(query: KSelectable<*>, ordering: SqlOrdering = SqlOrdering.Asc) {
+    fun addSortSubquery(query: KSelectable<*>, ordering: SqlOrdering = defaultOrdering) {
         addSelectableSort(query, ordering)
     }
 
     private fun addFieldSort(field: Field, ordering: SqlOrdering) {
-        sortedItems.add(SortItem.FieldItem(field, ordering, column(field)))
+        append(SortItem.FieldItem(field, ordering, column(field)))
     }
 
     private fun addExpressionSort(expression: SqlExpr, ordering: SqlOrdering) {
-        sortedItems.add(SortItem.ExpressionItem(expression, ordering))
+        append(SortItem.ExpressionItem(expression, ordering))
     }
 
     private fun addSelectableSort(query: KSelectable<*>, ordering: SqlOrdering) {
-        sortedItems.add(SortItem.SelectableItem(query, ordering))
+        append(SortItem.SelectableItem(query, ordering))
     }
 
     companion object {
@@ -94,10 +130,23 @@ class KTableForSort<T : KPojo>(
         fun <T : KPojo> T.afterSort(block: KTableForSort<T>.(T) -> Unit) =
             KTableForSort<T>().block(this)
 
+        /** Build sort items with a default direction while explicit direction pairs override it. */
+        fun <T : KPojo> T.afterSort(
+            defaultOrdering: SqlOrdering,
+            block: KTableForSort<T>.(T) -> Unit
+        ) = KTableForSort<T>(defaultOrdering = defaultOrdering).block(this)
+
         fun <T : KPojo> T.afterSort(
             sourceBinding: SourceBinding?,
             block: KTableForSort<T>.(T) -> Unit
         ) = KTableForSort<T>(sourceBinding).block(this)
+
+        /** Bind sort items to a derived source and choose the direction for bare fields. */
+        fun <T : KPojo> T.afterSort(
+            sourceBinding: SourceBinding?,
+            defaultOrdering: SqlOrdering,
+            block: KTableForSort<T>.(T) -> Unit
+        ) = KTableForSort<T>(sourceBinding, defaultOrdering).block(this)
     }
 
     sealed class SortItem {

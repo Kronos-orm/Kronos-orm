@@ -3,7 +3,7 @@ import QueryCategory from "../ng-doc.category";
 import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
- * This chapter describes orderBy, limit, page, withTotal, aggregate functions, groupBy, and having.
+ * This chapter describes orderBy, orderByDesc, take, skip, page, withTotal, aggregate functions, groupBy, and having.
  * @status:info NEW
  */
 const SortingPaginationAggregationPage: NgDocPage = {

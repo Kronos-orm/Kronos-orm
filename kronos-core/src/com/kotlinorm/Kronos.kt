@@ -16,9 +16,9 @@
 
 package com.kotlinorm
 
+import com.kotlinorm.beans.config.KronosCodecConfig
 import com.kotlinorm.beans.config.KronosCommonStrategy
-import com.kotlinorm.beans.config.LineHumpNamingStrategy
-import com.kotlinorm.beans.config.NoneNamingStrategy
+import com.kotlinorm.beans.config.KronosNamingConfig
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.logging.KronosLoggingConfig
 import com.kotlinorm.beans.parser.NoneDataSourceWrapper
@@ -26,7 +26,6 @@ import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.PrimaryKeyType
 import com.kotlinorm.enums.TransactionIsolation
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
-import com.kotlinorm.interfaces.KronosNamingStrategy
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.ValueCodec
 import com.kotlinorm.interfaces.ValueCodecRegistration
@@ -36,6 +35,8 @@ import com.kotlinorm.utils.KPojoFactoryRegistration
 import com.kotlinorm.utils.codec.ValueCodecRegistry
 import com.kotlinorm.utils.createKPojo as createRegisteredKPojo
 import com.kotlinorm.utils.registerKPojoFactory as registerExactKPojoFactory
+import kotlin.jvm.JvmName
+import kotlin.concurrent.Volatile
 import kotlin.reflect.KType
 
 object Kronos {
@@ -78,8 +79,36 @@ object Kronos {
     /** Global logging controls shared by JVM and Native adapters. */
     val logging = KronosLoggingConfig()
 
-    // 数据源
-    var dataSource: () -> KronosDataSourceWrapper = { NoneDataSourceWrapper }
+    /**
+     * Assign a wrapper for a fixed default, or a lambda for per-request routing.
+     * The assignment replaces the entire binding. Saving and restoring the provider
+     * preserves its mode without evaluating a dynamic route.
+     */
+    @Volatile
+    var dataSource: () -> KronosDataSourceWrapper = FixedDataSource(NoneDataSourceWrapper)
+        set(value) {
+            // A Kotlin wrapper implemented "by delegate" can forward invoke() to the
+            // underlying wrapper. Capture the decorator itself even for dataSource().
+            field = if (value is KronosDataSourceWrapper) FixedDataSource(value) else value
+        }
+
+    /** Read one snapshot so reconfiguration cannot mix a fixed wrapper with a different route. */
+    internal fun defaultDataSource(): KronosDataSourceWrapper {
+        val binding = dataSource
+        return if (binding is FixedDataSource) binding.wrapper else binding()
+    }
+
+    private class FixedDataSource(val wrapper: KronosDataSourceWrapper) : () -> KronosDataSourceWrapper {
+        override fun invoke(): KronosDataSourceWrapper = wrapper
+    }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("transactInContext")
+    fun <T> transact(
+        isolation: TransactionIsolation? = null,
+        timeout: Int? = null,
+        block: TransactionScope.() -> T
+    ): T = transact<T>(wrapper, isolation, timeout, block)
 
     /**
      * Executes a block of code within a database transaction.
@@ -90,31 +119,21 @@ object Kronos {
      * @param block The block of code to execute within the transaction, with [TransactionScope] as receiver.
      * @return The result of the block execution.
      */
-    // The wrapper contract returns the block result unchanged; keep that type at the public entry point.
-    @Suppress("UNCHECKED_CAST")
     fun <T> transact(
         wrapper: KronosDataSourceWrapper? = null,
         isolation: TransactionIsolation? = null,
         timeout: Int? = null,
         block: TransactionScope.() -> T
-    ): T = wrapper.orDefault().transact(isolation, timeout, block) as T
+    ): T = wrapper.orDefault().transact(isolation, timeout, block)
 
-    // 严格模式（将提高性能，但当数据库类型与字段类型不匹配时会抛出异常，而不是尝试进行转换）
-    var strictSetValue = false
+    /** Global conversion policy. Registrations remain installed across mode changes. */
+    val codec = KronosCodecConfig()
 
     /** IANA time-zone id; `null` keeps the JVM system-default behavior. */
     var timeZone: String? = null
 
-    val lineHumpNamingStrategy by lazy { LineHumpNamingStrategy() }
-
-    @Suppress("MemberVisibilityCanBePrivate")
-    val noneNamingStrategy by lazy { NoneNamingStrategy() }
-
-    // 列名策略
-    var fieldNamingStrategy: KronosNamingStrategy = noneNamingStrategy
-
-    // 表名策略
-    var tableNamingStrategy: KronosNamingStrategy = noneNamingStrategy
+    /** Independent global defaults for table and column naming. */
+    val naming = KronosNamingConfig()
 
     // 主键策略
     var primaryKeyStrategy = KronosCommonStrategy(false, Field("id", "id", primaryKey = PrimaryKeyType.IDENTITY))

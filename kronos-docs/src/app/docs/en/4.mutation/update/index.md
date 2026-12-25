@@ -124,7 +124,7 @@ WHERE `id` = :id
 
 ### Set a value from a scalar subquery
 
-Use a scalar subquery in `set` when the new value should come from another query. The subquery selects one column and uses `limit(1)`.
+Use a scalar subquery in `set` when the new value should come from another query. The subquery selects one column and uses `take(1)`.
 
 ```kotlin group="Scalar assignment" name="kotlin" icon="kotlin"
 Order()
@@ -133,7 +133,7 @@ Order()
         it.status = (Order()
             .select { order -> order.status }
             .where { order -> order.userId == 44 }
-            .limit(1) as Int?)
+            .take(1) as Int?)
     }
     .where { it.id == 3 }
     .execute()
@@ -564,4 +564,16 @@ user
     .update()
     .set { it.name = "Kronos ORM" }
     .execute(customWrapper)
+```
+
+## Update filtered rows
+
+In `where { ... }.update { ... }`, assign at least one mapped field on the current row. An empty `update {}` block or an assignment to a captured object causes a compile-time error. The `if` below generates a SQL `CASE` expression. You can assign `label` here even when declared as a `val`. The original object stays unchanged.
+
+```kotlin
+import com.kotlinorm.orm.select.where
+
+User().where { it.id == 7 }.update {
+    it.label = if (it.age >= 18) "adult" else "minor"
+}.execute()
 ```

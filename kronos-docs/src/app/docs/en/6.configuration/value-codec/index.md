@@ -4,6 +4,8 @@
 
 Custom value mapping keeps a domain value in Kotlin while saving one database-friendly value in a column. This example stores {{ $.code("Money") }} as whole cents in a `BIGINT` column.
 
+The default `Kronos.codec.mode = CodecMode.AUTO` gives registered codecs priority. `STRICT` keeps registered codecs and limits implicit conversions on reads. `CUSTOM_ONLY` uses registered codecs exclusively and `DISABLED` skips all codecs. See {{ $.keyword("configuration/global-config", ["Global Configuration"]) }} for configuration.
+
 ## Define the model
 
 ```kotlin name="model" icon="kotlin"

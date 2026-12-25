@@ -9,13 +9,15 @@ Projection aliases and generated result shapes are covered in {{ $.keyword("quer
 
 ## Sort with {{ $.title("orderBy") }}
 
-Use `orderBy { ... }` with `asc()` or `desc()`. Multiple sort items are written with `[]`.
+Bare fields sort in ascending order with `orderBy` and descending order with `orderByDesc`. Use `[]` for multiple sort keys. An explicit `asc()` or `desc()` overrides the default for that field.
+
+This query sorts by age descending, then by name ascending for people of the same age.
 
 ```kotlin group="Sort 1" name="kotlin" icon="kotlin"
 val users = User()
     .select { [it.id, it.name, it.age] }
     .where { it.age >= 18 }
-    .orderBy { [it.age.desc(), it.name.asc()] }
+    .orderByDesc { [it.age, it.name.asc()] }
     .toList()
 ```
 
@@ -26,7 +28,7 @@ WHERE `user`.`age` >= :ageMin
 ORDER BY `age` DESC, `name` ASC
 ```
 
-When no direction helper is used, the field sorts ascending.
+`orderBy { it.id }` is equivalent to `orderBy { it.id.asc() }`.
 
 ```kotlin group="Sort 2" name="default asc" icon="kotlin"
 User()
@@ -42,7 +44,7 @@ User()
 ```kotlin group="Alias sort" name="kotlin" icon="kotlin"
 val rows = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
-    .orderBy { it.nameLength.desc() }
+    .orderByDesc { it.nameLength }
     .toList()
 ```
 
@@ -52,7 +54,7 @@ FROM `user`
 ORDER BY `nameLength` DESC
 ```
 
-Use `filter` when a predicate should read the selected alias through a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
+Use `select().where` when a predicate should read the selected alias through a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
 
 ## Sort by a window alias
 
@@ -67,7 +69,7 @@ val rows = Order()
             rowNumber()
                 .over {
                     partitionBy(it.userId)
-                    orderBy(it.status.desc())
+                    orderByDesc(it.status)
                 }
                 .alias("rn")
         ]
@@ -84,17 +86,17 @@ FROM `order`
 ORDER BY `rn` ASC
 ```
 
-Filtering a window alias uses `filter` and a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}. The function entry point is covered in {{ $.keyword("query/functions", ["Functions"]) }}.
+Filtering a window alias uses `qualify` and a derived query; see {{ $.keyword("query/subqueries", ["Subqueries"]) }}. The function entry point is covered in {{ $.keyword("query/functions", ["Functions"]) }}.
 
 ## Limit rows
 
-Use `limit(count)` when only the first rows are needed.
+Use `take(count)` when only the first rows are needed. Use `skip(count)` to move past rows while keeping the query composable.
 
 ```kotlin group="Limit" name="kotlin" icon="kotlin"
 val users = User()
     .select()
     .orderBy { it.id.asc() }
-    .limit(10)
+    .take(10)
     .toList()
 ```
 
@@ -244,7 +246,7 @@ val rows = User()
     }
     .groupBy { it.gender }
     .having { count(1) > 5 && avg(it.score) > 50 }
-    .orderBy { it.scoreAvg.desc() }
+    .orderByDesc { it.scoreAvg }
     .toList()
 ```
 
@@ -267,7 +269,7 @@ listOf(
 )
 ```
 
-Use `filter` when the next predicate should read an aggregate alias instead of repeating the aggregate expression in the same-layer `having` clause.
+Use `select().where` when the next predicate should read an aggregate alias instead of repeating the aggregate expression in the same-layer `having` clause.
 
 ```kotlin group="Aggregate result filter" name="kotlin" icon="kotlin"
 val scoredGroups = User()
@@ -282,7 +284,7 @@ val scoredGroups = User()
     .having { count(1) > 5 }
 
 val rows = scoredGroups
-    .filter { it.scoreAvg > 80 }
+    .select().where { it.scoreAvg > 80 }
     .toList()
 ```
 
@@ -299,7 +301,7 @@ FROM (
 WHERE `q`.`scoreAvg` > :scoreAvgMin
 ```
 
-`having` filters groups in the inner aggregation layer. `filter` always establishes the outer derived query, and its receiver exposes only `scoredGroups`'s `Selected` fields: `gender`, `count`, and `scoreAvg`. Unlike the query-by-example `where()`, `filter` has no no-argument form; pass a predicate lambda.
+`having` filters groups in the inner query. After `scoredGroups.select()`, the outer `where` can read only the selected `gender`, `count` and `scoreAvg`.
 
 Use `[]` for multiple group keys.
 
@@ -312,7 +314,7 @@ User()
 
 ## Use the same APIs after joins
 
-After JOIN `select`, use the same `orderBy`, `page`, `withTotal`, `groupBy`, and `having` APIs.
+After JOIN `select`, use the same `orderBy`, `orderByDesc`, `page`, `withTotal`, `groupBy`, and `having` APIs.
 
 ```kotlin group="Join aggregate" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
@@ -340,3 +342,7 @@ HAVING COUNT(`order`.`id`) > :countMin
 ORDER BY `user`.`id` ASC
 LIMIT 20 OFFSET 0
 ```
+
+## Skip rows and take a range
+
+Use `User().select().orderBy { it.id.asc() }.skip(20).take(10).toList()` to read rows 21 through 30 in ID order. Both counts must be nonnegative. `take(0)` returns no rows.

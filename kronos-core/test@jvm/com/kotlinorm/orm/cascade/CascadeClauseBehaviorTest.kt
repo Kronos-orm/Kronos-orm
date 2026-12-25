@@ -1,5 +1,6 @@
 package com.kotlinorm.orm.cascade
 
+import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Cascade
 import com.kotlinorm.annotations.LogicDelete
 import com.kotlinorm.annotations.PrimaryKey
@@ -14,11 +15,13 @@ import com.kotlinorm.enums.CascadeDeleteAction
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.TransactionIsolation
+import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.interfaces.KAtomicActionTask
 import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KIdGenerator
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
+import com.kotlinorm.interfaces.valueCodec
 import com.kotlinorm.orm.cascade.NodeOfKPojo.Companion.toTreeNode
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
@@ -309,7 +312,98 @@ data class CascadeCustomKeyChild(
     var name: String? = null
 ) : KPojo
 
+@Table("cascade_long_key_child")
+data class CascadeLongKeyChild(var parentId: Long? = null) : KPojo
+
 class CascadeClauseBehaviorTest : MysqlTestBase() {
+    /** Exercise the public cascade path with interleaved children in descending id order.
+     * The loader preserves encounter order within each group regardless of the parent order.
+     */
+    @Test
+    fun consecutiveKeysKeepTheExactMembershipSqlAndChildOrder() {
+        val ids = -49..50
+        val parents = ids.map { CascadeSelectBehaviorParent(id = it) }
+        val children = List(400) { index ->
+            CascadeSelectBehaviorChild(id = 400 - index, parentId = ids.first + index % parents.size)
+        }
+        val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(parents, children))
+        val rows = CascadeSelectBehaviorParent().select()
+            .cascade { [CascadeSelectBehaviorParent::children] }
+            .toList<CascadeSelectBehaviorParent>(wrapper)
+
+        assertEquals(2, wrapper.querySql.size)
+        assertEquals(singleFkBatchSql(100), wrapper.querySql.last())
+        assertEquals(singleFkParams(ids), wrapper.queryParams.last())
+        assertEquals(ids.toList(), rows.map { it.id })
+        for (row in rows) assertEquals(children.filter { it.parentId == row.id }, row.children)
+    }
+
+    /**
+     * Long and Int values with the same numeric value have different equality semantics.
+     * Exercise an out-of-range child across the Int boundary, a null key and an empty group.
+     */
+    @Test
+    fun consecutiveKeysDoNotCoerceOrWrapUnexpectedChildKeys() {
+        val parents = listOf(1, 2).map { CascadeSelectBehaviorParent(id = it) }
+        val child = CascadeSelectBehaviorChild(id = 7, parentId = 2)
+        val children = listOf<KPojo>(
+            CascadeLongKeyChild(1L), CascadeSelectBehaviorChild(parentId = null),
+            CascadeSelectBehaviorChild(parentId = Int.MIN_VALUE), child
+        )
+        val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(parents, children))
+        val rows = CascadeSelectBehaviorParent().select()
+            .cascade { [CascadeSelectBehaviorParent::children] }
+            .toList<CascadeSelectBehaviorParent>(wrapper)
+
+        assertTrue(rows[0].children!!.isEmpty())
+        assertEquals(listOf(child), rows[1].children)
+    }
+
+    /**
+     * Encoding affects the SQL values only. Simulate a driver that returned decoded child
+     * entities and ensure the child still attaches using the original logical parent key.
+     */
+    @Test
+    fun consecutiveKeysUseTheRegisteredCodecForEveryBoundValue() {
+        val parents = listOf(5, 6).map { CascadeSelectBehaviorParent(id = it) }
+        val child = CascadeSelectBehaviorChild(id = 7, parentId = 6)
+        val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(parents, listOf(child)))
+        val registration = Kronos.registerValueCodec(valueCodec(
+            supports = { value, context ->
+                value is Int && context.direction == ValueCodecDirection.ENCODE &&
+                    context.field?.name == "parentId" && context.field?.tableName == "cascade_select_child"
+            },
+            convert = { value, _ -> (value as Int) + 100 }
+        ))
+        try {
+            val rows = CascadeSelectBehaviorParent().select()
+                .cascade { [CascadeSelectBehaviorParent::children] }
+                .toList<CascadeSelectBehaviorParent>(wrapper)
+            assertEquals(singleFkParams(105..106), wrapper.queryParams.last())
+            assertTrue(rows[0].children!!.isEmpty())
+            assertEquals(listOf(child), rows[1].children)
+        } finally {
+            registration.close()
+        }
+    }
+
+    /** A duplicate after a dense prefix must preserve the prefix, including shared list identity. */
+    @Test
+    fun sparseParentsAfterDensePrefixKeepFirstOccurrenceOrder() {
+        val old = listOf(CascadeSelectBehaviorChild(id = 99))
+        val parents = listOf(Int.MAX_VALUE - 1, Int.MAX_VALUE, Int.MIN_VALUE, null, 8, Int.MAX_VALUE)
+            .map { CascadeSelectBehaviorParent(id = it, children = old) }
+        val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(parents, emptyList()))
+        val rows = CascadeSelectBehaviorParent().select()
+            .cascade { [CascadeSelectBehaviorParent::children] }
+            .toList<CascadeSelectBehaviorParent>(wrapper)
+        assertEquals(listOf<Any?>(Int.MAX_VALUE - 1, Int.MAX_VALUE, Int.MIN_VALUE, 8), wrapper.queryParams.last().values.toList())
+        assertTrue(rows[3].children === old)
+        assertTrue(rows.filter { it.id != null }.all { it.children!!.isEmpty() })
+        assertTrue(rows[1].children === rows.last().children)
+    }
+
+    /** The default MySQL connection must not override a PostgreSQL cascade execution. */
     @Test
     fun childStatementsUseExplicitDialectWhenDefaultDiffers() {
         val parent = CascadeActionParent(id = 7)
@@ -334,6 +428,29 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
 
 
     @Test
+    fun `cascade planning leaves a standalone insert untouched`() {
+        val root = KronosAtomicActionTask("insert", operationType = KOperationType.INSERT)
+        val task = CascadeInsertClause.build(true, null, CascadeInsertChild(name = "leaf"), root)
+
+        assertEquals(null, task.afterExecute)
+        assertTrue(task.atomicTasks.single() === root)
+        assertEquals(null, root.generatedKeyField)
+    }
+
+    @Test
+    fun `empty child collection keeps the explicit root key without a cascade hook`() {
+        val parent = CascadeInsertParent(name = "root", children = emptyList())
+        val wrapper = CascadeRecordingWrapper(generatedKeys = mutableListOf(101L))
+        val task = parent.insert().withId().build(wrapper)
+
+        assertEquals(null, task.afterExecute)
+        assertEquals(101L, task.execute(wrapper).lastInsertId)
+        assertEquals("id", wrapper.actionGeneratedKeyFields.single()?.name)
+        assertEquals(1, wrapper.actionSql.size)
+    }
+
+    /** Child inserts consume the parent key but leave the root action's row count and key intact. */
+    @Test
     fun `cascade insert requests generated keys and patches child foreign keys`() {
         val child = CascadeInsertChild(name = "child")
         val parent = CascadeInsertParent(name = "root", children = listOf(child))
@@ -341,6 +458,7 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
 
         val result = parent.insert().execute(wrapper)
 
+        assertEquals(1, result.affectedRows)
         assertEquals(101L, result.lastInsertId)
         assertEquals(101, parent.id)
         assertEquals(201, child.id)
@@ -665,6 +783,158 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
         )
     }
 
+    /**
+     * A scalar batch deduplicates only the SQL keys. Every matching parent still
+     * receives the same child group, and a missing key must not clear its old value.
+     */
+    @Test
+    fun scalarBatchesKeepDuplicatesAndSkipNullKeys() {
+        val first = CascadeSelectBehaviorParent(id = 7)
+        val duplicate = CascadeSelectBehaviorParent(id = 7)
+        val unmatched = CascadeSelectBehaviorParent(id = 4)
+        val old = listOf(CascadeSelectBehaviorChild(id = 30, parentId = 5))
+        val missing = CascadeSelectBehaviorParent(children = old)
+        val child = CascadeSelectBehaviorChild(id = 12, parentId = 7)
+        val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(listOf(child)))
+        val field = first.__columns.single { it.name == "children" }
+        val reference = ValidCascade(field, field.cascade!!, CascadeSelectBehaviorChild(), first.__tableName)
+
+        CascadeSelectClause.setValues(
+            listOf(first, missing, duplicate, unmatched), "children", reference,
+            null, emptySet(), KOperationType.SELECT, wrapper
+        )
+
+        // The query follows first occurrence order, while assignment covers both parents with id 7.
+        assertEquals(listOf<Any?>(7, 4), wrapper.queryParams.single().values.toList())
+        assertEquals(listOf(child), first.children)
+        assertTrue(first.children === duplicate.children)
+        assertTrue(missing.children === old)
+        assertTrue(unmatched.children?.isEmpty() == true)
+    }
+
+    /**
+     * An explicit allowlist may belong entirely to another table. Even an identically
+     * named projected relation must stay disabled, while an empty allowlist restores
+     * the ordinary projection-based selection.
+     */
+    @Test
+    @OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
+    fun cascadeAllowlistRemainsScopedToTheOwningTable() {
+        val parent = CascadeSelectBehaviorParent()
+        val relation = parent.__columns.single { it.name == "children" }
+        val other = CascadeCompositeParent().__columns.single { it.name == "children" }
+        val root = KronosAtomicQueryTask("SELECT id FROM cascade_select_parent", targetType = typeOf<CascadeSelectBehaviorParent>())
+
+        fun build(allowed: Set<Field>) = CascadeSelectClause.buildForSelection(
+            allowed, parent, root, listOf(relation), emptyList(), KOperationType.SELECT, emptySet()
+        )
+
+        assertTrue(build(setOf(other)).supportsKronosRowMapping)
+        assertTrue(!build(emptySet()).supportsKronosRowMapping)
+        assertTrue(!build(setOf(other, relation)).supportsKronosRowMapping)
+    }
+
+    /**
+     * Database row order may interleave foreign keys. Preserve each key's own encounter
+     * order and avoid leaking an unmatched or null foreign key into a different bucket.
+     * Repeated parents must see the same list even when they are not adjacent.
+     */
+    @Test
+    fun scalarBatchPreservesInterleavedMatchesAcrossDuplicateParents() {
+        val parents = listOf(3, 5, 3, 7, 3).map { CascadeSelectBehaviorParent(id = it) }
+        val children = listOf(5, null, 3, 99, 5, 3).mapIndexed { index, key ->
+            CascadeSelectBehaviorChild(id = index, parentId = key)
+        }
+        val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(parents, children))
+
+        val rows = CascadeSelectBehaviorParent().select()
+            .cascade { [CascadeSelectBehaviorParent::children] }
+            .toList<CascadeSelectBehaviorParent>(wrapper)
+
+        assertEquals(2, wrapper.querySql.size)
+        assertEquals(listOf<Any?>(3, 5, 7), wrapper.queryParams.last().values.toList())
+        assertEquals(listOf<Int?>(2, 5), rows[0].children!!.map { it.id })
+        assertEquals(listOf<Int?>(0, 4), rows[1].children!!.map { it.id })
+        assertTrue(rows[0].children === rows[2].children && rows[2].children === rows[4].children)
+        assertTrue(rows[3].children!!.isEmpty())
+    }
+
+    /**
+     * A single group can exceed both mean fan-out and initial list capacity.
+     * Interleave a sparse key, then check the dense group grew without changing
+     * order or duplicating the list for a repeated parent key.
+     */
+    @Test
+    fun scalarBatchGrowsSkewedCollectionsWithoutLosingRows() {
+        val parents = listOf(5, 6, 7, 5).map { CascadeSelectBehaviorParent(id = it) }
+        val children = (1..41).map { id ->
+            CascadeSelectBehaviorChild(id = id, parentId = if (id == 8) 6 else 5)
+        }
+        val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(parents, children))
+        val rows = CascadeSelectBehaviorParent().select()
+            .cascade { [CascadeSelectBehaviorParent::children] }
+            .toList<CascadeSelectBehaviorParent>(wrapper)
+
+        // The initial capacity must never act as a fetch limit or introduce another query.
+        assertEquals(2, wrapper.querySql.size)
+        assertEquals(children.filter { it.parentId == 5 }, rows[0].children)
+        assertEquals(listOf(children[7]), rows[1].children)
+        assertTrue(rows[2].children!!.isEmpty())
+        assertTrue(rows[0].children === rows[3].children)
+    }
+
+    /**
+     * A to-one batch may receive several matching rows from a non-unique target.
+     * Keep the first returned row for each key, clear unmatched complete keys,
+     * and leave an existing relation alone when the local key itself is null.
+     */
+    @Test
+    fun scalarBatchUsesFirstChildForSingleReference() {
+        val retained = CascadeSelectBehaviorChild(id = 42)
+        val parents = listOf(7, 8, null, 7).map { CascadeSelectBehaviorParent(childId = it, child = retained) }
+        val children = listOf(
+            CascadeSelectBehaviorChild(id = 7, name = "first"),
+            CascadeSelectBehaviorChild(id = 7, name = "second")
+        )
+        val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(children))
+        val field = parents.first().__columns.single { it.name == "child" }
+        val reference = ValidCascade(field, field.cascade!!, CascadeSelectBehaviorChild(), parents.first().__tableName)
+
+        CascadeSelectClause.setValues(parents, "child", reference, null, emptySet(), KOperationType.SELECT, wrapper)
+
+        assertEquals(listOf<Any?>(7, 8), wrapper.queryParams.single().values.toList())
+        assertTrue(parents[0].child === children.first() && parents[3].child === children.first())
+        assertEquals(null, parents[1].child)
+        assertTrue(parents[2].child === retained)
+    }
+
+    /**
+     * A second query can fail after the first 900 keys returned valid data.
+     * No parent setter should have run at that point, including setters for
+     * the first successful chunk. Retain the original list identity throughout.
+     */
+    @Test
+    fun failedSecondChunkLeavesAllParentRelationsUntouched() {
+        val original = listOf(CascadeSelectBehaviorChild(id = 0))
+        val parents = (1..901).map { CascadeSelectBehaviorParent(id = it, children = original) }
+        val first = listOf(CascadeSelectBehaviorChild(id = 5, parentId = 1))
+        val delegate = CascadeRecordingWrapper(queryResults = mutableListOf(first))
+        val wrapper = object : KronosDataSourceWrapper by delegate {
+            override fun toList(task: KAtomicQueryTask): List<Any?> {
+                if (delegate.querySql.isNotEmpty()) error("failed second chunk")
+                return delegate.toList(task)
+            }
+        }
+        val field = parents.first().__columns.single { it.name == "children" }
+        val reference = ValidCascade(field, field.cascade!!, CascadeSelectBehaviorChild(), parents.first().__tableName)
+
+        val failure = assertFailsWith<IllegalStateException> {
+            CascadeSelectClause.setValues(parents, "children", reference, null, emptySet(), KOperationType.SELECT, wrapper)
+        }
+        assertEquals("failed second chunk", failure.message)
+        assertTrue(parents.all { it.children === original })
+    }
+
     @Test
     fun `setValues assigns composite key children with one or-of-and query`() {
         val first = CascadeCompositeParent(id1 = 1, id2 = 10)
@@ -712,6 +982,23 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
             ),
             wrapper.queryParams
         )
+    }
+
+    /**
+     * A driver or non-injective codec may return a decoded key from a different chunk.
+     * The same child returned twice must attach only to the chunk that requested its key.
+     */
+    @Test
+    fun scalarChildKeysBelongToTheirRequestedChunk() {
+        val parents = (1..901).map { CascadeSelectBehaviorParent(id = it) }
+        val child = CascadeSelectBehaviorChild(id = 3, parentId = 901)
+        val wrapper = CascadeRecordingWrapper(queryResults = mutableListOf(parents, listOf(child), listOf(child)))
+        val rows = CascadeSelectBehaviorParent().select()
+            .cascade { [CascadeSelectBehaviorParent::children] }
+            .toList<CascadeSelectBehaviorParent>(wrapper)
+        assertEquals(3, wrapper.querySql.size)
+        assertEquals(listOf(child), rows.last().children)
+        assertTrue(rows.first().children!!.isEmpty())
     }
 
     @Test
@@ -1001,7 +1288,6 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
         wrapper.actionSql.clear()
         task.execute(wrapper)
         assertEquals(listOf(root.sql), wrapper.actionSql)
-
     }
 
     @Test
@@ -1052,7 +1338,6 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
         wrapper.actionSql.clear()
         task.execute(wrapper)
         assertEquals(listOf(root.sql), wrapper.actionSql)
-
     }
 
     @Test
@@ -1389,7 +1674,7 @@ class CascadeClauseBehaviorTest : MysqlTestBase() {
             return IntArray(task.paramMapArr?.size ?: 0) { 1 }
         }
 
-        override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? =
+        override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T =
             TransactionScope().block()
     }
 }

@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
@@ -45,15 +46,15 @@ fun scalarCmpWhere(order: ScalarCmpOrder, block: ToFilter<ScalarCmpOrder, Boolea
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val condition = scalarCmpWhere(ScalarCmpOrder(status = 3)) {
         it.status > ScalarCmpOrder()
             .select { order -> order.status }
             .where { order -> order.userId == 1 }
-            .limit(1)
+            .take(1)
     } as? SqlExpr.Binary
     val column = condition?.left as? SqlExpr.Column
     val scalar = condition?.right as? SqlExpr.Subquery

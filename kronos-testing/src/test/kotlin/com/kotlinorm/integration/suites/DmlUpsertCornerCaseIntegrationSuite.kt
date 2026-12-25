@@ -8,7 +8,7 @@ import com.kotlinorm.integration.fixtures.DmlCornerSnapshotRecord
 import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
@@ -162,7 +162,7 @@ abstract class DmlUpsertCornerCaseIntegrationSuite(
                 "status" to DmlCornerLedger()
                     .select { ledger -> ledger.score }
                     .where { ledger -> ledger.accountId == 1 && ledger.code == "bonus" }
-                    .limit(1),
+                    .take(1),
             )
             .onConflict()
             .execute()
@@ -241,7 +241,7 @@ abstract class DmlUpsertCornerCaseIntegrationSuite(
     private fun recreateCornerTables() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(DmlCornerSnapshot())
             dropTable(DmlCornerLedger())
             dropTable(DmlCornerAccount())

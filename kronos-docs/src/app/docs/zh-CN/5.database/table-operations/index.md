@@ -4,7 +4,7 @@
 请确保每个`KPojo`带有表操作所需的表名、列名、主键、索引和策略注解。
 
 > **Note**
-> 配置默认数据源后，可以通过`Kronos.dataSource.table`调用表操作；也可以通过某个具体的`KronosDataSourceWrapper.table`调用。
+> 配置默认数据源后，可以通过`Kronos.dataSource.schema`调用表操作；也可以通过某个具体的`KronosDataSourceWrapper.schema`调用。
 > 表结构同步和 CTAS 有独立说明：{{ $.keyword("database/schema-sync", ["表结构同步"]) }} 与 {{ $.keyword("database/create-table-as-select", ["基于查询创建表"]) }}。
 
 ## 构建 DDL statement 和预览 SQL
@@ -12,7 +12,9 @@
 `TableOperation` 提供 build API 作为 dry-run 入口。需要语法对象时使用 statement builder；需要当前方言渲染后的 SQL 和参数时使用 task builder。
 
 ```kotlin group="Dry Run 1" name="statement" icon="kotlin"
-val table = Kronos.dataSource.table
+import com.kotlinorm.orm.ddl.schema
+
+val table = Kronos.dataSource.schema
 
 val createStatement = table.buildCreateTableStatement(User())
 val dropStatement = table.buildDropTableStatement("user", ifExists = true)
@@ -33,7 +35,7 @@ println(atomicTasks.map { it.operationType })
 ```text group="Dry Run 1" name="SQLite output"
 DELETE FROM "user"
 {}
-[TRUNCATE, TRUNCATE, TRUNCATE]
+[TRUNCATE]
 ```
 
 CTAS 也可以先构建任务，再决定是否执行。
@@ -60,7 +62,7 @@ val (ctasSql, ctasParams) = task
 - **使用示例**
 
     ```kotlin
-    val exists = wrapper.table.exists("user")
+    val exists = wrapper.schema.exists("user")
     ```
 
 - **接收参数**
@@ -92,9 +94,9 @@ val (ctasSql, ctasParams) = task
 - **使用示例**
 
     ```kotlin
-    val exists = wrapper.table.exists(User())
+    val exists = wrapper.schema.exists(User())
     // 或
-    val exists = wrapper.table.exists<User>()
+    val exists = wrapper.schema.exists<User>()
     ```
 
 - **接收参数**
@@ -126,9 +128,9 @@ val (ctasSql, ctasParams) = task
 - **使用示例**
 
     ```kotlin
-    wrapper.table.createTable(User())
+    wrapper.schema.createTable(User())
     // 或
-    wrapper.table.createTable<User>()
+    wrapper.schema.createTable<User>()
     ```
 
 - **接收参数**
@@ -139,7 +141,7 @@ val (ctasSql, ctasParams) = task
 
 ## 4. {{ $.title("createTable(target, query)")}} CREATE TABLE AS SELECT
 
-把目标 KPojo 和 `KSelectable` 或 `UnionClause` 来源查询传给 `wrapper.table.createTable(target, query)`，可以用查询结果创建表。
+把目标 KPojo 和 `KSelectable` 或 `UnionClause` 来源查询传给 `wrapper.schema.createTable(target, query)`，可以用查询结果创建表。
 
 - **函数声明**
 
@@ -162,7 +164,7 @@ val (ctasSql, ctasParams) = task
         .select { [it.id, it.userId, it.status] }
         .where { it.status == 1 }
 
-    wrapper.table.createTable(OrderArchive(), paidOrders)
+    wrapper.schema.createTable(OrderArchive(), paidOrders)
     ```
 
 - **生成 SQL**
@@ -174,7 +176,7 @@ val (ctasSql, ctasParams) = task
     WHERE `order`.`status` = :status
     ```
 
-CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主键等 KPojo schema 元数据时，先使用普通 `createTable(Target())` 建表，再使用 `KSelectable.insert<Target>()` 写入数据。
+CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主键等 KPojo schema 元数据时，先使用普通 `createTable(Target())` 建表，再使用 `KSelectable.insertInto<Target>()` 写入数据。
 
 {{ $.hr() }}
 
@@ -191,8 +193,8 @@ CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主
 - **使用示例**
 
     ```kotlin
-    wrapper.table.truncateTable("user")
-    wrapper.table.truncateTable("user", "audit_log", restartIdentity = false)
+    wrapper.schema.truncateTable("user")
+    wrapper.schema.truncateTable("user", "audit_log", restartIdentity = false)
     ```
 
 - **接收参数**
@@ -223,9 +225,9 @@ CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主
 - **使用示例**
 
     ```kotlin
-    wrapper.table.truncateTable(User())
+    wrapper.schema.truncateTable(User())
     // 或
-    wrapper.table.truncateTable<User>()
+    wrapper.schema.truncateTable<User>()
     ```
 
 - **接收参数**
@@ -247,8 +249,8 @@ CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主
 - **使用示例**
 
     ```kotlin
-    wrapper.table.dropTable("user")
-    wrapper.table.dropTable("user", "audit_log")
+    wrapper.schema.dropTable("user")
+    wrapper.schema.dropTable("user", "audit_log")
     ```
 
 - **接收参数**
@@ -276,9 +278,9 @@ CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主
 - **使用示例**
 
     ```kotlin
-    wrapper.table.dropTable(User())
+    wrapper.schema.dropTable(User())
     // 或
-    wrapper.table.dropTable<User>()
+    wrapper.schema.dropTable<User>()
     ```
 
 - **接收参数**
@@ -304,9 +306,9 @@ CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主
 - **使用示例**
     
     ```kotlin
-    wrapper.table.syncTable(User())
+    wrapper.schema.syncTable(User())
     // 或
-    wrapper.table.syncTable<User>()
+    wrapper.schema.syncTable<User>()
     ```
 
 - **接收参数**
@@ -321,3 +323,20 @@ CTAS 使用查询输出决定表形态。需要索引、注释、默认值、主
 
 > **Note**
 > 对同一个实体对象连续执行多个表操作时，可以把对象保存在局部变量中，再传给`exists(instance)`、`createTable(instance)`、`dropTable(instance)`或`syncTable(instance)`。
+
+## 10. {{ $.title("alterTable(instance, block)")}} 指定要变更的列
+
+已有表缺少 `status` 列时，可以通过属性引用指定只添加该列。Kronos 从实体元数据读取实际列名和类型。
+
+```kotlin
+val plan = wrapper.schema.alterTable<User> {
+    addColumn(User::status)
+}
+plan.toSql().forEach(::println)
+```
+
+确认 SQL 后调用 `plan.execute()`。计划按声明顺序执行，不查询表结构，也不自动跳过已执行的操作。若需要按数据库现状计算差异，使用 `diff<User>()`。
+
+- `modifyColumn(User::status)` 的行为取决于方言。PostgreSQL 仅修改类型，SQLite 不支持原地修改。
+- `dropColumn(User::status)` 会删除列及其数据。生成计划时模型中仍需保留该属性。
+- 属性引用必须适用于目标实体。空计划、未映射的属性、主键和同一列的重复操作均会在生成计划时被拒绝。

@@ -17,6 +17,7 @@
 package com.kotlinorm.functions
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.KTableForWindow
 import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
@@ -24,13 +25,18 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.expr.SqlWindow
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.order.SqlOrderingItem
+import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertNotSame
 
 class SqlModifierTest {
     private val scope = KTableForSelect<KPojo>()
@@ -132,5 +138,128 @@ class SqlModifierTest {
             SqlExpr.BooleanLiteral(true), SqlExpr.NumberLiteral("3"), SqlExpr.StringLiteral("x"),
             SqlExpr.StringLiteral(SqlOrdering.Desc.toString()))
         assertEquals(functions.call("custom", expected), functions.callArgs("custom", args))
+    }
+
+    /** Simulate repeated calls to one compiled FILTER site across independent query scopes. */
+    private fun filteredCount(value: Int, target: SqlSlotBindings): SqlExpr {
+        val select = KTableForSelect<KPojo>()
+        select.projectionSlots = target
+        val modifiers = compiledModifiers(select, functions.call("count"), "over")
+        val condition = compiledAggregateCondition(select)
+        val parameter = condition.bindCompiledSlot("aggregate_amount", 0, value, field, null, null)
+        condition.addCondition(SqlExpr.Binary(column, SqlBinaryOperator.GreaterThan, parameter))
+        compiledModifierPredicate(modifiers, condition)
+        return compiledModifiedFunction(modifiers, "filtered_count").expr
+    }
+
+    /** Matching statements share the tree. Two filters within one statement need separate bindings. */
+    @Test
+    fun cachedFilterRebindsEveryInvocationAndSeparatesSameQueryOccurrences() {
+        val first = SqlSlotBindings()
+        val next = SqlSlotBindings()
+        val slot = SqlParameter.SlotRef("aggregate_amount", 0)
+        val original = filteredCount(10, first)
+        assertSame(original, filteredCount(20, next))
+        assertEquals(10, first.binding(slot, 0).value)
+        assertEquals(20, next.binding(slot, 0).value)
+        assertSame(field, next.binding(slot, 0).field)
+
+        // Import a second filter into the same query and read its actual rewritten slot.
+        val another = filteredCount(30, next) as SqlExpr.Window
+        val comparison = (another.expr as SqlExpr.Function).filter as SqlExpr.Binary
+        val secondSlot = (comparison.right as SqlExpr.Parameter).parameter as SqlParameter.SlotRef
+        assertEquals(30, next.binding(secondSlot, 0).value)
+        assertEquals(20, next.binding(slot, 0).value)
+    }
+
+    /** Resolve named parameters before lookup, even when the merged SQL shape is unchanged. */
+    @Test
+    fun namedFilterStillInvokesQueryBinderOnHit() {
+        val values = mutableListOf<Any?>()
+        scope.bindAggregateFilter = { predicate, parameters, _ ->
+            values.add(parameters.values.single())
+            predicate
+        }
+        fun aggregate(value: Int): SqlExpr {
+            val condition = compiledAggregateCondition(scope)
+            val parameter = condition.bindParameter(field, value)
+            condition.addCondition(SqlExpr.Binary(column, SqlBinaryOperator.Equal, parameter))
+            val modifiers = compiledModifiers(scope, functions.call("count"), "")
+            compiledModifierPredicate(modifiers, condition)
+            return compiledModifiedFunction(modifiers, "filter_named").expr
+        }
+        assertSame(aggregate(100), aggregate(200))
+        assertEquals(listOf<Any?>(100, 200), values)
+    }
+
+    /** Raw literal values can originate in arbitrary Kotlin callbacks and must remain local. */
+    @Test
+    fun unclassifiedFilterBypassesCache() {
+        fun filtered(): SqlExpr {
+            val modifiers = compiledModifiers(scope, functions.call("count"), "")
+            val condition = compiledAggregateCondition(scope)
+            condition.addCondition(SqlExpr.BooleanLiteral(true))
+            compiledModifierPredicate(modifiers, condition)
+            return compiledModifiedFunction(modifiers, "filter_runtime").expr
+        }
+        assertNotSame(filtered(), filtered())
+    }
+
+    /** Clause identity, direction, and the source qualifier all contribute to the cache key. */
+    @Test
+    fun modifierShapesKeepOrderingAndQualifiedFieldsSeparate() {
+        fun ordered(clause: String, direction: String): SqlExpr {
+            val modifiers = compiledModifiers(scope, functions.call("groupConcat"), "")
+            compiledModifierItem(modifiers, clause, direction, field)
+            return compiledModifiedFunction(modifiers, "modifier_order").expr
+        }
+        val ascending = ordered("orderBy", "asc")
+        assertSame(ascending, ordered("orderBy", "asc"))
+        assertNotSame(ascending, ordered("orderBy", "desc"))
+        assertNotSame(ascending, ordered("withinGroup", "asc"))
+        val qualified = functions.withQualifiedFieldArgs { ordered("orderBy", "asc") } as SqlExpr.Function
+        assertEquals(SqlExpr.Column("sales", "amount"), qualified.orderBy.single().expr)
+    }
+
+    /** The cached and ordinary substring paths must expose the same implicit projection label. */
+    @Test
+    fun cachedSubstringPreservesSqlNameAndIndexConversion() {
+        val text = Field("name", "name", tableName = "sales")
+        val ordinary = compiledFunction("kotlin.substringRange", text, 1, 5)
+        val cached = compiledCachedFunction("substring_index", "kotlin.substringRange", text, 1, 5)
+        assertEquals(ordinary.expr, cached)
+        assertSame(cached, compiledCachedFunction("substring_index", "kotlin.substringRange", text, 1, 5))
+    }
+
+    /** A standalone callback has no execution scope. Its literal result cannot enter the cache. */
+    @Test
+    fun standaloneCaptureKeepsOuterAndInnerExpressionsLocal() {
+        val site = compiledProjectionSite(scope, "nested")
+        val suffix = compiledProjectionSlot(scope, "suffix", "private", typeOf<String>())
+        fun nested() = compiledCachedFunction(site, "upper", compiledCachedFunction(site, "concat", field, suffix))
+        assertEquals("", site)
+        assertNotSame(nested(), nested())
+    }
+
+    /** Each query owns its runtime slot. Null changes the expression shape without adding a binding. */
+    @Test
+    fun projectionSlotsReuseNestedSyntaxAndKeepSourceTypes() {
+        fun nested(value: String?, slots: SqlSlotBindings): SqlExpr {
+            scope.projectionSlots = slots
+            val suffix = compiledProjectionSlot(scope, "suffix", value, typeOf<String?>())
+            val inner = compiledCachedFunction("inner", "concat", field, suffix)
+            return compiledCachedFunction("outer", "upper", inner)
+        }
+        val one = SqlSlotBindings()
+        val two = SqlSlotBindings()
+        val missing = SqlSlotBindings()
+        val first = nested("one", one)
+        assertSame(first, nested("two", two))
+        assertNotSame(first, nested(null, missing))
+        assertEquals(true, missing.isEmpty)
+        val ref = SqlParameter.SlotRef("suffix", 0)
+        assertEquals("one", one.binding(ref, 0).value)
+        assertEquals("two", two.binding(ref, 0).value)
+        assertEquals(typeOf<String?>(), two.binding(ref, 0).sourceType)
     }
 }

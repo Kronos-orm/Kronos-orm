@@ -26,6 +26,10 @@ if (!(Test-Path (Join-Path $sdk 'kotlinc/bin/kotlin.bat'))) {
 $dependencies = Join-Path $scriptRoot 'build/scripts/dependencies.main.kts'
 New-Item -ItemType Directory -Force -Path (Split-Path $dependencies) | Out-Null
 $text = '@file:DependsOn("com.fasterxml.jackson.dataformat:jackson-dataformat-toml:{0}")' -f $jackson
+# Prefer the Central mirror on Actions to avoid shared-IP throttling. Resolve once before running the script.
+if ($env:GITHUB_ACTIONS -ceq 'true') {
+    $text = '@file:Repository("https://maven-central.storage-download.googleapis.com/maven2", "https://repo.maven.apache.org/maven2")' + "`n" + $text
+}
 if (!(Test-Path $dependencies) -or (Get-Content -Raw $dependencies).Trim() -ne $text) { [IO.File]::WriteAllText($dependencies, $text + "`n", [Text.UTF8Encoding]::new($false)) }
 if ($args.Count -eq 0) { throw 'Usage: scripts\run.cmd <name.main.kts> [arguments]' }
 $entry = $args[0]

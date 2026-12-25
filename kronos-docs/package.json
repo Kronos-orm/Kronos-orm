@@ -3,11 +3,12 @@
   "version": "0.0.2",
   "scripts": {
     "ng": "ng",
-    "start": "node scripts/build-site-config.mjs && node scripts/build-examples.mjs && ng serve --host 0.0.0.0 --port 3307 --no-hmr",
-    "build": "node scripts/build-site-config.mjs && node scripts/build-examples.mjs && ng build && node scripts/build-static-docs.mjs && node scripts/check-static-docs.mjs",
-    "watch": "node scripts/build-site-config.mjs && node scripts/build-examples.mjs && ng build --watch --configuration development",
+    "benchmark": "node scripts/benchmark/build.mjs",
+    "start": "node scripts/benchmark/build.mjs && node scripts/build-site-config.mjs && node scripts/build-examples.mjs && ng serve --host 0.0.0.0 --port 3307 --no-hmr",
+    "build": "node scripts/benchmark/build.mjs && node scripts/build-site-config.mjs && node scripts/build-examples.mjs && ng build && node scripts/build-static-docs.mjs && node scripts/check-static-docs.mjs",
+    "watch": "node scripts/benchmark/build.mjs && node scripts/build-site-config.mjs && node scripts/build-examples.mjs && ng build --watch --configuration development",
     "test": "ng test",
-    "test:policies": "node --test scripts/docs-policies.test.mjs",
+    "test:policies": "node --test scripts/docs-policies.test.mjs scripts/benchmark/report.test.mjs",
     "check:links": "node scripts/check-docs.mjs",
     "test:architecture": "ng test --ts-config=tsconfig.architecture.json --watch=false --browsers=ChromeHeadless --include=src/app/architecture.spec.ts",
     "check:static": "node scripts/check-static-docs.mjs"

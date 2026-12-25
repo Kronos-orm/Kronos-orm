@@ -125,8 +125,11 @@ inline fun expect(condition: Boolean, message: () -> String): String? {
 When a compiler test depends on global naming strategies, default data source, serializers, or other `Kronos` singleton state, set only the required properties directly and restore/reset state if it can leak into later cases:
 
 ```kotlin
-Kronos.fieldNamingStrategy = lineHumpNamingStrategy
-Kronos.tableNamingStrategy = lineHumpNamingStrategy
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
+
+Kronos.naming.column = Naming.LINE_HUMP
+Kronos.naming.table = Naming.LINE_HUMP
 ```
 
 Collection literal tests using `[]` rely on the official test configuration enabling `+CollectionLiterals`; do not assume Gradle `compileTestKotlin` arguments apply to testData compilation.
@@ -168,6 +171,9 @@ Tests connect to real databases or in-process JDBC databases. CI starts MySQL, P
 
 Test setup pattern:
 ```kotlin
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
+
 class MysqlTest {
     companion object {
         val wrapper by lazy {
@@ -182,9 +188,9 @@ class MysqlTest {
         @BeforeAll @JvmStatic
         fun setup() {
             Kronos.dataSource = { wrapper }
-            Kronos.fieldNamingStrategy = lineHumpNamingStrategy
-            Kronos.tableNamingStrategy = lineHumpNamingStrategy
-            wrapper.table.syncTable(User())  // ensure table exists
+            Kronos.naming.column = Naming.LINE_HUMP
+            Kronos.naming.table = Naming.LINE_HUMP
+            wrapper.schema.syncTable(User())  // ensure table exists
         }
     }
 
@@ -273,11 +279,11 @@ contracts produce execution data in parallel. The `kronos-core-coverage` job mer
 generates the compiler report without rerunning tests, and compares the published baseline. Docs, detekt
 and all database integration tests run in parallel.
 
-Full project metadata is built before six Native producers: iOS, macOS/Intel Apple, tvOS, watchOS,
+Full project metadata is built before six Native producers: iOS, macOS, tvOS, watchOS,
 Linux and Windows. Each group publishes all three runtime modules and executes its shared Native
 suites. Linux ARM executables run on an ARM host. Each SQLite consumer needs only its platform group;
 iOS also builds and runs the application UI test. Android builds and lints both APKs once, then API 26
-and 35 install and run those exact APKs. The final gate verifies every job result and eleven consumer
+and 35 install and run those exact APKs. The final gate verifies every job result and all required consumer
 receipts against the assembled publication and APK manifests.
 
 Reusable workflows are `kronos-kmp-publication.yml`, `kronos-native-sqlite-example.yml`,
@@ -321,7 +327,7 @@ CI keeps the expensive producers parallel: `quality coverage --defer-compiler-co
 `scripts/version.main.kts` synchronizes the publishing version in `templates/common.module-template.yaml`, the compiler bootstrap dependency in `libs.versions.toml`, and the packaged Gradle compiler version resource.
 
 ```bash
-scripts/run version set 0.4.0
+scripts/run version set 0.5.0
 scripts/run version release-from-current
 scripts/run version next-snapshot
 ```
@@ -345,7 +351,7 @@ rg -n "0\\.3\\.1-SNAPSHOT|0\\.3\\.1--SNAPSHOT" templates plugins kronos-gradle-p
 
 ### Dependency Versions
 
-All dependency versions live in the root `libs.versions.toml`. The Kotlin compiler version is `2.4.21`; the shared module template configures Kotlin language/API `2.4` and the JVM release target. Keep the catalog's `kronos-compiler-plugin` dependency aligned with the shared publishing version.
+All dependency versions live in the root `libs.versions.toml`. The Kotlin compiler version is `2.5.0`; the shared module template configures Kotlin language/API `2.5` and the JVM release target. Keep the catalog's `kronos-compiler-plugin` dependency aligned with the shared publishing version.
 
 ---
 
@@ -353,7 +359,7 @@ All dependency versions live in the root `libs.versions.toml`. The Kotlin compil
 
 ### Stage And Verify Publications
 
-On macOS with Xcode, build the complete multiplatform repository into a new staging directory:
+On an Apple Silicon Mac with Xcode 16 or newer, build the complete multiplatform repository into a new staging directory:
 
 ```bash
 scripts/run release stage --repository build/release/repository
@@ -369,7 +375,7 @@ scripts/run release jvm-stage --repository build/release/jvm-repository
 A Gradle reference application can consume the staged artifacts through its repository property:
 
 ```bash
-./gradlew -PkronosRepository=/absolute/path/to/build/release/repository :shared:macosX64Test
+./gradlew -PkronosRepository=/absolute/path/to/build/release/repository :shared:macosArm64Test
 ```
 
 This is the reference application's Gradle command; the Kronos repository artifacts are built by Kotlin Toolchain. Source SNAPSHOT artifacts use the same staging entry points.
@@ -450,4 +456,4 @@ Use `scripts/run build` for repository commands so the compiler bootstrap is ref
 
 ### Compiler And JVM Settings
 
-The shared module template selects Kotlin 2.4.21, language/API 2.4, collection literals, context-sensitive resolution and expect/actual classes. Published JVM bytecode targets Java 8; repository builds use JDK 21, and JVM tests target Java 17. The IDEA integration module uses the SDK's runtime requirements and its own isolated build.
+The shared module template selects Kotlin 2.5.0, language/API 2.5, collection literals, context-sensitive resolution and expect/actual classes. Published JVM bytecode targets Java 8; repository builds use JDK 21, and JVM tests target Java 17. The IDEA integration module uses the SDK's runtime requirements and its own isolated build.

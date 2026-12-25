@@ -1,8 +1,8 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
 
-## {{ $.title("where") }}、{{ $.title("having") }}、`filter` 和 {{ $.title("on") }} 条件
+## {{ $.title("where") }}、{{ $.title("having") }} 和 {{ $.title("on") }} 条件
 
-Kronos 条件 DSL 用在 `where`、`having`、`filter` 和 `on` 块中。你可以在同一个表达式中写 Kotlin 操作符和 Kronos 条件函数。
+在 `where`、`having` 和连接条件中可以使用同一套条件 DSL。例如，`leftJoin { user.id == order.userId }` 的条件会生成 SQL 的 `ON` 子句。
 
 ```kotlin group="Condition entry" name="kotlin" icon="kotlin"
 val users = User()
@@ -19,10 +19,27 @@ WHERE (`user`.`age` >= :ageMin AND `user`.`name` LIKE :name) OR `user`.`id` = :i
 
 ## 选择筛选层级
 
-`where` 筛选当前 SQL 层的 source 字段，`having` 使用 source 表达式和聚合结果筛选分组行。谓词需要读取 `select { ... }` 的结果或生成 alias 时，使用 `filter`。
+先调用 `select` 再调用 `where`，两者在同一层 SQL 中选择字段和筛选原表记录。先调用 `where` 再调用 `select`，Kronos 会把已筛选的完整实体查询放入外层 `FROM`。IDEA 会在这个 `select` 上显示信息级提示。
+
+```kotlin
+val users = User().select { [it.id, it.name] }.where { it.id == 7 }.toList()
+
+// 下面两种写法生成相同的派生查询
+val filtered = User().where { it.id == 7 }.select { [it.name] }
+val explicit = User().select().where { it.id == 7 }.select { [it.name] }
+```
+
+| 条件 | 可访问的字段 | 执行时机 |
+|---|---|---|
+| `where` | 当前查询源的字段 | 分组和窗口计算之前 |
+| `having` | 分组键和聚合表达式 | 分组之后 |
+| `qualify` | 已选字段和别名 | 内层投影和窗口计算完成之后 |
+
+## 用 {{ $.title("qualify") }} 筛选窗口结果
 
 ```kotlin group="Result filter" name="kotlin" icon="kotlin"
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
+import com.kotlinorm.orm.select.qualify
 
 val rows = Order()
     .select {
@@ -33,7 +50,7 @@ val rows = Order()
                 .alias("rn")
         ]
     }
-    .filter { it.rn > 1 }
+    .qualify { it.rn > 1 }
     .toList()
 ```
 
@@ -47,7 +64,7 @@ FROM (
 WHERE `q`.`rn` > :rnMin
 ```
 
-`filter` 始终建立这个派生查询边界。它的 receiver 只有 `Selected` 结果，因此上例只暴露 `id` 和 `rn`，不会暴露未选中的 `Order` 字段。`filter` 保留该结果形态，等价于在已选查询上显式调用 `select().where { ... }`。
+`qualify { it.rn > 1 }` 等价于 `select().where { it.rn > 1 }`。Kronos 用一条 SQL 的外层 `WHERE` 筛选投影结果。这里只能访问 `id` 和 `rn`。要筛选后再排序、分页，请把 `orderBy`、`take`、`skip` 写在 `qualify` 后面。写在前面的限行操作会保留在内层。
 
 ## 选择 {{ $.title("where") }} 调用方式
 
@@ -110,7 +127,7 @@ FROM `user`
 WHERE `user`.`email` IS NULL
 ```
 
-动态 nullable 变量仍走无值策略。下面的 `email` 为 `null` 时，`SELECT` 默认会跳过该条件。
+在 `where` 中，动态可空变量遵循无值策略。下面的 `email` 为 `null` 时，`SELECT` 默认跳过该条件。
 
 ```kotlin group="Where calls 4b" name="dynamic null" icon="kotlin"
 val email: String? = null
@@ -209,6 +226,17 @@ WHERE `user`.`id` = :id
 ```
 
 逻辑删除字段、级联属性、忽略字段和非数据库列由各自策略处理，空 `where()` 的 query-by-example 条件只读取可查询数据库列。
+
+## 安全调用中的相等比较
+
+```kotlin
+val value = "ada@example.org"
+val users = User().select { it.id }.where { row -> row.email?.let { it == value } }
+```
+
+当 `value` 是非空字符串时，`email?.let { it == value }` 可以直接生成 SQL 的 `email = ?`。如果邮箱为空，安全调用的结果是 `null`，筛选时该行不会通过。
+
+当 `value` 也为 `null` 时，空邮箱仍返回 `null`，有邮箱的行返回 `false`。换成 `!=` 时，有邮箱的行返回 `true`。这与直接写 `email == value` 不同，后者在两者都为空时返回 `true`。
 
 ## 比较字段值
 
@@ -361,6 +389,14 @@ val users = User()
 加上 `!` 后仍保留 `FALSE` 条件，因此 `select`、`update` 和 `delete` 都会保留这个谓词。
 
 ## 匹配范围
+
+对于非空的 `Int` 列，`in` 搭配闭区间生成 `BETWEEN`，包含上下界。`!in` 则生成 `NOT BETWEEN`。
+
+```kotlin
+val lower = 18
+val upper = 40
+val users = User().select { it.id }.where { it.age in lower..upper }.toList()
+```
 
 使用 `between` 和 `notBetween` 匹配 Kotlin range。
 
@@ -628,7 +664,7 @@ WHERE (`score` + 10) > (`score` - 10)
 
 函数详情见 {{ $.keyword("query/functions", ["内置函数"]) }}。
 
-窗口函数是 selected 表达式。先在 `select { ... }` 中选择窗口结果，再用 `filter` 通过派生查询筛选 alias；见 {{ $.keyword("query/subqueries", ["子查询"]) }}。
+窗口函数是 selected 表达式。先在 `select { ... }` 中选择窗口结果，再用 `qualify` 通过派生查询筛选 alias；见 {{ $.keyword("query/subqueries", ["子查询"]) }}。
 
 ## 展开对象相等条件
 
@@ -730,7 +766,11 @@ val users = User()
     .toList()
 ```
 
-`takeIf`/`takeUnless` 的 Boolean 参数以及 `if`/`when` 的条件都是普通 Kotlin 控制流。
+`takeIf` 和 `takeUnless` 的布尔参数由 Kotlin 求值。`if` 或 `when` 的判断只依赖捕获值时，由 Kotlin 选择分支；判断读取查询列时，Kronos 会生成 SQL `CASE` 表达式。
+
+更新或删除时，传给 `where` 的回调如果没有记录 SQL 谓词，操作会报错。显式返回 `null`，或用受支持的门控语法关闭条件时，仍按配置的无值策略处理。
+
+使用 `where { ... }.update { ... }` 或 `where { ... }.delete()` 时，必须保留过滤条件。如果 `takeIf(false)` 移除了唯一条件，操作会在执行前报错。过滤更新还要求至少有一个赋值。
 
 普通 Kotlin 对象的属性在 SQL 比较中按运行时值处理，因此 `it.id == filter.id` 直接使用即可；这包括普通 class、data class、object、companion 或 `@JvmStatic` 属性以及顶层属性。当前 source 字段也直接参与条件表达式。
 
@@ -759,7 +799,7 @@ HAVING COUNT(1) > :countMin
 
 ## 在 {{ $.title("on") }} 中使用条件
 
-`leftJoin`、`rightJoin`、`innerJoin` 和 `fullJoin` 使用同一套条件 DSL 生成关联条件。`crossJoin()` 不接收条件。
+`leftJoin`、`rightJoin`、`innerJoin` 和 `fullJoin` 使用同一套条件 DSL 生成关联条件。`crossJoin()` 不接收条件。`ON` 中的等值比较遵循 SQL 语义，两列均为 `NULL` 时也不会匹配。
 
 ```kotlin group="On" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->

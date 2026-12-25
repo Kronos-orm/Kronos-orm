@@ -2,10 +2,10 @@ import {NgDocPage} from '@ng-doc/core';
 import ResourcesCategory from "../ng-doc.category";
 import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 /**
- * @status:primary 0.4.0
+ * @status:primary 0.5.0
  */
 const ChangeLogPage: NgDocPage = {
-    title: `更新日志`,
+    title: `更新日志与迁移指南`,
     mdFile: './index.md',
     route: "release-notes",
     category: ResourcesCategory,

@@ -13,6 +13,20 @@ corepack pnpm start
 
 The development server runs at `http://localhost:3307`. `corepack pnpm` selects the declared package-manager version without changing a globally installed pnpm.
 
+## Performance report
+
+The start, watch and build scripts resolve the public `Kronos-orm/orm-benchmark-project` branch `benchmarkresult` once and fetch `benchmark.json` by its commit SHA. The documentation check and deployment workflows pin that SHA before building. Missing, partial or invalid results stop the build before the site can be deployed. The build uses no browser-side GitHub requests.
+
+For a repeatable build, set `BENCHMARK_REVISION` to the full report commit SHA. For local development without network access, supply the validated JSON artifact directly.
+
+```bash
+BENCHMARK_FILE=/path/to/benchmark.json corepack pnpm build
+```
+
+CI disallows local input. The main-branch documentation deployment also checks for a new report every four hours. A manual run refreshes the site regardless of the last deployment receipt.
+
+The Angular route, static page and standalone HTML share one renderer. `corepack pnpm benchmark` regenerates the files in `src/assets/benchmark/`, including `report-en.html` and `report-zh-CN.html`. Do not commit generated data. Keep schema checks, observation counts and the matching report producer in sync.
+
 ## Source and generated files
 
 - `src/app/docs/{en,zh-CN}/`: mirrored Markdown pages, category/page metadata and examples. Shared Nunjucks macros live in `src/app/docs/macros/`.

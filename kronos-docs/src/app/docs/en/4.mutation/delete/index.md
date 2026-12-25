@@ -455,3 +455,13 @@ val user: User = User(
 
 user.delete().by { it.id }.execute(customWrapper)
 ```
+
+## Delete filtered rows
+
+A missing predicate stops the delete before execution.
+
+```kotlin
+import com.kotlinorm.orm.select.where
+
+User().where { it.id == 7 }.delete().execute()
+```

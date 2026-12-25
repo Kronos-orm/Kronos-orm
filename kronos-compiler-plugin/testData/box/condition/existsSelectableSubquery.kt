@@ -18,7 +18,9 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
+import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -49,13 +51,33 @@ fun existsWhere(user: ExistsUser, block: ToFilter<ExistsUser, Boolean?>): SqlExp
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val condition = existsWhere(ExistsUser(id = 7)) {
         exists(ExistsOrder().select { order -> order.userId })
     } as? SqlExpr.ExistsPredicate
+
+    // A correlated column is a SQL operand. Only the nested list contributes JDBC values.
+    fun correlated(ids: List<Int?>) = ExistsUser().select().where { user ->
+        exists(ExistsOrder().select { it.userId }.where { order ->
+            order.userId == user.id && order.id in ids
+        })
+    }
+    for (ids in listOf(listOf(17, 23), listOf(42))) {
+        val query = correlated(ids)
+        val statement = query.toSqlQuery(CompilerTestDataSourceWrapper) as SqlQuery.Select
+        val nested = (statement.where as? SqlExpr.ExistsPredicate)?.query as? SqlQuery.Select
+        val equality = (nested?.where as? SqlExpr.Binary)?.left as? SqlExpr.Binary
+        val local = equality?.left as? SqlExpr.Column
+        val outer = equality?.right as? SqlExpr.Column
+        if (local?.columnName != "user_id" || outer?.columnName != "id" || local.tableName == outer.tableName) {
+            return "Fail: expected two correlated SQL columns, got $equality"
+        }
+        val parsed = query.build(CompilerTestDataSourceWrapper).atomicTask.parsed()
+        if (parsed.jdbcParamList.toList() != ids) return "Fail: correlated bindings ${parsed.jdbcParamList.toList()}"
+    }
 
     val failures = listOfNotNull(
         expect(condition?.withNot == false) { "exists not flag was ${condition?.withNot}" },

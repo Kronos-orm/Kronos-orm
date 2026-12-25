@@ -25,9 +25,11 @@ import com.kotlinorm.interfaces.ScalarCoercionMode
 import com.kotlinorm.syntax.render.SqlDialectFamily
 import com.kotlinorm.utils.GeneratedTypeMetadataSnapshot
 import com.kotlinorm.utils.KTypeKey
+import com.kotlinorm.utils.isRuntimeType
 import java.math.BigDecimal
 import java.math.BigInteger
-import kotlin.reflect.typeOf
+import kotlin.reflect.KClassifier
+import kotlin.reflect.KType
 
 /**
  * Handles built-in numeric, boolean, character, decimal and string coercion.
@@ -62,18 +64,20 @@ internal object BasicValueCodec : RegistryCodec {
             }
     }
 
-    private val targetKinds = mapOf(
-        typeKey<Int>() to TargetKind.INT,
-        typeKey<Long>() to TargetKind.LONG,
-        typeKey<Short>() to TargetKind.SHORT,
-        typeKey<Float>() to TargetKind.FLOAT,
-        typeKey<Double>() to TargetKind.DOUBLE,
-        typeKey<Byte>() to TargetKind.BYTE,
-        typeKey<Char>() to TargetKind.CHAR,
-        typeKey<Boolean>() to TargetKind.BOOLEAN,
-        typeKey<BigDecimal>() to TargetKind.BIG_DECIMAL,
-        typeKey<BigInteger>() to TargetKind.BIG_INTEGER,
-        typeKey<String>() to TargetKind.STRING
+    private val jvmScalarTargets = setOf(TargetKind.BIG_DECIMAL, TargetKind.BIG_INTEGER, TargetKind.BOOLEAN)
+
+    private val targetKinds = mapOf<KClassifier?, TargetKind>(
+        Int::class to TargetKind.INT,
+        Long::class to TargetKind.LONG,
+        Short::class to TargetKind.SHORT,
+        Float::class to TargetKind.FLOAT,
+        Double::class to TargetKind.DOUBLE,
+        Byte::class to TargetKind.BYTE,
+        Char::class to TargetKind.CHAR,
+        Boolean::class to TargetKind.BOOLEAN,
+        BigDecimal::class to TargetKind.BIG_DECIMAL,
+        BigInteger::class to TargetKind.BIG_INTEGER,
+        String::class to TargetKind.STRING
     )
 
     /**
@@ -88,8 +92,7 @@ internal object BasicValueCodec : RegistryCodec {
      */
     override fun supports(value: Any, request: ValueConversionRequest, context: ValueCodecContext): Boolean {
         val targetType = request.effectiveTargetType()
-        val target = KTypeKey.from(targetType, ignoreTopLevelNullability = true)
-        val targetKind = targetKinds[target] ?: return false
+        val targetKind = targetType.scalarKind() ?: return false
         if (targetType.accepts(value)) return false
         if (request.direction == ValueCodecDirection.DECODE && request.strict &&
             !request.allowsStrictDatabaseNormalization(value, targetKind)
@@ -119,12 +122,11 @@ internal object BasicValueCodec : RegistryCodec {
         generatedTypes: GeneratedTypeMetadataSnapshot?
     ): Any {
         val targetType = request.effectiveTargetType()
-        val target = KTypeKey.from(targetType, ignoreTopLevelNullability = true)
-        val targetKind = targetKinds.getValue(target)
+        val targetKind = checkNotNull(targetType.scalarKind())
         val strictDatabaseNumber = (value as? Number)
             ?.takeIf { request.isStrictDatabaseNumericNormalization(targetKind) }
         // Portable scalar safety is shared with Native; Java decimal/vendor representations retain exact JVM adapters.
-        if (targetKind !in setOf(TargetKind.BIG_DECIMAL, TargetKind.BIG_INTEGER, TargetKind.BOOLEAN) &&
+        if (targetKind !in jvmScalarTargets &&
             (value is Byte || value is Short || value is Int || value is Long || value is Float ||
                 value is Double || value is String || value is Boolean || value is Char)) {
             val mode = if (strictDatabaseNumber != null) ScalarCoercionMode.EXACT else ScalarCoercionMode.COERCING
@@ -154,8 +156,12 @@ internal object BasicValueCodec : RegistryCodec {
         }
     }
 
-    private inline fun <reified T> typeKey(): KTypeKey =
-        KTypeKey.from(typeOf<T>(), ignoreTopLevelNullability = true)
+    /** All scalar targets are non-generic. Preserve recursive key validation for synthetic types. */
+    private fun KType.scalarKind(): TargetKind? {
+        if (isRuntimeType()) return if (arguments.isEmpty()) targetKinds[classifier] else null
+        val key = KTypeKey.from(this, ignoreTopLevelNullability = true)
+        return if (key.arguments.isEmpty()) targetKinds[key.classifier] else null
+    }
 
     /**
      * Distinguishes required JDBC representation normalization from optional

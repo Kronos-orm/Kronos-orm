@@ -16,6 +16,13 @@
 
 package com.kotlinorm.orm.update
 
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.dsl.SqlSlotBinding
+import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
+import kotlin.test.assertTrue
+import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.select.where
 import com.kotlinorm.beans.subquery.SubqueryOrder
@@ -117,7 +124,7 @@ class UpdateSubquerySqlTest : MysqlTestBase() {
                 it.status > SubqueryOrder()
                     .select { order -> order.status }
                     .where { order -> order.userId == 25 }
-                    .limit(1)
+                    .take(1)
             }
             .build()
 
@@ -192,7 +199,7 @@ class UpdateSubquerySqlTest : MysqlTestBase() {
                 "name" to SubqueryOrder()
                     .select { it.status }
                     .where { it.status == 14 }
-                    .limit(1)
+                    .take(1)
             )
             .where { it.id == 1 }
             .build()
@@ -214,7 +221,7 @@ class UpdateSubquerySqlTest : MysqlTestBase() {
                     SubqueryOrder()
                         .select { it.status }
                         .where { it.status == 18 }
-                        .limit(1)
+                        .take(1)
                 )
             }
             .where { it.id == 2 }
@@ -236,7 +243,7 @@ class UpdateSubquerySqlTest : MysqlTestBase() {
                 it.status = (SubqueryOrder()
                     .select { order -> order.status }
                     .where { order -> order.userId == 44 }
-                    .limit(1) as Int?)
+                    .take(1) as Int?)
             }
             .where { it.id == 3 }
             .build()
@@ -246,5 +253,63 @@ class UpdateSubquerySqlTest : MysqlTestBase() {
             sql
         )
         assertEquals(mapOf("userId" to 44, "id" to 3), params)
+    }
+
+    /**
+     * The SET expression captures one plan immediately. Adding a filter and offset to
+     * the caller's mutable SELECT later must not change either the SQL or its values.
+     * The outer id is added after capture and must remain distinct from the inner id.
+     */
+    @Test
+    fun scalarSetCapturesQueryBeforeLaterBuilderChanges() {
+        val original = Kronos.dataSource
+        val wrapper = SampleMysqlJdbcWrapper()
+        var reads = 0
+        try {
+            Kronos.dataSource = { reads++; wrapper }
+            val query = SubqueryOrder().select { it.status }.where { it.id == 3 }.take(1)
+            val clause = SubqueryOrder(id = 7).update().set { row ->
+                setValue(row.__columns.single { it.name == "status" }, query)
+            }.by { it.id }.cascade(false)
+            assertEquals(1, reads)
+
+            // Change the caller-owned builder before the first render and between renders.
+            query.where { it.userId == 25 }.skip(4)
+            val first = clause.build(wrapper).atomicTasks.single()
+            query.where { it.status == 42 }
+            val second = clause.build(wrapper).atomicTasks.single()
+            assertEquals(1, reads)
+            assertEquals(first.sql, second.sql)
+            assertTrue("OFFSET" !in first.sql && "`user_id`" !in first.sql, first.sql)
+            assertEquals(listOf(3, 7), second.parsed().jdbcParamList.toList())
+            assertEquals(listOf(3, 7), first.parsed().jdbcParamList.toList())
+        } finally {
+            Kronos.dataSource = original
+        }
+    }
+
+    /** The outer WHERE was recorded first but renders after both SET subqueries. */
+    @Test
+    fun reusedSlotInAssignmentAndPredicateFollowsTheFinalSql() {
+        val slot = SqlParameter.SlotRef("reused_assignment", 0)
+        val condition = SqlExpr.Binary(SqlExpr.Column(columnName = "id"), SqlBinaryOperator.Equal, SqlExpr.Parameter(slot))
+        fun query(value: Int) = SubqueryOrder().select { it.status }.also {
+            it.context.where = condition
+            it.context.compiledSqlSlots.bind(slot, SqlSlotBinding(value, null))
+        }
+        val clause = SubqueryOrder().update().cascade(false)
+        clause.context.where = condition
+        clause.context.compiledSqlSlots.bind(slot, SqlSlotBinding(93, null))
+        clause.patch("userId" to query(15), "status" to query(28))
+        repeat(2) {
+            val task = clause.build().atomicTasks.single()
+            assertEquals(listOf(15, 28, 93), task.parsed().jdbcParamList.toList())
+        }
+        // Identical SQL must still get a new binding frame for each replaced subquery.
+        clause.patch("userId" to query(32), "status" to query(49))
+        assertEquals(listOf(32, 49, 93), clause.build().atomicTasks.single().parsed().jdbcParamList.toList())
+        // Replacing an entire subquery must also discard its binding frame.
+        clause.patch("userId" to 54)
+        assertEquals(listOf(49, 54, 93), clause.build().atomicTasks.single().parsed().jdbcParamList.toList())
     }
 }

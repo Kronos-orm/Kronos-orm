@@ -55,7 +55,8 @@ Use the current repository implementation as the source of truth.
 
 - Keep all usage documentation aligned with the latest implementation and supported API. Write direct setup, usage and behavior instructions. Record version changes, upgrade history and migration notes only on the bilingual release-notes pages.
 - Keep development progress, verification matrices, pending acceptance and implementation status in local task records. Ordinary usage pages describe the supported behavior directly.
-- Use the current target release `0.4.0` in recommended user-facing dependency snippets and Kotlin `2.4.21` in build setup. Snapshot coordinates belong in source-development setup when needed.
+- Keep both KMP guides and the downloadable example aligned with the 12 Native targets. Preserve `iosX64` for the iOS simulator. Kotlin/Native 2.5.0 requires Apple Silicon on macOS. JVM applications still run on Intel Macs.
+- Use the current target release `0.5.0` in recommended user-facing dependency snippets and Kotlin `2.5.0` in build setup. Snapshot coordinates belong in source-development setup when needed.
 - In `kronos-docs/src/app/docs` Markdown, source current Kronos versions from the docs macros instead of hard-coding them. Use `{{ $.kronosVersion() }}`, `{{ $.kronosSnapshotVersion() }}`, and `{{ $.kronosSnapshotBadgeVersion() }}` after the page imports its language macro file.
 - README files, homepage TypeScript snippets, module READMEs, and blog assets do not share the `kronos-docs` Markdown macro pipeline; keep their version text explicit or use local constants when the file already has that pattern.
 - Verify the current repository development version with `scripts/run version show` before changing source-development or snapshot-specific text.
@@ -187,7 +188,7 @@ These scans are not automatic proof of failure. Inspect matches and decide wheth
 
 Known high-risk patterns:
 
-- Stale Kronos or Kotlin versions in runnable install snippets; the current target release is `0.4.0` with Kotlin `2.4.21`.
+- Stale Kronos or Kotlin versions in runnable install snippets; the current target release is `0.5.0` with Kotlin `2.5.0`.
 - Hard-coded current Kronos versions in `kronos-docs/src/app/docs` Markdown when the value should come from `$.kronosVersion()` or the snapshot macros.
 - Broken version macro text such as `{{ 9kronosVersion() }}` after shell or Perl replacements.
 - `latest.release` in copyable dependency examples.

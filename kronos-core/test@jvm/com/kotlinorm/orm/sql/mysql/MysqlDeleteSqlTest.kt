@@ -13,8 +13,10 @@ import com.kotlinorm.orm.upsert.upsert
 import com.kotlinorm.testfixtures.entities.TestUser
 import com.kotlinorm.beans.task.KronosActionTask.Companion.merge
 import com.kotlinorm.testutils.MysqlTestBase
+import com.kotlinorm.types.ToFilter
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class MysqlDeleteSqlTest : MysqlTestBase() {
 
@@ -161,6 +163,25 @@ class MysqlDeleteSqlTest : MysqlTestBase() {
         assertEquals("John", paramMap["username"])
         assertEquals(0, paramMap["gender"])
         assertEquals(1, paramMap["deletedNew"])
+    }
+
+    @Test
+    fun whereRejectsACallbackThatDidNotRecordSql() {
+        val missing: ToFilter<TestUser, Boolean?> = ordinaryFilter()
+        val clause = user.delete().logic(false).by { it.id }
+        assertFailsWith<IllegalArgumentException> { clause.where(missing) }
+    }
+
+    // The body is a regular Kotlin predicate with no compiled SQL recorder.
+    private fun ordinaryFilter(): ToFilter<TestUser, Boolean?> = { ordinaryCheck(it.id) }
+
+    private fun ordinaryCheck(id: Int?) = id == 42
+
+    @Test
+    fun whereAllowsExplicitlyEmptyCallbacks() {
+        val (explicit, _) = user.delete().logic(false).where { null }.build()
+        val (omitted, _) = user.delete().logic(false).where(null).build()
+        assertEquals(omitted, explicit)
     }
 
     @Test

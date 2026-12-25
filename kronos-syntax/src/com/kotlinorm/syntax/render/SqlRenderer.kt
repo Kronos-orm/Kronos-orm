@@ -9,7 +9,6 @@ package com.kotlinorm.syntax.render
 
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlParameter
-import com.kotlinorm.syntax.inspect.SqlParameterCollector
 import com.kotlinorm.syntax.inspect.SqlNodeRewriter
 import com.kotlinorm.syntax.statement.SqlDdlStatement
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -45,19 +44,37 @@ fun SqlStatement.toSql(context: SqlRenderContext): String =
 
 fun SqlStatement.toRenderedSql(context: SqlRenderContext = SqlRenderContext()): RenderedSql {
     val lowered = context.lowerer.lowerStatement(this, context.dialect)
-    val plan = context.planner.plan(lowered, context.dialect)
-    val diagnostics = plan.diagnostics + plan.statements.flatMap { context.validator.validate(it, context.dialect) }
-    throwOnDialectErrors(context, diagnostics)
-    if (plan.statements.size != 1) {
-        throw MultiStatementSqlPlanException(plan.statements.size)
+    val statement = context.validatedStatement(lowered).prepareForRendering(context)
+    return sqlRenderer(context.dialect).renderPrepared(statement, context)
+}
+
+/** All built-in dialects write their final parameter layout as they render the statement. */
+private fun SqlRenderer.renderPrepared(statement: SqlStatement, context: SqlRenderContext): RenderedSql =
+    if (this is StandardSqlRenderer) renderStatementWithMetadata(statement, context)
+    else renderedSql(renderStatement(statement), context, statement)
+
+/**
+ * For a single render the identity planner would only wrap the lowered statement in a list.
+ * Invoke the configured validator directly in that case. Custom plans still validate every
+ * statement and report diagnostics before rejecting an unexpected statement count.
+ */
+private fun SqlRenderContext.validatedStatement(lowered: SqlStatement): SqlStatement {
+    if (planner === SqlDialectPlanner.None) {
+        throwOnDialectErrors(this, validator.validate(lowered, dialect))
+        return lowered
     }
-    val statement = plan.statements.single().prepareForRendering(context)
-    return renderedSql(
-        sql = sqlRenderer(context.dialect).renderStatement(statement),
-        context = context,
-        astParameterNames = SqlParameterCollector.collectNamedParameters(statement),
-        listParameterOccurrences = SqlParameterCollector.collectListExpansionOccurrences(statement)
-    )
+    val plan = planner.plan(lowered, dialect)
+    plan.validatedDiagnostics(this)
+    if (plan.statements.size != 1) throw MultiStatementSqlPlanException(plan.statements.size)
+    return plan.statements.single()
+}
+
+/** Batch diagnostics include planner warnings first and validator results in statement order. */
+private fun SqlPlan.validatedDiagnostics(context: SqlRenderContext): List<SqlValidationDiagnostic> {
+    val results = statements.flatMap { context.validator.validate(it, context.dialect) }
+    val combined = if (diagnostics.isEmpty()) results else diagnostics + results
+    throwOnDialectErrors(context, combined)
+    return combined
 }
 
 private fun SqlStatement.prepareForRendering(context: SqlRenderContext): SqlStatement {
@@ -80,22 +97,21 @@ private fun SqlStatement.prepareForRendering(context: SqlRenderContext): SqlStat
     return copy(query = inliner.rewriteQuery(query))
 }
 
+/**
+ * Lower and plan the batch once. Validate all statements before rendering any of them,
+ * then collect the parameters of each prepared statement separately so occurrence indexes
+ * start at zero for every entry, including statements with inlined Oracle DDL literals.
+ */
 @ExperimentalKronosSyntaxApi
 fun SqlStatement.toRenderedSqlBatch(context: SqlRenderContext = SqlRenderContext()): RenderedSqlBatch {
     val lowered = context.lowerer.lowerStatement(this, context.dialect)
     val plan = context.planner.plan(lowered, context.dialect)
-    val diagnostics = plan.diagnostics + plan.statements.flatMap { context.validator.validate(it, context.dialect) }
-    throwOnDialectErrors(context, diagnostics)
+    val diagnostics = plan.validatedDiagnostics(context)
     val renderer = sqlRenderer(context.dialect)
     return RenderedSqlBatch(
         statements = plan.statements.map { plannedStatement ->
             val statement = plannedStatement.prepareForRendering(context)
-            renderedSql(
-                sql = renderer.renderStatement(statement),
-                context = context,
-                astParameterNames = SqlParameterCollector.collectNamedParameters(statement),
-                listParameterOccurrences = SqlParameterCollector.collectListExpansionOccurrences(statement)
-            )
+            renderer.renderPrepared(statement, context)
         },
         diagnostics = diagnostics
     )
@@ -109,19 +125,8 @@ fun SqlQuery.toSql(context: SqlRenderContext): String =
 
 fun SqlQuery.toRenderedSql(context: SqlRenderContext = SqlRenderContext()): RenderedSql {
     val lowered = context.lowerer.lowerQuery(this, context.dialect)
-    val plan = context.planner.plan(lowered, context.dialect)
-    val diagnostics = plan.diagnostics + plan.statements.flatMap { context.validator.validate(it, context.dialect) }
-    throwOnDialectErrors(context, diagnostics)
-    if (plan.statements.size != 1) {
-        throw MultiStatementSqlPlanException(plan.statements.size)
-    }
-    val statement = plan.statements.single()
-    return renderedSql(
-        sql = sqlRenderer(context.dialect).renderStatement(statement),
-        context = context,
-        astParameterNames = SqlParameterCollector.collectNamedParameters(statement),
-        listParameterOccurrences = SqlParameterCollector.collectListExpansionOccurrences(statement)
-    )
+    val statement = context.validatedStatement(lowered)
+    return sqlRenderer(context.dialect).renderPrepared(statement, context)
 }
 
 fun SqlExpr.toSql(dialect: SqlDialect = SqlDialect.Standard): String =
@@ -134,12 +139,9 @@ fun SqlExpr.toRenderedSql(context: SqlRenderContext = SqlRenderContext()): Rende
     val lowered = context.lowerer.lowerExpr(this, context.dialect)
     val diagnostics = context.validator.validate(lowered, context.dialect)
     throwOnDialectErrors(context, diagnostics)
-    return renderedSql(
-        sql = sqlRenderer(context.dialect).renderExpr(lowered),
-        context = context,
-        astParameterNames = SqlParameterCollector.collectNamedParameters(lowered),
-        listParameterOccurrences = SqlParameterCollector.collectListExpansionOccurrences(lowered)
-    )
+    val renderer = sqlRenderer(context.dialect)
+    return if (renderer is StandardSqlRenderer) renderer.renderExprWithMetadata(lowered, context)
+    else renderedSql(renderer.renderExpr(lowered), context, lowered)
 }
 
 fun SqlTable.toSql(dialect: SqlDialect = SqlDialect.Standard): String =
@@ -152,12 +154,9 @@ fun SqlTable.toRenderedSql(context: SqlRenderContext = SqlRenderContext()): Rend
     val lowered = context.lowerer.lowerTable(this, context.dialect)
     val diagnostics = context.validator.validate(lowered, context.dialect)
     throwOnDialectErrors(context, diagnostics)
-    return renderedSql(
-        sql = sqlRenderer(context.dialect).renderTable(lowered),
-        context = context,
-        astParameterNames = SqlParameterCollector.collectNamedParameters(lowered),
-        listParameterOccurrences = SqlParameterCollector.collectListExpansionOccurrences(lowered)
-    )
+    val renderer = sqlRenderer(context.dialect)
+    return if (renderer is StandardSqlRenderer) renderer.renderTableWithMetadata(lowered, context)
+    else renderedSql(renderer.renderTable(lowered), context, lowered)
 }
 
 data class RenderedSqlBatch(

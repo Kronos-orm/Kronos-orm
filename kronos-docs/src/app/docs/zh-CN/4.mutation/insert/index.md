@@ -40,13 +40,13 @@ val lastInsertId = result.lastInsertId
 
 ## INSERT SELECT
 
-使用 `KSelectable<Selected>.insert<Target>()` 可以把查询结果插入目标表。没有显式 values 时，Kronos 会把来源 select 列表写入目标可插入字段。
+使用 `KSelectable<Selected>.insertInto<Target>()` 可以把查询结果插入目标表。没有显式 values 时，Kronos 会把来源 select 列表写入目标可插入字段。
 
 ```kotlin group="INSERT SELECT default 1" name="kotlin" icon="kotlin"
 Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .execute()
 ```
 
@@ -63,7 +63,7 @@ WHERE `order`.`status` = :status
 val result = Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .execute()
 
 val insertedRows = result.affectedRows
@@ -74,7 +74,7 @@ val insertedRows = result.affectedRows
 ```kotlin group="INSERT SELECT default 3" name="column count" icon="kotlin"
 Order()
     .select { it.id }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .build()
 ```
 
@@ -88,14 +88,14 @@ Insert-select source column count (1) must match target insertable field count (
 Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive> {
+    .insertInto<OrderArchive> {
         [
             it.id,
             it.userId + 1,
             Order()
                 .select { order -> order.status }
                 .where { order -> order.userId == 38 }
-                .limit(1)
+                .take(1)
         ]
     }
     .execute()
@@ -119,12 +119,13 @@ WHERE `order`.`status` = :status
 
 ```kotlin group="INSERT SELECT source" name="derived source" icon="kotlin"
 val paidOrders = Order()
-    .where { it.status == 1 }
     .select { [it.id, it.userId, it.status] }
+    .where { it.status == 1 }
+    .select()
     .where { it.userId == 42 }
 
 paidOrders
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .execute()
 ```
 
@@ -145,7 +146,7 @@ WHERE `q`.`user_id` = :userId
 Order()
     .select { [it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderIdentityArchive>()
+    .insertInto<OrderIdentityArchive>()
     .execute()
 ```
 
@@ -172,3 +173,21 @@ val user: User = User(
 
 user.insert().execute(customWrapper)
 ```
+
+## 从每个源行插入多行
+
+外层中括号包含多组值。每组按目标表的可插入字段顺序排列。下面的归档表使用自增主键，只接收用户 ID 和状态。每个匹配的订单会写入两行，一行保留原状态，另一行使用状态 2。
+
+```kotlin
+Order().select { [it.userId, it.status] }
+    .where { it.status == 1 }
+    .insertInto<OrderIdentityArchive> {
+        [
+            [it.userId, it.status],
+            [it.userId, 2]
+        ]
+    }
+    .execute()
+```
+
+各组必须非空、列数一致，并与目标字段数相同。不能把单个值和整组值混写，也不能再嵌套一层。Kronos 用一条含 `UNION ALL` 的 `INSERT SELECT` 保留重复行。

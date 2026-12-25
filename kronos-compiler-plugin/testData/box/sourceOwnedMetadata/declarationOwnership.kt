@@ -31,6 +31,13 @@ import source.library.Status
 interface GenericOwner<out T>
 data class Record(var status: Status = Status.READY) : KPojo, GenericOwner<Status>
 
+// FILE: noMetadata.kt
+package source.consumer
+
+// This input has no factories, enum declarations or query roots of its own.
+// An empty provider here would change the expected service count below.
+class UnmappedPayload(val label: String)
+
 // FILE: query.kt
 @file:OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
 package source.consumer

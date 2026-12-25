@@ -11,7 +11,7 @@ import com.kotlinorm.integration.fixtures.IntegrationTableState
 import com.kotlinorm.integration.fixtures.IntegrationUser
 import com.kotlinorm.integration.fixtures.IntegrationUserRecord
 import com.kotlinorm.integration.fixtures.PAID_STATUS
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.join.join
@@ -22,9 +22,9 @@ import com.kotlinorm.orm.upsert.upsert
 object StandardIntegrationScenarioProfile : BaseIntegrationScenarioProfile() {
     override fun tableState(): IntegrationTableState =
         IntegrationTableState(
-            users = activeDataSource.table.exists(IntegrationUser()),
-            orders = activeDataSource.table.exists(IntegrationOrder()),
-            archives = activeDataSource.table.exists(IntegrationArchive()),
+            users = activeDataSource.schema.exists(IntegrationUser()),
+            orders = activeDataSource.schema.exists(IntegrationOrder()),
+            archives = activeDataSource.schema.exists(IntegrationArchive()),
         )
 
     override fun countUsers(): Int =
@@ -37,27 +37,27 @@ object StandardIntegrationScenarioProfile : BaseIntegrationScenarioProfile() {
         IntegrationArchive().countRows()
 
     override fun createTables() {
-        activeDataSource.table.createTable(IntegrationUser())
-        activeDataSource.table.createTable(IntegrationOrder())
-        activeDataSource.table.createTable(IntegrationArchive())
+        activeDataSource.schema.createTable(IntegrationUser())
+        activeDataSource.schema.createTable(IntegrationOrder())
+        activeDataSource.schema.createTable(IntegrationArchive())
     }
 
     override fun syncTables() {
-        activeDataSource.table.syncTable(IntegrationUser())
-        activeDataSource.table.syncTable(IntegrationOrder())
-        activeDataSource.table.syncTable(IntegrationArchive())
+        activeDataSource.schema.syncTable(IntegrationUser())
+        activeDataSource.schema.syncTable(IntegrationOrder())
+        activeDataSource.schema.syncTable(IntegrationArchive())
     }
 
     override fun truncateTables(restartIdentity: Boolean) {
-        activeDataSource.table.truncateTable(IntegrationArchive(), restartIdentity = restartIdentity)
-        activeDataSource.table.truncateTable(IntegrationOrder(), restartIdentity = restartIdentity)
-        activeDataSource.table.truncateTable(IntegrationUser(), restartIdentity = restartIdentity)
+        activeDataSource.schema.truncateTable(IntegrationArchive(), restartIdentity = restartIdentity)
+        activeDataSource.schema.truncateTable(IntegrationOrder(), restartIdentity = restartIdentity)
+        activeDataSource.schema.truncateTable(IntegrationUser(), restartIdentity = restartIdentity)
     }
 
     override fun dropTables() {
-        activeDataSource.table.dropTable(IntegrationArchive())
-        activeDataSource.table.dropTable(IntegrationOrder())
-        activeDataSource.table.dropTable(IntegrationUser())
+        activeDataSource.schema.dropTable(IntegrationArchive())
+        activeDataSource.schema.dropTable(IntegrationOrder())
+        activeDataSource.schema.dropTable(IntegrationUser())
     }
 
     override fun insertUser(record: IntegrationUserRecord): Int =
@@ -127,7 +127,7 @@ object StandardIntegrationScenarioProfile : BaseIntegrationScenarioProfile() {
             .select()
             .where { it.status == status }
             .orderBy { it.score.desc() }
-            .limit(limit)
+            .take(limit)
             .toList<IntegrationUser>()
             .map { it.toRecord() }
 
@@ -144,7 +144,7 @@ object StandardIntegrationScenarioProfile : BaseIntegrationScenarioProfile() {
                 it.score > IntegrationUser()
                     .select { user -> user.score }
                     .where { user -> user.id == id }
-                    .limit(1)
+                    .take(1)
             }
             .orderBy { it.id.asc() }
             .toList<IntegrationUser>()
@@ -200,7 +200,7 @@ object StandardIntegrationScenarioProfile : BaseIntegrationScenarioProfile() {
                 it.score = (IntegrationOrder()
                     .select { order -> order.amount }
                     .where { order -> order.userId == it.id && order.status == PAID_STATUS }
-                    .limit(1) as Int?)
+                    .take(1) as Int?)
             }
             .where {
                 exists(

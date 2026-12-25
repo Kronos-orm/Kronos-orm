@@ -123,12 +123,14 @@ maxActive = 10
 
 ## 配置命名策略
 
-`lineHumpNamingStrategy` 会将下划线名称映射为驼峰 Kotlin 属性名。
+`LINE_HUMP` 会将下划线名称映射为驼峰 Kotlin 属性名。
+
+TOML 中的 `tableNaming` 和 `columnNaming` 都可以填 `"LINE_HUMP"` 或 `"NONE"`。
 
 ```toml group="Strategy 1" name="config.toml"
 [strategy]
-tableNamingStrategy = "lineHumpNamingStrategy"
-fieldNamingStrategy = "lineHumpNamingStrategy"
+tableNaming = "LINE_HUMP"
+columnNaming = "LINE_HUMP"
 ```
 
 使用该策略时，数据库字段 `create_time` 会生成 `createTime`。
@@ -137,12 +139,12 @@ fieldNamingStrategy = "lineHumpNamingStrategy"
 var createTime: java.time.LocalDateTime? = null
 ```
 
-希望生成名保持数据库元数据名称时，使用 `noneNamingStrategy`。
+希望生成名保持数据库元数据名称时，使用 `NONE`。
 
 ```toml group="Strategy 3" name="keep names"
 [strategy]
-tableNamingStrategy = "noneNamingStrategy"
-fieldNamingStrategy = "noneNamingStrategy"
+tableNaming = "NONE"
+columnNaming = "NONE"
 ```
 
 ```kotlin group="Strategy 3" name="User.kt" icon="kotlin"

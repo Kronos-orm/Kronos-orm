@@ -8,7 +8,7 @@ Multiplatform ORM runtime for JVM, Android and Kotlin/Native. Provides the share
 - **ORM operations** — `select/`, `insert/`, `update/`, `delete/`, `upsert/`, `join/`, `union/`, `cascade/`, `ddl/`, `pagination/`
 - **DSL beans** — `Field`, `Criteria`, `KronosFunctionExpr`, `KTableForCondition/Select/Set/Sort/Reference`
 - **Database dialects** — MySQL, PostgreSQL, SQLite, H2, SQL Server, Oracle, DM8 (extensible via `SqlManager.registerDatabase`)
-- **Interfaces** — `KPojo`, `KronosDataSourceWrapper`, `KronosExecutionDataSource`, `KLogger`, `KronosNamingStrategy`
+- **Interfaces** — `KPojo`, `KronosDataSourceWrapper`, `KronosExecutionDataSource`, `KLogger`, `NamingStrategy`
 - **Annotations** — `@Table`, `@PrimaryKey`, `@Column`, `@ColumnType`, `@CreateTime`, `@UpdateTime`, `@LogicDelete`, `@Version`, `@Cascade`, `@TableIndex`, `@Serialize`, `@KronosFunction`, etc.
 - **Built-in strategies** — primary key generation, logical deletion, optimistic lock, timestamps, naming
 - **Functions system** — `SqlScalarScope` DSL extensions and dialect-specific SQL rendering

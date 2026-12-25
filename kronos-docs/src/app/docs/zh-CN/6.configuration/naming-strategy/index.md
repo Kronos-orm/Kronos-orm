@@ -1,53 +1,71 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
 
-## 成员函数：
+## 表名和列名的优先级
 
-### 1. {{ $.title("db2k(name)")}} 数据库->Kotlin
+`@Table` 和 `@Column` 的参数相同，默认值为 `name = ""`、`naming = Naming.INHERIT` 和 `namingWith = NamingStrategy::class`。默认情况下，注解没有指定名称或自定义策略。
 
-将数据库表/列名转为kotlin类名/属性名。
+1. 非空的 `name` 直接指定表名或列名。例如，`@Table("accounts")` 只指定表名。
+2. `@Column` 的策略只作用于当前属性。
+3. `@Table` 的策略作用于表名，也作为各列的默认策略。
+4. 仍未确定的表名使用 `Kronos.naming.table`，列名使用 `Kronos.naming.column`。
 
-- **函数声明**
+## 在编译期固定内置策略
 
- ```kotlin
-    fun db2k(name: String): String
- ```
-
-- **使用示例**
-
- ```kotlin
-    val kName = db2k("user_info")
- ```
-
-- **接收参数**
-
-{{ $.params([['name', '数据库表/列名', 'String']]) }}
-
-- **返回值**
-
-`String` - kotlin类名/属性名
-
-{{ $.hr() }}
-
-### 2. {{ $.title("k2db(name)")}} Kotlin->数据库
-
-将kotlin类名/属性名转为数据库表/列名。
-
-- **函数声明**
+`INHERIT` 继续查找下一层策略。`NONE` 直接保留 Kotlin 原名，即使上层策略会转换名称。
 
 ```kotlin
-    fun k2db(name: String): String
+import com.kotlinorm.annotations.Column
+import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
+import com.kotlinorm.interfaces.KPojo
+
+@Table(naming = Naming.LINE_HUMP)
+data class UserProfile(
+    val displayName: String? = null,
+    @Column(naming = Naming.NONE) val externalId: Long? = null,
+    @Column("login") val loginName: String? = null
+) : KPojo
 ```
 
-- **使用示例**
+编译器将 `UserProfile` 映射为 `user_profile`，将 `displayName` 映射为 `display_name`。列策略让 `externalId` 保留原名，`loginName` 则使用显式列名 `login`。
+
+## 自定义命名策略
+
+通过 `namingWith` 引用实现 `NamingStrategy` 的 Kotlin `object`。生成的初始化代码直接调用该对象。`k2db` 将 Kotlin 名称转为数据库名称，`db2k` 负责反向转换。
 
 ```kotlin
-    val dbName = k2db("UserInfo")
+import com.kotlinorm.annotations.Column
+import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
+import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.interfaces.NamingStrategy
+
+object TenantNaming : NamingStrategy {
+    override fun k2db(name: String): String = "tenant_" + name
+    override fun db2k(name: String): String = name.removePrefix("tenant_")
+}
+
+@Table(namingWith = TenantNaming::class)
+data class AuditLog(
+    val eventId: Long? = null,
+    @Column(naming = Naming.LINE_HUMP) val eventType: String? = null
+) : KPojo
 ```
 
-- **接收参数**
+表名为 `tenant_AuditLog`，两列分别为 `tenant_eventId` 和 `event_type`。如果只想为某一列加前缀，可省略表策略，在对应属性上使用 `@Column(namingWith = TenantNaming::class)`。
 
-{{ $.params([['name', 'kotlin类名/属性名', 'String']]) }}
+## 设置全局默认值
 
-- **返回值**
+两项配置默认为 `Naming.NONE`。在使用实体前可以分别设置表名和列名策略。例如，下面的配置将表名 `UserAccount` 转为 `user_account`，列名 `userName` 转为 `user_name`。
 
-`String` - 数据库表/列名
+```kotlin
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
+
+Kronos.naming.table = Naming.LINE_HUMP
+Kronos.naming.column = Naming.LINE_HUMP
+```
+
+继承全局策略的实体在创建时读取当前配置。切换全局策略会影响随后创建的实例。已有实例保留原来的映射。
+
+全局配置也接受实现 `NamingStrategy` 的实例。例如，`Kronos.naming.table = TenantNaming` 只改变全局表名策略，不影响 `Kronos.naming.column`。

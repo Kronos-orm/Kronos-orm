@@ -120,7 +120,7 @@ class UnionClauseSqlTest : MysqlTestBase() {
         val unionClause = union(
             TestUser().select<TestUser, TestUser> { it.id }.where { it.id == 1 },
             TestUser().select<TestUser, TestUser> { it.id }.where { it.id == 2 }
-        ).limit(10)
+        ).take(10)
 
         val task = unionClause.build()
 
@@ -135,7 +135,7 @@ class UnionClauseSqlTest : MysqlTestBase() {
         val unionClause = union(
             TestUser().select<TestUser, TestUser> { it.id }.where { it.id == 1 },
             TestUser().select<TestUser, TestUser> { it.id }.where { it.id == 2 }
-        ).limit(10, 5)
+        ).skip(5).take(10)
 
         val task = unionClause.build()
 

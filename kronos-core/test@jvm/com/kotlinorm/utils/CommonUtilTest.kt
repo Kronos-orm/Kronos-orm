@@ -272,6 +272,89 @@ class CommonUtilTest {
     }
 
     @Test
+    fun valueClassDatabaseParameterRoundTripsWithDeclaredStaticTypeAndNullability() {
+        val wrapper = SampleMysqlJdbcWrapper.sampleMysqlJdbcWrapper
+        val nonNullInfo = StaticTypeInfo(StaticTypeRef("test.UserId", nullable = false))
+        val nullableInfo = StaticTypeInfo(StaticTypeRef("test.UserId", nullable = true))
+        val longInfo = StaticTypeInfo(StaticTypeRef("kotlin.Long", nullable = false))
+        val nullableLongInfo = StaticTypeInfo(StaticTypeRef("kotlin.Long", nullable = true))
+        var encodeSourceInfo: StaticTypeInfo? = null
+        var decodeSourceInfo: StaticTypeInfo? = null
+        var codecCalls = 0
+        val registration = Kronos.registerValueCodec(valueCodec(
+            supports = { _, context -> context.targetType == typeOf<CommonUtilUserId>() },
+            convert = { value, context ->
+                codecCalls += 1
+                when (context.direction) {
+                    ValueCodecDirection.ENCODE -> {
+                        encodeSourceInfo = context.sourceTypeInfo
+                        (value as CommonUtilUserId).value
+                    }
+                    ValueCodecDirection.DECODE -> {
+                        decodeSourceInfo = context.sourceTypeInfo
+                        CommonUtilUserId((value as Number).toLong())
+                    }
+                }
+            }
+        ))
+
+        try {
+            val field = Field(
+                "user_id",
+                "userId",
+                kType = typeOf<CommonUtilUserId>(),
+                typeInfo = nonNullInfo
+            )
+            val databaseValue = toDatabaseParameterValue(
+                wrapper,
+                mapOf("userId" to field),
+                "userId",
+                CommonUtilUserId(41)
+            )
+
+            assertEquals(41L, databaseValue)
+            assertEquals(nonNullInfo, encodeSourceInfo)
+
+            val decoded = ValueCodecRegistry.convert(ValueConversionRequest(
+                value = databaseValue,
+                direction = ValueCodecDirection.DECODE,
+                origin = ValueCodecOrigin.DATABASE,
+                targetType = typeOf<CommonUtilUserId>(),
+                sourceType = typeOf<Long>(),
+                sourceTypeInfo = longInfo,
+                targetTypeInfo = nonNullInfo
+            ))
+            assertEquals(CommonUtilUserId(41), decoded)
+            assertEquals(longInfo, decodeSourceInfo)
+
+            val nullableField = Field(
+                "user_id",
+                "userId",
+                kType = typeOf<CommonUtilUserId?>(),
+                typeInfo = nullableInfo
+            )
+            assertNull(toDatabaseParameterValue(
+                wrapper,
+                mapOf("userId" to nullableField),
+                "userId",
+                null
+            ))
+            assertNull(ValueCodecRegistry.convert(ValueConversionRequest(
+                value = null,
+                direction = ValueCodecDirection.DECODE,
+                origin = ValueCodecOrigin.DATABASE,
+                targetType = typeOf<CommonUtilUserId?>(),
+                sourceType = typeOf<Long?>(),
+                sourceTypeInfo = nullableLongInfo,
+                targetTypeInfo = nullableInfo
+            )))
+            assertEquals(2, codecCalls)
+        } finally {
+            registration.close()
+        }
+    }
+
+    @Test
     fun toDatabaseParameterValueUsesFieldKTypeForSuffixedParameter() {
         val wrapper = SampleMysqlJdbcWrapper.sampleMysqlJdbcWrapper
         val intField = Field("status", "status", kType = typeOf<Int>())
@@ -560,3 +643,6 @@ enum class CommonUtilStatus {
 data class CommonUtilEnumEntity(
     var status: CommonUtilStatus? = null
 ) : KPojo
+
+@JvmInline
+value class CommonUtilUserId(val value: Long)

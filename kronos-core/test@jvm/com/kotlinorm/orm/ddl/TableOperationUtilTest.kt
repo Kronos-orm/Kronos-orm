@@ -1,9 +1,15 @@
 package com.kotlinorm.orm.ddl
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.annotations.ColumnType
 import com.kotlinorm.annotations.Ignore
+import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableIndex
+import com.kotlinorm.beans.subquery.SubqueryOrder
+import com.kotlinorm.beans.subquery.SubqueryOrderArchive
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.union.union
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.DBType
@@ -29,6 +35,7 @@ import com.kotlinorm.utils.resolveRuntimeMetadata
 import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 
@@ -98,6 +105,101 @@ class StaticDdlCacheKPojo : KPojo {
 }
 
 class TableOperationUtilTest {
+
+    @Test
+    fun absentCommentAndUnsupportedCommentBothProduceAnEmptyString() {
+        val sqlite = RecordingWrapper(DBType.SQLite)
+        val mysql = RecordingWrapper(DBType.Mysql, objectResult = null)
+        assertEquals("", queryTableComment("ledger", sqlite))
+        assertEquals(0, sqlite.queries.size)
+        assertEquals("", queryTableComment("ledger", mysql))
+        assertEquals(1, mysql.queries.size)
+    }
+
+    @Test
+    fun runtimePrimaryKeyCannotBeDroppedThroughANamingAlias() {
+        val schema = RecordingWrapper(DBType.Mysql).schema
+        val columns = listOf(Field("total_amount", "amount", KColumnType.BIGINT))
+        val byName = TableAlteration<Ledger>(schema, "ledger", columns, Field("other", "amount"))
+        val byPhysicalName = TableAlteration<Ledger>(schema, "ledger", columns, Field("TOTAL_AMOUNT", "key"))
+        assertFailsWith<IllegalArgumentException> { byName.dropColumn(Ledger::amount) }
+        assertFailsWith<IllegalArgumentException> { byPhysicalName.dropColumn(Ledger::amount) }
+    }
+
+    /** Manual mappings can associate multiple SQL columns with one Kotlin property. */
+    @Test
+    fun ambiguousMappingReportsBothColumnNamesBeforeBuildingSql() {
+        val wrapper = RecordingWrapper(DBType.Mysql)
+        val columns = listOf(Field("total", "amount"), Field("subtotal", "amount"))
+        val change = TableAlteration<Ledger>(wrapper.schema, "ledger", columns, null)
+        val error = assertFailsWith<IllegalArgumentException> { change.dropColumn(Ledger::amount) }
+        assertEquals("Ambiguous column mapping for ledger.amount: total, subtotal", error.message)
+        assertEquals(0, wrapper.queries.size)
+        assertEquals(0, wrapper.actions.size)
+    }
+
+    @Test
+    fun sqlServerModifyingAColumnDoesNotRecreateItsDefaultConstraint() {
+        val wrapper = RecordingWrapper(DBType.Mssql)
+        val column = Field("amount", "amount", KColumnType.BIGINT, defaultValue = "17")
+        val change = TableAlteration<Ledger>(wrapper.schema, "ledger", listOf(column), null)
+        change.modifyColumn(Ledger::amount)
+        val sql = change.plan().toSql().single()
+        assertEquals(true, sql.contains("ALTER COLUMN [amount] BIGINT"), sql)
+        assertEquals(false, sql.contains("DEFAULT"), sql)
+        assertEquals("17", column.defaultValue)
+    }
+
+    @Test
+    fun typedSchemaDefaultsAgreeWithTheNamedBuilders() {
+        val wrapper = RecordingWrapper(DBType.Mysql, objectResult = 1)
+        val schema = wrapper.schema
+        assertEquals(true, schema.exists("ledger"))
+        assertEquals(true, schema.exists<Ledger>())
+        assertEquals(schema.buildDropTableStatement("ledger"), schema.buildDropTableStatement<Ledger>())
+        assertEquals(schema.buildTruncateTableStatement("ledger"), schema.buildTruncateTableStatement<Ledger>())
+        assertEquals(SqlIdentifier.of("ledger"), schema.buildCreateTableStatement<Ledger>().tableName)
+        assertEquals(0, wrapper.actions.size)
+    }
+
+    /** Verify that a selectable source keeps its predicate through preview and execution. */
+    @Test
+    fun createTableFromSingleQueryPreservesItsParameters() {
+        val wrapper = RecordingWrapper(DBType.Mysql)
+        val source = SubqueryOrder().select { it.id }.where { it.status == 8 }
+        val bindings = mutableMapOf<String, Any?>()
+        val plan = wrapper.schema.buildCreateTableAsSelectStatement<SubqueryOrderArchive>(
+            query = source, parameterValues = bindings
+        )
+        assertEquals(SqlIdentifier.of("tb_subquery_order_archive"), plan.tableName)
+        assertEquals(mapOf("status" to 8), bindings.toMap())
+        wrapper.schema.createTable<SubqueryOrderArchive>(query = source)
+        assertEquals(bindings.toMap(), wrapper.actions.single().paramMap)
+    }
+
+    /**
+     * Previewing a UNION must allocate distinct parameter names without writing the table.
+     * Executing the same query then uses precisely the bindings calculated for the preview.
+     */
+    @Test
+    fun createTableFromUnionExecutesThePreviewWithIndependentBindings() {
+        val wrapper = RecordingWrapper(DBType.Mysql)
+        val source = union(
+            SubqueryOrder().select { it.id }.where { it.status == 8 },
+            SubqueryOrder().select { it.id }.where { it.status == 9 }
+        )
+        val bindings = mutableMapOf<String, Any?>()
+        val plan = wrapper.schema.buildCreateTableAsSelectStatement<SubqueryOrderArchive>(
+            query = source, parameterValues = bindings
+        )
+        assertEquals(SqlIdentifier.of("tb_subquery_order_archive"), plan.tableName)
+        assertEquals(mapOf("status" to 8, "status@1" to 9), bindings.toMap())
+        assertEquals(0, wrapper.actions.size)
+
+        // CTAS must execute once, regardless of the number of UNION branches.
+        wrapper.schema.createTable<SubqueryOrderArchive>(query = source)
+        assertEquals(bindings.toMap(), wrapper.actions.single().paramMap)
+    }
 
     @Test
     fun `column differ reports added modified deleted and moved columns`() {
@@ -788,6 +890,106 @@ class TableOperationUtilTest {
         )
     }
 
+    @Table("ledger")
+    data class Ledger(@ColumnType(KColumnType.BIGINT) var amount: Long? = null) : KPojo
+
+    /**
+     * The typed plan must use physical column types and the schema used by CREATE TABLE.
+     * In particular MySQL's SIGNED cast and Oracle's INT cast are not BIGINT definitions.
+     */
+    @Test
+    fun explicitAddUsesEachDatabasesPhysicalColumnType() {
+        val expected = mapOf(
+            DBType.Mysql to "ALTER TABLE `ledger` ADD COLUMN `amount` BIGINT(20)",
+            DBType.Postgres to """ALTER TABLE "public"."ledger" ADD COLUMN "amount" BIGINT""",
+            DBType.Mssql to "ALTER TABLE [dbo].[ledger] ADD [amount] BIGINT",
+            DBType.Oracle to """ALTER TABLE "LEDGER" ADD "AMOUNT" NUMBER(19)""",
+            DBType.DM8 to """ALTER TABLE "LEDGER" ADD "AMOUNT" NUMBER(19)""",
+            DBType.H2 to """ALTER TABLE "ledger" ADD COLUMN "amount" BIGINT""",
+            DBType.SQLite to """ALTER TABLE "ledger" ADD COLUMN "amount" INTEGER""",
+        )
+        // A preview needs only the source mapping, even for schema-qualified dialects.
+        for ((db, sql) in expected) {
+            val wrapper = RecordingWrapper(db)
+            val plan = wrapper.schema.alterTable(Ledger()) { addColumn(Ledger::amount) }
+            assertEquals(sql, plan.toSql().single(), db.name)
+            assertEquals(0, wrapper.queries.size)
+            assertEquals(0, wrapper.actions.size)
+        }
+    }
+
+    @Test
+    fun previewAndExecuteUseTheSameOrderedAlterations() {
+        val wrapper = RecordingWrapper(DBType.Mysql)
+        val provider = { wrapper }
+        val plan = provider.schema {
+            alterTable<SubqueryOrderArchive> {
+                addColumn(SubqueryOrderArchive::userId)
+                modifyColumn(SubqueryOrderArchive::status)
+            }
+        }
+        val sql = plan.toSql()
+        assertEquals(2, sql.size)
+        assertEquals(0, wrapper.actions.size)
+        assertEquals(0, wrapper.queries.size)
+        assertEquals(0, wrapper.transactionCount)
+        assertEquals(true, plan.execute())
+        assertEquals(1, wrapper.transactionCount)
+        assertEquals(sql, wrapper.actions.map { it.sql })
+        assertEquals(
+            listOf(
+                ActionMetadataShape(KOperationType.ALTER, "AddColumn"),
+                ActionMetadataShape(KOperationType.ALTER, "ModifyColumn")
+            ),
+            wrapper.actions.map { it.toActionMetadataShape() }
+        )
+    }
+
+    @Test
+    fun previewDoesNotRecheckExistenceOrExecuteCreateUntilRequested() {
+        val wrapper = RecordingWrapper(DBType.SQLite, objectResults = mutableListOf(0))
+        val plan = wrapper.schema { diff<SubqueryOrderArchive>() }
+        val sql = plan.toSql().single()
+        assertEquals(1, wrapper.queries.size)
+        assertEquals(0, wrapper.actions.size)
+        assertEquals(0, wrapper.transactionCount)
+        assertEquals(false, plan.execute())
+        assertEquals(1, wrapper.queries.size)
+        assertEquals(sql, wrapper.actions.single().sql)
+        assertEquals(KOperationType.CREATE, wrapper.actions.single().operationType)
+    }
+
+    /**
+     * Field validation precedes dialect checks. An ignored property must name the invalid
+     * mapping even on SQLite, where an otherwise valid modification is unsupported.
+     * Neither failure may execute changes accumulated earlier in the same block.
+     */
+    @Test
+    fun rejectedAlterationsNeverApplyEarlierOperations() {
+        val wrapper = RecordingWrapper(DBType.SQLite)
+        val unsupported = assertFailsWith<IllegalArgumentException> {
+            wrapper.schema.alterTable<SubqueryOrderArchive> {
+                addColumn(SubqueryOrderArchive::userId)
+                modifyColumn(SubqueryOrderArchive::status)
+            }
+        }
+        assertEquals("SQLite cannot modify tb_subquery_order_archive.status in place", unsupported.message)
+        // A reference to a metadata property is valid Kotlin, but it has no backing SQL column.
+        val manual = ManualDdlKPojo(mutableListOf(ddlField("id", KColumnType.INT)))
+        val unmapped = ManualDdlKPojo::__tableComment
+        val changes = listOf<TableAlteration<ManualDdlKPojo>.() -> Unit>(
+            { addColumn(unmapped) }, { modifyColumn(unmapped) }, { dropColumn(unmapped) }
+        )
+        for (change in changes) {
+            val error = assertFailsWith<IllegalArgumentException> { wrapper.schema.alterTable(manual, change) }
+            assertEquals("No mapped column for manual_ddl.__tableComment", error.message)
+        }
+        assertEquals(0, wrapper.batchActions.size)
+        assertEquals(0, wrapper.actions.size)
+        assertEquals(0, wrapper.queries.size)
+        assertEquals(0, wrapper.transactionCount)
+    }
+
     @Test
     fun `sync table creates missing table and returns false`() {
         val wrapper = RecordingWrapper(DBType.Mysql, objectResults = mutableListOf(0))
@@ -1069,7 +1271,7 @@ class TableOperationUtilTest {
             batchActions += task
             return IntArray(task.paramMapArr?.size ?: 0) { 1 }
         }
-        override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? {
+        override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T {
             transactionCount++
             return TransactionScope().block()
         }

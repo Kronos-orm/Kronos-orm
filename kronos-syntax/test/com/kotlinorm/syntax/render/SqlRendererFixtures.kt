@@ -9,6 +9,7 @@ package com.kotlinorm.syntax.render
 
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
+import com.kotlinorm.syntax.expr.SqlBuiltinFunction
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.statement.SqlAssignmentTarget
@@ -54,3 +55,10 @@ internal fun SqlExpr.gt(other: SqlExpr): SqlExpr.Binary =
 
 internal fun SqlExpr.lt(other: SqlExpr): SqlExpr.Binary =
     SqlExpr.Binary(this, SqlBinaryOperator.LessThan, other)
+
+internal fun builtin(function: SqlBuiltinFunction, vararg args: SqlExpr): SqlExpr.Function =
+    SqlExpr.Function(
+        name = id(function.standardSqlName),
+        args = args.toList(),
+        builtinFunction = function
+    )

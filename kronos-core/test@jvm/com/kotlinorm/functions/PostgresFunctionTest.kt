@@ -12,6 +12,9 @@ import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import kotlin.test.assertTrue
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
+import com.kotlinorm.orm.upsert.upsert
+import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.testutils.PostgresTestBase
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,6 +24,111 @@ import kotlin.test.assertEquals
  * Tests functions that have different SQL generation for PostgreSQL
  */
 class PostgresFunctionTest : PostgresTestBase() {
+    data class Record(var x: Long = 0L, var y: String = "", var z: Int? = null) : KPojo
+    @Test
+    fun filteredProjectionUsesOneSelect() {
+        val (sql, params) = Record().select { [it.x, it.y] }.where { it.x == 7L }.build()
+        assertEquals(1, Regex("SELECT").findAll(sql).count(), sql)
+        assertTrue("WHERE" in sql && "FROM (" !in sql, sql)
+        assertEquals(mapOf("x" to 7L), params)
+        assertEquals(listOf(2, 3), listOf(1, 2).map { it + 1 })
+    }
+
+    data class NullableRow(val a: Int? = null, val b: Int? = null) : KPojo
+
+    @Test
+    fun nullableEqualityIsTwoValued() {
+        val (sql, _) = NullableRow().select {
+            [(it.a == it.b).alias("same"), (if (it.a != it.b) 1 else 0).alias("different")]
+        }.where { it.a == it.b }.build()
+        assertTrue(sql.contains("IS NOT DISTINCT FROM"), sql)
+        assertTrue(sql.contains("IS DISTINCT FROM"), sql)
+        val (different, params) = NullableRow().select { it.a }.where { it.a != 1 }.build()
+        assertTrue(different.contains("IS DISTINCT FROM"), different)
+        assertTrue(1 in params.values)
+    }
+
+    @Test
+    fun nullableFilterParametersAreValues() {
+        val input: Int? = null
+        val (equal, _) = NullableRow().where { it.a == input }.build()
+        val (different, _) = NullableRow().where { it.a != input }.build()
+        assertTrue("IS NULL" in equal, equal)
+        assertTrue("IS NOT NULL" in different, different)
+    }
+
+    @Test
+    fun nullableParameterOnTheLeftRetainsItsBindingAndColumnIdentity() {
+        val value: Int? = 7
+        val (sql, params) = NullableRow().select { it.b }.where { value != it.a }.build()
+        assertTrue("IS DISTINCT FROM :a" in sql, sql)
+        assertEquals(mapOf("a" to 7), params)
+    }
+
+    @Test
+    fun nonNullEqualityKeepsTheIndexedColumnAndOrdinaryOperator() {
+        val (sql, params) = Record().select { it.x }.where { it.x == 7L }.build()
+        assertTrue("\"x\" = :x" in sql, sql)
+        assertEquals(mapOf("x" to 7L), params)
+    }
+
+    @Test
+    fun upsertSeparatesCurrentAndIncoming() {
+        val row = ReadOnlyRow(7, 21, "new")
+        val (sql, _) = row.upsert().onConflict { it.id }.update { current, incoming ->
+            current.label = incoming.label
+            current.age += 1
+        }.build()
+        assertTrue("EXCLUDED." in sql && " + 1" in sql, sql)
+        assertEquals(21, row.age)
+    }
+
+    data class ReadOnlyRow(val id: Int = 0, val age: Int = 0, val label: String = "initial") : KPojo
+
+    @Test
+    fun updateRecordsCaseWithoutMutatingReadOnlyRow() {
+        val row = ReadOnlyRow()
+        val (sql, params) = row.where { it.id == 7 }.update {
+            it.label = if (it.age >= 18) "adult" else "minor"
+        }.build()
+        assertTrue("CASE WHEN" in sql && "THEN 'adult' ELSE 'minor' END" in sql, sql)
+        assertTrue(7 in params.values, sql)
+        assertEquals("initial", row.label)
+    }
+
+    @Test
+    fun filteredWritesKeepThePredicate() {
+        val rows = Record().where { it.x == 7L }
+        val (update, updateParams) = rows.update { it.y = "done" }.build()
+        val (delete, deleteParams) = rows.delete().build()
+        for ((sql, params) in listOf(update to updateParams, delete to deleteParams)) {
+            assertTrue(sql.contains("WHERE"), sql)
+            assertTrue(7L in params.values, sql)
+        }
+    }
+
+    @Test
+    fun projectionAliasSpellingsAgree() {
+        val (sql, _) = Record().select {
+            [it.x to "ID", it.y alias "label", (it.z ?: 0) to "amount"]
+        }.build()
+        assertTrue(sql.contains("""AS "ID""""), sql)
+        assertTrue(sql.contains("""AS "label""""), sql)
+        assertTrue(sql.contains("""COALESCE("z", 0) AS "amount""""), sql)
+        assertEquals(1, mapOf("a" to 1)["a"])
+    }
+
+    @Test
+    fun closedRangesKeepBothBounds() {
+        val min = 1L
+        val max = 5L
+        val (positive, params) = Record().select { it.x }.where { it.y == "abc" && it.x in 1L..5L }.build()
+        assertTrue(positive.contains("BETWEEN 1 AND 5"), positive)
+        assertTrue("abc" in params.values)
+        val (sql, _) = Record().select().where { it.x !in min..max }.build()
+        assertTrue(sql.contains("NOT BETWEEN 1 AND 5"), sql)
+    }
+
     private val user by lazy { TestUser(1) }
 
     @Test
@@ -42,6 +150,61 @@ class PostgresFunctionTest : PostgresTestBase() {
             percentileCont(0.5).withinGroup(it.score).alias("median")
         }.build()
         assertTrue(median.contains("PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY "), median)
+    }
+
+    /**
+     * An explicit direction on each expression must render the same SQL as the
+     * descending default with one ascending override, both in aggregates and windows.
+     */
+    @Test
+    fun descendingModifiersRespectAscendingOverrides() {
+        val (explicit, _) = user.select {
+            groupConcat(it.username).orderBy(it.id.desc(), it.score.asc()).alias("names")
+        }.build()
+        val (descending, _) = user.select {
+            groupConcat(it.username).orderByDesc(it.id, it.score.asc()).alias("names")
+        }.build()
+        assertEquals(explicit, descending)
+
+        // Window ordering belongs to OVER, independent of the query's top-level order.
+        val (orderedWindow, _) = user.select {
+            count().over { orderBy(it.id.desc(), it.score.asc()) }.alias("n")
+        }.build()
+        val (window, _) = user.select {
+            count().over { orderByDesc(it.id, it.score.asc()) }.alias("n")
+        }.build()
+        assertTrue(window.contains("OVER (ORDER BY ") && window.contains(" DESC, ") && window.contains(" ASC)"), window)
+        assertEquals(orderedWindow, window)
+    }
+
+    @Test
+    fun conditionalProjectionAndFilter() {
+        val (sql, params) = user.select {
+            [
+                (if (it.id >= 18) "adult" else "minor").alias("category"),
+                (when {
+                    it.id == null -> "missing"
+                    it.id < 18 -> "young"
+                    else -> "older"
+                }).alias("label"),
+                (it.username?.lowercase() ?: "guest").alias("display")
+            ]
+        }.where { (it.username?.lowercase() ?: "guest") == "ada" }.build()
+        assertTrue(sql.contains("CASE WHEN") && sql.contains("THEN 'adult' ELSE 'minor' END"), sql)
+        assertTrue(sql.contains("THEN 'missing' WHEN") && sql.contains("THEN 'young'"), sql)
+        assertTrue(sql.contains("""COALESCE(LOWER("username"), 'guest') AS "display""""), sql)
+        assertTrue(sql.contains("""WHERE COALESCE(LOWER("username"), 'guest')"""), sql)
+        assertTrue("ada" in params.values)
+    }
+
+    @Test
+    fun runtimeFallbackIsLazy() {
+        var calls = 0
+        fun fallback(): String { calls++; return "fallback" }
+        val provided: String? = "ada"
+        val (_, params) = user.select { it.id }.where { it.username == (provided ?: fallback()) }.build()
+        assertEquals(0, calls)
+        assertTrue("ada" in params.values)
     }
 
     // Math functions with PostgreSQL-specific behavior

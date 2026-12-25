@@ -24,6 +24,24 @@ import com.kotlinorm.interfaces.KPojo
  */
 open class KTableForInsertSelect<T : KPojo> : SqlAggregateScope {
     val values: MutableList<Any?> = mutableListOf()
+    private val explicitRows = mutableListOf<List<Any?>>()
+
+    /** One flat projection stays a single row, including a captured collection as a cell. */
+    val rows: List<List<Any?>>
+        get() {
+            require(explicitRows.isEmpty() || values.isEmpty()) { "Cannot mix insert rows and individual values." }
+            return explicitRows.ifEmpty { listOf(values) }
+        }
+
+    /** Preserve the boundary of a nested bracket without inspecting runtime cell types. */
+    internal fun addRow(row: List<Any?>) {
+        require(values.isEmpty()) { "Cannot mix insert rows and individual values." }
+        require(row.isNotEmpty()) { "An insert row cannot be empty." }
+        require(explicitRows.isEmpty() || explicitRows.first().size == row.size) {
+            "Insert rows must have the same width."
+        }
+        explicitRows.add(row)
+    }
 
     @Suppress("UNUSED_PARAMETER")
     operator fun get(vararg values: Any?): Unit = Unit
@@ -42,6 +60,7 @@ open class KTableForInsertSelect<T : KPojo> : SqlAggregateScope {
      * Adds one source-selected value or expression to the INSERT SELECT value list.
      */
     fun addValue(value: Any?) {
+        require(explicitRows.isEmpty()) { "Cannot mix insert rows and individual values." }
         values += value
     }
 
@@ -49,10 +68,10 @@ open class KTableForInsertSelect<T : KPojo> : SqlAggregateScope {
         /**
          * Runs an INSERT SELECT mapping block against a source row instance.
          */
-        fun <T : KPojo> T.afterInsertSelect(block: KTableForInsertSelect<T>.(T) -> Unit): List<Any?> {
+        fun <T : KPojo> T.afterInsertSelect(block: KTableForInsertSelect<T>.(T) -> Unit): List<List<Any?>> {
             val table = KTableForInsertSelect<T>()
             table.block(this)
-            return table.values
+            return table.rows
         }
     }
 }

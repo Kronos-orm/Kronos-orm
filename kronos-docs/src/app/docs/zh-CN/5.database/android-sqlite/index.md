@@ -11,13 +11,13 @@ Android 应用使用 {{ $.code("KPojo") }} 模型，并通过应用内的 {{ $.c
 ```kotlin name="build.gradle.kts" icon="gradlekts"
 plugins {
     id("com.android.application") version "8.13.2" apply false
-    id("org.jetbrains.kotlin.android") version "2.4.21" apply false
+    id("org.jetbrains.kotlin.android") version "2.5.0" apply false
     id("com.kotlinorm.kronos-gradle-plugin") version "{{ $.kronosVersion() }}" apply false
 }
 ```
 
 > **Note**
-> 本文示例使用 Android Gradle Plugin `8.13.2` 和 Kotlin `2.4.21`。参考应用使用 `minSdk 26` 和 JDK 17。
+> 本文示例使用 Android Gradle Plugin `8.13.2` 和 Kotlin `2.5.0`。参考应用使用 `minSdk 26` 和 JDK 17。
 
 在每个声明 {{ $.code("KPojo") }} 的 Android application 或 library 模块中应用该插件。
 
@@ -67,7 +67,7 @@ data class Note(
 ```kotlin name="kotlin" icon="kotlin"
 import android.app.Application
 import com.kotlinorm.Kronos
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
@@ -80,9 +80,9 @@ class NotesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         database = AndroidSQLiteDataSourceWrapper(this)
-        Kronos.dataSource = { database }
+        Kronos.dataSource = database
         schemaReady = schemaExecutor.submit {
-            database.table.syncTable<Note>()
+            database.schema.syncTable<Note>()
         }
     }
 
@@ -133,7 +133,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.kotlinorm.Kronos
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 import java.util.concurrent.Executors

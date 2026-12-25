@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
@@ -70,13 +71,14 @@ fun expectBoundary(condition: Boolean, message: () -> String): String? {
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val user = ConditionBoundaryUser(id = 1, name = "Ada", age = 36)
     val other = ConditionBoundaryUser(id = 2, name = "Grace", age = 40)
     val fieldToField = conditionBoundaryWhere(user) { it.age == it.id }
+    val kpojoLeft = conditionBoundaryWhere(user) { it == other }
     val kpojoRight = conditionBoundaryWhere(user) { other == it }
     val runtimeTrue = conditionBoundaryWhere(user) { 1 == 1 }
     val negatedAnd = conditionBoundaryWhere(user) { !(it.id == 1 && it.age == 36) }
@@ -100,9 +102,10 @@ fun box(): String {
         expectBoundary(kpojoLeaves.all { it.operator == SqlBinaryOperator.Equal }) {
             "kpojo operators were ${kpojoLeaves.map { it.operator }}"
         },
+        expectBoundary(kpojoLeft == kpojoRight) { "entity equality depended on operand order" },
         expectBoundary(
             kpojoLeaves.associate { ((it.left as? SqlExpr.Column)?.columnName ?: "") to conditionBoundaryParameter(kpojoRight, it.right) } ==
-                mapOf("id" to 1, "name" to "Ada", "age" to 36)
+                mapOf("id" to 2, "name" to "Grace", "age" to 40)
         ) { "kpojo values were ${kpojoLeaves.map { conditionBoundaryParameter(kpojoRight, it.right) }}" },
         expectBoundary(runtimeExpr?.boolean == true) {
             "runtime expression was ${runtimeTrue.expr}"

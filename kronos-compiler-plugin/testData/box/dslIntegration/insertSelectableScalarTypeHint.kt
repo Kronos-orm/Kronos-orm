@@ -14,11 +14,12 @@
  * limitations under the License.
  */
 
-// Verifies insert-select values treat `limit(1) as T` as a scalar subquery type hint.
+// Verifies insert-select values treat `take(1) as T` as a scalar subquery type hint.
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -53,8 +54,8 @@ data class InsertScalarHintTarget(
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val params = mutableMapOf<String, Any?>()
@@ -74,7 +75,7 @@ fun box(): String {
             (InsertScalarHintLookup()
                 .select { lookup -> lookup.userId }
                 .where { lookup -> lookup.status == 5 }
-                .limit(1) as Int?),
+                .take(1) as Int?),
             it.archivedStatus
         ]
     }

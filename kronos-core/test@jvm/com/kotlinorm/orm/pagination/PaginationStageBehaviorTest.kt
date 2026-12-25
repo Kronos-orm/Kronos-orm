@@ -440,9 +440,9 @@ private class RecordingPageWrapper(
 
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf(1)
 
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? = TransactionScope().block()
+        block: TransactionScope.() -> T
+    ): T = TransactionScope().block()
 }

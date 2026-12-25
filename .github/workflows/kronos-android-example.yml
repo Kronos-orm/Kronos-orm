@@ -28,7 +28,7 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         repository: Kronos-orm/kronos-example-android
-        ref: 680c490ea08f9d0a9b07d732ff372b9b87cc654b
+        ref: fcd254738e1bfecfb5225648c530fd664c54e0e7
         path: kronos-example-android
         persist-credentials: false
     - name: Set up JDK 21 for Kronos publication
@@ -147,7 +147,7 @@ jobs:
         name: ci-android-apks
         path: android-apks
     - name: Verify APK candidate
-      run: scripts/run release check-candidate --repository android-apks
+      run: scripts/run release check-candidate --repository android-apks --group android
     - name: Enable KVM
       run: |
         echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

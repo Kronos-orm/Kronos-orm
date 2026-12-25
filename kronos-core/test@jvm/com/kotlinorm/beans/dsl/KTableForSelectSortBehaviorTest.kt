@@ -1,5 +1,6 @@
 package com.kotlinorm.beans.dsl
 
+import com.kotlinorm.orm.select.ScalarSubqueryTerminal
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.task.KronosQueryTask
 import com.kotlinorm.interfaces.KPojo
@@ -19,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.reflect.typeOf
 import kotlin.test.assertNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 
 class KTableForSelectSortBehaviorTest {
@@ -102,7 +104,7 @@ class KTableForSelectSortBehaviorTest {
                 KTableForSelect.ProjectionItem.FieldItem(field, fieldExpr),
                 KTableForSelect.ProjectionItem.SelectItemValue(table.selectItems[0]),
                 KTableForSelect.ProjectionItem.SelectItemValue(table.selectItems[1]),
-                KTableForSelect.ProjectionItem.ScalarSubqueryValue(selectable, "orderCount", table.selectItems[2])
+                KTableForSelect.ProjectionItem.ScalarSubqueryValue(selectable, "orderCount", table.selectItems[2], ScalarSubqueryTerminal.NONE)
             ),
             table.projectionItems
         )
@@ -151,6 +153,94 @@ class KTableForSelectSortBehaviorTest {
         )
         SelectSortRuntimePojo().afterSort { addSortField(field.asc()) }
         SelectSortRuntimePojo().afterSelect { addField(field) }
+    }
+
+    @Test
+    fun `compiled field projection reuses only the value-free column node`() {
+        val owner = SelectSortRuntimePojo()
+        val table = KTableForSelect<KPojo>()
+
+        table.addCompiledColumn(owner, "id", "userId", "select_column_cache_1", 0x10002L)
+        val first = (table.projectionItems.single() as KTableForSelect.ProjectionItem.FieldItem)
+        table.addCompiledColumn(owner, "id", "nameId", "select_column_cache_1", 0x10002L)
+        val second = table.projectionItems.last() as KTableForSelect.ProjectionItem.FieldItem
+
+        assertSame(first.expr, second.expr)
+        assertEquals("id", (first.expr as SqlExpr.Column).columnName)
+        assertEquals("userId", first.outputName)
+        assertEquals("nameId", second.outputName)
+        assertEquals(listOf("userId", "nameId"), table.fields.map { it.name })
+    }
+
+    @Test
+    fun `compiled field projection cache separates dynamic derived source aliases`() {
+        val owner = SelectSortRuntimePojo()
+        val firstScope = KTableForSelect<KPojo>(SourceBinding(alias = "left_user", derived = true))
+        val secondScope = KTableForSelect<KPojo>(SourceBinding(alias = "right_user", derived = true))
+
+        firstScope.addCompiledColumn(owner, "id", "", "select_column_cache_2", 0x10002L)
+        secondScope.addCompiledColumn(owner, "id", "", "select_column_cache_2", 0x10002L)
+
+        val first = (firstScope.projectionItems.single() as KTableForSelect.ProjectionItem.FieldItem).expr
+        val second = (secondScope.projectionItems.single() as KTableForSelect.ProjectionItem.FieldItem).expr
+        assertEquals(SqlExpr.Column("left_user", "id"), first)
+        assertEquals(SqlExpr.Column("right_user", "id"), second)
+        assertNotSame(first, second)
+    }
+
+    @Test
+    fun `compiled sort field reuses column shape while direction remains scope local`() {
+        val owner = SelectSortRuntimePojo()
+        val firstScope = KTableForSort<KPojo>()
+        val secondScope = KTableForSort<KPojo>()
+
+        firstScope.addCompiledColumn(owner, "id", SqlOrdering.Asc, "sort_column_cache_1", 0x10003L)
+        secondScope.addCompiledColumn(owner, "id", SqlOrdering.Desc, "sort_column_cache_1", 0x10003L)
+
+        val first = firstScope.sortedItems.single() as KTableForSort.SortItem.FieldItem
+        val second = secondScope.sortedItems.single() as KTableForSort.SortItem.FieldItem
+        assertSame(first.expr, second.expr)
+        assertEquals(SqlOrdering.Asc, first.ordering)
+        assertEquals(SqlOrdering.Desc, second.ordering)
+    }
+
+    @Test
+    fun `compiled sort function reuses function AST while direction remains scope local`() {
+        val owner = SelectSortRuntimePojo()
+        val firstScope = KTableForSort<KPojo>()
+        val secondScope = KTableForSort<KPojo>()
+
+        firstScope.addCompiledFunctionSort(owner, "id", "ABS", "asc", "sort_function_shape_1", 0x10007L)
+        secondScope.addCompiledFunctionSort(owner, "id", "ABS", "desc", "sort_function_shape_1", 0x10007L)
+
+        val first = firstScope.sortedItems.single() as KTableForSort.SortItem.ExpressionItem
+        val second = secondScope.sortedItems.single() as KTableForSort.SortItem.ExpressionItem
+        assertSame(first.expression, second.expression)
+        assertEquals(SqlOrdering.Asc, first.ordering)
+        assertEquals(SqlOrdering.Desc, second.ordering)
+        assertEquals("ABS", ((first.expression as SqlExpr.Function).name.last))
+    }
+
+    @Test
+    fun `compiled function cache includes function while alias stays query local`() {
+        val owner = SelectSortRuntimePojo()
+        val firstScope = KTableForSelect<KPojo>()
+        val secondScope = KTableForSelect<KPojo>()
+        val differentFunctionScope = KTableForSelect<KPojo>()
+        firstScope.addCompiledFunction(owner, "id", "COUNT", "total", "aggregate_shape_1", 0x10004L)
+        secondScope.addCompiledFunction(owner, "id", "COUNT", "row_count", "aggregate_shape_1", 0x10004L)
+        differentFunctionScope.addCompiledFunction(owner, "id", "LENGTH", "size", "aggregate_shape_1", 0x10004L)
+
+        val first = (firstScope.selectItems.single() as SqlSelectItem.Expr)
+        val second = (secondScope.selectItems.single() as SqlSelectItem.Expr)
+        val differentFunction = (differentFunctionScope.selectItems.single() as SqlSelectItem.Expr)
+        assertSame(first.expr, second.expr)
+        assertNotSame(first.expr, differentFunction.expr)
+        assertEquals("COUNT", ((first.expr as SqlExpr.Function).name.last))
+        assertEquals("COUNT", ((second.expr as SqlExpr.Function).name.last))
+        assertEquals("LENGTH", ((differentFunction.expr as SqlExpr.Function).name.last))
+        assertEquals("total", first.alias)
+        assertEquals("row_count", second.alias)
     }
 }
 

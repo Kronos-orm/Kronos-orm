@@ -17,7 +17,7 @@ import com.kotlinorm.integration.support.IntegrationDatabaseEnvironments.postgre
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironments.sqlite
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironments.sqlServer
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
@@ -197,7 +197,7 @@ abstract class MutationDialectCornerCaseIntegrationSuite(
                 "status" to MutationDialectCornerCaseLedger()
                     .select { ledger -> ledger.status }
                     .where { ledger -> ledger.externalCode == "patch-1" }
-                    .limit(1),
+                    .take(1),
                 "score" to 99,
             )
             .onConflict()
@@ -239,7 +239,7 @@ abstract class MutationDialectCornerCaseIntegrationSuite(
                     it.score = (MutationDialectCornerCaseLedger()
                         .select { ledger -> ledger.amount }
                         .where { ledger -> ledger.externalCode == it.externalCode && ledger.status == 1 }
-                        .limit(1) as Int?)
+                        .take(1) as Int?)
                     it.status = 2
                 }
                 .where { account ->
@@ -377,7 +377,7 @@ abstract class MutationDialectCornerCaseIntegrationSuite(
         recreateMutationTables()
         insertAccount("ctas-source", 60, "amer", "ctas@example.com", "CTAS Source", 77, 7, 3)
 
-        wrapper.table.createTable(
+        wrapper.schema.createTable(
             MutationDialectCornerCaseCtasArchive(),
             MutationDialectCornerCaseAccount()
                 .select { [it.status, it.email, it.externalCode, it.tenantId] }
@@ -396,7 +396,7 @@ abstract class MutationDialectCornerCaseIntegrationSuite(
     private fun recreateMutationTables() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(MutationDialectCornerCaseCtasArchive())
             dropTable(MutationDialectCornerCaseManualArchive())
             dropTable(MutationDialectCornerCaseIdentityArchive())

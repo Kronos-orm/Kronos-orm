@@ -16,8 +16,8 @@
 
 package com.kotlinorm.beans.dsl
 
-import com.kotlinorm.Kronos.fieldNamingStrategy
-import com.kotlinorm.enums.IgnoreAction
+import com.kotlinorm.Kronos
+import com.kotlinorm.enums.IgnoreRules
 import com.kotlinorm.enums.KColumnType
 import com.kotlinorm.enums.KColumnType.UNDEFINED
 import com.kotlinorm.enums.KOperationType
@@ -48,21 +48,21 @@ import kotlin.reflect.typeOf
  * @property length the length of the field
  * @property defaultValue the default value of the field
  * @property nullable whether the field is nullable
- * @property ignore whether the field should be ignored in some operations
+ * @property ignoreRules operations that should not include the field
  * @property typeInfo compiler-generated static type metadata when available
  *
  * @author: OUSC
  */
 open class Field(
     override var columnName: String,
-    override var name: String = fieldNamingStrategy.db2k(columnName),
+    override var name: String = Kronos.naming.column.db2k(columnName),
     override val type: KColumnType = UNDEFINED,
     var primaryKey: PrimaryKeyType = PrimaryKeyType.NOT,
     override val dateFormat: String? = null,
     var tableName: String = "",
     val cascade: KCascade? = null,
     val kType: KType? = null,
-    val ignore: Array<IgnoreAction>? = null,
+    val ignoreRules: IgnoreRules = IgnoreRules.NONE,
     val isColumn: Boolean = true,
     val length: Int = 0,
     val scale: Int = 0,
@@ -72,22 +72,36 @@ open class Field(
     val kDoc: String? = null,
     override val typeInfo: StaticTypeInfo? = null
 ) : ValueCodecField {
-    val elementKType: KType? by lazy(LazyThreadSafetyMode.NONE) {
-        kType?.primitiveArrayElementType()
-            ?: kType?.arguments?.firstOrNull()?.type
-    }
+    // Keep deferred access without allocating two Lazy instances and two closures
+    // for every field. A resolved star projection has a legitimate null element.
+    private var elementResolved = false
+    private var cachedElement: KType? = null
+    private var cachedCollection: Boolean? = null
 
-    val cascadeIsCollectionOrArray: Boolean by lazy(LazyThreadSafetyMode.NONE) {
-        when (typeInfo?.containerKind) {
-            StaticContainerKind.ITERABLE,
-            StaticContainerKind.ARRAY,
-            StaticContainerKind.PRIMITIVE_ARRAY -> true
-
-            StaticContainerKind.NONE,
-            StaticContainerKind.MAP -> false
-
-            null -> kType?.isCollectionOrArrayType() == true
+    /** Read Kotlin reflection only on demand. A failed lookup remains retryable. */
+    val elementKType: KType?
+        get() {
+            if (!elementResolved) {
+                cachedElement = kType?.primitiveArrayElementType() ?: kType?.arguments?.firstOrNull()?.type
+                elementResolved = true
+            }
+            return cachedElement
         }
+
+    /** Preserve the first successful classification, including false and subclass-supplied metadata. */
+    val cascadeIsCollectionOrArray: Boolean
+        get() = cachedCollection ?: resolveCollectionKind().also { cachedCollection = it }
+
+    /** Static descriptors take precedence. Consult Kotlin reflection only for fields without one. */
+    private fun resolveCollectionKind(): Boolean = when (typeInfo?.containerKind) {
+        StaticContainerKind.ITERABLE,
+        StaticContainerKind.ARRAY,
+        StaticContainerKind.PRIMITIVE_ARRAY -> true
+
+        StaticContainerKind.NONE,
+        StaticContainerKind.MAP -> false
+
+        null -> kType?.isCollectionOrArrayType() == true
     }
 
     // Returns the name of the field as a string
@@ -128,30 +142,14 @@ open class Field(
      * @param other the string to concatenate with the field name
      * @return a new Field object with the concatenated name
      */
-    operator fun plus(other: String?): Field = Field(
-        columnName,
-        name + other,
-        type,
-        primaryKey,
-        dateFormat,
-        tableName,
-        cascade,
-        kType,
-        ignore,
-        isColumn,
-        length,
-        scale,
-        defaultValue,
-        nullable,
-        serializable,
-        kDoc,
-        typeInfo
-    )
+    operator fun plus(other: String?): Field = copy(name = name + other)
 
+    /** Checks whether the cascade mapping applies to [usage]. */
     fun refUseFor(usage: KOperationType): Boolean {
         return cascade != null && cascade.usage.contains(usage)
     }
 
+    /** Rebind a field or change its alias while sharing the immutable operation rules. */
     fun copy(
         columnName: String = this.columnName,
         name: String = this.name,
@@ -161,7 +159,7 @@ open class Field(
         tableName: String = this.tableName,
         cascade: KCascade? = this.cascade,
         kType: KType? = this.kType,
-        ignore: Array<IgnoreAction>? = this.ignore,
+        ignoreRules: IgnoreRules = this.ignoreRules,
         isColumn: Boolean = this.isColumn,
         length: Int = this.length,
         scale: Int = this.scale,
@@ -180,7 +178,7 @@ open class Field(
             tableName,
             cascade,
             kType,
-            ignore,
+            ignoreRules,
             isColumn,
             length,
             scale,

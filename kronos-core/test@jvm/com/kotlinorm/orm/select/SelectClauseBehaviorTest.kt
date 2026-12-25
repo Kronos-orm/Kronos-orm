@@ -19,6 +19,9 @@
 package com.kotlinorm.orm.select
 
 import com.kotlinorm.beans.dsl.KSelectable
+import com.kotlinorm.annotations.Ignore
+import com.kotlinorm.enums.IgnoreAction
+import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.testfixtures.entities.UserRelation
 import com.kotlinorm.testfixtures.entities.TestUser
 import com.kotlinorm.testfixtures.cascade.onetoone.Car
@@ -45,6 +48,49 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 
 class SelectClauseBehaviorTest : MysqlTestBase() {
+    /**
+     * Each build must attach its own relation loader. Switching cascade on and off
+     * leaves the root SQL intact and an empty batch never needs a secondary query.
+     */
+    @Test
+    fun `cascade selection applies to one build and skips empty batches`() {
+        val wrapper = CapturingMysqlWrapper()
+        val query = CarDetails().select().cascade { [CarDetails::car] }
+        val enabled = query.build(wrapper)
+        val disabled = query.cascade(false).build(wrapper)
+        assertFalse(enabled.supportsKronosRowMapping)
+        assertEquals(true, disabled.supportsKronosRowMapping)
+        assertEquals(enabled.atomicTask.sql, disabled.atomicTask.sql)
+
+        // Re-enable the same selection and execute against a wrapper with no root rows.
+        assertEquals(emptyList(), query.cascade(true).toList(wrapper))
+        assertEquals(1, wrapper.calls.size)
+    }
+
+    @Test
+    fun `entity where reads complete rows and projected where binds the same id`() {
+        val wrapper = CapturingMysqlWrapper(typedRows = listOf(TestUser(2, "typed")))
+        val filtered = TestUser().where { it.id == 2 }
+        val selected = TestUser().select { it.username }.where { it.id == 2 }.build(wrapper).atomicTask
+        assertEquals(mapOf("id" to 2), selected.paramMap)
+        assertEquals(emptyList(), wrapper.calls)
+        assertEquals(2, filtered.toList(wrapper).single().id)
+        assertEquals(listOf<QueryCall>(QueryCall.ToList(typeOf<TestUser>())), wrapper.calls)
+    }
+
+
+    @Test
+    fun `select ignore remains a column but is omitted only from the default projection`() {
+        val user = SelectExcludedFieldUser()
+        val field = user.__columns.single { it.name == "internalNote" }
+        assertEquals(true, field.isColumn)
+
+        val defaultProjection = (user.select().toSqlQuery() as SqlQuery.Select).projectionOutputNames()
+        assertEquals(listOf("id", "name"), defaultProjection)
+
+        val explicitProjection = (user.select { it.internalNote }.toSqlQuery() as SqlQuery.Select).projectionOutputNames()
+        assertEquals(listOf("internalNote"), explicitProjection)
+    }
 
     @Test
     fun `build carries select syntax query statement`() {
@@ -53,6 +99,15 @@ class SelectClauseBehaviorTest : MysqlTestBase() {
         val task = clause.build()
 
         assertEquals(clause.toSqlQuery(), task.atomicTask.statement)
+    }
+
+    @Test
+    fun `skip accumulates offsets beyond the Int range without changing the query result bound`() {
+        val query = TestUser().select().take(7).skip(Int.MAX_VALUE).skip(Int.MAX_VALUE)
+        val limit = query.context.limit!!
+
+        assertEquals("4294967294", (limit.offset as SqlExpr.NumberLiteral).number)
+        assertEquals("7", (requireNotNull(limit.fetch).limit as SqlExpr.NumberLiteral).number)
     }
 
     @Test
@@ -213,6 +268,25 @@ class SelectClauseBehaviorTest : MysqlTestBase() {
         )
     }
 
+    /**
+     * Pagination copies both patch entries and collision counters. A later binding
+     * on either builder must take the same next suffix without consuming the other's.
+     */
+    @Test
+    fun copiedSelectIsolatesPatchesAndDuplicateParameterCounters() {
+        val original = TestUser().select().where { it.id == 1 }.where { it.id == 2 }.patch("name" to null)
+        val copy = TestUser().select()
+        copy.context.copyStateFrom(original.context)
+        assertEquals(mapOf<String, Any?>("name" to null), copy.context.appliedPatches)
+
+        // Both branches start from id@1 and independently claim id@2.
+        copy.patch("name" to "changed").where { it.id == 3 }
+        original.where { it.id == 4 }
+        assertEquals(mapOf<String, Any?>("name" to null), original.context.appliedPatches)
+        assertEquals(3, copy.context.parameterValues["id@2"])
+        assertEquals(4, original.context.parameterValues["id@2"])
+    }
+
     @Test
     fun `multiple where calls keep parameter values from each condition`() {
         val (_, paramMap) = TestUser()
@@ -247,11 +321,24 @@ class SelectClauseBehaviorTest : MysqlTestBase() {
     }
 
     @Test
-    fun `limit ignores non positive values and records positive fetch`() {
-        val clause = TestUser().select().limit(0).limit(-1)
+    fun `take and skip validate counts and preserve an empty window`() {
+        val clause = TestUser().select().skip(5).take(3)
+        kotlin.test.assertFailsWith<IllegalArgumentException> { clause.take(-1) }
+        kotlin.test.assertFailsWith<IllegalArgumentException> { clause.skip(-1) }
+        assertEquals(SqlLimit.limit(3, 5), clause.context.limit)
+        assertEquals(SqlLimit.limit(0, 5), clause.take(0).take(1).context.limit)
+    }
 
-        assertEquals(null, clause.context.limit)
-        assertEquals(SqlLimit.limit(3), clause.limit(3).context.limit)
+    @Test
+    fun `recursive cascade resolves each reference against its own model`() {
+        val clause = CarDetails().select().cascade { details ->
+            [details::car, Car::details, CarDetails::id, Car::id]
+        }
+        val fields = clause.context.cascadeAllowed!!.toList()
+        assertEquals(listOf("car", "details", "id", "id"), fields.map { it.name })
+        assertEquals(listOf("tb_car_details", "tb_car", "tb_car_details", "tb_car"), fields.map { it.tableName })
+        assertEquals(typeOf<CarDetails?>(), fields[1].kType)
+        assertFalse(fields[1].isColumn)
     }
 
     @Test
@@ -378,6 +465,13 @@ class SelectClauseBehaviorTest : MysqlTestBase() {
         )
     }
 }
+
+data class SelectExcludedFieldUser(
+    val id: Int? = null,
+    @Ignore([IgnoreAction.SELECT])
+    val internalNote: String? = null,
+    val name: String? = null,
+) : KPojo
 
 private fun SqlQuery.Select.projectionOutputNames(): List<String> =
     select.mapNotNull { item ->

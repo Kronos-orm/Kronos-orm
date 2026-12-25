@@ -19,6 +19,7 @@
 package com.kotlinorm.beans.task
 
 import com.kotlinorm.annotations.InternalKronosApi
+import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.parser.NamedParameterUtils.parseSqlStatement
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.exceptions.ConflictingResultColumnLabels
@@ -63,9 +64,11 @@ data class KronosAtomicQueryTask(
 ) : KAtomicQueryTask {
 
     init {
-        val labelsByCase = resultColumns.keys.groupBy(String::lowercase)
-        val conflict = labelsByCase.values.firstOrNull { it.size > 1 }
-        if (conflict != null) throw ConflictingResultColumnLabels(conflict)
+        when {
+            resultColumns.size <= 1 || resultColumns is CheckedResultColumns -> Unit
+            resultColumns is ProjectionResultColumns -> resultColumns.checkLabels()
+            else -> checkResultLabels(resultColumns.keys)
+        }
     }
 
     /**
@@ -76,3 +79,81 @@ data class KronosAtomicQueryTask(
      */
     override fun parsed() = parseSqlStatement(sql, paramMap, listParameterOccurrences)
 }
+
+/**
+ * A constructor's expression arguments have no entity target to merge. Store
+ * up to two source descriptors directly, keeping labels detached from mutable
+ * fields. JDBC normally reads by exact label and never requests the entries.
+ */
+internal class ProjectionResultColumns(
+    private val first: ResultColumnMetadata,
+    private val second: ResultColumnMetadata?
+) : AbstractMap<String, ResultColumnMetadata>() {
+    private val firstLabel = requireNotNull(first.columnLabel)
+    private val secondLabel = second?.let { requireNotNull(it.columnLabel) }
+
+    override val size: Int get() = if (second == null) 1 else 2
+    override fun containsKey(key: String): Boolean = get(key) != null
+    override fun get(key: String): ResultColumnMetadata? = when (key) {
+        firstLabel -> first
+        secondLabel -> second
+        else -> null
+    }
+
+    // Materialize a read-only ordered view only for explicit map iteration.
+    override val entries get() = buildMap {
+        put(firstLabel, first)
+        if (secondLabel != null && second != null) put(secondLabel, second)
+    }.entries
+
+    /** Keep the same lowercase comparison and exception order as wider projections. */
+    fun checkLabels() {
+        if (secondLabel != null && firstLabel.lowercase() == secondLabel.lowercase()) {
+            throw ConflictingResultColumnLabels(listOf(firstLabel, secondLabel))
+        }
+    }
+}
+
+/**
+ * A valid projection only needs a set of normalized labels. Build diagnostic groups
+ * on failure so several collisions still report the first group in declaration order.
+ */
+private fun checkResultLabels(labels: Set<String>) {
+    val seen = HashSet<String>(labels.size + labels.size / HASH_CAPACITY_DIVISOR + 1)
+    for (label in labels) {
+        if (!seen.add(label.lowercase())) {
+            val first = labels.groupBy(String::lowercase).values.first { it.size > 1 }
+            throw ConflictingResultColumnLabels(first)
+        }
+    }
+}
+
+/**
+ * Only this immutable map can carry a completed label check between tasks. The
+ * underlying fields are the original metadata objects. Their declared type and
+ * storage are fixed, but a change of property name requires a fresh label map.
+ */
+@OptIn(InternalKronosApi::class)
+internal class CheckedResultColumns(fields: List<Field>) : AbstractMap<String, ResultColumnMetadata>() {
+    private val labels = Array(fields.size) { fields[it].name }
+    private val byLabel = buildMap {
+        fields.forEachIndexed { index, field ->
+            val label = labels[index]
+            put(label, ResultColumnMetadata(requireNotNull(field.kType), field, columnLabel = label))
+        }
+    }
+
+    init {
+        if (byLabel.size > 1) checkResultLabels(byLabel.keys)
+    }
+
+    override val entries get() = byLabel.entries
+    override fun get(key: String): ResultColumnMetadata? = byLabel[key]
+    override fun containsKey(key: String): Boolean = byLabel.containsKey(key)
+
+    /** Compare captured strings, not mutable field references, before reusing a checked label set. */
+    fun matches(fields: List<Field>): Boolean = labels.indices.all { labels[it] == fields[it].name }
+}
+
+// At the default load factor, reserve one extra bucket for every three entries.
+private const val HASH_CAPACITY_DIVISOR = 3

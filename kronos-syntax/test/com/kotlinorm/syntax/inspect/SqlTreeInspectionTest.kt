@@ -12,10 +12,14 @@ import com.kotlinorm.syntax.expr.SqlCaseBranch
 import com.kotlinorm.syntax.expr.SqlJsonArrayItem
 import com.kotlinorm.syntax.expr.SqlJsonObjectItem
 import com.kotlinorm.syntax.expr.SqlJsonPassing
+import com.kotlinorm.syntax.expr.SqlJsonValueEmptyBehavior
+import com.kotlinorm.syntax.expr.SqlJsonValueErrorBehavior
+import com.kotlinorm.syntax.expr.SqlListAggOnOverflow
 import com.kotlinorm.syntax.expr.SqlMatchPhase
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlInRightOperand
 import com.kotlinorm.syntax.expr.SqlNthValueFromMode
+import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.expr.SqlQuantifiedComparisonOperator
 import com.kotlinorm.syntax.expr.SqlSubqueryQuantifier
 import com.kotlinorm.syntax.expr.SqlTimeUnit
@@ -28,6 +32,9 @@ import com.kotlinorm.syntax.expr.SqlWindowFrame
 import com.kotlinorm.syntax.expr.SqlWindowFrameBound
 import com.kotlinorm.syntax.expr.SqlWindowFrameUnit
 import com.kotlinorm.syntax.expr.SqlWindowItem
+import com.kotlinorm.syntax.group.SqlGroup
+import com.kotlinorm.syntax.group.SqlGroupingItem
+import com.kotlinorm.syntax.order.SqlOrderingItem
 import com.kotlinorm.syntax.render.col
 import com.kotlinorm.syntax.render.eq
 import com.kotlinorm.syntax.render.id
@@ -41,11 +48,15 @@ import com.kotlinorm.syntax.statement.SqlDdlStatement
 import com.kotlinorm.syntax.statement.SqlDmlStatement
 import com.kotlinorm.syntax.statement.SqlInsertMode
 import com.kotlinorm.syntax.statement.SqlQuery
+import com.kotlinorm.syntax.statement.SqlReturning
 import com.kotlinorm.syntax.statement.SqlSelectItem
+import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
+import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
 import com.kotlinorm.syntax.statement.SqlSetOperator
 import com.kotlinorm.syntax.statement.SqlTableConstraint
 import com.kotlinorm.syntax.statement.SqlUpdateSetPair
 import com.kotlinorm.syntax.statement.SqlUpsertAction
+import com.kotlinorm.syntax.statement.SqlWithItem
 import com.kotlinorm.syntax.table.SqlGraphPattern
 import com.kotlinorm.syntax.table.SqlGraphPatternTerm
 import com.kotlinorm.syntax.table.SqlGraphQuantifier
@@ -69,6 +80,100 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class SqlTreeInspectionTest {
+    /** A namespace change must reach every occurrence, including expressions reused by INSERT SELECT. */
+    @Test
+    fun rewritesScopedSlotsInsideGroupedWindowedCteAndReturning() {
+        val old = SqlExpr.Parameter(SqlParameter.SlotRef("aggregate", 0))
+        val fresh = SqlExpr.Parameter(SqlParameter.SlotRef("aggregate", 1))
+        var visits = 0
+        val rewriter = object : SqlNodeRewriter {
+            override fun rewriteExpr(expr: SqlExpr): SqlExpr {
+                if (expr != old) return super.rewriteExpr(expr)
+                visits++
+                return fresh
+            }
+        }
+
+        // Compare the entire statement, including metadata that the renderer does not print.
+        val source = groupedInsert(old)
+        val rewritten = rewriter.rewriteStatement(source)
+        assertEquals(groupedInsert(fresh), rewritten)
+        assertEquals(groupedInsert(old), source)
+        // The SELECT alias shares its expression with the projection. It is not a second use.
+        assertEquals(14, visits)
+    }
+
+    /**
+     * Exercise both SELECT and RETURNING output lists. The CTE uses one parameter repeatedly
+     * so that leaving a single nested reference in the original namespace changes equality.
+     */
+    private fun groupedInsert(slot: SqlExpr): SqlDmlStatement.Insert {
+        val ordering = listOf(SqlOrderingItem(slot))
+        val aggregate = SqlExpr.ListAggFunc(
+            expr = slot,
+            separator = slot,
+            onOverflow = SqlListAggOnOverflow.Truncate(filler = slot),
+            withinGroup = ordering,
+            filter = slot
+        )
+        val frame = SqlWindowFrame.Start(SqlWindowFrameUnit.Rows, SqlWindowFrameBound.Preceding(slot))
+        val expression = SqlExpr.Window(aggregate, SqlWindow(listOf(slot), ordering, frame))
+        val metadata = SqlSelectItemAliasMetadata("total", expression, SqlSelectItemSourceScope.Window)
+
+        // Nested grouping items and a named window use distinct AST branches.
+        val sets = SqlGroupingItem.GroupingSets(
+            listOf(
+                SqlGroupingItem.Expr(slot),
+                SqlGroupingItem.Cube(listOf(slot)),
+                SqlGroupingItem.Rollup(listOf(slot)),
+                SqlGroupingItem.EmptyGroup
+            )
+        )
+        val nested = SqlQuery.Select(
+            select = listOf(SqlSelectItem.Expr(expression, "total", metadata)),
+            groupBy = SqlGroup(items = listOf(sets)),
+            window = listOf(SqlWindowItem(id("w"), SqlWindow(orderBy = ordering)))
+        )
+        val query = SqlQuery.With(
+            withItems = listOf(SqlWithItem("grouped", query = nested)),
+            query = SqlQuery.Select(
+                select = listOf(SqlSelectItem.Expr(col("total"))),
+                from = listOf(table("grouped")),
+                where = slot
+            )
+        )
+        return SqlDmlStatement.Insert(
+            table = SqlTable.Ident("totals"),
+            mode = SqlInsertMode.Subquery(query),
+            returning = SqlReturning(listOf(SqlSelectItem.Expr(slot)))
+        )
+    }
+
+    /** JSON defaults and PASSING expressions belong to the enclosing SQL parameter scope. */
+    @Test
+    fun rewritesJsonArgumentsInsideAggregateModifiers() {
+        fun aggregate(value: SqlExpr) = SqlExpr.Function(
+            name = id("SUM"),
+            args = listOf(
+                SqlExpr.JsonValueFunc(
+                    expr = col("document"),
+                    path = named("path"),
+                    passingItems = listOf(SqlJsonPassing(value, "key")),
+                    onEmpty = SqlJsonValueEmptyBehavior.Default(value),
+                    onError = SqlJsonValueErrorBehavior.Default(value)
+                )
+            ),
+            orderBy = listOf(SqlOrderingItem(value)),
+            filter = value
+        )
+
+        val rewriter = object : SqlNodeRewriter {
+            override fun rewriteExpr(expr: SqlExpr): SqlExpr =
+                if (expr == named("before")) named("after") else super.rewriteExpr(expr)
+        }
+        assertEquals(aggregate(named("after")), rewriter.rewriteExpr(aggregate(named("before"))))
+    }
+
     @Test
     fun collectsNamedParametersThroughSubqueriesAndIgnoresUnsafeRawText() {
         val subquery = SqlQuery.Select(

@@ -60,12 +60,14 @@ Use the property names supported by the selected `DataSource` class. Add the mat
 
 ## Map database names to KPojo fields
 
-Use `lineHumpNamingStrategy` when underscore table or column names should become camel-case Kotlin names. Strategy fields generate Kronos annotations when matching columns are present.
+Use `LINE_HUMP` when underscore table or column names should become camel-case Kotlin names. Strategy fields generate Kronos annotations when matching columns are present.
+
+The TOML keys `tableNaming` and `columnNaming` accept `"LINE_HUMP"` or `"NONE"`.
 
 ```toml group="Strategy 1" name="config.toml"
 [strategy]
-tableNamingStrategy = "lineHumpNamingStrategy"
-fieldNamingStrategy = "lineHumpNamingStrategy"
+tableNaming = "LINE_HUMP"
+columnNaming = "LINE_HUMP"
 primaryKeyStrategy = "id"
 createTimeStrategy = "create_time"
 updateTimeStrategy = "update_time"

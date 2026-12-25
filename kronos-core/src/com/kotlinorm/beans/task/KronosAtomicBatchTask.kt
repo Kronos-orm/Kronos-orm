@@ -17,7 +17,9 @@
 package com.kotlinorm.beans.task
 
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.parser.NamedParameterUtils.DialectBindings
 import com.kotlinorm.beans.parser.NamedParameterUtils.buildValueArray
+import com.kotlinorm.beans.parser.NamedParameterUtils.parseBatch
 import com.kotlinorm.beans.parser.NamedParameterUtils.parseSqlStatement
 import com.kotlinorm.beans.parser.ParsedSql
 import com.kotlinorm.enums.KOperationType
@@ -74,20 +76,34 @@ data class KronosAtomicBatchTask(
         const val MAX_ESTIMATED_BYTES = 4L * 1024 * 1024
     }
 
-    /** Validate every expanded statement before any driver call, retaining only chunk boundaries. */
+    /**
+     * Validate all binding layouts before the first driver call. Chunk limits bound the
+     * adapter's working set. A single oversized row stays intact. Scalar rows share the
+     * lexical layout, while dialect-specific offsets and list widths need a per-row check.
+     */
     fun planBatch(): BatchPlan? {
         val entries = paramMapArr?.takeIf { it.isNotEmpty() } ?: return null
         val first = parseSqlStatement(sql, entries.first(), listParameterOccurrences)
         val names = first.jdbcParameterNames
+        val ordinary = listParameterOccurrences.isEmpty() && entries.first() !is DialectBindings
+        var snapshots: MutableMap<Int, Array<Any?>>? = null
+
+        // Only retain rows whose input cannot be traversed again at driver binding time.
         fun valuesAt(index: Int): Array<Any?> {
             if (index == 0) return first.jdbcParamList
-            // Scalar batches always share the template. Expanded lists can move placeholders.
-            if (listParameterOccurrences.isEmpty()) return buildValueArray(first, entries[index])
+            // Only ordinary scalar rows share a layout without comparing their parsed offsets.
+            if (ordinary && entries[index] !is DialectBindings) return buildValueArray(first, entries[index])
+            snapshots?.get(index)?.let { return it }
             val parsed = parseSqlStatement(sql, entries[index], listParameterOccurrences)
             require(parsed.jdbcSql == first.jdbcSql && parsed.jdbcParameterNames == names) {
                 "Batch entry $index must have the same expanded SQL and binding shape as entry 0"
             }
-            return parsed.jdbcParamList
+            val values = parsed.jdbcParamList
+            if (parsed.hasIterableSnapshot) {
+                val saved = snapshots ?: mutableMapOf<Int, Array<Any?>>().also { snapshots = it }
+                saved[index] = values
+            }
+            return values
         }
 
         val chunks = mutableListOf<IntRange>()
@@ -115,7 +131,7 @@ data class KronosAtomicBatchTask(
         return BatchPlan(first.jdbcSql, names, chunks, entries.size, ::valuesAt)
     }
 
-    /** Values are materialized on demand so adapters never need a second complete batch in memory. */
+    /** Values bind on demand except for single-pass iterables retained during shape validation. */
     class BatchPlan internal constructor(
         val jdbcSql: String,
         val names: List<String>,
@@ -139,7 +155,7 @@ data class KronosAtomicBatchTask(
      * @return parsed statements in the same order as [paramMapArr], or an empty list
      */
     fun parsedSqlArr(): List<ParsedSql> =
-        (paramMapArr ?: arrayOf()).map { parseSqlStatement(sql, it, listParameterOccurrences) }
+        paramMapArr?.let { parseBatch(sql, it, listParameterOccurrences) } ?: emptyList()
 
     /**
      * Checks if this object is equal to another object.

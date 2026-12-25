@@ -34,6 +34,9 @@ import java.sql.ResultSet
 import java.sql.SQLException
 import javax.sql.DataSource
 
+/** Kotlin shorthand for [KronosJdbcWrapper]. */
+typealias KronosJdbcConnector = KronosJdbcWrapper
+
 /**
  * JDBC implementation of the Kronos data-source wrapper.
  *
@@ -143,6 +146,8 @@ class KronosJdbcWrapper private constructor(
                     ?.uppercase()
                 handle.prepareStatement(context, returnGeneratedKeys, generatedKeyColumn).use { statement ->
                     context.config.arguments.bind(statement, parsed.jdbcParamList, context)
+                    // Binding may run custom code after statement preparation.
+                    context.transactionDeadlineMillis?.let { checkDeadline(it) }
                     val start = System.nanoTime()
                     val affected = statement.executeUpdate()
                     context.elapsedNanos = System.nanoTime() - start
@@ -159,7 +164,7 @@ class KronosJdbcWrapper private constructor(
     }
 
     /**
-     * Executes all parameter maps in a batch task using one prepared statement.
+     * Validate the complete batch before sending any chunk. Multiple statements share a transaction.
      *
      * @return one JDBC update count per batch entry; empty when the task has no entries
      */
@@ -168,9 +173,13 @@ class KronosJdbcWrapper private constructor(
         task.generatedKeys.clear()
         val plan = task.planBatch() ?: return IntArray(0)
         if (plan.chunks.size == 1) return executeBatch(task, plan)
-        return transact { executeBatch(task, plan) } as IntArray
+        return transact { executeBatch(task, plan) }
     }
 
+    /**
+     * Bind each chunk with a fresh statement and preserve driver counts in source order.
+     * A failed or incomplete batch aborts the transaction before reporting success.
+     */
     private fun executeBatch(task: KronosAtomicBatchTask, plan: KronosAtomicBatchTask.BatchPlan): IntArray =
         withHandle { handle ->
             val context = handle.context(task.sql, plan.jdbcSql, emptyArray(), plan.names, task.operationType, task.stash)
@@ -185,7 +194,7 @@ class KronosJdbcWrapper private constructor(
                             context.config.arguments.bind(statement, plan.values(index), context)
                             statement.addBatch()
                         }
-                        context.remainingTransactionTimeoutSeconds()
+                        context.transactionDeadlineMillis?.let { checkDeadline(it) }
                         val results = statement.executeBatch()
                         check(results.size == chunk.count()) { "Incomplete JDBC batch result" }
                         known += results.knownAffectedRows()
@@ -212,11 +221,11 @@ class KronosJdbcWrapper private constructor(
      * @param block transaction-scoped operations
      * @return the value returned by [block]
      */
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? {
+        block: TransactionScope.() -> T
+    ): T {
         transactionContext.get()?.let { active ->
             return TransactionScope(active.connection).block()
         }
@@ -224,16 +233,21 @@ class KronosJdbcWrapper private constructor(
         require(timeout == null || timeout >= 0) { "Transaction timeout must be non-negative" }
         return dataSource.connection.use { connection ->
             val originalAutoCommit = connection.autoCommit
-            val originalIsolation = connection.transactionIsolation
+            val originalIsolation = isolation?.let { connection.transactionIsolation }
             val deadline = timeout?.let { System.currentTimeMillis() + it * 1000L }
             transactionContext.set(KronosJdbcTransaction(connection, deadline))
             var failure: Throwable? = null
             var resolved = false
             try {
-                connection.autoCommit = false
-                if (isolation != null) connection.transactionIsolation = isolation.level
+                // A pool may already supply the requested state. Some drivers send a
+                // session command even for an unchanged isolation level. Cleanup still
+                // restores the original values after user SQL or a failed setup.
+                if (originalAutoCommit) connection.autoCommit = false
+                if (isolation != null && originalIsolation != isolation.level) {
+                    connection.transactionIsolation = isolation.level
+                }
                 val result = TransactionScope(connection).block()
-                checkDeadline(deadline)
+                deadline?.let { checkDeadline(it) }
                 connection.commit()
                 resolved = true
                 result
@@ -251,48 +265,94 @@ class KronosJdbcWrapper private constructor(
             } finally {
                 transactionContext.remove()
                 if (resolved) {
-                    restoreConnection(connection, originalIsolation.takeIf { isolation != null }, originalAutoCommit, failure)
+                    restoreConnection(connection, originalIsolation, originalAutoCommit, failure)
                 }
             }
         }
     }
 
+    /**
+     * Reset only after commit or rollback succeeded. Try both settings independently
+     * and retain cleanup errors on the original failure when one exists.
+     */
     private fun restoreConnection(connection: Connection, isolation: Int?, autoCommit: Boolean, failure: Throwable?) {
+        var primary = failure
         try {
             if (isolation != null) connection.transactionIsolation = isolation
+        } catch (cleanup: Throwable) {
+            if (primary == null) primary = cleanup else primary.addSuppressed(cleanup)
+        }
+        try {
             connection.autoCommit = autoCommit
         } catch (cleanup: Throwable) {
-            if (failure == null) throw cleanup
-            failure.addSuppressed(cleanup)
+            if (primary == null) primary = cleanup else primary.addSuppressed(cleanup)
         }
+        if (failure == null && primary != null) throw primary
     }
 
+    /**
+     * Acquire the handle only after parsing succeeds. Its lifetime covers both the
+     * statement and cursor, but returning a connection to the pool is outside statement
+     * error translation. Materialize lazy arguments once for diagnostics and binding.
+     */
     private fun <T> query(task: KAtomicQueryTask, mapper: (ResultSet, KronosStatementContext) -> T): T {
         val parsed = task.parsed()
         return withHandle { handle ->
+            // Preserve SQL and parameter order even if task accessors have side effects.
+            val originalSql = parsed.originalSql
+            val jdbcSql = parsed.jdbcSql
+            val values = parsed.jdbcParamList
             val context = handle.context(
-                originalSql = parsed.originalSql,
-                jdbcSql = parsed.jdbcSql,
-                params = parsed.jdbcParamList,
+                originalSql = originalSql,
+                jdbcSql = jdbcSql,
+                params = values,
                 parameterNames = parsed.jdbcParameterNames,
                 operationType = task.operationType,
                 stash = task.stash
             )
-            executeWithTranslation(context) {
-                handle.prepareStatement(context, returnGeneratedKeys = false).use { statement ->
-                    context.config.arguments.bind(statement, parsed.jdbcParamList, context)
-                    val start = System.nanoTime()
-                    statement.executeQuery().use { resultSet ->
-                        val value = mapper(resultSet, context)
-                        handle.collectWarnings(context, resultSet.warnings)
-                        resultSet.clearWarnings()
-                        context.elapsedNanos = System.nanoTime() - start
-                        handle.collectWarnings(context, statement.warnings)
-                        statement.clearWarnings()
-                        value
-                    }
-                }
-            }
+            handle.executeQuery(context, values, mapper)
+        }
+    }
+
+    /**
+     * Isolate the prepared statement's lifetime from the outer handle's cleanup.
+     * Keeping the two use blocks in separate methods avoids compiling nested
+     * catch/finally paths together. A failed close still belongs to the SQL operation.
+     */
+    private fun <T> KronosJdbcHandle.executeQuery(
+        context: KronosStatementContext,
+        values: Array<Any?>,
+        mapper: (ResultSet, KronosStatementContext) -> T
+    ): T = executeWithTranslation(context) {
+        prepareStatement(context, returnGeneratedKeys = false).use { statement ->
+            // Use the handle snapshot so concurrent wrapper changes affect only later queries.
+            context.config.arguments.bind(statement, values, context)
+            readRows(statement, context, mapper)
+        }
+    }
+
+    /**
+     * Keep the cursor lifetime separate from connection and statement acquisition.
+     * Start timing only after binding and collect cursor warnings before statement
+     * warnings. Both must be sampled while the result set is open. A mapper failure
+     * closes the cursor before propagating through the statement translation boundary.
+     */
+    private fun <T> KronosJdbcHandle.readRows(
+        statement: PreparedStatement,
+        context: KronosStatementContext,
+        mapper: (ResultSet, KronosStatementContext) -> T
+    ): T {
+        context.transactionDeadlineMillis?.let { checkDeadline(it) }
+        val start = System.nanoTime()
+        return statement.executeQuery().use { resultSet ->
+            val value = mapper(resultSet, context)
+            collectWarnings(context, resultSet.warnings)
+            resultSet.clearWarnings()
+            // Preserve the existing elapsed time contract, excluding statement warnings.
+            context.elapsedNanos = System.nanoTime() - start
+            collectWarnings(context, statement.warnings)
+            statement.clearWarnings()
+            value
         }
     }
 

@@ -44,15 +44,15 @@ FROM `user`
 
 ## 筛选已选择的投影
 
-`KSelectable<Selected>.filter { ... }` 会进入下一层查询，并继续以 `Selected` 作为结果类型。filter receiver 只包含内层查询选出的字段和 alias。
+对内层查询调用 `select()` 即可按原样选出它的结果。外层 `where` 只能使用内层选出的字段和别名。
 
 ```kotlin group="Derived source" name="kotlin" icon="kotlin"
 val activeUsers = User()
-    .where { it.status == 1 }
     .select { [it.id, it.name] }
+    .where { it.status == 1 }
 
 val rows = activeUsers
-    .filter { it.name like "A%" }
+    .select().where { it.name like "A%" }
     .toList()
 ```
 
@@ -66,11 +66,11 @@ FROM (
 WHERE `q`.`name` LIKE :name
 ```
 
-selected alias 需要在计算完成后参与筛选时，可以使用这个写法。`activeUsers.filter { ... }` 等价于 `activeUsers.select().where { ... }`；下一层还需要改变结果形态时，使用显式外层 `select { ... }`。
+如果还要改变返回字段，使用 `activeUsers.select { ... }.where { ... }`。
 
 ## 查询标量子查询
 
-标量子查询返回一个值。它只选择一列，并使用 `limit(1)`。
+标量子查询返回一个值。它只选择一列，并使用 `take(1)`。
 
 ```kotlin group="Scalar subquery 1" name="kotlin" icon="kotlin"
 val users = User()
@@ -81,7 +81,7 @@ val users = User()
             Order()
                 .select { order -> order.status }
                 .where { order -> order.userId == user.id }
-                .limit(1)
+                .take(1)
                 .alias("lastOrderStatus")
         ]
     }
@@ -100,7 +100,7 @@ SELECT `id`,
 FROM `user`
 ```
 
-当 Kotlin 需要类型提示时，可以在 `limit(1)` 后添加 cast。这个 cast 只用于 DSL 类型推断。
+当 Kotlin 需要类型提示时，可以在 `take(1)` 后添加 cast。这个 cast 只用于 DSL 类型推断。
 
 ```kotlin group="Scalar subquery 2" name="type hint" icon="kotlin"
 User()
@@ -109,7 +109,7 @@ User()
         it.id > (Order()
             .select { order -> order.userId }
             .where { order -> order.status == 3 }
-            .limit(1) as Int?)
+            .take(1) as Int?)
     }
 ```
 
@@ -124,7 +124,7 @@ val users = User()
         it.id > Order()
             .select { order -> order.userId }
             .where { order -> order.status == 1 }
-            .limit(1)
+            .take(1)
     }
     .toList()
 ```
@@ -300,7 +300,7 @@ val users = User()
             Order()
                 .select { order -> order.status }
                 .where { order -> order.userId == 29 }
-                .limit(1),
+                .take(1),
             SqlOrdering.Desc
         )
     }
@@ -325,7 +325,7 @@ ORDER BY (
 ```kotlin group="Sort subquery 2" name="selected alias" icon="kotlin"
 val rows = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
-    .orderBy { it.nameLength.desc() }
+    .orderByDesc { it.nameLength }
     .toList()
 ```
 
@@ -337,15 +337,15 @@ ORDER BY `nameLength` DESC
 
 ## 对派生来源分页
 
-`filter` 建立派生查询后，可以继续使用 `page(pageIndex, pageSize).withTotal()`。
+`select().where` 建立派生查询后，可以继续使用 `page(pageIndex, pageSize).withTotal()`。
 
 ```kotlin group="Paged source" name="kotlin" icon="kotlin"
 val nameLengths = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
 
 val page = nameLengths
-    .filter { it.nameLength > 8 }
-    .orderBy { it.nameLength.desc() }
+    .select().where { it.nameLength > 8 }
+    .orderByDesc { it.nameLength }
     .page(1, 10)
     .withTotal()
     .toList()
@@ -379,9 +379,11 @@ SELECT COUNT(*) FROM (
 
 ## 过滤窗口函数结果
 
-窗口函数 alias 是 selected 字段。使用 `filter` 建立派生查询，再对这个 selected 结果应用谓词。
+窗口函数 alias 是 selected 字段。使用 `qualify` 建立派生查询，再对这个 selected 结果应用谓词。
 
 ```kotlin group="Window source" name="kotlin" icon="kotlin"
+import com.kotlinorm.orm.select.qualify
+
 val ranked = Order()
     .select {
         [
@@ -398,7 +400,7 @@ val ranked = Order()
     }
 
 val firstOrders = ranked
-    .filter { it.rn == 1 }
+    .qualify { it.rn == 1 }
     .toList()
 ```
 
@@ -414,7 +416,7 @@ FROM (
 WHERE `q`.`rn` = :rn
 ```
 
-`filter` receiver 暴露 `id`、`userId`、`status` 和 `rn`，与 `ranked` 的 `Selected` 投影完全一致，不能读取未选中的 `Order` 字段。
+`qualify` receiver 暴露 `id`、`userId`、`status` 和 `rn`，与 `ranked` 的 `Selected` 投影完全一致，不能读取未选中的 `Order` 字段。
 
 ## Join 派生查询源
 
@@ -472,12 +474,12 @@ UNION
  WHERE `order`.`status` = :status@1)
 ```
 
-union 结果也可以在执行终端方法前继续排序和限制条数。
+UNION 按结果列名排序。`orderBy("id")` 按升序排列，`orderByDesc("id")` 按降序排列。混合方向时使用 `orderBy("status" to SqlOrdering.Asc, "id" to SqlOrdering.Desc)`。
 
 ```kotlin group="Union source 2" name="order and limit" icon="kotlin"
 val latest = union(paid, shipped)
-    .orderBy("id" to SqlOrdering.Desc)
-    .limit(10)
+    .orderByDesc("id")
+    .take(10)
     .toList()
 ```
 
@@ -495,13 +497,13 @@ LIMIT 10
 
 ## 从查询插入
 
-`KSelectable<Selected>.insert<Target>()` 会创建 INSERT SELECT。没有显式 values 时，Kronos 按来源 select 列表和目标可插入字段映射。
+`KSelectable<Selected>.insertInto<Target>()` 会创建 INSERT SELECT。没有显式 values 时，Kronos 按来源 select 列表和目标可插入字段映射。
 
 ```kotlin group="INSERT SELECT 1" name="default mapping" icon="kotlin"
 Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .execute()
 ```
 
@@ -517,7 +519,7 @@ WHERE `order`.`status` = :status
 ```kotlin group="INSERT SELECT 2" name="column count" icon="kotlin"
 Order()
     .select { it.id }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .build()
 ```
 
@@ -531,7 +533,7 @@ Insert-select source column count (1) must match target insertable field count (
 Order()
     .select { [it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderIdentityArchive>()
+    .insertInto<OrderIdentityArchive>()
     .execute()
 ```
 
@@ -548,7 +550,7 @@ WHERE `order`.`status` = :status
 val result = Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive>()
+    .insertInto<OrderArchive>()
     .execute()
 
 val insertedRows = result.affectedRows
@@ -560,14 +562,14 @@ val insertedRows = result.affectedRows
 Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
-    .insert<OrderArchive> {
+    .insertInto<OrderArchive> {
         [
             it.id,
             it.userId + 1,
             Order()
                 .select { order -> order.status }
                 .where { order -> order.userId == 38 }
-                .limit(1)
+                .take(1)
         ]
     }
     .execute()
@@ -589,14 +591,14 @@ WHERE `order`.`status` = :status
 
 ## 从查询创建表
 
-`wrapper.table.createTable(target, query)` 会使用 `CREATE TABLE AS SELECT` 创建表。
+`wrapper.schema.createTable(target, query)` 会使用 `CREATE TABLE AS SELECT` 创建表。
 
 ```kotlin group="CTAS 1" name="kotlin" icon="kotlin"
 val paidOrders = Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 1 }
 
-wrapper.table.createTable(OrderArchive(), paidOrders)
+wrapper.schema.createTable(OrderArchive(), paidOrders)
 ```
 
 ```sql group="CTAS 1" name="Mysql" icon="mysql"
@@ -652,7 +654,7 @@ Order()
         it.status = (Order()
             .select { order -> order.status }
             .where { order -> order.userId == 44 }
-            .limit(1) as Int?)
+            .take(1) as Int?)
     }
     .where { it.id == 3 }
     .execute()
@@ -719,7 +721,7 @@ User(id = 1, name = "seed")
         "name" to Order()
             .select { it.status }
             .where { it.status == 1 }
-            .limit(1)
+            .take(1)
     )
     .on { it.id }
     .onConflict()
@@ -750,14 +752,14 @@ ON CONFLICT ("id") DO UPDATE SET "name" = (
 
 ## 可见性和 alias 规则
 
-`where`、`groupBy`、`having` 读取当前 source 字段，`orderBy` 读取 source 字段和 selected 字段。`filter` 会建立外层查询，它的 source 恰好是当前 `Selected` 结果。
+`where`、`groupBy`、`having` 读取当前 source 字段，`orderBy` 读取 source 字段和 selected 字段。`select().where` 会建立外层查询，它的 source 恰好是当前 `Selected` 结果。
 
 ```kotlin group="Rules 1" name="next layer" icon="kotlin"
 val nameLengths = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
-    .filter { it.nameLength > 8 }
+    .select().where { it.nameLength > 8 }
     .toList()
 ```
 
@@ -784,3 +786,30 @@ WHERE `order`.`status` = :status
 ```
 
 按操作查看入口：{{ $.keyword("query/select", ["查询记录"]) }}、{{ $.keyword("mutation/insert", ["插入记录"]) }}、{{ $.keyword("mutation/update", ["更新记录"]) }}、{{ $.keyword("mutation/delete", ["删除记录"]) }}、{{ $.keyword("mutation/upsert", ["Upsert 记录"]) }} 和 {{ $.keyword("query/join", ["联表查询"]) }}。
+
+## 投影中的标量子查询
+
+当关联查询可能没有结果时，在投影中使用 `firstOrNull()`。FIR 会把它前移为可空标量子查询，外层查询仍只执行一次。`first()` 在投影外保持抛出异常的执行语义，在标量投影中会被拒绝。`take(n)` 和 `skip(n)` 只构造行数限制与偏移，不会执行查询；`find { ... }` 表示可空的条件结果。
+
+```kotlin
+Order().select { order ->
+    [order.id, User().select { it.name }
+        .where { it.id == order.userId }.firstOrNull() to "username"]
+}.toList()
+```
+
+还可以用 `find` 筛选单列投影。下面的 `where` 读取原表的 `id`，`find` 只读取投影的 `name`。没有匹配项时，订单仍会返回，`username` 为 `null`。
+
+```kotlin
+import com.kotlinorm.orm.select.find
+import com.kotlinorm.orm.select.select
+
+val orders = Order().select { order ->
+    [
+        order.id,
+        User().select { it.name }
+            .where { it.id == order.userId }
+            .find { it.name == "Ada" } to "username"
+    ]
+}.toList()
+```

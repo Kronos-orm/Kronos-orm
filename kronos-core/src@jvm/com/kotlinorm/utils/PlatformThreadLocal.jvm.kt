@@ -19,9 +19,15 @@ internal actual fun platformIsCollectionClass(declaration: KClass<*>): Boolean =
 
 internal actual fun registerPlatformGeneratedType(type: kotlin.reflect.KType, isKPojo: Boolean, isEnum: Boolean) = Unit
 
-internal actual fun platformValidateKPojoFactoryType(type: kotlin.reflect.KType) { type.normalizedKPojoType() }
-
-internal actual fun platformNamingLowercase(value: String): String = value.lowercase(java.util.Locale.getDefault())
+/** Common code verifies the classifier and arguments and constructs the key. JVM adds the KPojo bound. */
+internal actual fun platformValidateKPojoFactoryType(type: kotlin.reflect.KType) {
+    if (!type.isRuntimeType()) {
+        // Preserve all observable lookups on forwarding types, including repeated validation.
+        type.normalizedKPojoType()
+    } else if ((type.classifier as? KClass<*>)?.let(::platformIsKPojoClass) != true) {
+        throw com.kotlinorm.exceptions.UnsupportedType(type, "classifier must implement KPojo")
+    }
+}
 
 internal actual fun platformIdentityHashCode(value: Any): Int = System.identityHashCode(value)
 

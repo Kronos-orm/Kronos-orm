@@ -14,11 +14,10 @@
  * limitations under the License.
  */
 
-// Verifies filter exposes only Selected fields and excludes unselected Source fields.
+// Verifies a derived WHERE exposes only Selected fields and excludes unselected Source fields.
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.interfaces.KPojo
-import com.kotlinorm.orm.select.filter
 import com.kotlinorm.orm.select.select
 
 @Table("tb_filter_excludes_source")
@@ -30,5 +29,5 @@ data class FilterExcludesSourceUser(
 fun invalidFilterSourceField() {
     FilterExcludesSourceUser()
         .select { [it.id.alias("uid")] }
-        .filter { it.<!UNRESOLVED_REFERENCE!>username<!> == "Ada" }
+        .select().where { it.<!UNRESOLVED_REFERENCE!>username<!> == "Ada" }
 }

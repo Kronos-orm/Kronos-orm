@@ -24,7 +24,7 @@ See {{ $.keyword("mapping/table-and-column", ["Table and Column"]) }} for a tabl
 Used to specify the index of the data table.
 
 > **Note**
-> This feature is effective when using `wrapper.table.createTable(instance)`, `wrapper.table.createTable<T>()`, `wrapper.table.syncTable(instance)`, or `wrapper.table.syncTable<T>()`.
+> This feature is effective when using `wrapper.schema.createTable(instance)`, `wrapper.schema.createTable<T>()`, `wrapper.schema.syncTable(instance)`, or `wrapper.schema.syncTable<T>()`.
 
 **Parameters**:
 

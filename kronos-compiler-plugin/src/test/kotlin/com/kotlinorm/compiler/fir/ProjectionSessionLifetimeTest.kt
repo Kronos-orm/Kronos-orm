@@ -17,36 +17,47 @@
 package com.kotlinorm.compiler.fir
 
 import com.kotlinorm.compiler.KronosCompilerTestEnvironment
+import com.kotlinorm.compiler.fir.projection.KronosProjectionDeclarationGenerationExtension
+import com.kotlinorm.compiler.fir.projection.KronosProjectionField
+import com.kotlinorm.compiler.fir.projection.KronosProjectionModel
+import com.kotlinorm.compiler.fir.projection.KronosProjectionRegistry
+import com.kotlinorm.compiler.fir.projection.ProjectionAliasOccurrence
+import com.kotlinorm.compiler.fir.projection.ProjectionReceiverBinding
 import org.jetbrains.kotlin.KtRealPsiSourceElement
 import org.jetbrains.kotlin.KtSourceElement
 import org.jetbrains.kotlin.cli.extensionsStorage
-import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
-import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
 import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment
+import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
+import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlin.config.CompilerConfiguration
+import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.fir.FirModuleData
 import org.jetbrains.kotlin.fir.FirSession
-import org.jetbrains.kotlin.fir.SessionConfiguration
 import org.jetbrains.kotlin.fir.PrivateSessionConstructor
-import org.jetbrains.kotlin.fir.types.coneType
+import org.jetbrains.kotlin.fir.SessionConfiguration
+import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
+import org.jetbrains.kotlin.fir.symbols.FirLazyDeclarationResolver
 import org.jetbrains.kotlin.fir.caches.FirCachesFactory
 import org.jetbrains.kotlin.fir.caches.FirThreadUnsafeCachesFactory
 import org.jetbrains.kotlin.fir.extensions.ExperimentalTopLevelDeclarationsGenerationApi
+import org.jetbrains.kotlin.fir.symbols.impl.FirFileSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+import org.jetbrains.kotlin.fir.types.coneType
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.platform.jvm.JvmPlatforms
 import org.jetbrains.kotlin.psi.KtPsiFactory
-import java.lang.ref.WeakReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotSame
-import kotlin.test.assertTrue
 import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import java.lang.ref.WeakReference
+
 
 class ProjectionSessionLifetimeTest {
     @Test
@@ -92,11 +103,113 @@ class ProjectionSessionLifetimeTest {
         val firstMembers = KronosProjectionDeclarationGenerationExtension.projectionMembers(first, model.symbol, model)
         val otherMembers = KronosProjectionDeclarationGenerationExtension.projectionMembers(other, different.symbol, different)
         assertNotSame(firstMembers, otherMembers)
+        assertSame(firstMembers, KronosProjectionRegistry.generatedMembers(first, model.classId))
+        assertSame(otherMembers, KronosProjectionRegistry.generatedMembers(other, model.classId))
         assertEquals(first.builtinTypes.stringType.coneType, firstMembers.properties.single().returnTypeRef.coneType)
         assertEquals(other.builtinTypes.intType.coneType, otherMembers.properties.single().returnTypeRef.coneType)
         KronosProjectionRegistry.registerDeclarationGenerator(first, generator)
         assertSame(model, KronosProjectionRegistry.find(first, model.classId))
         assertSame(generator, KronosProjectionRegistry.declarationGenerator(first))
+    }
+
+    /**
+     * Accessors can be visited before the projection helper. Both generated classes must
+     * already identify the declaring file and expose a single coherent storage contract.
+     */
+    @Test
+    fun `projection and context own the query file and expose mutable storage`() = withSource { source ->
+        val session = session()
+        KronosProjectionDeclarationGenerationExtension(session)
+        val model = model(session, source)
+        KronosProjectionRegistry.register(session, model)
+
+        // Read the cached declarations without a second lookup through the consuming file.
+        for (id in listOf(model.classId, model.contextClassId)) {
+            val members = requireNotNull(KronosProjectionRegistry.generatedMembers(session, id))
+            assertSame(model.queryFile, members.queryFile)
+            val property = members.properties.single()
+            assertTrue(property.isVar)
+            assertSame(property.symbol, requireNotNull(property.getter).propertySymbol)
+            assertSame(property.symbol, requireNotNull(property.setter).propertySymbol)
+            assertSame(property.symbol, requireNotNull(property.backingField).propertySymbol)
+        }
+    }
+
+    /** A narrower lexical scope wins when an explicit receiver and a captured JOIN share a name. */
+    @Test
+    fun `receiver scope accepts an exact source and an unresolved location`() = withSource { source ->
+        val type = session().builtinTypes.stringType.coneType
+        val local = ProjectionReceiverBinding(Name.identifier("row"), null, type, source, 0)
+        val captured = local.copy(scope = null, lexicalPriority = 1)
+        assertTrue(local.contains(source))
+        assertTrue(local.contains(null))
+        assertTrue(captured.contains(source))
+        assertTrue(local.scopeSize < captured.scopeSize)
+    }
+
+    /**
+     * A derived query can expose an alias only in its context. Late type resolution
+     * must refresh this view without rewriting the public result fields. A missing
+     * model in another session must not borrow either view from this session.
+     */
+    @Test
+    fun `a context only alias cannot change the public result type`() = withSource { source ->
+        val owner = session()
+        val base = model(owner, source)
+        assertNull(KronosProjectionRegistry.generatedMembers(owner, base.classId))
+        KronosProjectionDeclarationGenerationExtension(owner)
+        assertNull(KronosProjectionRegistry.generatedMembers(owner, base.contextClassId))
+        val occurrence = ProjectionAliasOccurrence(1, 2, 10)
+        val context = base.fields.single().copy(aliasOccurrence = occurrence)
+        KronosProjectionRegistry.register(owner, base.copy(contextFields = listOf(context)))
+        // Only the context field owns this alias occurrence.
+        val newType = owner.builtinTypes.longType.coneType
+        KronosProjectionRegistry.refineAliasFieldType(owner, "value", occurrence, newType)
+        val updated = requireNotNull(KronosProjectionRegistry.find(owner, base.contextClassId))
+        assertSame(base.fields, updated.fields)
+        assertEquals(newType, updated.contextFields.single().type)
+        assertSame(updated, KronosProjectionRegistry.find(owner, base.classId))
+    }
+
+    @Test
+    fun `reselection carries the original table and alias without exposing cascade keys`() = withSource { source ->
+        val session = session()
+        KronosProjectionDeclarationGenerationExtension(session)
+        val base = model(session, source)
+        val original = Name.identifier("original")
+        val field = base.fields.single().copy(isSourceAlias = true, sourceName = original)
+        val key = field.copy(name = Name.identifier("hiddenId"))
+        val first = base.copy(fields = listOf(field), cascadeKeys = mapOf(field.name to listOf(key)))
+        KronosProjectionRegistry.register(session, first)
+        KronosProjectionDeclarationGenerationExtension.ensureProjectionClassBound(session, first)
+        val members = requireNotNull(KronosProjectionRegistry.generatedMembers(session, first.classId))
+        assertEquals(listOf(field.name), members.properties.map { it.name })
+        assertEquals(listOf(field.name, key.name), members.storage.map { it.property.name })
+        // Hidden keys still support hydration, but their accessors cannot leak into a consumer API.
+        assertSame(members.properties.single(), members.visibleProperty(field.name))
+        assertNull(members.visibleProperty(key.name))
+        assertNull(members.visibleProperty(Name.identifier("notSelected")))
+        val hidden = members.storage.last().property
+        assertEquals(Visibilities.Private, hidden.status.visibility)
+        assertEquals(Visibilities.Private, hidden.getter?.status?.visibility)
+        assertEquals(Visibilities.Private, hidden.setter?.status?.visibility)
+
+        val id = ClassId.topLevel(FqName("com.kotlinorm.generated.projection.Derived"))
+        val contextId = ClassId.topLevel(FqName("com.kotlinorm.generated.projection.DerivedContext"))
+        val renamed = field.copy(name = Name.identifier("renamed"), sourceName = field.name)
+        val derived = base.copy(
+            classId = id, name = id.shortClassName, symbol = FirRegularClassSymbol(id),
+            contextClassId = contextId, contextName = contextId.shortClassName, contextSymbol = FirRegularClassSymbol(contextId),
+            sourceType = members.constructor.returnTypeRef.coneType,
+            fields = listOf(renamed), contextFields = listOf(renamed),
+        )
+        KronosProjectionRegistry.register(session, derived)
+        for (classId in listOf(id, contextId)) {
+            val result = requireNotNull(KronosProjectionRegistry.generatedMembers(session, classId))
+            assertEquals(first.classId, result.sourceId)
+            assertEquals(members.tableId, result.tableId)
+            assertEquals(original, result.storage.single().sourceName)
+        }
     }
 
     @Test
@@ -137,6 +250,8 @@ class ProjectionSessionLifetimeTest {
     private fun session(): FirSession = object : FirSession(FirSession.Kind.Source) {}.also {
         it.register(FirModuleData::class, moduleData(it))
         it.register(FirCachesFactory::class, FirThreadUnsafeCachesFactory)
+        // Model a batch compilation, where even unread fields must be generated for row mapping.
+        it.register(FirLazyDeclarationResolver::class, FirDummyCompilerLazyDeclarationResolver)
     }
 
     private fun model(session: FirSession, source: KtSourceElement): KronosProjectionModel {
@@ -146,7 +261,7 @@ class ProjectionSessionLifetimeTest {
         return KronosProjectionModel(
             classId, classId.shortClassName, FirRegularClassSymbol(classId),
             contextId, contextId.shortClassName, FirRegularClassSymbol(contextId),
-            session.builtinTypes.anyType.coneType, fields, fields, emptySet(), source, source,
+            session.builtinTypes.anyType.coneType, fields, fields, emptySet(), source, source, FirFileSymbol(),
         )
     }
 
@@ -156,10 +271,10 @@ class ProjectionSessionLifetimeTest {
         val model = model(session, source)
         KronosProjectionRegistry.register(session, model)
         KronosProjectionDeclarationGenerationExtension.ensureProjectionClassBound(session, model)
-        KronosProjectionDeclarationGenerationExtension.projectionMembers(session, model.symbol, model)
+        val members = KronosProjectionDeclarationGenerationExtension.projectionMembers(session, model.symbol, model)
         System.gc()
         assertSame(model, KronosProjectionRegistry.find(session, model.classId))
-        assertSame(model, KronosProjectionRegistry.findAny(model.classId))
+        assertSame(members, KronosProjectionRegistry.generatedMembers(session, model.classId))
         WeakReference(session)
     }
 

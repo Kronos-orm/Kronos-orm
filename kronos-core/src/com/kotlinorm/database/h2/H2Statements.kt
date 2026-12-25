@@ -14,7 +14,10 @@ import com.kotlinorm.database.DatabaseStatements
 import com.kotlinorm.database.DatabaseSyncTable
 import com.kotlinorm.database.asInt
 import com.kotlinorm.database.cell
+import com.kotlinorm.database.decimalColumnType
+import com.kotlinorm.database.precisionColumnType
 import com.kotlinorm.database.sameColumnAttributesAs
+import com.kotlinorm.database.sizedColumnType
 import com.kotlinorm.database.toColumnDefinition
 import com.kotlinorm.database.toCreateIndexStatement
 import com.kotlinorm.enums.KColumnType
@@ -247,43 +250,26 @@ object H2Statements : DatabaseStatements() {
         "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "REAL", "DOUBLE PRECISION", "FLOAT", "DECIMAL", "NUMERIC"
     )
 
-    private fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
-        BIT -> "BOOLEAN"
-        TINYINT -> "TINYINT"
-        SMALLINT -> "SMALLINT"
-        INT, MEDIUMINT, SERIAL, YEAR -> "INTEGER"
-        BIGINT -> "BIGINT"
-        REAL -> "REAL"
-        FLOAT -> "DOUBLE PRECISION"
-        DOUBLE -> "DOUBLE PRECISION"
-        DECIMAL, NUMERIC -> decimalType("NUMERIC", length, scale)
-        CHAR, NCHAR -> "CHAR(${length.takeIf { it > 0 } ?: 255})"
-        VARCHAR, NVARCHAR -> "VARCHAR(${length.takeIf { it > 0 } ?: 255})"
-        TEXT, MEDIUMTEXT, LONGTEXT, CLOB, NCLOB -> "CLOB"
-        BINARY -> "BINARY(${length.takeIf { it > 0 } ?: 255})"
-        VARBINARY -> "VARBINARY(${length.takeIf { it > 0 } ?: 255})"
-        LONGVARBINARY, BLOB, MEDIUMBLOB, LONGBLOB -> "BLOB"
-        DATE -> "DATE"
-        TIME -> precisionType("TIME", scale)
-        DATETIME, TIMESTAMP -> precisionType("TIMESTAMP", scale)
-        JSON -> "JSON"
-        ENUM, SET -> "VARCHAR(${length.takeIf { it > 0 } ?: 255})"
-        UUID -> "UUID"
-        XML -> "XML"
-        GEOMETRY -> "GEOMETRY"
-        POINT -> "POINT"
-        LINESTRING -> "LINESTRING"
-        else -> "VARCHAR(255)"
-    }
+    private val physicalNames = mapOf(
+        UNDEFINED to "VARCHAR(255)", BIT to "BOOLEAN",
+        // h2ColumnDefinition adds the identity clause to the base type separately.
+        INT to "INTEGER", MEDIUMINT to "INTEGER", SERIAL to "INTEGER", YEAR to "INTEGER",
+        FLOAT to "DOUBLE PRECISION", DOUBLE to "DOUBLE PRECISION", NCHAR to "CHAR",
+        NVARCHAR to "VARCHAR", ENUM to "VARCHAR", SET to "VARCHAR",
+        TEXT to "CLOB", MEDIUMTEXT to "CLOB", LONGTEXT to "CLOB", NCLOB to "CLOB",
+        LONGVARBINARY to "BLOB", MEDIUMBLOB to "BLOB", LONGBLOB to "BLOB", DATETIME to "TIMESTAMP",
+    )
 
-    private fun decimalType(name: String, length: Int, scale: Int): String = when {
-        length > 0 && scale > 0 -> "$name($length,$scale)"
-        length > 0 -> "$name($length,0)"
-        else -> name
+    /** H2 applies optional fractional precision to temporal fields and shares NUMERIC for exact numbers. */
+    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String {
+        val name = physicalNames[type] ?: type.type
+        return when (type) {
+            DECIMAL, NUMERIC -> decimalColumnType("NUMERIC", length, scale)
+            CHAR, NCHAR, VARCHAR, NVARCHAR, BINARY, VARBINARY, ENUM, SET -> sizedColumnType(name, length)
+            TIME, DATETIME, TIMESTAMP -> precisionColumnType(name, scale)
+            else -> name
+        }
     }
-
-    private fun precisionType(name: String, scale: Int): String =
-        if (scale > 0) "$name($scale)" else name
 
     private fun Int.normalizedH2Scale(type: KColumnType): Int =
         if (this == 6 && type in setOf(DATETIME, TIMESTAMP)) 0 else this

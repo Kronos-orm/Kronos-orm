@@ -63,43 +63,42 @@ internal fun <T1 : KPojo> appendJoinState(
     right: KPojo
 ): JoinSourceState<T1> = rawTableJoinState(nested, right)
 
-private data class JoinOperand(
-    val node: FromSourceNode,
-    val rows: List<KPojo>
-)
+/** A physical operand already owns the row through its leaf. */
+private fun tableOperand(source: KPojo): FromSourceNode.Leaf =
+    FromSourceNode.Leaf(FromSourceLeaf(source))
 
-private fun tableOperand(source: KPojo): JoinOperand =
-    JoinOperand(FromSourceNode.Leaf(FromSourceLeaf(source)), listOf(source))
+/** Retain the same generated row for the DSL receiver and its derived table. */
+private fun <T : KPojo> selectableOperand(query: KSelectable<T>): FromSourceNode.Leaf =
+    FromSourceNode.Leaf(FromSourceLeaf(createKPojo(query.selectedType), query))
 
-@Suppress("UNCHECKED_CAST")
-private fun <T : KPojo> selectableOperand(query: KSelectable<T>): JoinOperand {
-    val row = createKPojo(query.selectedType) as T
-    return JoinOperand(FromSourceNode.Leaf(FromSourceLeaf(row, query)), listOf(row))
-}
+/** Reject incomplete nested JOINs before exposing their existing tree to the parent. */
+private fun rawOperand(state: JoinSourceState<*>): FromSourceNode = state.requireComplete().current
 
-private fun rawOperand(state: JoinSourceState<*>): JoinOperand {
-    val complete = state.requireComplete()
-    return JoinOperand(complete.current, complete.sources)
-}
-
+/**
+ * Start from the first operand. Leaf nodes already contain the complete row inventory,
+ * so the state can flatten them once without an intermediate list of operand wrappers.
+ */
 private fun <T1 : KPojo> joinState(
     root: T1,
     sourceType: KType,
     nullableSourceType: KType,
-    operands: List<JoinOperand>
+    operands: List<FromSourceNode>
 ): JoinSourceState<T1> {
     require(operands.size >= 2) { "JOIN requires at least two operands." }
-    val nodes = operands.map(JoinOperand::node)
     return JoinSourceState(
         root = root,
         sourceType = sourceType,
         nullableSourceType = nullableSourceType,
-        operands = nodes,
-        current = nodes.first(),
+        operands = operands,
+        current = operands.first(),
         nextOperandIndex = 1
     )
 }
 
+/**
+ * Keep the root first and append each physical source directly in argument order.
+ * A join with many inputs needs one operand list and no intermediate right-side copy.
+ */
 @PublishedApi
 internal fun <T1 : KPojo> tableJoinState(
     root: T1,
@@ -110,7 +109,10 @@ internal fun <T1 : KPojo> tableJoinState(
     root,
     sourceType,
     nullableSourceType,
-    listOf(tableOperand(root)) + right.map(::tableOperand)
+    buildList(right.size + 1) {
+        add(tableOperand(root))
+        for (row in right) add(tableOperand(row))
+    }
 )
 
 @PublishedApi
@@ -123,7 +125,7 @@ internal fun <T1 : KPojo, T2 : KPojo> tableSelectableJoinState(
 ): Pair<JoinSourceState<T1>, T2> {
     val rightOperand = selectableOperand(right)
     return joinState(left, sourceType, nullableSourceType, listOf(tableOperand(left), rightOperand)) to
-        rightOperand.rows.single() as T2
+        rightOperand.source.pojo as T2
 }
 
 @PublishedApi
@@ -133,7 +135,7 @@ internal fun <T1 : KPojo, T2 : KPojo> selectableTableJoinState(
     right: T2
 ): Triple<JoinSourceState<T1>, T1, T2> {
     val leftOperand = selectableOperand(left)
-    val root = leftOperand.rows.single() as T1
+    val root = leftOperand.source.pojo as T1
     return Triple(
         joinState(root, left.selectedType, left.nullableSelectedType, listOf(leftOperand, tableOperand(right))),
         root,
@@ -148,7 +150,7 @@ internal fun <T1 : KPojo, T2 : KPojo> selectableSelectableJoinState(
     right: KSelectable<T2>
 ): JoinSourceState<T1> {
     val leftOperand = selectableOperand(left)
-    val root = leftOperand.rows.single() as T1
+    val root = leftOperand.source.pojo as T1
     return joinState(root, left.selectedType, left.nullableSelectedType, listOf(leftOperand, selectableOperand(right)))
 }
 
@@ -168,7 +170,7 @@ internal fun <T1 : KPojo> selectableRawJoinState(
     right: JoinSourceState<*>
 ): JoinSourceState<T1> {
     val leftOperand = selectableOperand(left)
-    val root = leftOperand.rows.single() as T1
+    val root = leftOperand.source.pojo as T1
     return joinState(root, left.selectedType, left.nullableSelectedType, listOf(leftOperand, rawOperand(right)))
 }
 

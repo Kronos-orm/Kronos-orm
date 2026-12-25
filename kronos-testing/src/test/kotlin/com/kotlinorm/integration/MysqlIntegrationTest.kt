@@ -23,6 +23,7 @@ import com.kotlinorm.integration.suites.UpsertIntegrationSuite
 import com.kotlinorm.integration.suites.ValueTypeIntegrationSuite
 import com.kotlinorm.integration.suites.WrapperSqlIntegrationSuite
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironments.mysql
+import kotlin.test.Test
 
 class MysqlSchemaIntegrationTest : SchemaIntegrationSuite(mysql, StandardIntegrationScenarioProfile)
 class MysqlSchemaSyncRegressionTest : SchemaSyncRegressionSuite(mysql, StandardIntegrationScenarioProfile)
@@ -35,7 +36,10 @@ class MysqlDmlSubqueryIntegrationTest : DmlSubqueryIntegrationSuite(mysql, Stand
 class MysqlDmlUpsertCornerCaseIntegrationTest : DmlUpsertCornerCaseIntegrationSuite(mysql, StandardIntegrationScenarioProfile)
 class MysqlUpsertIntegrationTest : UpsertIntegrationSuite(mysql, StandardIntegrationScenarioProfile)
 class MysqlErrorIntegrationTest : ErrorIntegrationSuite(mysql, StandardIntegrationScenarioProfile)
-class MysqlWrapperSqlIntegrationTest : WrapperSqlIntegrationSuite(mysql, StandardIntegrationScenarioProfile)
+class MysqlWrapperSqlIntegrationTest : WrapperSqlIntegrationSuite(mysql, StandardIntegrationScenarioProfile) {
+    @Test
+    fun physicalAndTypedValuesAcrossMultipleRows() = verifyTypedRowReads()
+}
 class MysqlCascadeIntegrationTest : CascadeIntegrationSuite(mysql, StandardIntegrationScenarioProfile)
 class MysqlValueTypeIntegrationTest : ValueTypeIntegrationSuite(mysql, StandardIntegrationScenarioProfile)
 class MysqlTypeDialectDdlCornerIntegrationTest : TypeDialectDdlCornerIntegrationSuite(mysql, StandardIntegrationScenarioProfile)

@@ -124,7 +124,7 @@ WHERE `id` = :id
 
 ### 使用标量子查询赋值
 
-当更新值来自另一条查询时，可以在`set`中使用标量子查询。子查询选择一列，并使用`limit(1)`限定单值。
+当更新值来自另一条查询时，可以在`set`中使用标量子查询。子查询选择一列，并使用`take(1)`限定单值。
 
 ```kotlin group="Scalar assignment" name="kotlin" icon="kotlin"
 Order()
@@ -133,7 +133,7 @@ Order()
         it.status = (Order()
             .select { order -> order.status }
             .where { order -> order.userId == 44 }
-            .limit(1) as Int?)
+            .take(1) as Int?)
     }
     .where { it.id == 3 }
     .execute()
@@ -564,4 +564,16 @@ user
     .update()
     .set { it.name = "Kronos ORM" }
     .execute(customWrapper)
+```
+
+## 按条件更新
+
+`where { ... }.update { ... }` 必须至少给当前行的一个映射字段赋值。空的 `update {}` 或给外部对象赋值都会触发编译错误。下面的 `if` 生成 SQL `CASE` 表达式，即使 `label` 声明为 `val` 也可以在这里赋值，原对象保持不变。
+
+```kotlin
+import com.kotlinorm.orm.select.where
+
+User().where { it.id == 7 }.update {
+    it.label = if (it.age >= 18) "adult" else "minor"
+}.execute()
 ```

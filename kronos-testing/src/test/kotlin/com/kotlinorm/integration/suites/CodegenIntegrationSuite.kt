@@ -197,8 +197,8 @@ abstract class CodegenIntegrationSuite(
         className = "CodegenStudent"
 
         [strategy]
-        tableNamingStrategy = "lineHumpNamingStrategy"
-        fieldNamingStrategy = "lineHumpNamingStrategy"
+        tableNaming = "LINE_HUMP"
+        columnNaming = "LINE_HUMP"
         createTimeStrategy = "createdAt"
         logicDeleteStrategy = "deleted"
 

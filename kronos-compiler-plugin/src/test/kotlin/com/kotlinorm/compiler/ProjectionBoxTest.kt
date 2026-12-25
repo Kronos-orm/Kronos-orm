@@ -51,6 +51,14 @@ class ProjectionBoxTest : AbstractKronosJvmBoxSuite("projection") {
     @Test
     fun generatedProjectionProviderMetadata() = box("generatedProjectionProviderMetadata")
 
+    /** Verify descriptor reuse and mutable field isolation on both result and context classes. */
+    @Test
+    fun sharedProjectionTypes() = box("sharedProjectionTypes")
+
+    /** Simple projection templates preserve aliases, serialization, dynamic names and per-row mutations. */
+    @Test
+    fun projectionColumnTemplate() = box("projectionColumnTemplate")
+
     /**
      * Verifies toList/first/firstOrNull refine to generated projection row types.
      */
@@ -148,6 +156,10 @@ class ProjectionBoxTest : AbstractKronosJvmBoxSuite("projection") {
     @Test
     fun scalarSubqueryAliasReceiverTypeVariants() = box("scalarSubqueryAliasReceiverTypeVariants")
 
+    /** Verifies projection firstOrNull and find become nullable scalar subqueries. */
+    @Test
+    fun scalarFirstOrNullAndFind() = box("scalarFirstOrNullAndFind")
+
     /**
      * Verifies function and aggregate aliases are visible on generated Selected and orderBy Context receivers.
      */
@@ -179,19 +191,19 @@ class ProjectionBoxTest : AbstractKronosJvmBoxSuite("projection") {
     fun windowAliasDerivedWhere() = box("windowAliasDerivedWhere")
 
     /**
-     * Verifies filter exposes generated projection aliases through a derived-query condition receiver.
+     * Verifies WHERE exposes generated projection aliases through a derived-query condition receiver.
      */
     @Test
     fun generatedProjectionFilterReceiver() = box("generatedProjectionFilterReceiver")
 
     /**
-     * Verifies filter exposes generated window aliases through a derived-query condition receiver.
+     * Verifies WHERE exposes generated window aliases through a derived-query condition receiver.
      */
     @Test
     fun windowAliasFilter() = box("windowAliasFilter")
 
     /**
-     * Verifies filter boundaries and Selected receivers across JOIN, UNION, and already-derived queries.
+     * Verifies WHERE boundaries and Selected receivers across JOIN, UNION, and already-derived queries.
      */
     @Test
     fun filterSelectableBoundaryMatrix() = box("filterSelectableBoundaryMatrix")
@@ -264,4 +276,13 @@ class ProjectionBoxTest : AbstractKronosJvmBoxSuite("projection") {
 
     @Test
     fun crossFileProjectionAccessorBeforeSelect() = box("crossFileProjectionAccessorBeforeSelect")
+
+    @Test
+    fun orderedScalarTerminal() = box("orderedScalarTerminal")
+
+    @Test
+    fun selectorOperandBoundaries() = box("selectorOperandBoundaries")
+
+    @Test
+    fun receiverOwnedProjection() = box("receiverOwnedProjection")
 }

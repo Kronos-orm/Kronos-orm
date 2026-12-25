@@ -57,8 +57,8 @@ fun box(): String {
     val scalar = ProjectionLayerSubqueryUser().select {
         [
             it.id,
-            joined.limit(1).alias("joinedAmount"),
-            unioned.limit(1).alias("unionUserId"),
+            joined.take(1).alias("joinedAmount"),
+            unioned.take(1).alias("unionUserId"),
         ]
     }
     val predicate = ProjectionLayerSubqueryUser()

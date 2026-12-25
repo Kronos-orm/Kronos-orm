@@ -23,13 +23,45 @@ import com.kotlinorm.syntax.statement.SqlSelectItem
  * The first occurrence keeps its name and later occurrences use `_1`, `_2`, ... .
  */
 internal fun List<KTableForSelect.ProjectionItem>.withUniqueOutputNames(): List<KTableForSelect.ProjectionItem> {
+    // Even one item needs a snapshot: a callback can mutate its list after returning.
+    // There is no second label to collide with, so avoid both intermediate name lists.
+    if (size == 1) {
+        val item = first()
+        return listOf(item.withOutputName(item.requestedOutputName()))
+    }
+    // For small DTOs compare at most 28 label pairs instead of allocating a name list
+    // and a hash set. Any collision falls through to the full reservation algorithm.
+    if (size <= PAIRWISE_LABEL_LIMIT && !hasRepeatedLabel()) {
+        return map { it.withOutputName(it.requestedOutputName()) }
+    }
     val requestedNames = map { it.requestedOutputName() }
     val allocatedNames = allocateProjectionNames(requestedNames)
     return mapIndexed { index, item -> item.withOutputName(allocatedNames[index]) }
 }
 
+/** Blank outputs have no referenceable label, so repeated raw expressions may coexist. */
+private fun List<KTableForSelect.ProjectionItem>.hasRepeatedLabel(): Boolean {
+    for (i in 1 until size) {
+        val label = this[i].requestedOutputName()
+        if (label.isNullOrBlank()) continue
+        for (j in 0 until i) if (this[j].requestedOutputName() == label) return true
+    }
+    return false
+}
+
+/**
+ * Reserve user-supplied labels before allocating suffixes, so an existing id_1
+ * always keeps that name. A unique projection needs no suffix map or new list.
+ */
 internal fun allocateProjectionNames(requestedNames: List<String?>): List<String?> {
-    val reservedNames = requestedNames.filterNotNull().filterTo(linkedSetOf()) { it.isNotBlank() }
+    if (requestedNames.size < 2) return requestedNames
+    val reservedNames = hashSetOf<String>()
+    var collision = false
+    for (name in requestedNames) {
+        if (!name.isNullOrBlank() && !reservedNames.add(name)) collision = true
+    }
+    if (!collision) return requestedNames
+    // All names are known, including labels that occur after the first duplicate.
     val usedNames = linkedSetOf<String>()
     val nextSuffixByName = mutableMapOf<String, Int>()
 
@@ -61,13 +93,16 @@ private fun KTableForSelect.ProjectionItem.withOutputName(
     outputName: String?
 ): KTableForSelect.ProjectionItem =
     when (this) {
-        is KTableForSelect.ProjectionItem.FieldItem -> copy(outputName = outputName)
-        is KTableForSelect.ProjectionItem.SelectItemValue -> copy(
-            item = item.withOutputName(outputName)
-        )
+        is KTableForSelect.ProjectionItem.FieldItem ->
+            if (this.outputName == outputName) this else copy(outputName = outputName)
+        is KTableForSelect.ProjectionItem.SelectItemValue -> {
+            val renamed = item.withOutputName(outputName)
+            if (renamed === item) this else copy(item = renamed)
+        }
         is KTableForSelect.ProjectionItem.ScalarSubqueryValue -> {
             val resolvedName = outputName ?: alias
-            copy(alias = resolvedName, item = item.withOutputName(resolvedName))
+            val renamed = item.withOutputName(resolvedName)
+            if (alias == resolvedName && renamed === item) this else copy(alias = resolvedName, item = renamed)
         }
     }
 
@@ -80,3 +115,5 @@ private fun SqlSelectItem.withOutputName(outputName: String?): SqlSelectItem =
             metadata = metadata?.copy(outputName = outputName)
         )
     }
+
+private const val PAIRWISE_LABEL_LIMIT = 8

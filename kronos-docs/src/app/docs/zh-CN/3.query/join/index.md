@@ -24,6 +24,10 @@ WHERE `user`.`enabled` = :enabled
 
 source 参数只在外层 lambda 中声明一次，关系和查询子句直接捕获这些参数。`leftJoin`、`select`、`where` 和 `orderBy` 不需要重复声明参数。
 
+上例假设 `User.id` 非空。在这条查询中，即使 `Order.status` 声明为 `String`，没有订单的启用用户也会返回一行，投影中的 `status` 类型为 `String?`。`leftJoin` 让右侧字段可空，`rightJoin` 让此前的左侧字段可空，`fullJoin` 让两侧字段都可空。
+
+`ON` 子句在外连接补空之前比较连接键。`leftJoin { user.id == order.userId }` 使用 SQL 等值比较，两个空键不会匹配。没有匹配订单的用户仍会返回，其 `status` 为 `null`。
+
 ## 选择连接类型
 
 `innerJoin`、`leftJoin`、`rightJoin` 和 `fullJoin` 接收连接条件。笛卡尔积使用无条件的 `crossJoin()`。JOIN 不再提供隐式连接类型，也没有单独的 `on { ... }` 方法。
@@ -49,7 +53,7 @@ val combinations = User().join(Region()) { user, region ->
 
 ## 选择、过滤、分组和排序
 
-`select` 是原始 JOIN source 与查询之间的类型边界。调用 `select` 后，可以继续使用普通查询的 `where`、`by`、`groupBy`、`having`、`orderBy`、`distinct`、`limit`、`lock`、`patch` 和结果方法。
+`select` 是原始 JOIN source 与查询之间的类型边界。调用 `select` 后，可以继续使用普通查询的 `where`、`by`、`groupBy`、`having`、`orderBy`、`orderByDesc`、`distinct`、`skip`、`take`、`lock`、`patch` 和结果方法。
 
 ```kotlin group="Join query clauses" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
@@ -63,15 +67,15 @@ val rows = User().join(Order()) { user, order ->
         .where { user.enabled == true }
         .groupBy { user.id }
         .having { count(order.id) > 0 }
-        .orderBy { it.orderCount.desc() }
+        .orderByDesc { it.orderCount }
 }.toList()
 ```
 
-`where`、`groupBy` 和 `having` 读取 joined Source 字段。`orderBy` 读取 select 后的 Context，因此可以访问 `orderCount` 这类选中 alias。
+`where`、`groupBy` 和 `having` 读取 joined Source 字段。`orderBy` 和 `orderByDesc` 读取投影后的上下文，因此可以访问 `orderCount` 这类选中 alias。
 
 ## 连接选中查询或分页 source
 
-任何 `KSelectable` 都可以作为 JOIN operand，包括普通 select、已选中的 JOIN、union 和 offset page。对应 source 参数会暴露该 operand 的选中输出字段。
+任何 `KSelectable` 都可以作为 JOIN operand，包括普通查询、已选中的 JOIN、union 和 offset page。对应 source 参数会暴露该 operand 的选中输出字段。
 
 ```kotlin group="Derived join source" name="selected source" icon="kotlin"
 val paidOrders = Order()
@@ -87,7 +91,7 @@ val rows = User().join(paidOrders) { user, order ->
 ```kotlin group="Derived join source" name="finite page source" icon="kotlin"
 val recentOrders = Order()
     .select { [it.id, it.userId, it.createdAt] }
-    .orderBy { it.createdAt.desc() }
+    .orderByDesc { it.createdAt }
     .page(pageIndex = 1, pageSize = 100)
 
 val rows = User().join(recentOrders) { user, order ->

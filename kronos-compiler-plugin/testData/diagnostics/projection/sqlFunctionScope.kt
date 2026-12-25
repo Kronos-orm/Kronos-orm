@@ -23,6 +23,7 @@ import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.functions.bundled.exts.OrderedSetFunctions.percentileCont
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.groupConcat
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.find
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.union.union
 import com.kotlinorm.orm.union.unionAll
@@ -43,6 +44,7 @@ fun invalidCalls() {
     union(two, <!KRONOS_UNION_ARITY!>one<!>)
     union(two, <!KRONOS_UNION_TYPE!>Sale().select { [it.name, it.id] }<!>)
     Sale().select().where { <!KRONOS_AGGREGATE_POSITION!>count()<!> == 1L }
+    Sale().select().find { <!KRONOS_AGGREGATE_POSITION!>count()<!> == 1L }
     Sale().select().groupBy { <!KRONOS_AGGREGATE_POSITION!>sum(it.id)<!> }
     Sale().select { sum(<!KRONOS_NESTED_AGGREGATE!>count()<!>).alias("total") }
     Sale().select { count(<!KRONOS_NESTED_AGGREGATE!>count()<!>).alias("total") }
@@ -80,6 +82,7 @@ fun unionFamilies() {
         Metric().select { [it.score] }, Metric().select { [it.price] }, Metric().select { [it.total] })
     text unionAll Metric().select { [it.letter] }
     flag union flag
+    com.kotlinorm.orm.union.union(number, <!KRONOS_UNION_TYPE!>text<!>)
     union(number, unknown)
     union(unknown, number)
     union(flag, <!KRONOS_UNION_TYPE!>number<!>, <!KRONOS_UNION_TYPE!>text<!>)
@@ -106,7 +109,7 @@ fun groupingAtConsumption() {
 fun localCalls() {
     val ids = listOf(1, 2)
     Sale().select { count(ids.map { it + 1 }.count()).alias("n") }
-    Sale().select { count(Sale().select { count().alias("n") }.limit(1)).alias("total") }
+    Sale().select { count(Sale().select { count().alias("n") }.take(1)).alias("total") }
     Sale().select { groupConcat(it.name).orderBy(abs(it.id).desc(), it.name.asc()).alias("names") }
     Sale().select { count().filter { <!KRONOS_NESTED_AGGREGATE!>count()<!> == 1L }.alias("n") }
     Sale().select { count().over { orderBy(<!KRONOS_NESTED_WINDOW!>rowNumber().over { }<!>) }.alias("n") }

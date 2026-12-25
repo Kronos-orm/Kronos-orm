@@ -11,7 +11,31 @@ data class IndexedUser(
     var age: Int? = null,
 ) : KPojo
 
+private const val TABLE = "events"
+private const val EVENT_TABLE = TABLE
+private const val TENANT = "tenant"
+private const val ONLINE = true
+
+@Table(EVENT_TABLE)
+@TableIndex("idx_event", [TENANT, "id"], concurrently = ONLINE)
+class IndexedEvent(val id: Long = 0, val tenant: String = "") : KPojo
+
+/**
+ * Verify independent table and index generation for literals and references.
+ * Both the column list and every field must use the same resolved table name.
+ * Array syntax must preserve the original order of compound index columns.
+ */
 fun box(): String {
+    val event = IndexedEvent(1L, "primary")
+    if (event.__tableName != "events" || event.__columns.map { it.tableName } != listOf("events", "events")) {
+        return "Fail: const table name"
+    }
+    val index = event.__tableIndexes.singleOrNull() ?: return "Fail: missing event index"
+    if (!index.concurrently || !index.columns.contentEquals(arrayOf("tenant", "id"))) {
+        return "Fail: index columns or const flag"
+    }
+
+    // Keep the original literal and named-argument cases as independent checks.
     val user = IndexedUser()
     val indexes = user.__tableIndexes
     val unique = indexes.singleOrNull { it.name == "idx_name" }

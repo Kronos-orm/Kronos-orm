@@ -22,8 +22,9 @@ class SqlParameterCollectorCoverageTest {
         val firstExpanded = SqlExpr.Parameter(SqlParameter.Named("ids"), expandAsList = true)
         val secondNamed = SqlExpr.Parameter(SqlParameter.Named("status"))
         val secondExpanded = SqlExpr.Parameter(SqlParameter.Named("roles"), expandAsList = true)
+        val compiledExpanded = SqlExpr.Parameter(SqlParameter.SlotRef("site", 0), expandAsList = true)
         val query = SqlQuery.Values(
-            values = listOf(listOf(firstNamed, positional, firstExpanded, secondNamed, secondExpanded))
+            values = listOf(listOf(firstNamed, positional, firstExpanded, secondNamed, secondExpanded, compiledExpanded))
         )
 
         assertEquals(
@@ -32,12 +33,13 @@ class SqlParameterCollectorCoverageTest {
                 SqlParameter.Positional(0),
                 SqlParameter.Named("ids"),
                 SqlParameter.Named("status"),
-                SqlParameter.Named("roles")
+                SqlParameter.Named("roles"),
+                SqlParameter.SlotRef("site", 0)
             ),
             SqlParameterCollector.collectParameters(query)
         )
         assertEquals(listOf("first", "ids", "status", "roles"), SqlParameterCollector.collectNamedParameters(query))
-        assertEquals(setOf(1, 3), SqlParameterCollector.collectListExpansionOccurrences(query))
+        assertEquals(setOf(1, 3, 4), SqlParameterCollector.collectListExpansionOccurrences(query))
         assertEquals(
             listOf("ids"),
             SqlParameterCollector.collectNamedParameters(SqlSelectItem.Expr(firstExpanded))

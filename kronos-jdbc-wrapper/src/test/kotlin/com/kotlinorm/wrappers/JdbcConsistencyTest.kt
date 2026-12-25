@@ -9,6 +9,7 @@ import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.enums.KOperationType
+import com.kotlinorm.enums.TransactionIsolation
 import com.kotlinorm.interfaces.valueCodec
 import org.h2.jdbcx.JdbcDataSource
 import java.lang.reflect.InvocationTargetException
@@ -145,7 +146,8 @@ class JdbcConsistencyTest {
     fun initializationFailuresReleaseOwnedResources() = withTable { _, _ ->
         val calls = mutableListOf<String>()
         val wrapper = failingWrapper("getTransactionIsolation", calls)
-        assertFailsWith<SQLException> { wrapper.transact { Unit } }
+        // Default transactions do not query isolation. Explicit isolation must read and restore it.
+        assertFailsWith<SQLException> { wrapper.transact(TransactionIsolation.READ_COMMITTED) { Unit } }
         assertEquals(1, calls.count { it == "close" })
         val failing = failingWrapper("setFetchSize", calls)
         failing.config.statement.fetchSize = 10

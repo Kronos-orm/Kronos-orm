@@ -52,8 +52,9 @@ test('the shared KEFS compatibility table includes the catalogued IDE and KEFS p
     const version = name => new RegExp(`^${name} = "([^"]+)"`, 'm').exec(catalog)[1];
     const table = macro.match(/\{% macro kefsCompatibilityTable\(\) -%\}([\s\S]*?)\{%- endmacro %\}/)[1];
     assert(!table.includes('kronosVersion()'), 'Compatibility rows must retain their explicit release version');
-    assert(table.split('\n').some(line => /^\| `[0-9]+\.[0-9]+\.[0-9]+` \|/.test(line) &&
-        line.endsWith(`| \`${version('kefs')}\` | \`${version('idea')}\` | \`2.4.20-ij262-52\` |`)));
+    const release = macro.match(/kronosVersion\(\) -%\}([^{}]+)\{%/)[1];
+    const row = [release, version('kefs'), version('idea'), version('ideaKotlin')];
+    assert(table.split('\n').includes('| ' + row.map(value => '`' + value + '`').join(' | ') + ' |'));
     for (const locale of ['en', 'zh-CN']) {
         const page = pagesFor(locale);
         assert.equal(page.match(/\{\{ \$\.kefsCompatibilityTable\(\) \}\}/g)?.length, 1);
@@ -163,4 +164,28 @@ test('search shows a bounded excerpt around a deep match with snippet-relative h
     assert(result.index.content.startsWith('…') && result.index.content.endsWith('…'));
     const position = result.positions.content[0];
     assert.equal(result.index.content.slice(position.start, position.start + position.length), 'SQLite');
+});
+
+test('downloadable Toolchain modules use the documented release runtime and compiler together', () => {
+    const macro = readFileSync(join(root, 'src/app/docs/macros/common.njk'), 'utf8');
+    const version = macro.match(/kronosVersion\(\) -%\}([^{}]+)\{%/)[1];
+    const example = join(root, 'src/assets/examples/kotlin-toolchain');
+    // Check the shared template against the project compiler, separately from IDEA.
+    const compiler = readFileSync(join(root, '../libs.versions.toml'), 'utf8').match(/^kotlin = "([^"]+)"/m)[1];
+    const level = compiler.split('.').slice(0, 2).join('.');
+    const template = readFileSync(join(example, 'common.module-template.yaml'), 'utf8');
+    for (const field of ['version: ' + compiler, 'languageVersion: ' + level, 'apiVersion: ' + level]) {
+        assert(template.split('\n').includes('    ' + field), field);
+        for (const locale of ['en', 'zh-CN']) {
+            const guide = readFileSync(join(root, 'src/app/docs', locale, '1.getting-started/kmp/index.md'), 'utf8');
+            assert(guide.split('\n').includes('    ' + field), locale + ' ' + field);
+        }
+    }
+    for (const module of ['models', 'jvm-app', 'native-app']) {
+        const yaml = readFileSync(join(example, module, 'module.yaml'), 'utf8');
+        const coordinates = yaml.match(/com\.kotlinorm:[\w-]+:[\w.+-]+/g);
+        const expected = [`com.kotlinorm:kronos-compiler-plugin:${version}`];
+        if (module === 'models') expected.unshift(`com.kotlinorm:kronos-core:${version}`);
+        assert.deepEqual(coordinates, expected, module);
+    }
 });

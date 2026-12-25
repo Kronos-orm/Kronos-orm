@@ -36,9 +36,11 @@ SELECT "id", "name", "age"
 FROM "user"
 ```
 
+需要返回命名结果时，使用 `User().select { UserDTO(it.id, it.name) }.toList()`。返回类型推断为 `List<UserDTO>`，完整示例见 {{ $.keyword("query/projection", ["构造器投影"]) }}。
+
 ## {{ $.title("select") }}指定查询字段
 
-`select`方法用于指定查询字段，此时Kronos会根据`select`方法设置的字段生成查询字段语句。
+使用 `select` 指定查询字段。Kronos 根据选中的字段生成 SQL 的 `SELECT` 列表。
 
 Kronos支持直接传入字符串作为查询字段。
 
@@ -143,7 +145,7 @@ val users = User()
             Order()
                 .select { order -> order.status }
                 .where { order -> order.userId == user.id }
-                .limit(1)
+                .take(1)
                 .alias("lastOrderStatus")
         ]
     }
@@ -170,14 +172,14 @@ WHERE `user`.`id` IN (
 )
 ```
 
-生成投影可以由无参 `toList()` 或 `first()` 直接返回。需要通过下一层查询筛选 selected 字段或 alias 时，使用 `filter`。
+生成投影可以由无参 `toList()` 或 `first()` 直接返回。需要通过下一层查询筛选 selected 字段或 alias 时，使用 `select().where`。
 
 ```kotlin group="Case 1-4" name="kotlin" icon="kotlin"
 val nameLengths = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
-    .filter { it.nameLength > 8 }
+    .select().where { it.nameLength > 8 }
     .toList()
 ```
 
@@ -540,17 +542,15 @@ WHERE id = :id
 
 ## {{ $.title("orderBy") }}设置排序条件
 
-`orderBy`方法用于设置排序条件，此时Kronos会根据`orderBy`方法设置的字段生成排序条件语句。
+使用 `orderBy` 或 `orderByDesc` 指定 SQL 的 `ORDER BY` 子句。未指定方向的字段在 `orderBy` 中升序排列，在 `orderByDesc` 中降序排列。
 
-排序、`limit`、`page`、`withTotal`、`groupBy`、`having` 和聚合的集中说明见 {{ $.keyword("query/sorting-pagination-aggregation", ["排序、分页与聚合"]) }}。
+排序、`skip`、`take`、`page`、`withTotal`、`groupBy`、`having` 和聚合的集中说明见 {{ $.keyword("query/sorting-pagination-aggregation", ["排序、分页与聚合"]) }}。
 
-使用`asc`方法设置升序排序，使用`desc`方法设置降序排序。
-
-当不设置排序方法时，默认为升序排序，如：`orderBy { it.id }`等同于`orderBy { it.id.asc() }`
+显式指定的 `asc()` 或 `desc()` 优先。下面的查询先按 ID 降序排列，再按姓名升序排列。
 
 ```kotlin group="Case 5" name="kotlin" icon="kotlin" {1-3}
 val listOfUser: List<User> = User().select()
-    .orderBy { [it.id.desc(), it.name.asc()] }
+    .orderBy { [it.id.desc(), it.name] }
     .toList()
 ```
 
@@ -589,7 +589,7 @@ selected alias 和标量子查询也可以作为排序项。
 ```kotlin group="Case 5-1" name="kotlin" icon="kotlin"
 val rows = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
-    .orderBy { it.nameLength.desc() }
+    .orderByDesc { it.nameLength }
     .toList()
 ```
 
@@ -651,13 +651,13 @@ GROUP BY "age"
 HAVING "age" > :age
 ```
 
-## {{ $.title("limit") }}设置查询记录数
+## {{ $.title("take") }}设置查询记录数
 
-`limit`方法用于设置查询记录数，此时Kronos会根据`limit`方法设置的记录数生成查询条件语句。
+使用 `take(n)` 最多返回 n 条记录。要先跳过 m 条记录，先指定稳定的排序，再调用 `skip(m).take(n)`。
 
 ```kotlin group="Case 7" name="kotlin" icon="kotlin" {1-3}
 val listOfUser: List<User> = User().select()
-    .limit(10)
+    .take(10)
     .toList()
 ```
 
@@ -796,7 +796,7 @@ val nameLengths = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
 
 val page = nameLengths
-    .filter { it.nameLength > 8 }
+    .select().where { it.nameLength > 8 }
     .page(1, 10)
     .withTotal()
     .toList()
@@ -827,7 +827,7 @@ val listOfUser: List<User> = User()
     .select { [it.id, it.username] }
     .toList()
 
-// 或者db方法可以直接在select后面调用
+// 也可以在 select 后直接调用 db
 // val listOfUser: List<User> = User()
 //            .select { [it.id, it.username] }
 //            .db("user_database")
@@ -861,7 +861,7 @@ FROM [user_database].[user]
 
 ## 结果方法
 
-在 select 查询链末尾使用结果方法决定返回形态。
+在查询链末尾使用结果方法决定返回形态。
 
 ```kotlin group="Result methods" name="kotlin" icon="kotlin"
 val users: List<User> = User()

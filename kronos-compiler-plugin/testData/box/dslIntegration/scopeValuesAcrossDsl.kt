@@ -22,6 +22,7 @@ import com.kotlinorm.beans.dsl.KTableForReference
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.KTableForSet
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.types.ToFilter
 import com.kotlinorm.types.ToInsertSelect
 import com.kotlinorm.types.ToReference
@@ -76,7 +77,7 @@ fun box(): String {
     }
     val insertTable = KTableForInsertSelect<ScopeValueUser>()
     insert!!(insertTable, user)
-    if (insertTable.values != listOf(id)) return "Fail: INSERT SELECT values were ${insertTable.values}"
+    if (insertTable.values != listOf(SqlExpr.Column(id.tableName, id.columnName))) return "Fail: INSERT SELECT values were ${insertTable.values}"
 
     val set: ToSet<ScopeValueUser, Unit> = {
         val value = with(this) { effects++; it.name = "nested"; "set" }

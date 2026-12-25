@@ -215,7 +215,7 @@ class MysqlUpsertSqlTest : MysqlTestBase() {
             return super.update(task)
         }
 
-        override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? {
+        override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T {
             return TransactionScope().block()
         }
     }

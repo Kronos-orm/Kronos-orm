@@ -24,13 +24,18 @@ import kotlin.test.assertTrue
 
 class ConstantsTest {
     @Test
-    fun `recognizes every supported join source arity and rejects nearby class ids`() {
-        assertTrue(ClassId.topLevel(FqName("com.kotlinorm.orm.join.JoinSource")).isJoinSourceClassId())
-        assertTrue(ClassId.topLevel(FqName("com.kotlinorm.orm.join.JoinSource2")).isJoinSourceClassId())
-        assertTrue(ClassId.topLevel(FqName("com.kotlinorm.orm.join.JoinSource16")).isJoinSourceClassId())
-        assertFalse(ClassId.topLevel(FqName("com.kotlinorm.orm.join.JoinSource1")).isJoinSourceClassId())
-        assertFalse(ClassId.topLevel(FqName("com.kotlinorm.orm.join.JoinSource17")).isJoinSourceClassId())
-        assertFalse(ClassId.topLevel(FqName("com.kotlinorm.orm.join.JoinSourceX")).isJoinSourceClassId())
+    fun recognizesEveryGeneratedJoinSource() {
+        assertTrue(JoinSourceClassId.isJoinSourceClassId())
+        for (arity in 2..16) {
+            assertTrue(ClassId.topLevel(FqName("com.kotlinorm.orm.join.JoinSource$arity")).isJoinSourceClassId())
+        }
+    }
+
+    @Test
+    fun rejectsNonCanonicalJoinSourceNames() {
+        for (name in listOf("JoinSource1", "JoinSource17", "JoinSourceX", "JoinSource02", "JoinSource+2", "2")) {
+            assertFalse(ClassId.topLevel(FqName("com.kotlinorm.orm.join.$name")).isJoinSourceClassId(), name)
+        }
         assertFalse(ClassId.topLevel(FqName("com.kotlinorm.other.JoinSource2")).isJoinSourceClassId())
     }
 }

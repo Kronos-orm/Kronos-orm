@@ -7,11 +7,295 @@
 
 ## 📝 更新日志
 
-### 未发布
+### 0.5.0
 
-- 新增聚合过滤、聚合排序和有序集函数，与窗口函数共用编译期组合检查。
-- **不兼容变更** 移除 SQL 函数的 `f.` 入口。保留内置函数的导入，将 `f.sum(it.amount)` 改为 `sum(it.amount)`。自定义函数请把 `FunctionHandler` 接收者改为 `SqlScalarScope`（标量）、`SqlAggregateScope`（聚合）或 `SqlWindowScope`（窗口），并重新编译。
-- 新增 `count()` 统计全部行。编译器会检查同层聚合嵌套、窗口函数使用位置和可推断的联合查询投影。
+Kronos 0.5.0 使用 Kotlin 2.5.0。查询可以直接返回 DTO，把关联子查询作为一列，或用 `qualify` 筛选窗口函数结果。编译器会提前检查 SQL 表达式和赋值。运行时复用结构相同的 SQL，每次执行独立绑定参数。
+
+[从 0.4.0 升级到 0.5.0](#upgrade-040-050)
+
+> **从 0.4.0 升级**
+> 现有的 `select`、`where`、`orderBy`、`toList`、`first` 和 `firstOrNull` 可以保留。重点检查 `limit`、以 `f` 调用的 SQL 函数、命名和转换配置、表结构操作及自定义事务实现。重新编译所有使用编译器插件的模块。
+
+<a id="upgrade-040-050"></a>
+
+#### 1. 统一构建版本和平台目标
+
+把 Kotlin 从 `2.4.21` 升到 `2.5.0`。Kronos 编译器插件、运行库、数据库适配模块和代码生成器使用同一版本。声明实体或编译 DSL 调用的模块都要启用插件。
+
+```kotlin name="build.gradle.kts" icon="kotlin"
+plugins {
+    kotlin("jvm") version "2.5.0"
+    id("com.kotlinorm.kronos-gradle-plugin") version "{{ $.kronosVersion() }}"
+}
+
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.addAll("-Xcollection-literals", "-Xcontext-sensitive-resolution")
+    }
+}
+
+dependencies {
+    implementation("com.kotlinorm:kronos-core:{{ $.kronosVersion() }}")
+    implementation("com.kotlinorm:kronos-jdbc-wrapper:{{ $.kronosVersion() }}")
+}
+```
+
+- **Maven** — 将 `kotlin-maven-plugin` 升到 `2.5.0`，在 `compilerPlugins` 启用 `kronos-maven-plugin`，并将插件依赖设为 `com.kotlinorm:kronos-maven-plugin:{{ $.kronosVersion() }}`。通过 `args` 传入相同的编译参数。
+- **Kotlin Toolchain** — 在 `module.yaml` 中更新 `settings.kotlin.version` 和 `com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}`。JVM 模块的生成提供者全限定名要与 `META-INF/services/com.kotlinorm.utils.GeneratedTypeProvider` 中的条目一致。参见 {{ $.keyword("getting-started/installation", ["安装"]) }}。
+- **KMP** — 从目标声明、源集和 CI 矩阵移除 `macosX64`、`tvosX64` 和 `watchosX64`。12 个 Native 目标仍包含 `iosX64`。在 macOS 上构建 Kotlin/Native 需要 Apple Silicon，Intel Mac 仍可运行 JVM 应用。参见 {{ $.keyword("getting-started/kmp", ["KMP 配置"]) }} 和 {{ $.keyword("resources/kefs", ["编辑器支持"]) }}。
+
+#### 2. 更新分页与结果读取
+
+| 0.4.0 | 0.5.0 | 效果 |
+|---|---|---|
+| `query.limit(20)` | `query.take(20)` | 最多返回 20 行 |
+| `union(a, b).limit(20, 40)` | `union(a, b).skip(40).take(20)` | 跳过联合结果的前 40 行，再取最多 20 行 |
+| `query.orderBy { it.id.desc() }` | `query.orderByDesc { it.id }` | 两种写法都可用，字段显式方向优先 |
+
+双参数 `limit` 原本用于联合查询。`take` 和 `skip` 都要求非负数。若原来用 `limit(-1)` 表示不限制行数，构建查询时省略该调用。重复调用 `take` 取较小上限，重复调用 `skip` 累加偏移量。分页时请用唯一键保证排序稳定。
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+val page = User().select().orderBy { it.id }
+    .page(2, 20).withTotal().toList()
+val rows = page.records
+val total = page.total
+```
+
+列表用 `toList()`，必须命中一行用 `first()`，允许查不到用 `firstOrNull()`，需要 Map 列表用 `toMapList()`。页码从 1 开始。参见 {{ $.keyword("query/result-methods", ["结果函数"]) }} 和 {{ $.keyword("query/sorting-pagination-aggregation", ["分页"]) }}。
+
+#### 3. 选择结果类型和查询层级
+
+需要编译器生成投影类型时，继续使用 `select { [it.id, it.name] }`。对外返回固定类型时，可以将 SQL 表达式传给 Kotlin 构造器。Kronos 按位置映射列，普通 DTO 无需默认参数或实现 `KPojo`。外连接中可能缺失的列要用可空参数。
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+data class UserSummary(val id: Int?, val name: String?)
+
+val summaries: List<UserSummary> = User()
+    .select { UserSummary(it.id, it.name) }
+    .where { it.age >= 18 }
+    .toList()
+```
+
+这里 `where` 读取原实体的字段，`age` 无需出现在结果中。连续调用两次 `select` 时，第二次从派生表查询。`User().where { ... }.select { ... }` 也会进入外层查询，等价于 `User().select().where { ... }.select { ... }`。
+
+```kotlin
+import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
+import com.kotlinorm.orm.select.qualify
+import com.kotlinorm.orm.select.select
+
+val latest = Order().select {
+    [
+        it.id, it.userId,
+        rowNumber().over {
+            partitionBy(it.userId)
+            orderByDesc(it.id)
+        }.alias("rn")
+    ]
+}.qualify { it.rn == 1 }.toList()
+```
+
+`qualify` 在外层 SQL 中用 `WHERE` 筛选投影结果。上例用一条 SQL 取出每位用户 ID 最大的订单。这个条件只能访问投影中的字段。参见 {{ $.keyword("query/projection", ["投影"]) }}。
+
+字段参与的表达式由数据库计算。下例的安全调用和 Elvis 表达式生成 `COALESCE(LOWER(...), ...)`，`if` 生成 `CASE WHEN`。多分支判断也可写成 `when`。
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+val profiles = User().select {
+    [
+        (it.name?.lowercase() ?: "guest") to "displayName",
+        (if (it.age == null) 0 else 1).alias("hasAge")
+    ]
+}.toList()
+```
+
+#### 4. 在投影中使用标量子查询
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+val orders = Order().select { order ->
+    [
+        order.id,
+        User().select { it.name }
+            .where { it.id == order.userId }
+            .firstOrNull() to "username"
+    ]
+}.toList()
+```
+
+投影中的 `firstOrNull()` 生成单列可空子查询。找不到用户时仍保留订单，`username` 为 `null`。投影外调用它会执行查询。空子查询返回空值，因此在标量投影中使用 `first()` 会编译报错。导入 `com.kotlinorm.orm.select.find` 后，可以用 `find { ... }` 在投影字段上筛选并返回可空结果。参见 {{ $.keyword("query/subqueries", ["子查询"]) }}。
+
+#### 5. 替换 SQL 函数接收者
+
+保留内置函数导入，移除 `f.`。统计所有行用 `count()`，只统计年龄不为空的行用 `count(it.age)`。
+
+```kotlin group="Aggregate migration" name="0.4.0" icon="kotlin"
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
+import com.kotlinorm.orm.select.select
+
+val totals = Order().select { f.sum(it.amount).alias("total") }.toList()
+```
+```kotlin group="Aggregate migration" name="0.5.0" icon="kotlin"
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
+import com.kotlinorm.orm.select.select
+
+val totals = Order().select { sum(it.amount).alias("total") }.toList()
+```
+
+编译器会拒绝 `sum(count())` 这类同层嵌套聚合。需要再次聚合时，对第一层结果发起外层查询。投影中的 `count().filter { it.age >= 18 }` 只筛选当前聚合函数的输入。筛选整个查询的输入行用 `where`。
+
+自定义函数原来的接收者 `com.kotlinorm.functions.FunctionHandler` 需按 SQL 语义替换为对应作用域。重新编译函数库及其调用方。
+
+```kotlin
+package example
+
+import com.kotlinorm.annotations.KronosFunction
+import com.kotlinorm.functions.SqlScalarScope
+
+object TextFunctions {
+    @KronosFunction("lower")
+    fun SqlScalarScope.lowerText(value: String?): String? = null
+}
+```
+
+```kotlin
+import com.kotlinorm.orm.select.select
+import example.TextFunctions.lowerText
+
+val names = User().select { lowerText(it.name).alias("normalized") }.toList()
+```
+
+| 接收者 | 按调用顺序排列的修饰符 |
+|---|---|
+| `SqlScalarScope` | 无 |
+| `SqlAggregateScope` | 可选 `filter`，再接可选 `over` |
+| `SqlOrderedAggregateScope` | 可选 `orderBy` 或 `orderByDesc`，再接可选 `filter` |
+| `SqlOrderedSetScope` | 必填 `withinGroup`，再接可选 `filter` |
+| `SqlWindowScope` | 必填 `over` |
+
+将 `alias` 放在最后，并确认目标数据库支持所用函数。参见 {{ $.keyword("query/functions", ["内置函数"]) }} 和 {{ $.keyword("advanced/custom-functions", ["自定义函数"]) }}。
+
+#### 6. 明确更新和删除条件
+
+原有的 `update().set { ... }.where { ... }` 仍可使用。希望先声明条件再写入时，直接从实体调用 `where`。
+
+```kotlin
+import com.kotlinorm.orm.select.where
+
+User().where { it.id == userId }
+    .update { it.age = nextAge }
+    .execute()
+
+User().where { it.id == expiredUserId }.delete().execute()
+```
+
+`user.update { it.age }` 选择要从实体写出的字段。指定新值时，在 `set` 或带条件的 `update` 块中赋值。编译器会诊断静态可知的空赋值块。带条件的写入还会在运行时确认动态条件处理后仍有谓词，更新操作还必须有赋值。
+
+在 `update().where { ... }.patch(...)` 中，与原生 SQL 占位符同名的键绑定条件，其他合法字段名用于赋值。请检查未知键以及未指定更新字段的补丁。冲突更新只允许写入 `current`，例如 `user.upsert().onConflict { it.username }.update { current, incoming -> current.age = incoming.age }.execute()`。
+
+直接构建批任务时，各项展开后的 SQL 和参数顺序必须一致。驱动无法报告部分条目行数时，除 `affectedRows` 外还要检查 `unknownRowCountEntries`。参见 {{ $.keyword("mutation/update", ["更新"]) }}、{{ $.keyword("mutation/upsert", ["冲突更新"]) }} 和 {{ $.keyword("mutation/batch-operations", ["批量操作"]) }}。
+
+查询结果直接写入另一张表时，原有的 `query.insert<OrderArchive>()` 仍可用，也可以用 `insertInto` 明确目标类型。省略赋值列表时，请核对投影列与目标可插入字段的顺序。
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+Order().select { [it.id, it.userId, it.status] }
+    .where { it.status == 1 }
+    .insertInto<OrderArchive>()
+    .execute()
+```
+
+#### 7. 迁移命名与类型转换配置
+
+```kotlin group="Configuration migration" name="0.4.0" icon="kotlin"
+import com.kotlinorm.Kronos
+
+Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
+Kronos.fieldNamingStrategy = Kronos.lineHumpNamingStrategy
+Kronos.strictSetValue = true
+```
+```kotlin group="Configuration migration" name="0.5.0" icon="kotlin"
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.CodecMode
+import com.kotlinorm.beans.config.Naming
+
+Kronos.naming.table = Naming.LINE_HUMP
+Kronos.naming.column = Naming.LINE_HUMP
+Kronos.codec.mode = CodecMode.STRICT
+```
+
+显式表名和列名优先。列策略依次取 `@Column`、`@Table` 和全局设置。固定策略可写成 `@Table(naming = Naming.LINE_HUMP)`，单列保留 Kotlin 名用 `@Column(naming = Naming.NONE)`。自定义单例将 `KronosNamingStrategy` 改为实现 `com.kotlinorm.interfaces.NamingStrategy`，再通过 `@Table(namingWith = TenantNaming::class)` 指定。
+
+代码生成器的 TOML 键 `tableNamingStrategy`、`fieldNamingStrategy` 分别改为 `tableNaming`、`columnNaming`。值 `"lineHumpNamingStrategy"`、`"noneNamingStrategy"` 分别改成 `"LINE_HUMP"`、`"NONE"`。参见 {{ $.keyword("configuration/naming-strategy", ["命名策略"]) }} 和 {{ $.keyword("resources/codegen", ["代码生成器"]) }}。
+
+| `CodecMode` | 原 `strictSetValue` | 已注册的转换器 | 内置转换 |
+|---|---|---|---|
+| `AUTO` | `false` | 优先使用 | 标量、枚举和时间类型 |
+| `STRICT` | `true` | 优先使用 | 限制读取转换，保留无损数字转换和枚举映射。允许写入时编码时间类型 |
+| `CUSTOM_ONLY` | — | 启用 | 关闭 |
+| `DISABLED` | — | 关闭 | 关闭 |
+
+关闭内置转换后，未匹配的普通值必须已经符合目标类型。非空的 `@Serialize` 值需要匹配已注册的转换器，在 `DISABLED` 下会报错。切换模式会保留已有注册。参见 {{ $.keyword("configuration/value-codec", ["类型转换"]) }}。
+
+#### 8. 指定事务数据源并更新自定义包装器
+
+`Kronos.dataSource = { resolveTenant() }` 仍可动态选择数据源。固定数据源可以直接写 `Kronos.dataSource = wrapper`。在调用点用 `with(wrapper)` 提供上下文，显式传入的包装器优先。
+
+```kotlin
+import com.kotlinorm.Kronos
+import com.kotlinorm.interfaces.KronosConnector
+import com.kotlinorm.orm.insert.insert
+
+fun save(user: User, wrapper: KronosConnector): Int = with(wrapper) {
+    Kronos.transact {
+        user.insert().execute().affectedRows
+    }
+}
+```
+
+`KronosConnector` 是 `KronosDataSourceWrapper` 的类型别名。`transact` 返回事务块的实际类型，原来的 `as Int` 可以删除。自定义包装器需要同时替换原先返回 `Any?` 的方法和回调签名。
+
+```kotlin
+import com.kotlinorm.beans.task.TransactionScope
+import com.kotlinorm.enums.TransactionIsolation
+
+override fun <T> transact(
+    isolation: TransactionIsolation?,
+    timeout: Int?,
+    block: TransactionScope.() -> T
+): T = delegate.transact(isolation, timeout, block)
+```
+
+自定义 JDBC 包装器要支持构造器投影，需实现 `com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper`。JDBC 事务超时设为 `0` 会立即到期，`null` 表示不设期限。协程中也要在同一工作线程内完成事务。Spring 的 `@Transactional` 方法请使用事务感知的数据源。参见 {{ $.keyword("database/custom-wrapper", ["自定义包装器"]) }}、{{ $.keyword("advanced/multi-tenant", ["多租户"]) }} 和 {{ $.keyword("database/transactions", ["事务"]) }}。
+
+#### 9. 修改 DDL 导入并检查变更计划
+
+```kotlin group="Schema migration" name="0.4.0" icon="kotlin"
+import com.kotlinorm.orm.ddl.table
+
+val exists = wrapper.table.exists<User>()
+```
+```kotlin group="Schema migration" name="0.5.0" icon="kotlin"
+import com.kotlinorm.orm.ddl.schema
+
+val exists = wrapper.schema.exists<User>()
+val changes = wrapper.schema.diff<User>()
+changes.toSql().forEach(::println)
+```
+
+`diff` 会读取当前表结构。检查 SQL 后再调用 `changes.execute()`。若只需规划指定变更，可以使用 `wrapper.schema.alterTable<User> { addColumn(User::status) }`。参见 {{ $.keyword("database/table-operations", ["表操作"]) }} 和 {{ $.keyword("database/schema-sync", ["表结构同步"]) }}。
+
+#### 下游升级检查清单
+
+1. 统一各模块的插件和运行库版本。重新生成实体，编译自定义 SQL 函数和包装器，刷新 IDE 工程及 KEFS 插件配置。
+2. 核对生成的列名，在表结构副本上检查 DDL。覆盖空值、枚举与时间转换、缺失关联行、分页及构造器投影。
+3. 在各目标数据库和平台上运行集成测试，覆盖空写入条件、长度不同的批量参数、自增主键、回滚及租户隔离。
 
 ### 0.4.0
 
@@ -394,6 +678,7 @@ dependencies {
 
 | Kronos 版本 | 支持的 Kotlin 版本 | 说明 |
 |-------------|--------------------|------|
+| `0.5.0` | `2.5.0` | 构造器投影、SQL 函数作用域与 12 个 Native 目标 |
 | `0.4.0` | `2.4.21` | Kotlin Multiplatform：JVM、Android/JVM 和 Kotlin/Native |
 | `0.3.1` | `2.4.0+` | H2 和达梦方言、JDBC 连接与行映射，以及 Kotlin `String` 和跨方言 SQL 函数 |
 | `0.3.0` | `2.4.0+` | 支持 Android/JVM SQLite，见 [Android SQLite 指南](https://kotlinorm.com/#/documentation/zh-CN/database/android-sqlite) |

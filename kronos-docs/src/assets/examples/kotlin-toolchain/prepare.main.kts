@@ -56,7 +56,9 @@ modules.forEach { module ->
                 "com.kotlinorm.generated.factory.KronosGeneratedTypeProvider_${identity(module, compilationScope).second}\n")
         }
         if (module.native) {
-            val sources = (if (test) "test" else "src") + if (module.jvmScope != null) "@native" else ""
+            // Common callers are resolved before platform fragments are visible to FIR.
+            // Match the Toolchain plugin's shared main and test source directories.
+            val sources = if (test) "test" else "src"
             val entry = nativeEntry(module, test)
             val name = entry.substringAfterLast('.')
             val dependencyCalls = if (test) "    ${nativeEntry(module)}Dependencies(registry)"
@@ -78,13 +80,18 @@ modules.forEach { module ->
                     override fun contributeTo(registrar: GeneratedTypeRegistrar) {}
                 }
 
+                @com.kotlinorm.annotations.InternalKronosApi
                 fun $name(registry: GeneratedTypeMetadataRegistry) {
                     registry.register(${name}Provider())
                 }
 
-                fun ${name}Dependencies(
-                    registry: GeneratedTypeMetadataRegistry = com.kotlinorm.utils.generatedTypeMetadataRegistry
-                ) {
+                @PublishedApi
+                internal fun ${name}Dependencies() {
+                    ${name}Dependencies(com.kotlinorm.utils.generatedTypeMetadataRegistry)
+                }
+
+                @com.kotlinorm.annotations.InternalKronosApi
+                fun ${name}Dependencies(registry: GeneratedTypeMetadataRegistry) {
                 @@DEPENDENCIES@@
                     $name(registry)
                 }

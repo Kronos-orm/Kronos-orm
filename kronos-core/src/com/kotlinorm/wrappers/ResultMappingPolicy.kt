@@ -3,6 +3,9 @@
 package com.kotlinorm.wrappers
 
 import com.kotlinorm.annotations.InternalKronosApi
+import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.task.CheckedResultColumns
+import com.kotlinorm.beans.task.ProjectionResultColumns
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.utils.StaticContainerKind
 import com.kotlinorm.utils.StaticTypeInfo
@@ -10,6 +13,38 @@ import com.kotlinorm.utils.platformClassAssignable
 import com.kotlinorm.utils.codec.accepts
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
+
+/**
+ * Only planner-owned immutable labels and Kotlin's empty singleton can be
+ * resolved once per cursor. A caller's read-only Map can still be backed by
+ * mutable state, so its bindings must be checked at every physical read.
+ */
+@InternalKronosApi
+fun Map<String, ResultColumnMetadata>.hasFixedResultLabels(): Boolean =
+    this is CheckedResultColumns || this is FixedResultColumns || this is ProjectionResultColumns ||
+        this === emptyMap<String, ResultColumnMetadata>()
+
+/**
+ * Finish a projection map before exposing its stable label set to a cursor.
+ * A generic Map parameter would also accept mutable user-provided metadata.
+ * Own the builder here instead, so a later replace/remove cannot silently
+ * invalidate the binding. Fields still retain their normal conversion policy.
+ */
+internal fun fixedResultColumns(
+    build: MutableMap<String, ResultColumnMetadata>.() -> Unit
+): Map<String, ResultColumnMetadata> {
+    val columns = buildMap(build)
+    return if (columns.isEmpty()) emptyMap() else FixedResultColumns(columns)
+}
+
+/** Keep ordinary Map equality, hash and iteration order for task copies. */
+private class FixedResultColumns(
+    private val columns: Map<String, ResultColumnMetadata>
+) : AbstractMap<String, ResultColumnMetadata>() {
+    override val entries get() = columns.entries
+    override fun get(key: String) = columns[key]
+    override fun containsKey(key: String) = columns.containsKey(key)
+}
 
 /** Only direct Map/MutableMap declarations can describe the rows we materialize. */
 @InternalKronosApi
@@ -36,13 +71,31 @@ fun KType.mapResultShapeOrNull(typeInfo: StaticTypeInfo? = null): MapResultShape
 /** Replacing a logical target also replaces its descriptor; source-field storage and format policies stay intact. */
 @InternalKronosApi
 fun ResultColumnMetadata.withTargetType(target: KType, targetTypeInfo: StaticTypeInfo? = null): ResultColumnMetadata =
-    copy(type = target, typeInfo = targetTypeInfo ?: typeInfo.takeIf { type == target })
+    forResultLabel(columnLabel, target, targetTypeInfo)
+
+/**
+ * Bind label and target in one operation. A cached scalar reader belongs to the
+ * exact target and descriptor. Keep it only for identical metadata and stable
+ * storage, since a Field subclass may expose a computed serialization policy.
+ */
+@InternalKronosApi
+fun ResultColumnMetadata.forResultLabel(
+    label: String?,
+    target: KType = type,
+    targetTypeInfo: StaticTypeInfo? = null
+): ResultColumnMetadata {
+    val info = targetTypeInfo ?: typeInfo.takeIf { type === target || type == target }
+    if (type === target && typeInfo === info && columnLabel == label &&
+        (field == null || field::class == Field::class)
+    ) return this
+    return copy(type = target, typeInfo = info, columnLabel = label)
+}
 
 /** Any/star preserves planned logical metadata; explicit types replace stale descriptors. */
 @InternalKronosApi
 fun resultColumnForType(target: KType?, declared: ResultColumnMetadata?, label: String, targetTypeInfo: StaticTypeInfo? = null): ResultColumnMetadata? {
-    if (target == null || target.isAnyResultType()) return declared?.copy(columnLabel = label)
-    return declared?.withTargetType(target, targetTypeInfo)?.copy(columnLabel = label)
+    if (target == null || target.isAnyResultType()) return declared?.forResultLabel(label)
+    return declared?.forResultLabel(label, target, targetTypeInfo)
         ?: ResultColumnMetadata(target, columnLabel = label, typeInfo = targetTypeInfo)
 }
 

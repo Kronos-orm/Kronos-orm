@@ -22,6 +22,10 @@ import org.junit.jupiter.api.Test
  * Covers FIR diagnostics for condition DSL source registration.
  */
 class ConditionDiagnosticsTest : AbstractKronosJvmDiagnosticsSuite("condition") {
+    /** Reject ragged, mixed and deeper-than-two-dimensional INSERT mappings. */
+    @Test
+    fun invalidInsertRows() = diagnostics("invalidInsertRows")
+
     /**
      * Verifies every condition clause rejects KPojo fields from unregistered SQL sources.
      */

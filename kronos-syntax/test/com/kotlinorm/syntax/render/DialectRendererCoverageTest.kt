@@ -38,6 +38,7 @@ import com.kotlinorm.syntax.table.SqlTable
 import com.kotlinorm.syntax.token.SqlUnsafeToken
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 
 class DialectRendererCoverageTest {
@@ -58,6 +59,42 @@ class DialectRendererCoverageTest {
         val median = SqlExpr.Function(id("PERCENTILE_CONT"), args = listOf(num("0.5")), withinGroup = order)
         assertEquals("PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY 2 DESC)", median.toSql(SqlDialect.H2))
         assertFailsWith<UnsupportedOperationException> { median.toSql(SqlDialect.SQLite) }
+    }
+
+    /**
+     * The same null comparison must be scalar in SELECT and a predicate in WHERE.
+     * Include the negated case to catch a reversed DISTINCT flag on either dialect.
+     */
+    @Test
+    fun nullableProjectionsDoNotTurnFiltersIntoNumbers() {
+        val different = SqlExpr.Binary(col("a"), SqlBinaryOperator.IsDistinctFrom(), col("b"))
+        val missing = SqlExpr.Binary(col("a"), SqlBinaryOperator.Is(), SqlExpr.NullLiteral)
+        val query = SqlQuery.Select(
+            select = listOf(SqlSelectItem.Expr(different), SqlSelectItem.Expr(missing)),
+            from = listOf(table("user")),
+            where = different
+        )
+        // Only the SELECT items should be wrapped in a CASE expression.
+        assertEquals(
+            """SELECT CASE WHEN DECODE("A", "B", 1, 0) = 0 THEN 1 ELSE 0 END, """ +
+                """CASE WHEN "A" IS NULL THEN 1 ELSE 0 END FROM "USER" WHERE DECODE("A", "B", 1, 0) = 0""",
+            query.toSql(SqlDialect.Oracle)
+        )
+        assertEquals(
+            "SELECT CASE WHEN NOT EXISTS (SELECT [a] INTERSECT SELECT [b]) THEN 1 ELSE 0 END, " +
+                "CASE WHEN [a] IS NULL THEN 1 ELSE 0 END FROM [user] WHERE NOT EXISTS (SELECT [a] INTERSECT SELECT [b])",
+            query.toSql(SqlDialect.SqlServer)
+        )
+    }
+
+    @Test
+    fun nullableEqualityUsesDialectComparison() {
+        val eq = SqlExpr.Binary(col("a"), SqlBinaryOperator.IsDistinctFrom(true), col("b"))
+        assertEquals("\"a\" IS NOT DISTINCT FROM \"b\"", eq.toSql(SqlDialect.PostgreSql))
+        assertEquals("`a` <=> `b`", eq.toSql(SqlDialect.MySql))
+        assertTrue(eq.toSql(SqlDialect.SQLite).contains(" IS "))
+        assertTrue(eq.toSql(SqlDialect.Oracle).startsWith("DECODE("))
+        assertTrue(eq.toSql(SqlDialect.SqlServer).contains(" INTERSECT "))
     }
 
     @Test
@@ -491,12 +528,5 @@ class DialectRendererCoverageTest {
                 select = listOf(SqlSelectItem.Expr(col("score"))),
                 from = listOf(table("user"))
             )
-        )
-
-    private fun builtin(function: SqlBuiltinFunction, vararg args: SqlExpr): SqlExpr.Function =
-        SqlExpr.Function(
-            name = id(function.standardSqlName),
-            args = args.toList(),
-            builtinFunction = function
         )
 }

@@ -18,14 +18,22 @@ package com.kotlinorm.orm.insert
 
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KSelectable
+import com.kotlinorm.beans.dsl.SqlSlotBindings
+import com.kotlinorm.beans.dsl.SqlSlotBinding
+import com.kotlinorm.functions.InsertSlot
+import com.kotlinorm.orm.sql.importQuery
+import com.kotlinorm.orm.sql.importExpression
+import com.kotlinorm.syntax.inspect.SqlParameterCollector
 import com.kotlinorm.beans.dsl.KTableForInsertSelect.Companion.afterInsertSelect
 import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
 import com.kotlinorm.beans.dsl.KronosFunctionExpr
 import com.kotlinorm.beans.generator.resolveGeneratedPrimaryKeyValue
 import com.kotlinorm.beans.task.JdbcParameterTypeHints
 import com.kotlinorm.beans.task.KronosActionTask
+import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
 import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.beans.task.KronosOperationResult
+import com.kotlinorm.beans.task.executeSingleAction
 import com.kotlinorm.beans.task.jdbcNullParameterTypeHints
 import com.kotlinorm.database.SqlManager.renderStatement
 import com.kotlinorm.enums.KOperationType
@@ -54,23 +62,20 @@ import com.kotlinorm.utils.execute
 import com.kotlinorm.utils.allocateBindParameterName
 import com.kotlinorm.utils.resolveRuntimeMetadata
 import com.kotlinorm.utils.resolvePrimaryKey
+import kotlin.jvm.JvmName
 
 class InsertClause<T : KPojo>(val pojo: T) {
     private val metadata = pojo.resolveRuntimeMetadata()
     private val paramMap = pojo.toDataMap()
     private val tableName = metadata.tableName
-    private var createTimeStrategy = metadata.createTimeStrategy
-    private var updateTimeStrategy = metadata.updateTimeStrategy
-    private var logicDeleteStrategy = metadata.logicDeleteStrategy
-    private var optimisticStrategy = metadata.optimisticLockStrategy
-    private var primaryKey = metadata.primaryKey ?: resolvePrimaryKey(metadata.kType, metadata.allColumns)
+    private val primaryKey = metadata.primaryKey ?: resolvePrimaryKey(metadata.kType, metadata.allColumns)
     internal var allColumns = metadata.allColumns
     private var cascadeEnabled = true
     private var withGeneratedId = false
     private var identityGeneratedKeyField: Field? = null
     private var sourceQuery: KSelectable<*>? = null
     private var sourceUnion: UnionClause<*>? = null
-    private var sourceValueProvider: ((List<Field>) -> List<Any?>)? = null
+    private var sourceValueProvider: ((List<Field>) -> List<List<Any?>>)? = null
 
     /**
      * cascadeAllowed
@@ -106,46 +111,67 @@ class InsertClause<T : KPojo>(val pojo: T) {
         paramMap[fieldName] = value
     }
 
-    fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask {
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("buildInContext")
+    fun build(): KronosActionTask = build(wrapper)
+
+    /** A caller may add hooks or merge the returned action, even for a single row. */
+    fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask =
+        withInsertTask(wrapper.orDefault(), single = { it.toKronosActionTask() }, action = { it })
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("executeInContext")
+    fun execute(): KronosOperationResult = execute(wrapper)
+
+    /** Immediate execution can avoid a mutable action list only when no cascade hooks are needed. */
+    fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult {
+        // A dynamic provider may switch tenants. Bind and execute against the same connection provider.
         val dataSource = wrapper.orDefault()
-        if (sourceQuery != null || sourceUnion != null) {
-            return buildSourceInsert(wrapper)
-        }
-        val toInsertFields = prepareInsertFields(includeUnsetDefaultValueFields = false)
-        val finalStatement = toSqlInsertStatement(toInsertFields)
-        val renderedSql = renderStatement(dataSource, finalStatement, paramMap, metadata.fieldMap)
-        val sql = renderedSql.sql
-        val paramMapNew = renderedSql.parameters
-        val jdbcTypeHints = toInsertFields.jdbcNullParameterTypeHints(paramMapNew)
-
-        return CascadeInsertClause.build(
-            cascadeEnabled,
-            cascadeAllowed,
-            pojo,
-            KronosAtomicActionTask(
-                sql,
-                paramMapNew,
-                operationType = KOperationType.INSERT,
-                statement = finalStatement,
-                stash = JdbcParameterTypeHints.stashFor(jdbcTypeHints),
-                generatedKeyField = identityGeneratedKeyField.takeIf { withGeneratedId },
-                listParameterOccurrences = renderedSql.listParameterOccurrences
-            )
-        )
-
+        return withInsertTask(dataSource, single = { it.executeSingleAction(dataSource) }, action = { it.execute(dataSource) })
     }
 
-    private fun buildSourceInsert(wrapper: KronosDataSourceWrapper?): KronosActionTask {
-        val dataSource = wrapper.orDefault()
+    /**
+     * Plan previews and immediate execution identically. Defaults and key generation
+     * determine the actual VALUES shape before binding. A source query or a possible
+     * relationship needs the complete action planner and its completion hooks.
+     */
+    private inline fun <R> withInsertTask(
+        dataSource: KronosDataSourceWrapper,
+        single: (KronosAtomicActionTask) -> R,
+        action: (KronosActionTask) -> R
+    ): R {
+        if (sourceQuery != null || sourceUnion != null) return action(buildSourceInsert(dataSource))
+
+        prepareInsertValues()
+        val task = bindInsertRow(
+            dataSource, tableName, allColumns, paramMap, metadata.fieldMap,
+            identityGeneratedKeyField.takeIf { withGeneratedId }
+        )
+        // Only non-column fields can reference related entities. Dynamic mappings may change
+        // between clause creation and execution, so let the cascade planner inspect them again.
+        val checkReferences = cascadeEnabled && (metadata.dynamic || metadata.allFields.any { !it.isColumn })
+        if (!checkReferences) return single(task)
+        return action(CascadeInsertClause.build(true, cascadeAllowed, pojo, task))
+    }
+
+    /**
+     * A source projection may introduce new placeholders and fields. Resolve those together
+     * with the target mapping, preserving parameter expansion and generated-key metadata.
+     */
+    private fun buildSourceInsert(dataSource: KronosDataSourceWrapper): KronosActionTask {
         val toInsertFields = prepareInsertFields(includeUnsetDefaultValueFields = sourceValueProvider != null)
         val parameterValues = linkedMapOf<String, Any?>()
         val parameterFields = linkedMapOf<String, Field>()
-        val statement = buildSourceInsertStatement(dataSource, toInsertFields, parameterValues, parameterFields)
+        val slotBindings = SqlSlotBindings()
+        val statement = buildSourceInsertStatement(
+            dataSource, toInsertFields, parameterValues, parameterFields, slotBindings
+        )
         val renderedSql = renderStatement(
             dataSource,
             statement,
             parameterValues,
-            metadata.fieldMap + parameterFields
+            metadata.fieldMap + parameterFields,
+            slotBindings.takeUnless { it.isEmpty }
         )
         val jdbcTypeHints = toInsertFields.jdbcNullParameterTypeHints(renderedSql.parameters)
         return CascadeInsertClause.build(
@@ -164,60 +190,116 @@ class InsertClause<T : KPojo>(val pojo: T) {
         )
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toSqlStatementInContext")
     fun toSqlStatement(
         parameterValues: MutableMap<String, Any?> = linkedMapOf(),
-        wrapper: KronosDataSourceWrapper? = null
+        slotBindings: SqlSlotBindings? = null
+    ): SqlDmlStatement.Insert = toSqlStatement(parameterValues, wrapper, slotBindings)
+
+    /**
+     * Expose the same insertable columns as build while collecting raw values for the caller.
+     * Keep INSERT SELECT parameter allocation with the projection so names remain collision-free.
+     */
+    fun toSqlStatement(
+        parameterValues: MutableMap<String, Any?> = linkedMapOf(),
+        wrapper: KronosDataSourceWrapper? = null,
+        slotBindings: SqlSlotBindings? = null
     ): SqlDmlStatement.Insert {
         val dataSource = wrapper.orDefault()
         val toInsertFields = prepareInsertFields(includeUnsetDefaultValueFields = sourceValueProvider != null)
         if (sourceQuery != null || sourceUnion != null) {
-            return buildSourceInsertStatement(dataSource, toInsertFields, parameterValues, linkedMapOf())
+            return buildSourceInsertStatement(
+                dataSource, toInsertFields, parameterValues, linkedMapOf(), slotBindings
+            )
         }
-        toInsertFields.forEach { field ->
-            parameterValues[field.name] = paramMap[field.name]
-        }
-        return toSqlInsertStatement(toInsertFields)
+        val template = insertTemplate(dataSource, tableName, toInsertFields)
+        if (slotBindings != null) return template.bindSlots(toInsertFields, paramMap, slotBindings)
+        for (field in toInsertFields) parameterValues[field.name] = paramMap[field.name]
+        return template.statement
     }
 
+    /**
+     * Materialize the query once and preserve source parameters before binding the mapping.
+     * One projection replaces the existing selection. Multiple projections retain the complete
+     * original query as their source, including any grouping, ordering and pagination.
+     */
     private fun buildSourceInsertStatement(
         dataSource: KronosDataSourceWrapper,
         toInsertFields: List<Field>,
         parameterValues: MutableMap<String, Any?>,
-        parameterFields: MutableMap<String, Field>
+        parameterFields: MutableMap<String, Field>,
+        slotBindings: SqlSlotBindings? = null
     ): SqlDmlStatement.Insert {
         val sourceSelectable = sourceQuery ?: sourceUnion ?: error("INSERT SELECT requires a source query.")
+        // Keep query slots separate until the final projection shape is known. A mapped
+        // row is emitted before the source subquery in SQL, and multi-row expansion repeats
+        // the source AST once per branch. Materialization order alone cannot describe either.
+        val sourceSlotBindings = SqlSlotBindings()
         val source = sourceSelectable.materializeSqlQuery(
             parameterValues,
             mutableMapOf(),
             dataSource,
-            parameterFields
+            parameterFields,
+            sourceSlotBindings
         )
-        val sourceProjection = sourceValueProvider?.invoke(toInsertFields)
-            ?.also { provided ->
-                require(provided.size == toInsertFields.size) {
-                    "Insert-select value count (${provided.size}) must match target insertable field count (${toInsertFields.size})."
+        // Validate every row before allocating any mapping parameters. Identity and
+        // default policies make the final target width a runtime property.
+        val rows = sourceValueProvider?.invoke(toInsertFields)
+        val finalSlotBindings = SqlSlotBindings()
+        val finalSource = if (rows == null) {
+            source.validateInsertSelectArity(toInsertFields.size)
+            finalSlotBindings.importQuery(source, sourceSlotBindings)
+        } else {
+            rows.forEach { row ->
+                require(row.isNotEmpty() && row.size == toInsertFields.size) {
+                    "Insert-select value count (${row.size}) must match target insertable field count (${toInsertFields.size})."
                 }
             }
-            ?.mapIndexed { index, value ->
-                value.toInsertSelectSqlExpr(
-                    toInsertFields[index],
-                    parameterValues,
-                    parameterFields,
-                    dataSource
-                )
+            // Materialize each cell once. A UNION may copy it into several branches, so
+            // import its scope only when attaching the expression to the final query.
+            val projections = rows.map { row ->
+                row.mapIndexed { index, cell ->
+                    val value = if (cell is InsertSlot && slotBindings == null) cell.value else cell
+                    value.toInsertCell(toInsertFields[index], parameterValues, parameterFields, dataSource)
+                }
             }
-        val finalSource = sourceProjection
-            ?.let { source.rewriteProjection(it) }
-            ?: source.also { it.validateInsertSelectArity(toInsertFields.size) }
+            if (projections.size == 1 && (sourceSlotBindings.isEmpty || !source.hasProjectedSlots())) {
+                val scoped = finalSlotBindings.importQuery(source, sourceSlotBindings)
+                scoped.rewriteProjection(projections.single(), finalSlotBindings)
+            } else {
+                // A source projection containing a parameter may be dropped or referenced
+                // twice. Keep it inside the derived table, including its original bindings.
+                val expressions = projections.map { row -> row.map { it.attach(finalSlotBindings) } }
+                source.expandInsertRows(expressions, toInsertFields, dataSource.dbType) {
+                    finalSlotBindings.importQuery(source, sourceSlotBindings)
+                }
+            }
+        }
+        val bound = if (finalSlotBindings.isEmpty) finalSource else {
+            checkNotNull(slotBindings) { "An INSERT SELECT with compiled SQL slots requires a slot-binding output scope." }
+                .importQuery(finalSource, finalSlotBindings)
+        }
         return SqlDmlStatement.Insert(
             table = SqlTable.Ident(tableName),
             columns = toInsertFields.map { SqlIdentifier.of(it.columnName) },
-            mode = SqlInsertMode.Subquery(finalSource)
+            mode = SqlInsertMode.Subquery(bound)
         )
     }
 
-    fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult {
-        return build(wrapper).execute(wrapper)
+    /** Repeated projections share SQL structure but never another branch's slot ids. */
+    private class InsertCell(private val expression: SqlExpr, private val bindings: SqlSlotBindings? = null) {
+        fun attach(destination: SqlSlotBindings) = destination.importExpression(expression, bindings)
+    }
+
+    /** Only rewritten SELECT lists need protection. WHERE and JOIN survive in place. */
+    private fun SqlQuery.hasProjectedSlots(): Boolean = when (this) {
+        is SqlQuery.Select -> select.any { item ->
+            item is SqlSelectItem.Expr && SqlParameterCollector.collectParameters(item.expr).any { it is SqlParameter.SlotRef }
+        }
+        is SqlQuery.Set -> left.hasProjectedSlots() || right.hasProjectedSlots()
+        is SqlQuery.With -> query.hasProjectedSlots()
+        is SqlQuery.Values -> true
     }
 
     @PublishedApi
@@ -250,75 +332,60 @@ class InsertClause<T : KPojo>(val pojo: T) {
     ): InsertClause<T> {
         sourceQuery = null
         sourceUnion = query
-        sourceValueProvider = values
+        sourceValueProvider = values?.let { project -> { fields -> listOf(project(fields)) } }
         cascadeEnabled = false
         return this
     }
 
-    private fun toSqlInsertStatement(toInsertFields: List<Field>): SqlDmlStatement.Insert =
-        SqlDmlStatement.Insert(
-            table = SqlTable.Ident(tableName),
-            columns = toInsertFields.map { field -> SqlIdentifier.of(field.columnName) },
-            mode = SqlInsertMode.Values(
-                listOf(
-                    toInsertFields.map { field ->
-                        SqlExpr.Parameter(SqlParameter.Named(field.name))
-                    }
-                )
-            )
-        )
-
-    private fun prepareInsertFields(includeUnsetDefaultValueFields: Boolean): MutableList<Field> {
-        var databaseGeneratesIdentity = false
-        identityGeneratedKeyField = null
-        val toInsertFields = mutableListOf<Field>()
-        val primaryKeyField = primaryKey
-
-        val currentPrimaryKeyValue = paramMap[primaryKeyField.name]
-        val primaryKeyValue = primaryKeyField.resolveGeneratedPrimaryKeyValue(currentPrimaryKeyValue)
-        if (primaryKeyValue != null) {
-            paramMap[primaryKeyField.name] = primaryKeyValue
-            if (currentPrimaryKeyValue == null) {
-                pojo[primaryKeyField.name] = primaryKeyValue
-            }
+    /**
+     * Generate application keys once, writing them back to both the snapshot and entity.
+     * Existing and explicitly prepared keys must not request a generated key from the driver.
+     */
+    private fun preparePrimaryKey() {
+        val name = primaryKey.name
+        val supplied = paramMap[name] != null
+        // An explicit database default also owns key generation, independently of withId().
+        identityGeneratedKeyField = primaryKey.takeIf {
+            !supplied && it.primaryKey == PrimaryKeyType.IDENTITY && it.defaultValue == null
         }
-        if (primaryKeyField.primaryKey == PrimaryKeyType.IDENTITY) {
-            databaseGeneratesIdentity = true
+        if (supplied || primaryKey.primaryKey == PrimaryKeyType.IDENTITY) return
+        primaryKey.resolveGeneratedPrimaryKeyValue(null)?.let { generated ->
+            paramMap[name] = generated
+            pojo[name] = generated
         }
-        if (paramMap[primaryKeyField.name] != null || primaryKeyField.defaultValue != null) {
-            databaseGeneratesIdentity = false
-        }
-        if (databaseGeneratesIdentity) {
-            identityGeneratedKeyField = primaryKeyField
-        }
-
-        arrayOf(
-            createTimeStrategy to true,
-            updateTimeStrategy to true,
-            optimisticStrategy to false
-        ).forEach {
-            it.first?.execute(it.second) { field, value ->
-                paramMap[field.name] = value
-            }
-        }
-        logicDeleteStrategy?.execute(defaultValue = false) { field, _ ->
-            paramMap[field.name] = false
-        }
-
-        allColumns.forEach {
-            if (!it.isColumn) return@forEach
-            if (it.primaryKey == PrimaryKeyType.IDENTITY && paramMap[it.name] == null) return@forEach
-            if (!includeUnsetDefaultValueFields && it.defaultValue != null && paramMap[it.name] == null) return@forEach
-            toInsertFields.add(it)
-        }
-        return toInsertFields
     }
 
-    private fun SqlQuery.rewriteProjection(values: List<SqlExpr>): SqlQuery =
+    /**
+     * Run enabled strategies in assignment order before deciding which columns use defaults.
+     * An INSERT SELECT mapping can explicitly fill defaulted columns, while absent identity
+     * values are always delegated to the database.
+     */
+    private fun prepareInsertValues() {
+        preparePrimaryKey()
+        metadata.createTimeStrategy?.execute(timeStrategy = true) { field, value -> paramMap[field.name] = value }
+        metadata.updateTimeStrategy?.execute(timeStrategy = true) { field, value -> paramMap[field.name] = value }
+        metadata.optimisticLockStrategy?.execute { field, value -> paramMap[field.name] = value }
+        metadata.logicDeleteStrategy?.execute(defaultValue = false) { field, value -> paramMap[field.name] = value }
+    }
+
+    /** A source callback may inspect or modify its column list, so give it an isolated copy. */
+    private fun prepareInsertFields(includeUnsetDefaultValueFields: Boolean): List<Field> {
+        prepareInsertValues()
+        val fields = allColumns.insertableFields(paramMap, includeUnsetDefaultValueFields)
+        return if (sourceValueProvider != null && fields === allColumns) fields.toMutableList() else fields
+    }
+
+    private fun SqlQuery.rewriteProjection(values: List<InsertCell>, slots: SqlSlotBindings): SqlQuery =
         when (this) {
-            is SqlQuery.Select -> copy(select = values.map { SqlSelectItem.Expr(it.remapSelectOutputReferences(select)) })
-            is SqlQuery.Set -> copy(left = left.rewriteProjection(values), right = right.rewriteProjection(values))
-            is SqlQuery.With -> copy(query = query.rewriteProjection(values))
+            is SqlQuery.Select -> {
+                val rewriter = outputReferences(select)
+                copy(select = values.map { cell ->
+                    val expression = cell.attach(slots)
+                    SqlSelectItem.Expr(rewriter?.rewriteExpr(expression) ?: expression)
+                })
+            }
+            is SqlQuery.Set -> copy(left = left.rewriteProjection(values, slots), right = right.rewriteProjection(values, slots))
+            is SqlQuery.With -> copy(query = query.rewriteProjection(values, slots))
             is SqlQuery.Values -> error("INSERT SELECT source projection rewrite requires a SELECT query.")
         }
 
@@ -340,7 +407,11 @@ class InsertClause<T : KPojo>(val pojo: T) {
         }
     }
 
-    private fun SqlExpr.remapSelectOutputReferences(selectItems: List<SqlSelectItem>): SqlExpr {
+    /**
+     * Build one label lookup per source SELECT. Reuse it across all target expressions,
+     * even when several cells refer to the same computed output of a derived source.
+     */
+    private fun outputReferences(selectItems: List<SqlSelectItem>): SqlNodeRewriter? {
         val outputExprs = selectItems.mapNotNull { item ->
             val exprItem = item as? SqlSelectItem.Expr ?: return@mapNotNull null
             val metadata = exprItem.metadata ?: return@mapNotNull null
@@ -356,34 +427,51 @@ class InsertClause<T : KPojo>(val pojo: T) {
             }
         }.toMap()
 
-        if (outputExprs.isEmpty()) return this
+        if (outputExprs.isEmpty()) return null
 
         return object : SqlNodeRewriter {
+            // A scalar subquery owns its own column namespace.
+            override fun rewriteQuery(query: SqlQuery): SqlQuery = query
+
             override fun rewriteExpr(expr: SqlExpr): SqlExpr =
                 when (expr) {
                     is SqlExpr.Column -> outputExprs[expr.columnName] ?: outputExprs[expr.identifier.last] ?: expr
                     else -> super.rewriteExpr(expr)
                 }
-        }.rewriteExpr(this)
+        }
     }
 
-    private fun Any?.toInsertSelectSqlExpr(
+    /**
+     * Preserve SQL expressions and bind captured values against the final target field.
+     * A scalar subquery supplies its own scope. A named value only needs a unique key
+     * because the same property may already be present in the source predicates.
+     */
+    private fun Any?.toInsertCell(
         targetField: Field,
         parameterValues: MutableMap<String, Any?>,
         parameterFields: MutableMap<String, Field>,
         dataSource: KronosDataSourceWrapper
-    ): SqlExpr {
+    ): InsertCell {
         return when (this) {
-            null -> SqlExpr.NullLiteral
-            is SqlExpr -> this
-            is KronosFunctionExpr -> expr
-            is Field -> SqlExpr.Column(
+            null -> InsertCell(SqlExpr.NullLiteral)
+            is InsertSlot -> {
+                val bindings = SqlSlotBindings()
+                val slot = parameter.parameter as SqlParameter.SlotRef
+                bindings.bind(slot, SqlSlotBinding(value, targetField, sourceType))
+                InsertCell(parameter, bindings)
+            }
+            is SqlExpr -> InsertCell(this)
+            is KronosFunctionExpr -> InsertCell(expr)
+            is Field -> InsertCell(SqlExpr.Column(
                 tableName = tableName.takeIf { it.isNotBlank() },
                 columnName = columnName
-            )
-            is KSelectable<*> -> SqlExpr.Subquery(
-                materializeSqlQuery(parameterValues, mutableMapOf(), dataSource, parameterFields)
-            )
+            ))
+            is KSelectable<*> -> {
+                // Evaluate once, even if UNION needs to attach this cell more than once.
+                val bindings = SqlSlotBindings()
+                val query = materializeSqlQuery(parameterValues, mutableMapOf(), dataSource, parameterFields, bindings)
+                InsertCell(SqlExpr.Subquery(query), bindings)
+            }
             else -> {
                 val paramName = allocateBindParameterName(
                     targetField.name,
@@ -392,7 +480,7 @@ class InsertClause<T : KPojo>(val pojo: T) {
                 )
                 parameterValues[paramName] = this
                 parameterFields[paramName] = targetField
-                SqlExpr.Parameter(SqlParameter.Named(paramName))
+                InsertCell(SqlExpr.Parameter(SqlParameter.Named(paramName)))
             }
         }
     }

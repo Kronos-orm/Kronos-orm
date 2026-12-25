@@ -36,7 +36,7 @@
   "PLUGIN": "Plugin",
   "SUBTEXT_OF_PLUGIN": "Plugin of Kronos",
   "CHANGELOG": "Changelog",
-  "SUBTEXT_OF_CHANGELOG": "Changelog of Kronos",
+  "SUBTEXT_OF_CHANGELOG": "Kronos 0.5.0 migration guide",
   "INSTALL_PACKAGES": "Install Packages",
   "OPEN_IN_NEW_WINDOW": "Open in new window",
   "CLOSE_WIKI_DIALOG": "Close Wiki dialog",

@@ -24,6 +24,10 @@ WHERE `user`.`enabled` = :enabled
 
 The source parameters are declared once in the outer lambda and captured by relation and query clauses. Do not repeat them on `leftJoin`, `select`, `where`, or `orderBy`.
 
+The example assumes a non-null `User.id`. Each enabled user without orders still produces a row. Even if `Order.status` is a `String`, the projected `status` is a `String?`. A `leftJoin` makes the right side nullable, a `rightJoin` makes the preceding left side nullable, and a `fullJoin` makes both sides nullable.
+
+The `ON` clause compares keys before the outer join fills missing rows with nulls. In `leftJoin { user.id == order.userId }`, SQL equality leaves two null keys unmatched. The user still appears with a null `status`.
+
 ## Choose a relation type
 
 Use `innerJoin`, `leftJoin`, `rightJoin`, or `fullJoin` with a condition. Use conditionless `crossJoin()` for a Cartesian product. There is no implicit join type or separate `on { ... }` method.
@@ -49,7 +53,7 @@ val combinations = User().join(Region()) { user, region ->
 
 ## Select, filter, group, and order
 
-`select` is the type boundary between a raw JOIN source and a query. After `select`, use the same `where`, `by`, `groupBy`, `having`, `orderBy`, `distinct`, `limit`, `lock`, `patch`, and result methods as other selected queries.
+`select` is the type boundary between a raw JOIN source and a query. After `select`, use the same `where`, `by`, `groupBy`, `having`, `orderBy`, `orderByDesc`, `distinct`, `skip`, `take`, `lock`, `patch`, and result methods as other selected queries.
 
 ```kotlin group="Join query clauses" name="kotlin" icon="kotlin"
 val rows = User().join(Order()) { user, order ->
@@ -63,11 +67,11 @@ val rows = User().join(Order()) { user, order ->
         .where { user.enabled == true }
         .groupBy { user.id }
         .having { count(order.id) > 0 }
-        .orderBy { it.orderCount.desc() }
+        .orderByDesc { it.orderCount }
 }.toList()
 ```
 
-`where`, `groupBy`, and `having` use the joined Source fields. `orderBy` uses the post-select Context and can read selected aliases such as `orderCount`.
+`where`, `groupBy`, and `having` use the joined Source fields. `orderBy` and `orderByDesc` use the projection context and can read selected aliases such as `orderCount`.
 
 ## Join a selected or paged source
 
@@ -87,7 +91,7 @@ val rows = User().join(paidOrders) { user, order ->
 ```kotlin group="Derived join source" name="finite page source" icon="kotlin"
 val recentOrders = Order()
     .select { [it.id, it.userId, it.createdAt] }
-    .orderBy { it.createdAt.desc() }
+    .orderByDesc { it.createdAt }
     .page(pageIndex = 1, pageSize = 100)
 
 val rows = User().join(recentOrders) { user, order ->

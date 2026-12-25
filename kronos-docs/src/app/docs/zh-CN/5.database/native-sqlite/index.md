@@ -24,7 +24,7 @@ val wrapper = KronosExecutionWrapper(source)
 fun openDatabase() {
     initializeKronosMetadata()
     source.open()
-    Kronos.dataSource = { wrapper }
+    Kronos.dataSource = wrapper
 }
 
 fun closeDatabase() {
@@ -39,13 +39,13 @@ fun closeDatabase() {
 以下操作使用 KMP 指南中的 `Person` 模型，并复用同一个连接。
 
 ```kotlin name="nativeMain/People.kt" icon="kotlin"
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.update.update
 
-wrapper.table.createTable(Person())
+wrapper.schema.createTable(Person())
 val inserted = Person(name = "Ada", age = 28).insert().withId().execute()
 val saved = Person().select().where { it.name == "Ada" }.first()
 
@@ -116,14 +116,12 @@ SQL 语法、约束和锁冲突等语句错误会关闭当前 statement，并保
 
 ## 运行示例
 
+在 macOS 上构建 Native SQLite 示例需要 Apple Silicon 和 Xcode 16 或更新版本。Intel Mac 可按 {{ $.keyword("database/connect-to-db", ["连接到数据库"]) }} 运行 JVM 示例。
+
 示例提供桌面可执行程序和 SwiftUI 应用。按宿主平台执行对应的 Gradle 命令：
 
 ```bash name="Apple Silicon macOS" icon="terminal"
 ./gradlew :shared:macosArm64Test :shared:runDebugExecutableMacosArm64
-```
-
-```bash name="Intel macOS" icon="terminal"
-./gradlew :shared:macosX64Test :shared:runDebugExecutableMacosX64
 ```
 
 ```bash name="Linux x64" icon="terminal"

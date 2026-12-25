@@ -28,6 +28,34 @@ import com.kotlinorm.syntax.token.SqlUnsafeToken
 open class StandardSqlRenderer(
     protected val dialect: SqlDialect = SqlDialect.Standard
 ) : SqlPrinter {
+    /** Set only by the internal tracked-render entry points created for one call. */
+    private var activeParameterCollector: SqlRenderParameterCollector? = null
+
+    /** SQL Server and Oracle require a numeric scalar wherever a predicate supplies a value. */
+    protected open val supportsPredicateValues: Boolean = true
+
+    internal fun renderStatementWithMetadata(statement: SqlStatement, context: SqlRenderContext): RenderedSql =
+        renderWithMetadata(context) { renderStatement(statement) }
+
+    internal fun renderExprWithMetadata(expr: SqlExpr, context: SqlRenderContext): RenderedSql =
+        renderWithMetadata(context) { renderExpr(expr) }
+
+    internal fun renderTableWithMetadata(table: SqlTable, context: SqlRenderContext): RenderedSql =
+        renderWithMetadata(context) { renderTable(table) }
+
+    /** Detach the layout before binding values to prevent reentrant map callbacks from appending to it. */
+    private inline fun renderWithMetadata(context: SqlRenderContext, render: () -> String): RenderedSql {
+        val previous = activeParameterCollector
+        val collector = SqlRenderParameterCollector(context.dialect)
+        activeParameterCollector = collector
+        val sql = try {
+            render()
+        } finally {
+            activeParameterCollector = previous
+        }
+        return collector.finish(sql, context)
+    }
+
     override fun renderStatement(statement: SqlStatement): String = when (statement) {
         is SqlQuery -> renderQuery(statement)
         is SqlDmlStatement -> renderDml(statement)
@@ -54,7 +82,7 @@ open class StandardSqlRenderer(
         is SqlExpr.IntervalLiteral -> "INTERVAL ${quoteString(expr.value)} ${renderIntervalField(expr.field)}"
         is SqlExpr.Tuple -> expr.items.joinToString(", ", "(", ")") { renderExpr(it) }
         is SqlExpr.Array -> expr.items.joinToString(", ", "ARRAY[", "]") { renderExpr(it) }
-        is SqlExpr.Parameter -> renderParameter(expr.parameter)
+        is SqlExpr.Parameter -> renderParameter(expr.parameter, expr.expandAsList)
         is SqlExpr.Unary -> renderUnary(expr)
         is SqlExpr.Binary -> renderBinary(expr)
         is SqlExpr.JsonTest -> renderJsonTest(expr)
@@ -98,13 +126,19 @@ open class StandardSqlRenderer(
         is SqlExpr.NthValueFunc -> renderNthValue(expr)
         is SqlExpr.MatchPhase -> "${expr.phase.name.uppercase()} ${renderExpr(expr.expr)}"
         is SqlExpr.UnsafeCustom -> expr.tokens.joinToString(" ", "(", ")") { renderUnsafeToken(it) }
-        is SqlExpr.UnsafeRaw -> expr.sql
+        is SqlExpr.UnsafeRaw -> {
+            activeParameterCollector?.recordRaw(expr.sql)
+            expr.sql
+        }
     }
 
     override fun renderPredicate(expr: SqlExpr): String = when (expr) {
         is SqlExpr.BooleanLiteral -> renderPredicateBooleanLiteral(expr.boolean)
         is SqlExpr.Unary -> renderPredicateUnary(expr)
         is SqlExpr.Binary -> renderPredicateBinary(expr)
+        // A nullable Boolean CASE (for example a safe let) is a value even in WHERE.
+        is SqlExpr.Case, is SqlExpr.SimpleCase ->
+            if (supportsPredicateValues) renderExpr(expr) else "${renderExpr(expr)} = 1"
         else -> renderExpr(expr)
     }
 
@@ -117,23 +151,27 @@ open class StandardSqlRenderer(
         is SqlTable.Graph -> renderGraphTable(table)
     }
 
+    /**
+     * Write list clauses directly into the SELECT buffer. Rendering still goes through
+     * each dialect's item, table and predicate hooks. Empty optional clauses add no prefix.
+     */
     protected open fun renderSelect(query: SqlQuery.Select): String = buildString {
         append("SELECT")
-        query.quantifier?.let { append(" ${renderQuantifier(it)}") }
-        append(" ")
-        append(if (query.select.isEmpty()) "*" else query.select.joinToString(", ") { renderSelectItem(it) })
-        if (query.from.isNotEmpty()) append(query.from.joinToString(", ", " FROM ") { renderTable(it) })
-        query.where?.let { append(" WHERE ${renderPredicate(it)}") }
-        query.groupBy?.let { append(" ${renderGroup(it)}") }
-        query.having?.let { append(" HAVING ${renderPredicate(it)}") }
+        query.quantifier?.let { append(' ').append(renderQuantifier(it)) }
+        append(' ')
+        if (query.select.isEmpty()) append('*') else query.select.joinTo(this, ", ") { renderSelectItem(it) }
+        if (query.from.isNotEmpty()) query.from.joinTo(this, ", ", " FROM ") { renderTable(it) }
+        query.where?.let { append(" WHERE ").append(renderPredicate(it)) }
+        query.groupBy?.let { append(' ').append(renderGroup(it)) }
+        query.having?.let { append(" HAVING ").append(renderPredicate(it)) }
         if (query.window.isNotEmpty()) {
-            append(query.window.joinToString(", ", " WINDOW ") { renderWindowItem(it) })
+            query.window.joinTo(this, ", ", " WINDOW ") { renderWindowItem(it) }
         }
-        query.qualify?.let { append(" QUALIFY ${renderPredicate(it)}") }
+        query.qualify?.let { append(" QUALIFY ").append(renderPredicate(it)) }
         if (query.orderBy.isNotEmpty()) {
-            append(query.orderBy.joinToString(", ", " ORDER BY ") { renderOrderingItem(it) })
+            query.orderBy.joinTo(this, ", ", " ORDER BY ") { renderOrderingItem(it) }
         }
-        query.limit?.let { append(" ${renderLimit(it)}") }
+        query.limit?.let { append(' ').append(renderLimit(it)) }
     }
 
     protected open fun renderSetQuery(query: SqlQuery.Set): String = buildString {
@@ -172,7 +210,7 @@ open class StandardSqlRenderer(
         }
         is SqlDmlStatement.Update -> buildString {
             append("UPDATE ${renderTable(statement.table)} SET ")
-            append(statement.setPairs.joinToString(", ") { "${renderAssignmentTarget(it.target)} = ${renderExpr(it.value)}" })
+            append(statement.setPairs.joinToString(", ") { "${renderAssignmentTarget(it.target)} = ${renderScalarValue(it.value)}" })
             statement.where?.let { append(" WHERE ${renderPredicate(it)}") }
             statement.returning?.let { append(" ${renderReturning(it)}") }
         }
@@ -354,8 +392,10 @@ open class StandardSqlRenderer(
 
     protected open fun renderBinary(expr: SqlExpr.Binary): String {
         val left = renderBinaryOperand(expr.left, expr.operator, isRight = false)
+        // A custom operator can emit its own parameters between the two operands.
+        val operator = renderBinaryOperator(expr.operator)
         val right = renderBinaryOperand(expr.right, expr.operator, isRight = true)
-        return "$left ${renderBinaryOperator(expr.operator)} $right"
+        return "$left $operator $right"
     }
 
     private fun renderBinaryOperand(child: SqlExpr, parent: SqlBinaryOperator, isRight: Boolean): String {
@@ -429,12 +469,18 @@ open class StandardSqlRenderer(
         expr.uniquenessMode?.let { append(" ${renderJsonUniquenessMode(it)}") }
     }
 
-    private fun renderIn(expr: SqlExpr.In): String {
-        val right = when (val operand = expr.`in`) {
-            is SqlInRightOperand.Values -> operand.items.joinToString(", ", "(", ")") { renderExpr(it) }
-            is SqlInRightOperand.Subquery -> "(${renderQuery(operand.query)})"
+    /**
+     * A bound left operand precedes both list elements and a nested SELECT. Write the list
+     * into this buffer so a large IN clause needs neither a second string nor a layout pass.
+     */
+    private fun renderIn(expr: SqlExpr.In): String = buildString {
+        append(renderExpr(expr.expr))
+        append(if (expr.withNot) " NOT IN (" else " IN (")
+        when (val operand = expr.`in`) {
+            is SqlInRightOperand.Values -> operand.items.joinTo(this, ", ") { renderExpr(it) }
+            is SqlInRightOperand.Subquery -> append(renderQuery(operand.query))
         }
-        return "${renderExpr(expr.expr)} ${if (expr.withNot) "NOT " else ""}IN $right"
+        append(')')
     }
 
     private fun renderBetween(expr: SqlExpr.Between): String =
@@ -455,17 +501,49 @@ open class StandardSqlRenderer(
         expr.escape?.let { append(" ESCAPE ${renderExpr(it)}") }
     }
 
+    /** Keep comparison operators in predicate positions and convert only their scalar results. */
+    private fun renderScalarValue(expr: SqlExpr): String = numericBooleanValue(expr) ?: renderExpr(expr)
+
+    /**
+     * Kotlin null-safe equality always returns a Boolean, while an ordinary comparison
+     * or BETWEEN can produce SQL UNKNOWN. Use a second test for false in the latter case
+     * so a skipped safe call still projects null. Rendering the predicate itself must
+     * bypass this conversion, including when it appears as the condition of another CASE.
+     */
+    private fun numericBooleanValue(expr: SqlExpr): String? {
+        if (supportsPredicateValues) return null
+        if (expr is SqlExpr.BooleanLiteral) return if (expr.boolean) "1" else "0"
+        if (expr is SqlExpr.Binary && expr.isNullComparison()) {
+            return "CASE WHEN ${renderPredicate(expr)} THEN 1 ELSE 0 END"
+        }
+
+        // Do not cast arithmetic or ordinary scalar columns to Boolean.
+        if (!expr.isPredicateValue()) return null
+        val predicate = renderTwice { renderPredicate(expr) }
+        return "CASE WHEN $predicate THEN 1 WHEN NOT ($predicate) THEN 0 ELSE NULL END"
+    }
+
+    private fun SqlExpr.Binary.isNullComparison(): Boolean =
+        operator is SqlBinaryOperator.IsDistinctFrom || (operator is SqlBinaryOperator.Is && right == SqlExpr.NullLiteral)
+
+    private fun SqlExpr.isPredicateValue(): Boolean = when (this) {
+        is SqlExpr.Binary -> operator.isComparison() || operator === SqlBinaryOperator.And || operator === SqlBinaryOperator.Or
+        is SqlExpr.Unary -> operator === SqlUnaryOperator.Not
+        is SqlExpr.Between, is SqlExpr.In, is SqlExpr.Like -> true
+        else -> false
+    }
+
     private fun renderCase(expr: SqlExpr.Case): String = buildString {
         append("CASE ")
-        append(expr.branches.joinToString(" ") { "WHEN ${renderPredicate(it.`when`)} THEN ${renderExpr(it.then)}" })
-        expr.default?.let { append(" ELSE ${renderExpr(it)}") }
+        append(expr.branches.joinToString(" ") { "WHEN ${renderPredicate(it.`when`)} THEN ${renderScalarValue(it.then)}" })
+        expr.default?.let { append(" ELSE ${renderScalarValue(it)}") }
         append(" END")
     }
 
     private fun renderSimpleCase(expr: SqlExpr.SimpleCase): String = buildString {
         append("CASE ${renderExpr(expr.expr)} ")
-        append(expr.branches.joinToString(" ") { "WHEN ${renderExpr(it.`when`)} THEN ${renderExpr(it.then)}" })
-        expr.default?.let { append(" ELSE ${renderExpr(it)}") }
+        append(expr.branches.joinToString(" ") { "WHEN ${renderExpr(it.`when`)} THEN ${renderScalarValue(it.then)}" })
+        expr.default?.let { append(" ELSE ${renderScalarValue(it)}") }
         append(" END")
     }
 
@@ -771,9 +849,10 @@ open class StandardSqlRenderer(
 
     protected open fun renderSelectItem(item: SqlSelectItem): String = when (item) {
         is SqlSelectItem.Asterisk -> item.qualifier?.let { "${renderIdentifier(it)}.*" } ?: "*"
-        is SqlSelectItem.Expr -> renderSelectItemExpr(item.expr) + (item.alias?.let {
-            " AS ${renderSelectItemAlias(it, item.metadata)}"
-        } ?: "")
+        is SqlSelectItem.Expr -> {
+            val expression = renderSelectItemExpr(item.expr)
+            item.alias?.let { "$expression AS ${renderSelectItemAlias(it, item.metadata)}" } ?: expression
+        }
     }
 
     protected open fun renderSelectItemAlias(alias: String, metadata: SqlSelectItemAliasMetadata?): String =
@@ -788,7 +867,7 @@ open class StandardSqlRenderer(
         }
 
     protected open fun renderSelectItemExpr(expr: SqlExpr): String =
-        if (expr is SqlExpr.Binary) "(${renderExpr(expr)})" else renderExpr(expr)
+        numericBooleanValue(expr) ?: if (expr is SqlExpr.Binary) "(${renderExpr(expr)})" else renderExpr(expr)
 
     protected open fun renderReturning(returning: SqlReturning): String =
         returning.items.joinToString(", ", "RETURNING ") { renderSelectItem(it) }
@@ -813,6 +892,34 @@ open class StandardSqlRenderer(
         is SqlGroupingItem.Cube -> item.items.joinToString(", ", "CUBE(", ")") { renderExpr(it) }
         is SqlGroupingItem.Rollup -> item.items.joinToString(", ", "ROLLUP(", ")") { renderExpr(it) }
         is SqlGroupingItem.GroupingSets -> item.items.joinToString(", ", "GROUPING SETS(", ")") { renderGroupingItem(it) }
+    }
+
+    /**
+     * Dialect emulation repeats SQL text without evaluating the source twice. Duplicate
+     * lexical parameter events while retaining a single binding for each compiled slot.
+     */
+    private inline fun renderTwice(render: () -> String): String {
+        val collector = activeParameterCollector ?: return render()
+        val start = collector.size
+        val sql = render()
+        collector.repeatFrom(start)
+        return sql
+    }
+
+    /** Call before copying one operand into multiple positions of a dialect-specific AST. */
+    protected fun repeatableOperand(source: SqlExpr): SqlExpr =
+        activeParameterCollector?.repeatableOperand(source) ?: source
+
+    /** MySQL and SQL Server use a second sort key when the requested null rank is non-native. */
+    protected fun renderOrderingWithNullRank(item: SqlOrderingItem): String {
+        val order = item.ordering ?: SqlOrdering.Asc
+        val direction = order.name.uppercase()
+        val nativeRank = if (order == SqlOrdering.Asc) SqlNullsOrdering.First else SqlNullsOrdering.Last
+        if (item.nullsOrdering == null || item.nullsOrdering == nativeRank) {
+            return "${renderExpr(item.expr)} $direction"
+        }
+        val sql = renderTwice { renderExpr(item.expr) }
+        return "CASE WHEN $sql IS NULL THEN 1 ELSE 0 END $direction, $sql $direction"
     }
 
     protected open fun renderOrderingItem(item: SqlOrderingItem): String = buildString {
@@ -1465,9 +1572,13 @@ open class StandardSqlRenderer(
         is SqlQuantifiedComparisonOperator.UnsafeCustom -> operator.tokens.joinToString(" ") { renderUnsafeToken(it) }
     }
 
-    private fun renderParameter(parameter: SqlParameter): String = when (parameter) {
-        is SqlParameter.Named -> ":${parameter.name}"
-        is SqlParameter.Positional -> "?"
+    private fun renderParameter(parameter: SqlParameter, expandAsList: Boolean): String {
+        activeParameterCollector?.let { return it.renderParameter(parameter, expandAsList) }
+        return when (parameter) {
+            is SqlParameter.Named -> ":${parameter.name}"
+            is SqlParameter.Positional -> "?"
+            is SqlParameter.SlotRef -> ":${parameter.renderedBaseName()}"
+        }
     }
 
     private fun renderTimeType(type: SqlTimeType): String = when (type) {
@@ -1509,7 +1620,10 @@ open class StandardSqlRenderer(
     protected fun renderFilter(expr: SqlExpr): String = "FILTER (WHERE ${renderPredicate(expr)})"
 
     protected fun renderUnsafeToken(token: SqlUnsafeToken): String = when (token) {
-        is SqlUnsafeToken.Text -> token.value
+        is SqlUnsafeToken.Text -> {
+            activeParameterCollector?.recordRaw(token.value)
+            token.value
+        }
         is SqlUnsafeToken.Identifier -> quoteIdent(token.value)
         is SqlUnsafeToken.Expr -> renderExpr(token.value)
     }
@@ -1541,14 +1655,21 @@ open class StandardSqlRenderer(
     private fun renderFunctionName(name: SqlIdentifier): String =
         name.parts.joinToString(".") { safeUnquotedIdent(it) }
 
-    protected open fun quoteIdent(identifier: String): String =
-        dialect.leftQuote + identifier.replace(dialect.rightQuote, dialect.rightQuote + dialect.rightQuote) + dialect.rightQuote
+    protected open fun quoteIdent(identifier: String): String {
+        val right = dialect.rightQuote
+        val escaped = if (right in identifier) identifier.replace(right, right + right) else identifier
+        return dialect.leftQuote + escaped + right
+    }
 
+    /** Keep dialect quoting even for simple columns, avoiding a join buffer for a single part. */
     protected fun renderIdentifier(identifier: SqlIdentifier): String =
-        identifier.parts.joinToString(".") { quoteIdent(it) }
+        if (identifier.parts.size == 1) quoteIdent(identifier.last)
+        else identifier.parts.joinToString(".") { quoteIdent(it) }
 
+    /** Qualified names need a separator, but never a concatenated list of all name parts. */
     protected fun renderQualifiedIdentifier(qualifier: SqlIdentifier?, identifier: SqlIdentifier): String =
-        (qualifier?.parts.orEmpty() + identifier.parts).joinToString(".") { quoteIdent(it) }
+        if (qualifier == null) renderIdentifier(identifier)
+        else "${renderIdentifier(qualifier)}.${renderIdentifier(identifier)}"
 
     private fun quoteString(value: String): String = buildString {
         append("'")

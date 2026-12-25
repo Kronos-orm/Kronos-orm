@@ -12,6 +12,8 @@ Kronos 会分析 Kotlin 表达式，并让常见数据库操作保持接近 Kotl
 
 新读者先从 {{ $.keyword("getting-started/installation", ["安装"]) }} 开始，再按 {{ $.keyword("getting-started/first-query", ["第一条查询"]) }} 完成最小模型、建表、insert 和 select 流程。之后阅读 {{ $.keyword("mapping/kpojo", ["KPojo"]) }} 理解实体映射，阅读 {{ $.keyword("query/select", ["Select"]) }} 理解查询，阅读 {{ $.keyword("mutation/insert", ["Insert"]) }} 理解写入，最后用 {{ $.keyword("database/connect-to-db", ["连接数据库"]) }} 配置生产数据源。
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " 迁移指南"]) }}
+
 ```mermaid
 graph LR
     A[Kronos] --> B[Kronos-core]
@@ -29,7 +31,7 @@ graph LR
 
 # 为什么使用Kronos
 
-* 在 **JVM、Android 和 Kotlin/Native** 之间共享模型和查询，包括 iOS SQLite 应用。配置见 {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}，iOS 示例见 {{ $.keyword("database/native-sqlite", ["Native SQLite"]) }}。
+* 在 **JVM、Android 和 12 个 Kotlin/Native 目标** 之间共享模型和查询。配置见 {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }}，iOS 示例见 {{ $.keyword("database/native-sqlite", ["Native SQLite"]) }}。
 * **Kotlin 编译器插件** 和 **协程**驱动，**完全不依赖反射**，Kronos 为用户提供 **超高性能** 的数据库操作体验。
 * 支持大多数**主流数据库**且支持自由地通过插件**添加数据库扩展**
 * **书写简洁、富有表现力，支持 Kotlin 原生语法** `==`、`>`、`<`、`in` 等，而不是 .eq、.gt、.lt 等
@@ -47,6 +49,11 @@ graph LR
 
 ```kotlin name="demo" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.orm.ddl.schema
+import com.kotlinorm.orm.delete.delete
+import com.kotlinorm.orm.insert.insert
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.update.update
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 import org.apache.commons.dbcp2.BasicDataSource
 
@@ -59,7 +66,7 @@ val wrapper = KronosJdbcWrapper(
     }
 )
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 
 // 创建一个User对象
 val user: User = User(
@@ -69,7 +76,7 @@ val user: User = User(
 )
 
 // 如果表不存在则创建表，否则同步列和索引
-wrapper.table.syncTable(user)
+wrapper.schema.syncTable(user)
 
 // 插入数据
 user.insert().execute()

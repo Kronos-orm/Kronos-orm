@@ -20,6 +20,9 @@ import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.enums.ValueStorage
 import com.kotlinorm.utils.StaticTypeInfo
+import com.kotlinorm.utils.codec.DatabaseScalarReader
+import com.kotlinorm.utils.codec.databaseScalarReader
+import kotlin.concurrent.Volatile
 import kotlin.reflect.KType
 
 /**
@@ -55,6 +58,17 @@ data class ResultColumnMetadata(
             }
         }
     }
+
+    // Kept outside the data class constructor so a projection copy resolves its own target type.
+    @Volatile
+    private var cachedReader: DatabaseScalarReader? = null
+
+    /**
+     * Resolve only on the first non-null, non-serialized read without a user codec. Concurrent resolutions
+     * publish the same stateless reader, never a user registration, mutable field policy or row value.
+     */
+    internal fun scalarReader(): DatabaseScalarReader = cachedReader
+        ?: databaseScalarReader(type, field, typeInfo, normalizeIntegerWidth = true).also { cachedReader = it }
 }
 
 private fun Field?.storage(): ValueStorage =

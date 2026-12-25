@@ -6,10 +6,12 @@ import com.kotlinorm.annotations.DateTimeFormat
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Serialize
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.CodecMode
 import com.kotlinorm.enums.KColumnType.BIT
 import com.kotlinorm.enums.KColumnType.DATETIME
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueStorage
+import com.kotlinorm.exceptions.ValueMappingException
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.serializedValueCodec
 import com.kotlinorm.interfaces.valueCodec
@@ -24,6 +26,7 @@ import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 internal enum class CodecStatus {
     ACTIVE,
@@ -140,9 +143,13 @@ class ValueCodecParameterIntegrationTest {
         )
     }
 
+    /**
+     * Explicit encoders outrank built-in enum handling. Without either kind of
+     * encoder, the raw enum must fail JDBC validation instead of leaking to a driver.
+     */
     @Test
-    fun `strict parameter encoding still honors explicit user codec overrides`() {
-        val previousStrict = Kronos.strictSetValue
+    fun `parameter encoding honors user codec modes without binding raw enums`() {
+        val previousMode = Kronos.codec.mode
         val registration = Kronos.registerValueCodec(
             valueCodec(
                 supports = { value, context ->
@@ -156,14 +163,17 @@ class ValueCodecParameterIntegrationTest {
         )
 
         try {
-            Kronos.strictSetValue = true
-            val (_, parameters) = CodecParameterRecord(status = CodecStatus.ACTIVE)
-                .insert()
-                .build(SampleMysqlJdbcWrapper.sampleMysqlJdbcWrapper)
-
-            assertEquals("code:active", parameters["status"])
+            val record = CodecParameterRecord(status = CodecStatus.ACTIVE)
+            for (mode in listOf(CodecMode.AUTO, CodecMode.STRICT, CodecMode.CUSTOM_ONLY)) {
+                Kronos.codec.mode = mode
+                val (_, parameters) = record.insert().build(SampleMysqlJdbcWrapper.sampleMysqlJdbcWrapper)
+                assertEquals("code:active", parameters["status"])
+            }
+            // The same insert shape may be cached across mode changes.
+            Kronos.codec.mode = CodecMode.DISABLED
+            assertFailsWith<ValueMappingException> { record.insert().build(SampleMysqlJdbcWrapper.sampleMysqlJdbcWrapper) }
         } finally {
-            Kronos.strictSetValue = previousStrict
+            Kronos.codec.mode = previousMode
             registration.close()
         }
     }

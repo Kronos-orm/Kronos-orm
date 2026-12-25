@@ -14,14 +14,14 @@
  * limitations under the License.
  */
 
-// Integration matrix verifying filter receivers and boundaries for JOIN, UNION, and already-derived results.
+// Integration matrix verifying WHERE receivers and boundaries for JOIN, UNION, and already-derived results.
 
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.join.join
-import com.kotlinorm.orm.select.filter
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.union.union
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -51,13 +51,13 @@ fun box(): String {
     val alreadyDerived = projected.select { [it.userId, it.nameLength] }
 
     val joinedStatement = joined
-        .filter { it.orderStatus == 7 }
+        .select().where { it.orderStatus == 7 }
         .toSqlQuery() as SqlQuery.Select
     val unionStatement = union(projected, projected)
-        .filter { it.nameLength > 2 }
+        .where { it.nameLength > 2 }
         .toSqlQuery() as SqlQuery.Select
     val derivedStatement = alreadyDerived
-        .filter { it.userId > 0 }
+        .select().where { it.userId > 0 }
         .toSqlQuery() as SqlQuery.Select
 
     val joinedSource = joinedStatement.from.singleOrNull() as? SqlTable.Subquery

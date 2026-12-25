@@ -19,10 +19,32 @@ import com.kotlinorm.syntax.statement.SqlDdlStatement
 import com.kotlinorm.syntax.statement.SqlPrimaryKeyMode
 import com.kotlinorm.syntax.token.SqlUnsafeToken
 
+private const val DEFAULT_COLUMN_LENGTH = 255
+
+/** A missing size uses the dialect's storage width. A positive size always wins. */
+internal fun sizedColumnType(name: String, length: Int, defaultLength: Int = DEFAULT_COLUMN_LENGTH): String =
+    "$name(${if (length > 0) length else defaultLength})"
+
+/** A missing precision uses the dialect default without applying a scale on its own. */
+internal fun decimalColumnType(name: String, precision: Int, scale: Int, defaultPrecision: Int? = null): String =
+    when {
+        precision > 0 -> "$name($precision,${scale.coerceAtLeast(0)})"
+        defaultPrecision != null -> "$name($defaultPrecision,0)"
+        else -> name
+    }
+
+/** Fractional time precision and floating point width are optional on several dialects. */
+internal fun precisionColumnType(name: String, precision: Int, unsized: String = name): String =
+    if (precision > 0) "$name($precision)" else unsized
+
+/** Use the same dialect-specific physical type for DDL and typed INSERT projections. */
+internal fun Field.physicalSqlType(columnType: (KColumnType, Int, Int) -> String): SqlType =
+    SqlType.UnsafeCustom(listOf(SqlUnsafeToken.Text(columnType(type, length, scale))))
+
 internal fun Field.toColumnDefinition(columnType: (KColumnType, Int, Int) -> String): SqlColumnDefinition =
     SqlColumnDefinition(
         name = SqlIdentifier.of(columnName),
-        type = SqlType.UnsafeCustom(listOf(SqlUnsafeToken.Text(columnType(type, length, scale)))),
+        type = physicalSqlType(columnType),
         nullable = nullable,
         primaryKey = when (primaryKey) {
             PrimaryKeyType.NOT -> SqlPrimaryKeyMode.NotPrimary

@@ -34,12 +34,24 @@ import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
 import com.kotlinorm.wrappers.SampleSqlServerJdbcWrapper
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
+import com.kotlinorm.syntax.limit.SqlLimit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class UnionClauseBehaviorTest : MysqlTestBase() {
+
+    /** Rejected counts leave the query unchanged. A later bound cannot reopen an empty window. */
+    @Test
+    fun `union pagination preserves offset and zero across repeated calls`() {
+        val query = baseUnion().skip(2).take(3).skip(4)
+        assertFailsWith<IllegalArgumentException> { query.skip(-1) }
+        assertFailsWith<IllegalArgumentException> { query.take(-1) }
+        assertEquals(SqlLimit.limit(3, 6), assertIs<SqlQuery.Set>(query.toSqlQuery()).limit)
+        query.take(0).take(1)
+        assertEquals(SqlLimit.limit(0, 6), assertIs<SqlQuery.Set>(query.toSqlQuery()).limit)
+    }
 
     @Test
     fun `build carries set syntax query statement`() {
@@ -59,7 +71,7 @@ class UnionClauseBehaviorTest : MysqlTestBase() {
         val task = baseUnion()
             .all()
             .orderBy("id" to SqlOrdering.Desc, "username" to SqlOrdering.Asc)
-            .limit(5, 10)
+            .skip(10).take(5)
             .build()
 
         assertEquals(
@@ -71,7 +83,7 @@ class UnionClauseBehaviorTest : MysqlTestBase() {
 
     @Test
     fun `zero union limit remains an explicit empty result limit`() {
-        val task = baseUnion().limit(10).limit(0).build()
+        val task = baseUnion().take(10).take(0).build()
 
         assertEquals(
             "(SELECT `id` FROM `tb_user` WHERE `tb_user`.`id` = :id AND `deleted` = 0) UNION (SELECT `id` FROM `tb_user` WHERE `tb_user`.`id` = :id@1 AND `deleted` = 0) LIMIT 0",
@@ -85,7 +97,7 @@ class UnionClauseBehaviorTest : MysqlTestBase() {
         val statement = union(
             UserRelation().select<UserRelation, UserRelation> { it.id },
             UserRelation().select<UserRelation, UserRelation> { it.id }
-        ).limit(5, 10).toSqlQuery(NoneDataSourceWrapper)
+        ).skip(10).take(5).toSqlQuery(NoneDataSourceWrapper)
 
         val set = assertIs<SqlQuery.Set>(statement)
         assertEquals(5, set.limit?.fetch?.limit?.numberLiteral())
@@ -95,11 +107,11 @@ class UnionClauseBehaviorTest : MysqlTestBase() {
     @Test
     fun `sql server union limit without ordering remains rejected`() {
         val error = assertFailsWith<InvalidDataAccessApiUsageException> {
-            baseUnion().limit(5).toSqlQuery(SampleSqlServerJdbcWrapper)
+            baseUnion().take(5).toSqlQuery(SampleSqlServerJdbcWrapper)
         }
 
         assertEquals(
-            "SQL Server union limit() requires orderBy() because OFFSET/FETCH cannot be rendered without ORDER BY.",
+            "SQL Server union take() requires orderBy() because OFFSET/FETCH cannot be rendered without ORDER BY.",
             error.message
         )
     }

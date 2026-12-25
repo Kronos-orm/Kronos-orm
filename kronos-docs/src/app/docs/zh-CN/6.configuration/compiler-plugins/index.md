@@ -3,13 +3,13 @@
 
 ## 设置 Kotlin 项目基线
 
-Kronos 编译期支持由 Kotlin 构建加载。运行时使用 JDK 8+。构建可选择 Kotlin Toolchain 0.13.0（Kotlin 2.4.21）、Maven 3.9+，或 Kotlin 2.4.21 支持的 Gradle 版本。
+Kronos 编译期支持由 Kotlin 构建加载。运行时使用 JDK 8+。构建可选择 Kotlin Toolchain 0.13.0（Kotlin 2.5.0）、Maven 3.9+，或 Kotlin 2.5.0 支持的 Gradle 版本。
 
 ```kotlin group="Baseline 1" name="gradle(kts)" icon="gradlekts"
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
 }
 
 kotlin {
@@ -21,7 +21,7 @@ kotlin {
 
 ```xml group="Baseline 1" name="maven" icon="maven"
 <properties>
-    <kotlin.version>2.4.21</kotlin.version>
+    <kotlin.version>2.5.0</kotlin.version>
     <maven.compiler.release>8</maven.compiler.release>
 </properties>
 ```
@@ -66,7 +66,7 @@ com.kotlinorm.generated.factory.AppTestGeneratedTypeProvider
 
 ```kotlin group="Gradle 1" name="build.gradle.kts" icon="gradlekts"
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     id("com.kotlinorm.kronos-gradle-plugin") version "{{ $.kronosVersion() }}"
 }
 
@@ -100,7 +100,7 @@ BUILD SUCCESSFUL
 ```xml group="Maven 1" name="pom.xml" icon="maven"
 <project>
     <properties>
-        <kotlin.version>2.4.21</kotlin.version>
+        <kotlin.version>2.5.0</kotlin.version>
         <kronos.version>{{ $.kronosVersion() }}</kronos.version>
     </properties>
 
@@ -328,7 +328,7 @@ User.kt:12:13: error: [Kronos] Unsupported field
 | `KRONOS_SELECT_ITEM_REQUIRES_ALIAS` | `select { ... }` 中包含函数、聚合、标量子查询、窗口函数或原生 SQL | 添加 `.alias("resultName")` |
 | `KRONOS_DUPLICATE_PROJECTION_FIELD` | 两个投影项生成了同名结果属性 | 删除重复字段，或给其中一个投影项设置不同 alias |
 | `OPT_IN_USAGE_ERROR` | selected alias 替换了仍存在的同名 source 字段 | 修改 alias、先移除 source 字段，或使用 `@OptIn(UnsafeProjectionOverride::class)` 明确确认 |
-| `KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT` | 标量子查询可能返回多行 | 作为值使用前添加 `.limit(1)` |
+| `KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT` | 标量子查询可能返回多行 | 作为值使用前添加 `.take(1)` |
 | `KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN` | 标量子查询选择了多列 | 只选择一个字段，或拆成多个表达式 |
 | `KRONOS_PREDICATE_SUBQUERY_COLUMN_COUNT_MISMATCH` | `field in query`、`ANY`、`SOME`、`ALL` 或 row-value `IN` 左右列数不一致 | 让左侧表达式和右侧查询返回相同列数 |
 | `KRONOS_ROW_VALUE_TUPLE_REQUIRES_MULTIPLE_FIELDS` | 使用了 `[it.id] in query` 这样的单字段 tuple | 改写为 `it.id in query` |

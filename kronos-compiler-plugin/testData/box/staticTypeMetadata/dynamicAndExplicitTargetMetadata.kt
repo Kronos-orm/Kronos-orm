@@ -41,7 +41,7 @@ class DynamicTargetWrapper : KronosDataSourceWrapper {
     override fun first(task: KAtomicQueryTask): Any? { latest = task; return "value" }
     override fun update(task: KAtomicActionTask): Int = 0
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
-    override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? = null
+    override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T = TransactionScope().block()
 }
 
 fun runtimeType(): KType = typeOf<String>()
@@ -54,7 +54,46 @@ inline fun <reified T> genericNestedTask() =
 inline fun <reified T> genericQuery(wrapper: DynamicTargetWrapper): List<T> =
     with(SqlExecutor) { wrapper.queryList<T>("SELECT value") }
 
+private typealias DirectTask = KronosAtomicQueryTask
+
+/**
+ * Verify named argument order and constructor defaults through an alias. A caller can
+ * also suppress inferred metadata by passing null even for a concrete target.
+ */
+private fun checkDirectArguments(): String? {
+    val events = mutableListOf<String>()
+    val reordered = DirectTask(
+        stash = mutableMapOf<String, Any?>().also { events += "stash" },
+        targetType = typeOf<String?>(),
+        sql = "SELECT value".also { events += "sql" },
+    )
+    if (events != listOf("stash", "sql")) return "Fail: argument order was $events"
+    if (reordered.targetTypeInfo?.type != StaticTypeRef("kotlin.String", nullable = true)) {
+        return "Fail: reordered direct metadata was ${reordered.targetTypeInfo}"
+    }
+    // Omission and an explicit null share the same Core default but differ at compilation.
+    val suppressed = DirectTask(sql = "SELECT value", targetType = typeOf<String>(), targetTypeInfo = null)
+    if (suppressed.targetTypeInfo != null) return "Fail: explicit null was replaced"
+    return null
+}
+
+/** Nullable terminals infer a nullable default, while an explicit target owns its nullability. */
+private fun checkNullableDefaults(wrapper: DynamicTargetWrapper): String? = with(SqlExecutor) {
+    wrapper.queryOneOrNull<String>("SELECT value")
+    if (wrapper.latest?.targetTypeInfo?.type != StaticTypeRef("kotlin.String", nullable = true)) {
+        return "Fail: nullable default metadata was ${wrapper.latest?.targetTypeInfo}"
+    }
+    // Both the classifier and its nullability must come from the supplied KType.
+    wrapper.queryOneOrNull<Any>("SELECT value", targetType = typeOf<String>())
+    if (wrapper.latest?.targetTypeInfo?.type != StaticTypeRef("kotlin.String", nullable = false)) {
+        return "Fail: explicit non-null metadata was ${wrapper.latest?.targetTypeInfo}"
+    }
+    null
+}
+
+/** Check that direct tasks and typed terminals obey the same explicit, dynamic and generic target rules. */
 fun box(): String {
+    checkDirectArguments()?.let { return it }
     val explicit = StaticTypeInfo(StaticTypeRef("kotlin.String", nullable = false))
     val direct = KronosAtomicQueryTask(sql = "SELECT value", targetType = typeOf<String>(), targetTypeInfo = explicit)
     if (direct.targetTypeInfo !== explicit) return "Fail: direct explicit metadata was ${direct.targetTypeInfo}"
@@ -68,6 +107,7 @@ fun box(): String {
     if (nestedGeneric.targetTypeInfo != null) return "Fail: nested generic metadata was ${nestedGeneric.targetTypeInfo}"
 
     val wrapper = DynamicTargetWrapper()
+    checkNullableDefaults(wrapper)?.let { return it }
     val genericRows = genericQuery<String>(wrapper)
     if (genericRows != listOf("value")) return "Fail: generic rows were $genericRows"
     if (wrapper.latest?.targetTypeInfo != null) return "Fail: generic terminal metadata was ${wrapper.latest?.targetTypeInfo}"

@@ -8,7 +8,7 @@ Create Table As Select，简称 CTAS，用于根据 Kronos 查询创建数据库
 
 ## 根据 select 创建表
 
-把目标 KPojo 和来源查询传给 `Kronos.dataSource.table.createTable(target, query)`。
+把目标 KPojo 和来源查询传给 `Kronos.dataSource.schema.createTable(target, query)`。
 
 ```kotlin group="CTAS" name="kotlin" icon="kotlin"
 @Table("tb_order_archive")
@@ -22,7 +22,7 @@ val paidOrders = Order()
     .select { [it.id, it.userId, it.status] }
     .where { it.status == 16 }
 
-Kronos.dataSource.table.createTable(OrderArchive(), paidOrders)
+Kronos.dataSource.schema.createTable(OrderArchive(), paidOrders)
 ```
 
 ```sql group="CTAS" name="Mysql" icon="mysql"
@@ -51,7 +51,7 @@ val archiveSource = Order()
     }
     .groupBy { [it.id, it.userId] }
 
-Kronos.dataSource.table.createTable(OrderArchive(), archiveSource)
+Kronos.dataSource.schema.createTable(OrderArchive(), archiveSource)
 ```
 
 ```sql group="Alias" name="Mysql" icon="mysql"
@@ -76,13 +76,13 @@ val source = Order()
             Order()
                 .select { order -> order.status }
                 .where { order -> order.status == 38 }
-                .limit(1)
+                .take(1)
                 .alias("latestStatus")
         ]
     }
     .where { it.status == 37 }
 
-Kronos.dataSource.table.createTable(OrderArchive(), source)
+Kronos.dataSource.schema.createTable(OrderArchive(), source)
 ```
 
 ```sql group="Scalar" name="Mysql" icon="mysql"
@@ -103,7 +103,7 @@ WHERE `tb_order`.`status` = :status
 需要在执行前查看 SQL 和参数时，使用 `buildCreateTableAsSelectTask()`。
 
 ```kotlin group="Task" name="kotlin" icon="kotlin"
-val task = Kronos.dataSource.table.buildCreateTableAsSelectTask(
+val task = Kronos.dataSource.schema.buildCreateTableAsSelectTask(
     OrderArchive(),
     paidOrders
 )

@@ -12,11 +12,10 @@ import com.kotlinorm.interfaces.KAtomicActionTask
 import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.delete.delete
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.join.join
 import com.kotlinorm.orm.pagination.toCursor
-import com.kotlinorm.orm.select.filter
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.union.union
 import com.kotlinorm.orm.update.update
@@ -116,7 +115,7 @@ class CoreOrmDialectSqlTest {
             val task = DialectUser(id = 1, username = "neo")
                 .select { [it.id, it.username] }
                 .where { it.id == 1 && it.username == "neo" }
-                .limit(10)
+                .take(10)
                 .build(dialect.wrapper)
                 .atomicTask
 
@@ -155,7 +154,8 @@ class CoreOrmDialectSqlTest {
             val task = DialectUser()
                 .select { [it.id, it.username] }
                 .where { it.id == 10 }
-                .filter { it.id == 20 }
+                .select()
+                .where { it.id == 20 }
                 .build(dialect.wrapper)
                 .atomicTask
 
@@ -188,7 +188,7 @@ class CoreOrmDialectSqlTest {
         coreSqlDialects.forEach { dialect ->
             val task = DialectUser()
                 .select { it.id }
-                .limit(0)
+                .take(0)
                 .build(dialect.wrapper)
                 .atomicTask
 
@@ -615,7 +615,7 @@ class CoreOrmDialectSqlTest {
                 .join(UserRelation()) { user, relation ->
                     leftJoin { user.id == relation.id2 }
                         .select { user.id }
-                        .limit(0)
+                        .take(0)
                 }
                 .build(dialect.wrapper)
                 .atomicTask
@@ -657,7 +657,7 @@ class CoreOrmDialectSqlTest {
                 DialectUser().select { it.id }.where { it.id == 2 }
             )
                 .orderBy("id" to SqlOrdering.Asc)
-                .limit(5, 2)
+                .skip(2).take(5)
                 .build(dialect.wrapper)
                 .atomicTask
 
@@ -674,7 +674,7 @@ class CoreOrmDialectSqlTest {
             DialectUser().select { it.id }.where { it.id == 2 }
         )
             .orderBy("id" to SqlOrdering.Asc)
-            .limit(0)
+            .take(0)
             .build(CapturingDialectWrapper(DBType.Mssql))
             .atomicTask
 
@@ -697,7 +697,7 @@ class CoreOrmDialectSqlTest {
                 DialectUser().select { it.id },
                 DialectUser().select { it.id }
             )
-                .limit(0)
+                .take(0)
                 .build(CapturingDialectWrapper(DBType.Mssql))
         }
     }
@@ -715,7 +715,7 @@ class CoreOrmDialectSqlTest {
         )
 
         coreSqlDialects.forEach { dialect ->
-            val task = dialect.wrapper.table
+            val task = dialect.wrapper.schema
                 .buildDropTableTask("tb_archive")
                 .atomicTasks
                 .single()
@@ -744,9 +744,9 @@ private class CapturingDialectWrapper(
 
     override fun update(task: KAtomicActionTask): Int = 1
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf(1)
-    override fun transact(
+    override fun <T> transact(
         isolation: TransactionIsolation?,
         timeout: Int?,
-        block: TransactionScope.() -> Any?
-    ): Any? = TransactionScope().block()
+        block: TransactionScope.() -> T
+    ): T = TransactionScope().block()
 }

@@ -27,7 +27,7 @@ import com.kotlinorm.interfaces.KPojo
  * val result = union(
  *     User().select().where { it.id == 1 },
  *     User().select().where { it.id == 2 },
- *     Customer().select().limit(1)
+ *     Customer().select().take(1)
  * ).query()
  * ```
  *
@@ -45,7 +45,7 @@ fun <R : KPojo> union(first: KSelectable<R>, vararg selectables: KSelectable<out
  * ```kotlin
  * val result = (User().select().where { it.id == 1 }
  *     union User().select().where { it.id == 2 }
- *     union Customer().select().limit(1)).query()
+ *     union Customer().select().take(1)).query()
  * ```
  *
  * @param other The selectable query to union with this one
@@ -62,7 +62,7 @@ infix fun <R : KPojo> KSelectable<R>.union(other: KSelectable<out KPojo>): Union
  * ```kotlin
  * val result = (User().select().where { it.id == 1 }
  *     unionAll User().select().where { it.id == 2 }
- *     unionAll Customer().select().limit(1)).query()
+ *     unionAll Customer().select().take(1)).query()
  * ```
  *
  * @param other The selectable query to union with this one
@@ -79,7 +79,7 @@ infix fun <R : KPojo> KSelectable<R>.unionAll(other: KSelectable<out KPojo>): Un
  * ```kotlin
  * val result = (User().select().where { it.id == 1 }
  *     union User().select().where { it.id == 2 }
- *     union Customer().select().limit(1)).query()
+ *     union Customer().select().take(1)).query()
  * ```
  *
  * @param other The selectable query to add to this union
@@ -98,7 +98,7 @@ infix fun <R : KPojo> UnionClause<R>.union(other: KSelectable<out KPojo>): Union
  * ```kotlin
  * val result = (User().select().where { it.id == 1 }
  *     unionAll User().select().where { it.id == 2 }
- *     unionAll Customer().select().limit(1)).query()
+ *     unionAll Customer().select().take(1)).query()
  * ```
  *
  * @param other The selectable query to add to this union

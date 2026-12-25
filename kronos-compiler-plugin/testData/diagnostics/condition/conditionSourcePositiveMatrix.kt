@@ -214,7 +214,7 @@ fun validCorrelatedSubquerySources() {
             ConditionPositiveOrder()
                 .select { order -> order.status }
                 .where { order -> order.userId == user.id }
-                .limit(1)
+                .take(1)
             user.status = 1
         }
         .where { it.id > 0 }

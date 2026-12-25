@@ -52,7 +52,7 @@ fun box(): String {
         !stringColumn.nullable -> "Fail: unannotated column should be nullable"
         stringColumn.defaultValue != null -> "Fail: default value was ${stringColumn.defaultValue}"
         stringColumn.dateFormat != null -> "Fail: date format was ${stringColumn.dateFormat}"
-        stringColumn.ignore != null -> "Fail: ignore was ${stringColumn.ignore?.joinToString()}"
+        !stringColumn.ignoreRules.isEmpty -> "Fail: unexpected ignore rules"
         else -> "OK"
     }
 }

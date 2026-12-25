@@ -16,8 +16,11 @@
 
 package com.kotlinorm.compiler.fir
 
+import com.kotlinorm.compiler.fir.entity.KronosKPojoDiagnosticMessages
+import com.kotlinorm.compiler.fir.entity.KronosKPojoDiagnostics
 import kotlin.test.Test
 import kotlin.test.assertEquals
+
 
 class KronosKPojoDiagnosticsRendererTest {
     @Test
@@ -30,5 +33,19 @@ class KronosKPojoDiagnosticsRendererTest {
             "Generic KPojo declarations are not supported; use a non-generic KPojo with concrete property types",
             renderer?.message
         )
+    }
+
+    /** The editor needs an actionable choice when both naming arguments select strategies. */
+    @Test
+    fun `conflict diagnostic identifies both arguments`() {
+        val renderer = KronosKPojoDiagnosticMessages.MAP[KronosKPojoDiagnostics.CONFLICTING_NAMING_STRATEGIES]
+        assertEquals("Choose either naming or namingWith on this @Table or @Column", renderer?.message)
+    }
+
+    /** A class implementing the contract still needs to be declared as a Kotlin object. */
+    @Test
+    fun `custom naming diagnostic identifies the singleton contract`() {
+        val renderer = KronosKPojoDiagnosticMessages.MAP[KronosKPojoDiagnostics.NAMING_STRATEGY_MUST_BE_OBJECT]
+        assertEquals("namingWith requires a Kotlin object implementing NamingStrategy", renderer?.message)
     }
 }

@@ -8,7 +8,7 @@ Kronos chooses the SQL dialect and table-structure statements from `KronosDataSo
 ```kotlin
 val wrapper = KronosJdbcWrapper(dataSource)
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 
 println(wrapper.dbType)
 println(wrapper.sqlDialect)
@@ -209,7 +209,7 @@ SELECT MAX("ID") FROM "USER"
 `table.createTable(...)`, `table.syncTable(...)`, `table.dropTable(...)`, and `table.truncateTable(...)` use the active database's `DatabaseStatements`.
 
 ```kotlin group="DDL" name="kotlin" icon="kotlin"
-val table = Kronos.dataSource.table
+val table = Kronos.dataSource.schema
 
 table.createTable(Account())
 table.syncTable(Account())
@@ -240,7 +240,7 @@ CREATE TABLE "ACCOUNT" ("NAME" VARCHAR(4000), "SCORE" INT)
 Schema sync reads the current table structure first, then executes the required DDL.
 
 ```kotlin group="Schema Sync" name="kotlin" icon="kotlin"
-val changed = Kronos.dataSource.table.syncTable(User())
+val changed = Kronos.dataSource.schema.syncTable(User())
 ```
 
 ```text group="Schema Sync" name="result"

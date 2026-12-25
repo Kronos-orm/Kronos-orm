@@ -9,6 +9,7 @@ package com.kotlinorm.orm.sql
 
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KSelectable
+import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlInRightOperand
@@ -19,17 +20,39 @@ import com.kotlinorm.syntax.statement.SqlQuery
 internal data class SqlQueryPlan(
     val query: SqlQuery,
     val parameters: Map<String, Any?>,
-    val parameterFields: Map<String, Field> = emptyMap()
+    val parameterFields: Map<String, Field> = emptyMap(),
+    val compiledSqlSlots: SqlSlotBindings? = null
 )
 
 internal fun KSelectable<*>.materializeSqlQuery(
     parameterValues: MutableMap<String, Any?>,
     parameterCounter: MutableMap<String, Int> = mutableMapOf(),
     wrapper: KronosDataSourceWrapper? = null,
-    parameterFields: MutableMap<String, Field> = mutableMapOf()
+    parameterFields: MutableMap<String, Field> = mutableMapOf(),
+    slotBindings: SqlSlotBindings? = null
+): SqlQuery = toSqlQueryPlan(wrapper).materializeSqlQuery(
+    parameterValues, parameterCounter, parameterFields, slotBindings
+)
+
+/**
+ * Bind a previously captured SELECT without evaluating its builder or connector again.
+ * A parent UPDATE can add WHERE parameters after SET. Resolve collisions only after all
+ * parent names are reserved, keeping the original child plan reusable across previews.
+ */
+internal fun SqlQueryPlan.materializeSqlQuery(
+    parameterValues: MutableMap<String, Any?>,
+    parameterCounter: MutableMap<String, Int> = mutableMapOf(),
+    parameterFields: MutableMap<String, Field> = mutableMapOf(),
+    slotBindings: SqlSlotBindings? = null
 ): SqlQuery {
-    val plan = toSqlQueryPlan(wrapper)
-    if (plan.parameters.isEmpty()) return plan.query
+    val plan = this
+    val query = if (plan.compiledSqlSlots != null) {
+        val destination = checkNotNull(slotBindings) {
+            "A compiled-slot subquery requires a parent slot-binding scope."
+        }
+        destination.importQuery(plan.query, plan.compiledSqlSlots)
+    } else plan.query
+    if (plan.parameters.isEmpty()) return query
 
     val renames = mutableMapOf<String, String>()
     plan.parameters.forEach { (name, value) ->
@@ -41,7 +64,7 @@ internal fun KSelectable<*>.materializeSqlQuery(
         }
     }
 
-    return plan.query.renameNamedParameters(renames)
+    return query.renameNamedParameters(renames)
 }
 
 private fun uniqueParameterName(

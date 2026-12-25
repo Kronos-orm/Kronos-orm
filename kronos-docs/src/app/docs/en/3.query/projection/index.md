@@ -3,9 +3,46 @@
 
 ## Projection
 
+Choose columns with `select` and restrict rows with `where`. The query runs when you call `toList()`.
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+val rows = User().select { [it.id, it.name] }.where { it.id == 1 }.toList()
+```
+
+
 Projection is the field list passed to `select { ... }` or `join { select { ... } }`. Use it to choose result columns, name expressions with `alias`, and shape the rows returned by `toMapList()`, `toList()`, `first()`, and join queries.
 
 Result methods and nullable single-row methods are covered in {{ $.keyword("query/result-methods", ["Result Methods"]) }}.
+
+## Constructor projections
+
+Call the DTO constructor inside `select`. Kronos selects `id` and `name` from the constructor arguments and infers `List<UserDTO>` for `toList()`. A plain Kotlin data class works without implementing `KPojo` or providing default arguments.
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+data class UserDTO(val id: Int?, val name: String?)
+
+val users = User().select { UserDTO(it.id, it.name) }.toList()
+```
+
+Constructor arguments must translate to SQL expressions. Kronos reads columns by position and calls the constructor once per row. On an empty result, `first()` throws and `firstOrNull()` returns `null`. Custom wrappers must implement `KronosRowMappingDataSourceWrapper`.
+
+A left join returns `NULL` for order columns when no order matches. Declare `orderId` as nullable even if the primary key is non-null in the orders table.
+
+```kotlin
+import com.kotlinorm.orm.join.join
+
+data class UserOrder(val userId: Int?, val orderId: Int?)
+
+val rows = User().join(Order()) { user, order ->
+    leftJoin { user.id == order.userId }
+        .select { UserOrder(user.id, order.id) }
+        .orderByDesc { user.id }
+}.toList()
+```
 
 ## Select fields
 
@@ -47,6 +84,8 @@ val name: String? = first.name
 The generated class is an internal `KronosSelectResult_...` type at runtime. Treat its public shape as the selected property list, not as a stable class name.
 
 ## Use alias for result property names
+
+In a projection list, you can write `it.id.alias("ID")` as `it.id alias "ID"` or `it.id to "ID"`. Use a string literal for the alias. The result property `ID` keeps the type and nullability of `it.id`.
 
 Use `.alias("name")` when the selected column, function, aggregate, scalar subquery, or raw SQL expression should have a specific result name.
 
@@ -122,7 +161,7 @@ A selected alias may reuse a source field name without opt-in if no same-layer C
 val ordered = User()
     .select { [it.id, length(it.name).alias("name")] }
     .where { it.name != null }       // Source.name
-    .orderBy { it.name.desc() }      // selected Int? name
+    .orderByDesc { it.name }      // selected Int? name
 ```
 
 Remove the source field before restoring the same name when replacement is the intended shape; this form does not require opt-in.
@@ -130,7 +169,7 @@ Remove the source field before restoring the same name when replacement is the i
 ```kotlin group="Context shadow" name="source minus" icon="kotlin"
 val replaced = User()
     .select { [it - it.name, length(it.name).alias("name")] }
-    .orderBy { it.name.desc() }
+    .orderByDesc { it.name }
 ```
 
 ## Use raw SQL select items
@@ -189,16 +228,19 @@ val one = User()
 val username: String? = one.username
 ```
 
-Use a DTO class when the result type should be named in your code. Pass the class to `select(...)`, then use the normal result methods.
+For a DTO implementing `KPojo`, you can also specify the source and result types with `select<User, UserSummary>` and populate properties by column name or alias.
 
 ```kotlin group="Consume projection 3" name="dto" icon="kotlin"
+import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.orm.select.select
+
 data class UserSummary(
     var id: Int? = null,
     var username: String? = null
 ) : KPojo
 
 val rows: List<UserSummary> = User()
-    .select(UserSummary::class) {
+    .select<User, UserSummary> {
         [it.id, it.name.alias("username")]
     }
     .toList()
@@ -290,7 +332,7 @@ Join syntax and join filtering are covered in {{ $.keyword("query/join", ["Join"
 
 ## Project scalar subqueries
 
-A scalar subquery can be part of the select list when it returns one column. Use `limit(1)` and give the subquery an alias.
+A scalar subquery can be part of the select list when it returns one column. Use `take(1)` and give the subquery an alias.
 
 ```kotlin group="Scalar projection" name="kotlin" icon="kotlin"
 val rows = User()
@@ -302,7 +344,7 @@ val rows = User()
                 .select { order -> order.status }
                 .where { order -> order.userId == user.id }
                 .orderBy { order -> order.id.desc() }
-                .limit(1)
+                .take(1)
                 .alias("lastOrderStatus")
         ]
     }
@@ -326,7 +368,7 @@ Subquery forms, derived query sources, and projection visibility rules are cover
 
 ## Filter derived query results
 
-A selected projection can become the source for the next query layer. Use `filter { ... }` when an alias should be filtered after it has been selected and the output shape should stay unchanged.
+A selected projection can become the source for the next query layer. Use `select().where { ... }` when an alias should be filtered after it has been selected and the output shape should stay unchanged.
 
 ```kotlin group="Derived projection" name="kotlin" icon="kotlin"
 val nameLengths = User()
@@ -339,7 +381,7 @@ val nameLengths = User()
     }
 
 val rows = nameLengths
-    .filter { it.nameLength > 8 }
+    .select().where { it.nameLength > 8 }
     .toList()
 ```
 
@@ -354,4 +396,49 @@ WHERE `q`.`nameLength` > :nameLengthMin
 
 Use {{ $.keyword("query/sorting-pagination-aggregation", ["Sorting, Pagination, and Aggregation"]) }} when the projection is sorted, paged, grouped, or aggregated.
 
-The `filter` receiver is the generated `Selected` projection from the first query. It exposes `id`, `name`, and `nameLength`; it does not expose source fields that were not selected. `nameLengths.filter { ... }` is equivalent to `nameLengths.select().where { ... }`. Use an explicit outer `select { ... }` when that layer should also change the returned fields.
+`nameLengths.select()` uses the first projection as its source. The outer `where` can access only `id`, `name` and `nameLength`. To change the output columns too, use `select { ... }.where { ... }`.
+
+A second `select` puts the previous query in the outer SQL statement’s `FROM` clause. This also applies after an intervening `where` or when the query is stored in a variable. Use a single `select` to filter source fields.
+
+## Compute values with CASE WHEN and COALESCE
+
+Suppose `name` is a `String?` and `age` is an `Int?`. Use Kotlin expressions to give each row a display name and an age category.
+
+```kotlin
+val rows = User().select {
+    [
+        (it.name?.lowercase() ?: "guest") to "displayName",
+        (if (it.age == null) 0 else 1).alias("hasAge"),
+        (when (it.age) {
+            null -> "unknown"
+            0 -> "newborn"
+            else -> "older"
+        }).alias("ageGroup")
+    ]
+}.toList()
+```
+
+The database evaluates `COALESCE(LOWER(name), 'guest')` and two `CASE WHEN` expressions. A null age matches the first branch through `IS NULL`. An empty name stays empty because `?:` only replaces nulls.
+
+A scalar `when` can also test a closed range with `in` or `!in`. Both endpoints are included. The example treats a missing age as zero. This rule covers `..` ranges only and does not extend to `until`, `step` or a custom `contains`.
+
+```kotlin
+val categories = User().select {
+    (when (it.age ?: 0) {
+        in 18..65 -> "adult"
+        else -> "other"
+    }).alias("category")
+}.toList()
+```
+
+## Comparing nullable values
+
+When both columns are null, `==` returns `true` and `!=` returns `false`. When exactly one is null, the results are reversed. For a nullable equality projection, PostgreSQL uses `IS NOT DISTINCT FROM` and MySQL uses `<=>`. Comparisons with a null literal use `IS NULL` or `IS NOT NULL`.
+
+```kotlin
+val rows = User().select { (it.email == it.backupEmail).alias("sameEmail") }.toList()
+```
+
+## Nullable scalar projections
+
+Use `User().select { it.name }.firstOrNull() to "username"` for a single-column subquery. Even when `name` is required, `username` is nullable because the query can return no rows. Selecting multiple columns or using `first()` here is a compile-time error.

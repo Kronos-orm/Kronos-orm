@@ -8,11 +8,9 @@ product:
     - linuxArm64
     - linuxX64
     - macosArm64
-    - macosX64
     - mingwX64
     - tvosArm64
     - tvosSimulatorArm64
-    - tvosX64
     - watchosArm64
     - watchosDeviceArm64
     - watchosSimulatorArm64
@@ -22,12 +20,8 @@ apply:
 
 description: Multiplatform SQL syntax trees, validators and database dialect renderers.
 
-plugins:
-  kronos-native:
-    enabled: true
-    generateMetadata: false
-    sourceDirectories:
-      common: [src]
-      native: [src@native]
-    bootstrapStageRepository: ../build/repository/bootstrap
-    freeCompilerArgs: [-opt, -ea]
+# The multi-field fixture needs experimental Kotlin metadata. Keep it out of published libraries.
+test-settings:
+  kotlin:
+    freeCompilerArgs:
+      - -Xfull-value-classes

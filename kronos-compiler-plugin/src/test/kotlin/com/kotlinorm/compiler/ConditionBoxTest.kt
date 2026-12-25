@@ -26,6 +26,30 @@ import org.junit.jupiter.api.Test
  * structures after FIR resolution and IR rewriting.
  */
 class ConditionBoxTest : AbstractKronosJvmBoxSuite("condition") {
+    /** Exercise safe let equality, nullable operands and Kotlin-only callbacks. */
+    @Test
+    fun safeLetFilterBoundaries() = box("safeLetFilterBoundaries")
+
+    /** Verify that relation guards authorize only the corresponding mapped property path. */
+    @Test
+    fun guardedRelationBoundaries() = box("guardedRelationBoundaries")
+
+    /** Distinguish registered functions and Kotlin string overloads from runtime inputs. */
+    @Test
+    fun scopedFunctionArguments() = box("scopedFunctionArguments")
+
+    /** Verify predicate callback exits, implicit Boolean operands and bracket-based result selection. */
+    @Test
+    fun predicateCallbackExits() = box("predicateCallbackExits")
+
+    /** Compare direct iterable leaves with per-element mappers under nested negation. */
+    @Test
+    fun iterablePredicatePolarity() = box("iterablePredicatePolarity")
+
+    /** Verify SQL CASE predicates without evaluating conditions on a placeholder entity. */
+    @Test
+    fun rowDependentPredicateCases() = box("rowDependentPredicateCases")
+
     @Test
     fun transformedConditionsReturnWithoutReevaluatingCapturedValues() =
         box("transformedConditionsReturnWithoutReevaluatingCapturedValues")
@@ -95,6 +119,18 @@ class ConditionBoxTest : AbstractKronosJvmBoxSuite("condition") {
      */
     @Test
     fun whenConditionBranches() = box("whenConditionBranches")
+
+    @Test
+    fun whenSubjectEvaluatedOnce() = box("whenSubjectEvaluatedOnce")
+
+    @Test
+    fun guardedWhenPredicate() = box("guardedWhenPredicate")
+
+    @Test
+    fun iterableElementGetter() = box("iterableElementGetter")
+
+    @Test
+    fun nestedNullableRelation() = box("nestedNullableRelation")
 
     /**
      * Verifies parameterized string match helpers and negation matrix.
@@ -253,16 +289,19 @@ class ConditionBoxTest : AbstractKronosJvmBoxSuite("condition") {
     fun generatedProjectionWhereFunctionAndOperator() = box("generatedProjectionWhereFunctionAndOperator")
 
     /**
-     * Verifies filter lowers functions and arithmetic operators on generated projection aliases.
+     * Verifies WHERE lowers functions and arithmetic operators on generated projection aliases.
      */
     @Test
     fun filterFunctionAndOperatorLowering() = box("filterFunctionAndOperatorLowering")
 
     /**
-     * Verifies filter lowering for negation, OR, takeIf/takeUnless gates, and selectable subqueries.
+     * Verifies WHERE lowering for negation, OR, takeIf/takeUnless gates, and selectable subqueries.
      */
     @Test
     fun filterConditionBoundaryMatrix() = box("filterConditionBoundaryMatrix")
+
+    @Test
+    fun filterNegationGates() = box("filterNegationGates")
 
     /**
      * Verifies properties captured from ordinary Kotlin objects remain runtime values.

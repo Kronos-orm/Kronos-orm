@@ -125,8 +125,8 @@ Code First projects can create a table from KPojo metadata, then use the normal 
 ```kotlin group="KPojo 4" name="create and insert" icon="kotlin"
 val wrapper = Kronos.dataSource()
 
-if (!wrapper.table.exists<User>()) {
-    wrapper.table.createTable(User())
+if (!wrapper.schema.exists<User>()) {
+    wrapper.schema.createTable(User())
 }
 
 User(name = "Ada", age = 20)

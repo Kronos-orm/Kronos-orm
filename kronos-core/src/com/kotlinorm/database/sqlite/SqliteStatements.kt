@@ -210,7 +210,12 @@ object SqliteStatements : DatabaseStatements() {
         }
     }
 
-    private fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
+    /**
+     * Map logical fields to SQLite storage affinities consistently for creation and alteration.
+     * Width and precision modifiers cannot enforce the logical Kotlin integer width.
+     */
+    override fun getColumnType(type: KColumnType, length: Int, scale: Int): String = when (type) {
+        // All integer widths use the same INTEGER affinity.
         BIT, TINYINT, SMALLINT, INT, MEDIUMINT, BIGINT, SERIAL, YEAR, SET -> "INTEGER"
         REAL, FLOAT, DOUBLE -> "REAL"
         DECIMAL, NUMERIC -> "NUMERIC"

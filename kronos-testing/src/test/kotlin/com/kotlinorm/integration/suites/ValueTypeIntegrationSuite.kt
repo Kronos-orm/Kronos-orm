@@ -5,7 +5,7 @@ import com.kotlinorm.integration.fixtures.IntegrationTypedValueRecord
 import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironment
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 import java.math.BigDecimal
@@ -64,7 +64,7 @@ abstract class ValueTypeIntegrationSuite(
     protected fun recreateTypedValueTable() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(IntegrationTypedValue())
             syncTable(IntegrationTypedValue())
             truncateTable(IntegrationTypedValue(), restartIdentity = restartIdentity)

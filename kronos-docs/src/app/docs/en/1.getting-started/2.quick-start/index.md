@@ -1,6 +1,8 @@
 {% import "../../../macros/macros-en.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " migration guide"]) }}
+
 ## Prepare the project
 
 Add the ORM runtime, the Kronos compiler plugin, the JDBC wrapper, and the database driver used by this example.
@@ -16,7 +18,7 @@ dependencies:
 
 settings:
   kotlin:
-    version: 2.4.21
+    version: 2.5.0
     compileIncrementally: false
     freeCompilerArgs:
       - -Xcollection-literals
@@ -33,7 +35,7 @@ Toolchain projects also need the type registration file shown in {{ $.keyword("g
 
 ```kotlin group="Build setup" name="Gradle · build.gradle.kts" icon="gradlekts"
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     id("com.kotlinorm.kronos-gradle-plugin") version "{{ $.kronosVersion() }}"
 }
 
@@ -62,6 +64,7 @@ Create one wrapper and set it on `Kronos.dataSource` before running ORM operatio
 
 ```kotlin group="Setup" name="Db.kt" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
@@ -79,10 +82,10 @@ val wrapper by lazy {
 }
 
 fun configureKronos() {
+    Kronos.naming.table = Naming.LINE_HUMP
+    Kronos.naming.column = Naming.LINE_HUMP
     with(Kronos) {
-        dataSource = { wrapper }
-        tableNamingStrategy = lineHumpNamingStrategy
-        fieldNamingStrategy = lineHumpNamingStrategy
+        dataSource = wrapper
         defaultDateFormat = "yyyy-MM-dd HH:mm:ss"
         createTimeStrategy = KronosCommonStrategy(enabled = true, field = Field("create_time", "createTime"))
         updateTimeStrategy = KronosCommonStrategy(enabled = true, field = Field("update_time", "updateTime"))
@@ -164,14 +167,15 @@ Mapping rules are covered in {{ $.keyword("mapping/kpojo", ["KPojo"]) }}, {{ $.k
 Call `configureKronos()`, create the tables, insert a director, and read it back with query-by-example.
 
 ```kotlin group="Run 1" name="Main.kt" icon="kotlin"
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 
 fun main() {
     configureKronos()
 
-    wrapper.table.createTable(Director())
-    wrapper.table.createTable(Movie())
+    wrapper.schema.createTable(Director())
+    wrapper.schema.createTable(Movie())
 
     val result = Director(name = "Kronos")
         .insert()

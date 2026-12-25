@@ -1,7 +1,13 @@
 {% import "../../../macros/macros-en.njk" as $ %}
 {{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " migration guide"]) }}
+
 Use this page to check setup, SQL generation, and runtime behavior.
+
+## Kotlin/Native fails to start on an Intel Mac
+
+Check the host architecture with `uname -m`. Kotlin/Native 2.5.0 requires Apple Silicon on macOS. Intel Macs can still run JVM tasks such as `./kotlin test -m models -p jvm`. See {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }} for the target list.
 
 ## Resolve dependency coordinates
 
@@ -68,7 +74,7 @@ User()
     .toList()
 ```
 
-Scalar subqueries used as values need one selected field and `limit(1)`.
+Choose one column for a scalar subquery. Inside a projection, use `take(1)` with an alias or `firstOrNull() to "lastAmount"`. Order the rows before taking the latest value. A missing row yields `null`.
 
 ```kotlin group="Projection 2" name="scalar" icon="kotlin"
 User()
@@ -78,7 +84,8 @@ User()
             Order()
                 .select { it.amount }
                 .where { it.userId == user.id }
-                .limit(1)
+                .orderByDesc { it.createTime }
+                .take(1)
                 .alias("lastAmount")
         ]
     }
@@ -94,7 +101,7 @@ Kronos ORM operations need a configured `Kronos.dataSource`.
 ```kotlin group="DataSource 1" name="kotlin" icon="kotlin"
 val wrapper = KronosJdbcWrapper(dataSource)
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 
 val users = User().select().toList()
 ```
@@ -196,7 +203,7 @@ For the mutation behavior, see {{ $.keyword("mutation/logic-delete", ["Logic Del
 Use the task-building APIs when a page documents a `build...Task` form.
 
 ```kotlin group="SQL" name="kotlin" icon="kotlin"
-val task = Kronos.dataSource.table.buildCreateTableAsSelectTask(
+val task = Kronos.dataSource.schema.buildCreateTableAsSelectTask(
     OrderArchive(),
     Order().select { [it.id, it.userId] }
 )

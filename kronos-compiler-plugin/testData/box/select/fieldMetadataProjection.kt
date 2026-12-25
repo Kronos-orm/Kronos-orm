@@ -26,6 +26,7 @@ import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.annotations.NonNull
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Serialize
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.enums.CascadeDeleteAction
@@ -91,8 +92,8 @@ fun expectMetadata(condition: Boolean, message: () -> String): String? =
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val fields = MetadataProjectionUser().collectMetadataFields {
@@ -150,8 +151,10 @@ fun box(): String {
         expectMetadata(createdAt?.dateFormat == "yyyy-MM-dd") { "createdAt dateFormat was ${createdAt?.dateFormat}" },
         expectMetadata(createdAt?.defaultValue == "CURRENT_DATE") { "createdAt default was ${createdAt?.defaultValue}" },
         expectMetadata(payload?.serializable == true) { "payload serializable was ${payload?.serializable}" },
-        expectMetadata(transientValue?.ignore?.toSet() == setOf(IgnoreAction.SELECT, IgnoreAction.CASCADE_SELECT)) {
-            "transient ignore was ${transientValue?.ignore?.toList()}"
+        expectMetadata(transientValue != null && transientValue.isColumn && transientValue.ignoreRules.let {
+            IgnoreAction.SELECT in it && IgnoreAction.CASCADE_SELECT in it && IgnoreAction.TO_MAP !in it
+        }) {
+            "unexpected transientValue column or ignore rules"
         },
         expectMetadata(child?.cascade?.properties?.contentEquals(arrayOf("id")) == true) {
             "child cascade properties were ${child?.cascade?.properties?.toList()}"

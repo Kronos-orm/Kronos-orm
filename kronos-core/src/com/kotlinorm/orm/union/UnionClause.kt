@@ -22,6 +22,7 @@ import kotlin.jvm.JvmName
 
 import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.beans.parser.NoneDataSourceWrapper
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.beans.task.KronosQueryTask
@@ -33,6 +34,8 @@ import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.sql.SqlQueryPlan
 import com.kotlinorm.orm.sql.materializeSqlQuery
+import com.kotlinorm.orm.select.skipping
+import com.kotlinorm.orm.select.taking
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.order.SqlOrdering
@@ -62,6 +65,7 @@ class UnionClause<Selected : KPojo> internal constructor(
         return this
     }
 
+    /** Apply ordering to the union's output columns. */
     fun orderBy(vararg items: Pair<String, SqlOrdering>): UnionClause<Selected> {
         orderByItems = items.map { (columnName, ordering) ->
             SqlOrderingItem(
@@ -72,29 +76,74 @@ class UnionClause<Selected : KPojo> internal constructor(
         return this
     }
 
-    fun limit(limit: Int, offset: Int? = null): UnionClause<Selected> {
-        limitClause = if (limit >= 0) SqlLimit.limit(limit, offset) else null
+    /** Bare UNION output labels sort in ascending order. Explicit pairs allow mixed directions. */
+    fun orderBy(column: String, vararg others: String): UnionClause<Selected> =
+        orderColumns(arrayOf(column, *others), SqlOrdering.Asc)
+
+    /** Sort each named UNION output column in descending order. */
+    fun orderByDesc(vararg columns: String): UnionClause<Selected> =
+        orderColumns(columns, SqlOrdering.Desc)
+
+    /** UNION refers to output labels, independent of either input table's aliases. */
+    private fun orderColumns(columns: Array<out String>, direction: SqlOrdering): UnionClause<Selected> {
+        orderByItems = columns.map { columnName ->
+            SqlOrderingItem(SqlExpr.Column(columnName = columnName), direction)
+        }
+        return this
+    }
+
+    /** Keep an earlier, tighter bound, including zero, when fetching a first result. */
+    fun take(count: Int): UnionClause<Selected> {
+        limitClause = limitClause.taking(count)
+        return this
+    }
+
+    /** Set the SQL offset independently so either order of skip and take keeps both clauses. */
+    fun skip(count: Int): UnionClause<Selected> {
+        limitClause = limitClause.skipping(count)
         return this
     }
 
     @PublishedApi
     internal override fun prepareFirstResult() {
-        limit(1)
+        take(1)
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapListInContext")
+    fun toMapList(): List<Map<String, Any?>> = toMapList(wrapper)
 
     fun toMapList(wrapper: KronosDataSourceWrapper? = null): List<Map<String, Any?>> {
-        return build(wrapper).toMapList(wrapper)
+        val dataSource = wrapper.orDefault()
+        return build(dataSource).toMapList(dataSource)
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapInContext")
+    fun toMap(): Map<String, Any?> = toMap(wrapper)
 
     fun toMap(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?> {
-        limit(1)
-        return build(wrapper).toMap(wrapper)
+        take(1)
+        val dataSource = wrapper.orDefault()
+        return build(dataSource).toMap(dataSource)
     }
 
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toMapOrNullInContext")
+    fun toMapOrNull(): Map<String, Any?>? = toMapOrNull(wrapper)
+
     fun toMapOrNull(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?>? {
-        limit(1)
-        return build(wrapper).toMapOrNull(wrapper)
+        take(1)
+        val dataSource = wrapper.orDefault()
+        return build(dataSource).toMapOrNull(dataSource)
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @kotlin.internal.LowPriorityInOverloadResolution
+    inline fun <reified T> toList(targetTypeInfo: StaticTypeInfo? = null): List<T> =
+        toList<T>(wrapper, targetTypeInfo)
 
     @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
     @kotlin.internal.LowPriorityInOverloadResolution
@@ -102,13 +151,19 @@ class UnionClause<Selected : KPojo> internal constructor(
         wrapper: KronosDataSourceWrapper? = null,
         targetTypeInfo: StaticTypeInfo? = null
     ): List<T> {
-        return build(wrapper).toList<T>(wrapper, targetTypeInfo)
+        val dataSource = wrapper.orDefault()
+        return build(dataSource).toList<T>(dataSource, targetTypeInfo)
     }
+
+    context(wrapper: KronosDataSourceWrapper)
+    @JvmName("toListInContext")
+    fun toList(): List<Selected> = toList(wrapper)
 
     @JvmName("toProjectionList")
     @Suppress("UNCHECKED_CAST")
     fun toList(wrapper: KronosDataSourceWrapper? = null): List<Selected> {
-        return build(wrapper).toList(wrapper, selectedType) as List<Selected>
+        val dataSource = wrapper.orDefault()
+        return build(dataSource).toList(dataSource, selectedType) as List<Selected>
     }
 
     internal override fun toSqlQueryPlan(wrapper: KronosDataSourceWrapper?): SqlQueryPlan {
@@ -117,8 +172,11 @@ class UnionClause<Selected : KPojo> internal constructor(
         val parameters = linkedMapOf<String, Any?>()
         val parameterFields = linkedMapOf<String, Field>()
         val parameterCounter = mutableMapOf<String, Int>()
+        val compiledSqlSlots = SqlSlotBindings()
         val queries = selectables.map { selectable ->
-            selectable.materializeSqlQuery(parameters, parameterCounter, dataSource, parameterFields)
+            selectable.materializeSqlQuery(
+                parameters, parameterCounter, dataSource, parameterFields, compiledSqlSlots
+            )
         }
         val query = queries.reduce { left, right ->
             SqlQuery.Set(
@@ -127,14 +185,14 @@ class UnionClause<Selected : KPojo> internal constructor(
                 right = right
             )
         }.withUnionTail()
-        return SqlQueryPlan(query, parameters, parameterFields)
+        return SqlQueryPlan(query, parameters, parameterFields, compiledSqlSlots.takeUnless { it.isEmpty })
     }
 
     private fun validateSqlServerLimit(dataSource: KronosDataSourceWrapper) {
         if (dataSource === NoneDataSourceWrapper) return
         if (dataSource.dbType == DBType.Mssql && limitClause != null && orderByItems.isEmpty()) {
             throw InvalidDataAccessApiUsageException(
-                "SQL Server union limit() requires orderBy() because OFFSET/FETCH cannot be rendered without ORDER BY."
+                "SQL Server union take() requires orderBy() because OFFSET/FETCH cannot be rendered without ORDER BY."
             )
         }
     }
@@ -149,7 +207,9 @@ class UnionClause<Selected : KPojo> internal constructor(
     override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask {
         val dataSource = wrapper.orDefault()
         val plan = toSqlQueryPlan(dataSource)
-        val renderedSql = renderStatement(dataSource, plan.query, plan.parameters, plan.parameterFields)
+        val renderedSql = renderStatement(
+            dataSource, plan.query, plan.parameters, plan.parameterFields, plan.compiledSqlSlots
+        )
         return KronosQueryTask(
             KronosAtomicQueryTask(
                 sql = renderedSql.sql,

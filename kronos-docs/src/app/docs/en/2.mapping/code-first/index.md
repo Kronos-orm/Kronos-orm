@@ -30,10 +30,10 @@ For focused mapping rules, see {{ $.keyword("mapping/kpojo", ["KPojo"]) }}, {{ $
 
 ## Create the table from KPojo metadata
 
-Use `wrapper.table.createTable(...)` when the table does not exist yet. The active wrapper determines the database dialect.
+Use `wrapper.schema.createTable(...)` when the table does not exist yet. The active wrapper determines the database dialect.
 
 ```kotlin group="Code First 2" name="create table" icon="kotlin"
-wrapper.table.createTable(User())
+wrapper.schema.createTable(User())
 ```
 
 ```sql group="Code First 2" name="MySQL" icon="mysql"
@@ -51,7 +51,7 @@ CREATE TABLE `tb_user` (
 Use `syncTable(...)` when the table already exists and should be aligned with the KPojo definition.
 
 ```kotlin group="Code First 3" name="sync table" icon="kotlin"
-val existed = wrapper.table.syncTable(User())
+val existed = wrapper.schema.syncTable(User())
 ```
 
 `syncTable(...)` returns `false` when it creates a missing table, and `true` when it compares an existing table and applies the required DDL.

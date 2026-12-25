@@ -21,6 +21,7 @@ import com.kotlinorm.functions.bundled.exts.StringFunctions.length
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.join.join
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.orm.update.update
 
 data class ConditionDiagnosticUser(
@@ -45,6 +46,12 @@ data class IndirectConditionDiagnosticProbe(
 fun invalidSelectWhereAndHaving() {
     val probe = ConditionDiagnosticUser(id = 7)
     val indirectProbe = IndirectConditionDiagnosticProbe(id = 8)
+
+    // A captured Kotlin guard is read locally, but a row-dependent CASE test needs a registered source.
+    ConditionDiagnosticUser().where { if (probe.id == 7) it.id == 1 else it.id == 2 }
+    ConditionDiagnosticUser().where {
+        if (it.id == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!>) it.value == 1 else it.value == 2
+    }
 
     ConditionDiagnosticUser()
         .select()
@@ -132,4 +139,29 @@ fun invalidCorrelatedSubqueryAndRealValueField() {
                     .where { order -> order.userId == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.id<!> }
             ) && user.value == <!KRONOS_UNREGISTERED_CONDITION_SOURCE!>probe.value<!>
         }
+}
+
+fun Int?.eq(expected: Int) = this == expected
+
+fun matchesId(id: Int?) = id == 8
+fun Int?.isAllowed() = this == 9
+
+/**
+ * Invalid predicates must be diagnosed at their own source locations even when
+ * wrapped by a Boolean operator or selected dynamically. Ordinary comparisons stay valid.
+ */
+fun ignoredExtensionMustNotDropWriteFilter(row: ConditionDiagnosticUser) {
+    row.update().where { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(1)<!> }
+    row.delete().where { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(2)<!> }
+    row.where { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(3)<!> }.delete()
+    row.where { it.value != null && !<!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(4)<!> }.update { it.value = 5 }
+    row.delete().where { it.id == 1 || <!KRONOS_IGNORED_WRITE_CONDITION!>it.value.eq(2)<!> }
+    // Both alternatives must be checked before runtime selects one.
+    val enabled = true
+    row.where { if (enabled) <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.eq(6)<!> else it.id == 7 }.delete()
+    row.where { <!KRONOS_IGNORED_WRITE_CONDITION!>matchesId(it.id)<!> }.delete()
+    row.where { <!KRONOS_IGNORED_WRITE_CONDITION!>it.id.isAllowed()<!> }.delete()
+    row.where { it.id == 3 }.delete()
+    row.update().where { it.id == 1 }
+    row.delete().where { it.id == 2 }
 }

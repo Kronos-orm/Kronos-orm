@@ -226,7 +226,7 @@ class MysqlUnionSqlTest : MysqlTestBase() {
         val (sql, paramMap) = union(
             TestUser().select().where { it.id == 1 },
             TestUser().select().where { it.id == 2 }
-        ).limit(10).build()
+        ).take(10).build()
 
         assertEquals(
             """
@@ -248,7 +248,7 @@ class MysqlUnionSqlTest : MysqlTestBase() {
         val (sql, paramMap) = union(
             TestUser().select().where { it.id == 1 },
             TestUser().select().where { it.id == 2 }
-        ).limit(10, 5).build()
+        ).skip(5).take(10).build()
 
         assertEquals(
             """
@@ -274,7 +274,7 @@ class MysqlUnionSqlTest : MysqlTestBase() {
                     .select { [user.id, user.username] }
             },
             TestUser().select { [it.id, it.username] }.where { it.id == 3 }
-        ).limit(20).build()
+        ).take(20).build()
 
         assertEquals(
             """

@@ -19,6 +19,7 @@
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.annotations.PrimaryKey
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForInsertSelect
 import com.kotlinorm.beans.dsl.KTableForReference
 import com.kotlinorm.beans.dsl.KTableForSelect
@@ -27,6 +28,7 @@ import com.kotlinorm.compiler.support.CompilerTestDataSourceWrapper
 import com.kotlinorm.database.SqlManager
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
+import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.types.ToInsertSelect
 import com.kotlinorm.types.ToReference
@@ -51,8 +53,8 @@ class DslReturnCapture {
 }
 
 fun box(): String {
-    Kronos.fieldNamingStrategy = Kronos.lineHumpNamingStrategy
-    Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
+    Kronos.naming.column = Naming.LINE_HUMP
+    Kronos.naming.table = Naming.LINE_HUMP
     val user = DslReturnUser()
     val id = user.__columns.single { it.name == "id" }
     val name = user.__columns.single { it.name == "name" }
@@ -119,18 +121,21 @@ fun box(): String {
     val insertUnit: ToInsertSelect<DslReturnUser, Unit> = { [it.id, capture.read()] }
     val insertTable = KTableForInsertSelect<DslReturnUser>()
     if (insert!!(insertTable, user) != null) return "insert Any? return"
-    if (insertTable.values != listOf("captured")) return "insert values ${insertTable.values}"
+    if (boundName(insertTable.values.singleOrNull()) != "captured") return "insert values ${insertTable.values}"
     if (capture.reads != 1) return "insert Any? getter reads ${capture.reads}"
     val insertUnitTable = KTableForInsertSelect<DslReturnUser>()
     if (insertUnit!!(insertUnitTable, user) != Unit) return "insert Unit return"
-    if (insertUnitTable.values != listOf(id, "captured")) return "insert Unit values ${insertUnitTable.values}"
+    val cells = insertUnitTable.values
+    if (cells.size != 2 || cells[0] != SqlExpr.Column(id.tableName, id.columnName) || boundName(cells[1]) != "captured") {
+        return "insert Unit values $cells"
+    }
     if (capture.reads != 2) return "insert Unit getter reads ${capture.reads}"
     val delegatedCapture = DslReturnCapture()
     val delegate: ToInsertSelect<DslReturnUser, String> = { delegatedCapture.read() }
     val forwardingUnit: ToInsertSelect<DslReturnUser, Unit> = { delegate!!(this, it) }
     val forwardingTable = KTableForInsertSelect<DslReturnUser>()
     forwardingUnit!!(forwardingTable, user)
-    if (forwardingTable.values != listOf("captured") || delegatedCapture.reads != 1) {
+    if (boundName(forwardingTable.values.singleOrNull()) != "captured" || delegatedCapture.reads != 1) {
         return "Fail: delegated Unit values ${forwardingTable.values}, reads ${delegatedCapture.reads}"
     }
     var ordinaryInvokeCalls = 0
@@ -141,7 +146,7 @@ fun box(): String {
     val ordinaryInsertUnit: ToInsertSelect<DslReturnUser, Unit> = { ordinaryFunction(this, it) }
     val ordinaryInsertTable = KTableForInsertSelect<DslReturnUser>()
     ordinaryInsertUnit!!(ordinaryInsertTable, user)
-    if (ordinaryInsertTable.values != listOf("ordinary") || ordinaryInvokeCalls != 1) {
+    if (boundName(ordinaryInsertTable.values.singleOrNull()) != "ordinary" || ordinaryInvokeCalls != 1) {
         return "Fail: ordinary invoke values ${ordinaryInsertTable.values}, calls $ordinaryInvokeCalls"
     }
     if (loweredDslFieldReads != 0) return "source getters were evaluated $loweredDslFieldReads times"
@@ -149,6 +154,23 @@ fun box(): String {
     return verifyRenderedDsl(user, capture)
 }
 
+/**
+ * Materialize the recorded cell without calling the original lambda again. Replaying
+ * against the target model keeps the source getter counter isolated from the planner.
+ */
+private fun boundName(cell: Any?): Any? {
+    val replay: (KTableForInsertSelect<DslReturnTarget>, DslReturnTarget) -> Any? = { scope, _ ->
+        scope.addValue(null)
+        scope.addValue(cell)
+        null
+    }
+    val parameters = linkedMapOf<String, Any?>()
+    DslReturnTarget().select().insert<DslReturnTarget>(replay)
+        .toSqlStatement(parameters, CompilerTestDataSourceWrapper)
+    return parameters["name"]
+}
+
+/** Verify the original mapping's complete SQL, parameters and final getter count. */
 private fun verifyRenderedDsl(user: DslReturnUser, capture: DslReturnCapture): String {
     val wrapper = CompilerTestDataSourceWrapper
     val query = user.select { [it.id, it.name] }.orderBy { it.name.desc() }.build(wrapper).atomicTask

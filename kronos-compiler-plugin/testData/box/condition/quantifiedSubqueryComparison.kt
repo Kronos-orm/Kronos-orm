@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
@@ -46,10 +47,11 @@ fun quantifiedCmpWhere(order: QuantifiedCmpOrder, block: ToFilter<QuantifiedCmpO
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
+    verifyQuantifiedEquality()
     val anyCondition = quantifiedCmpWhere(QuantifiedCmpOrder(status = 3)) {
         it.status > any<Int>(
             QuantifiedCmpOrder()
@@ -64,6 +66,13 @@ fun box(): String {
                 .where { order -> order.userId == 1 }
         )
     } as? SqlExpr.QuantifiedComparisonPredicate
+    // Negating equality must wrap the entire quantified predicate.
+    val negation = quantifiedCmpWhere(QuantifiedCmpOrder()) {
+        !(it.status == any<Int>(QuantifiedCmpOrder().select { order -> order.status }))
+    } as? SqlExpr.Unary
+    if (negation?.operator != com.kotlinorm.syntax.expr.SqlUnaryOperator.Not ||
+        (negation.expr as? SqlExpr.QuantifiedComparisonPredicate)?.operator != SqlQuantifiedComparisonOperator.Equal
+    ) return "Fail: incorrect quantified negation $negation"
     val anyColumn = anyCondition?.expr as? SqlExpr.Column
     val allColumn = allCondition?.expr as? SqlExpr.Column
 
@@ -95,4 +104,24 @@ fun box(): String {
 
 inline fun expect(condition: Boolean, message: () -> String): String? {
     return if (condition) null else "Fail: ${message()}"
+}
+
+/** Normalizing a reversed ALL must preserve the quantifier and the outer NOT separately. */
+private fun verifyQuantifiedEquality() {
+    val user = QuantifiedCmpOrder()
+    val reversed = quantifiedCmpWhere(user) { outer ->
+        !(all<Int>(QuantifiedCmpOrder().select { it.status }) == outer.status)
+    } as SqlExpr.Unary
+    check(reversed.operator == com.kotlinorm.syntax.expr.SqlUnaryOperator.Not)
+    val all = reversed.expr as SqlExpr.QuantifiedComparisonPredicate
+    check(all.operator == SqlQuantifiedComparisonOperator.Equal)
+    check(all.quantifier == SqlSubqueryQuantifier.All)
+    check((all.expr as SqlExpr.Column).columnName == "status")
+
+    val unequal = quantifiedCmpWhere(user) { outer ->
+        outer.status != any<Int>(QuantifiedCmpOrder().select { it.status })
+    } as SqlExpr.QuantifiedComparisonPredicate
+    check(unequal.operator == SqlQuantifiedComparisonOperator.NotEqual)
+    check(unequal.quantifier == SqlSubqueryQuantifier.Any)
+    check((unequal.expr as SqlExpr.Column).columnName == "status")
 }

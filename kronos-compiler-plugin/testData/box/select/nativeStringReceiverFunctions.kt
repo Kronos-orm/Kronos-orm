@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.interfaces.KPojo
@@ -97,11 +98,12 @@ fun nativeStringReceiverSelectItem(expr: SqlExpr, alias: String): SqlSelectItem.
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val source = NativeStringReceiverSelectUser(requiredName = "Ada")
+    verifyExplicitReplaceFlag(source)
     val oldValue = "d"
     val newValue = "D"
     val start = 1
@@ -203,4 +205,21 @@ fun box(): String {
     } else {
         "Fail: projection was $actual, expected $expected"
     }
+}
+
+/**
+ * An explicit false is the Kotlin default. It does not introduce a fourth SQL
+ * argument, even when both replacement strings are selected by the caller.
+ */
+private fun verifyExplicitReplaceFlag(source: NativeStringReceiverSelectUser) {
+    fun capture(old: String, new: String) = source.captureNativeStringReceiverSelect {
+        it.requiredName.replace(old, new, false).alias("caseSensitive")
+    }.items.single() as SqlSelectItem.Expr
+
+    val first = capture("a", "b")
+    val next = capture("A", "B")
+    check(first.alias == "caseSensitive")
+    val args = (first.expr as SqlExpr.Function).args
+    check(args == listOf(nativeStringReceiverSelectColumn(), SqlExpr.StringLiteral("a"), SqlExpr.StringLiteral("b")))
+    check((next.expr as SqlExpr.Function).args.last() == SqlExpr.StringLiteral("B"))
 }

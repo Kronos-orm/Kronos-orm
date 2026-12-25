@@ -16,8 +16,11 @@
 
 package com.kotlinorm.compiler.fir
 
+import com.kotlinorm.compiler.fir.dsl.condition.KronosConditionDiagnosticMessages
+import com.kotlinorm.compiler.fir.dsl.condition.KronosConditionDiagnostics
 import kotlin.test.Test
 import kotlin.test.assertEquals
+
 
 class KronosConditionDiagnosticsRendererTest {
     @Test

@@ -62,4 +62,18 @@ class KPojoGeneratedBodiesBoxTest : AbstractKronosJvmBoxSuite("kpojoGeneratedBod
      */
     @Test
     fun valPropertiesAreWritable() = box("valPropertiesAreWritable")
+
+    /** Verify that accessors and map export read and write storage without invoking source accessors. */
+    @Test
+    fun customAccessorStorage() = box("customAccessorStorage")
+
+    /** Check absent, explicitly null and ignored values in the nullable-field hydration path. */
+    @Test
+    fun nullableHydrationUsesFieldStorage() = box("nullableHydrationUsesFieldStorage")
+
+    @Test
+    fun explicitOverridesAndGeneratedMembers() = box("explicitOverridesAndGeneratedMembers")
+
+    @Test
+    fun indirectContractWithOverloads() = box("indirectContractWithOverloads")
 }

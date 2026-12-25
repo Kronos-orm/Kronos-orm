@@ -125,8 +125,8 @@ Code First 项目可以用 KPojo 元数据创建表，再执行普通 CRUD。
 ```kotlin group="KPojo 4" name="create and insert" icon="kotlin"
 val wrapper = Kronos.dataSource()
 
-if (!wrapper.table.exists<User>()) {
-    wrapper.table.createTable(User())
+if (!wrapper.schema.exists<User>()) {
+    wrapper.schema.createTable(User())
 }
 
 User(name = "Ada", age = 20)

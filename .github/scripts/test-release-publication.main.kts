@@ -1,4 +1,4 @@
-@file:Import("../../scripts/common.main.kts", "../../scripts/release.main.kts")
+@file:Import("../../scripts/common.main.kts", "../../scripts/release.main.kts", "kmp-publication-gate.main.kts")
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -58,7 +58,95 @@ fun archive(path: Path, signature: String, payload: String = "payload") {
     }
 }
 fun rejects(block: () -> Unit) { check(runCatching(block).isFailure) { "Unsafe publication unexpectedly succeeded" } }
+
+/**
+ * Reproduce the single macOS target emitted by Toolchain 0.13.0. A variant dependency
+ * need not have its own compiled metadata, but every shared fragment and API must remain.
+ */
+fun verifySingleMacTarget() {
+    val shared = listOf("commonMain", "nativeMain", "appleMain", "linuxMain", "iosMain", "tvosMain", "watchosMain")
+    val targets = nativeTargets + "jvm"
+    fun verify(names: List<String>, fragments: List<String>, mac: List<String>) {
+        val variants = names.map { target ->
+            mapOf("name" to "${target}ApiElements", "sourceSet" to if (target == "macosArm64") mac else listOf("commonMain"))
+        }
+        val structure = mapOf("variants" to variants, "sourceSets" to fragments.map { mapOf("name" to it) })
+        verifyProjectStructure(jsonMapper.valueToTree(structure), "kronos-core")
+    }
+    val ancestry = listOf("commonMain", "nativeMain", "appleMain", "macosMain")
+    verify(targets, shared, ancestry)
+    rejects { verify(targets - "iosX64", shared, ancestry) }
+    rejects { verify(targets, shared - "watchosMain", ancestry) }
+    rejects { verify(targets, shared, ancestry - "appleMain") }
+}
+
+/**
+ * Stage and replace a provider manifest while retaining both structure JSON and binary metadata.
+ * Check the entry count as well as bytes so a second staging run cannot append a duplicate.
+ */
+fun verifyCoreMetadataAttachment() {
+    val jar = directory.resolve("core-metadata.jar")
+    val manifest = directory.resolve("providers.tsv")
+    val key = "META-INF/kronos/native-metadata-v1.tsv"
+    val original = mapOf(
+        "META-INF/kotlin-project-structure-metadata.json" to """{"projectStructure":{"variants":[]}}""".toByteArray(),
+        "commonMain/default/linkdata/module" to byteArrayOf(0, 1, -1, 42)
+    )
+    ZipOutputStream(Files.newOutputStream(jar)).use { zip ->
+        original.forEach { (name, bytes) ->
+            zip.putNextEntry(ZipEntry(name))
+            zip.write(bytes)
+            zip.closeEntry()
+        }
+    }
+    // A later manifest must supersede the previous entry without disturbing any other payload.
+    for (provider in listOf("registerCore", "registerReplacement")) {
+        manifest.write("core\tcom.kotlinorm.${provider}\n")
+        attachCoreMetadata(jar, manifest)
+        val expected = original + (key to Files.readAllBytes(manifest))
+        ZipFile(jar.toFile()).use { zip ->
+            check(zip.size() == expected.size)
+            expected.forEach { (name, bytes) ->
+                val entry = checkNotNull(zip.getEntry(name))
+                check(zip.getInputStream(entry).use { it.readBytes() }.contentEquals(bytes)) { "Changed entry: $name" }
+            }
+        }
+    }
+    Files.delete(manifest)
+    verifyRejectedCoreMetadata(jar, manifest)
+}
+
+/**
+ * Invalid inputs must fail without damaging a previously staged, valid JAR.
+ * Include a malformed second line to catch implementations that only check the first entry.
+ */
+fun verifyRejectedCoreMetadata(jar: Path, manifest: Path) {
+    val previous = digest(jar)
+    // The first attempt uses a missing file. Subsequent attempts use invalid provider records.
+    val valid = "core\tcom.kotlinorm.registerCore"
+    val invalid = listOf(null, "", "   \n", "core", "$valid\textra", "\tcom.kotlinorm.register",
+        "$valid\nother\tcom..bad", "core\tregister", "core\tcom.2bad", "$valid\ncore\tcom.other",
+        "$valid\nother\tcom.kotlinorm.registerCore")
+    for (input in invalid) {
+        if (input != null) manifest.write(input)
+        rejects { attachCoreMetadata(jar, manifest) }
+        check(digest(jar) == previous) { "Rejected Core manifest changed the published archive" }
+    }
+}
+
+/** An iOS simulator KLIB cannot satisfy a macOS receipt, even though both are Apple targets. */
+fun verifyNativeReceiptTargets() {
+    fun payloads(target: String) = setOf("com/kotlinorm/kronos-core-$target/1/core.klib",
+        "com/kotlinorm/kronos-syntax-$target/1/syntax.klib")
+    validateConsumedPayloads(payloads("macosarm64"), "native", "sqlite-macos")
+    validateConsumedPayloads(payloads("iosx64"), "native", "sqlite-ios")
+    rejects { validateConsumedPayloads(payloads("iosx64"), "native", "sqlite-macos") }
+    rejects { validateConsumedPayloads(payloads("macosarm64"), "native", "unknown-consumer") }
+}
 try {
+    verifySingleMacTarget()
+    verifyCoreMetadataAttachment()
+    verifyNativeReceiptTargets()
     val bundle = directory.resolve("bundle.zip")
     val checkpoint = directory.resolve("checkpoint.json")
     archive(bundle, "signature-1")
@@ -119,12 +207,41 @@ try {
         check(downloads.get() == before + 1) { "Concurrent downloads raced instead of sharing one verified result" }
     } finally { executor.shutdownNow() }
     println("Verified download contracts passed: filename digests, offline hit, URL binding, concurrency, download and extracted SDK corruption repair")
+    // A passing driver-error test must not hide a subsequent failed assertion.
+    val excerpt = toolchainFailureExcerpt("java.sql.SQLException: No suitable driver\nPassed driver()\nFailed mapping()\nexpected: 1")
+    check(excerpt == "Failed mapping()\nexpected: 1")
+    // A prebuilt candidate skips publication. Its first test must filter the bundled
+    // stdlib immediately, and a warm cache must reuse the existing distribution.
+    val cliJar = directory.resolve("amper-cli-jvm.jar")
+    val resource = "junit-listeners/classpath.txt"
+    val cold = junitListenerResources(directory, cliJar) {
+        ZipOutputStream(Files.newOutputStream(cliJar)).use { zip ->
+            zip.putNextEntry(ZipEntry(resource))
+            zip.write("listener.jar\nkotlin-stdlib-2.4.0.jar\nprotocol.jar".toByteArray())
+            zip.closeEntry()
+        }
+    }
+    val warm = junitListenerResources(directory, cliJar) { error("Unexpected CLI installation") }
+    for (resources in listOf(cold, warm)) {
+        check(checkNotNull(resources).resolve(resource).text() == "listener.jar\nprotocol.jar")
+    }
+    // The instrumentation runner consumes a pair of APKs without a Maven repository.
+    val android = directory.resolve("android")
+    android.resolve("app.apk").write("app")
+    candidateManifest(android, "android")
+    rejects { readCandidate(android, "android") }
+    android.resolve("test.apk").write("test")
+    candidateManifest(android, "android")
+    readCandidate(android, "android")
+    rejects { readCandidate(android, "jvm") }
+    android.resolve("app.apk").write("changed")
+    rejects { readCandidate(android, "android") }
     val candidate = directory.resolve("candidate")
     val evidence = directory.resolve("resolved"); Files.createDirectories(evidence)
     val payloads = listOf("kronos-core-jvm", "kronos-syntax-jvm").map { artifact ->
         candidate.resolve("com/kotlinorm/$artifact/$libraryVersion/$artifact-$libraryVersion.jar").also { it.write(artifact) }
     }
-    val nativePayloads = (publicationGroups.values.map { it.first() } + "macosX64").distinct().flatMap { target -> listOf("kronos-core", "kronos-syntax").map { module ->
+    val nativePayloads = publicationGroups.values.flatten().flatMap { target -> listOf("kronos-core", "kronos-syntax").map { module ->
         val artifact = "$module-${target.lowercase()}"
         candidate.resolve("com/kotlinorm/$artifact/$libraryVersion/$artifact-$libraryVersion.klib").also { it.write(artifact) }
     } }
@@ -150,10 +267,6 @@ try {
         "com/kotlinorm/kronos-logging-linuxx64/1/logging.klib"), "native", "sqlite-linux") }
     rejects { validateConsumedPayloads(setOf("com/kotlinorm/kronos-core-lookalike-jvm/1/core.jar", "com/kotlinorm/kronos-syntax-jvm/1/syntax.jar"), "jvm", "server") }
     rejects { validateConsumedPayloads(setOf("app.apk"), "apk", "android-api-26") }
-    rejects { validateConsumedPayloads(setOf("com/kotlinorm/kronos-core-macosarm64/1/core.klib",
-        "com/kotlinorm/kronos-syntax-macosarm64/1/syntax.klib"), "native", "sqlite-macos-intel") }
-    validateConsumedPayloads(setOf("com/kotlinorm/kronos-core-macosx64/1/core.klib",
-        "com/kotlinorm/kronos-syntax-macosx64/1/syntax.klib"), "native", "sqlite-macos-intel")
     writeRecords(nativePayloads)
     consumerReceipt(candidate, directory.resolve("native-receipt.json"), "sqlite-linux", "native", evidence)
     records.write(apkPayloads.joinToString("\n") { path -> jsonMapper.writeValueAsString(mapOf("path" to path.toString(), "sha256" to digest(path), "configuration" to "apk")) } + "\n")

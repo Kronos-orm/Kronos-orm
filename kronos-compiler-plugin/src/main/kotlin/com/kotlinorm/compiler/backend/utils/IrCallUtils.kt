@@ -1,0 +1,61 @@
+/**
+ * Copyright 2022-2026 kronos-orm
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.kotlinorm.compiler.backend.utils
+
+import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
+import org.jetbrains.kotlin.ir.builders.irCall
+import org.jetbrains.kotlin.ir.declarations.IrFunction
+import org.jetbrains.kotlin.ir.declarations.IrParameterKind
+import org.jetbrains.kotlin.ir.declarations.IrValueParameter
+import org.jetbrains.kotlin.ir.expressions.IrExpression
+import org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression
+import org.jetbrains.kotlin.ir.symbols.IrFunctionSymbol
+import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+import org.jetbrains.kotlin.ir.util.copyTo
+
+/** Give a concrete override its own dispatch receiver while preserving all other parameters. */
+internal fun IrFunction.bindDispatchReceiver(receiver: IrValueParameter) {
+    val index = parameters.indexOfFirst { it.kind == IrParameterKind.DispatchReceiver }
+    check(index >= 0) { "Missing dispatch receiver for $name" }
+    val copy = receiver.copyTo(this, kind = IrParameterKind.DispatchReceiver)
+    parameters = parameters.toMutableList().apply { this[index] = copy }
+}
+
+/**
+ * Filters and returns the regular value parameters from a list of IrValueParameters.
+ */
+val List<IrValueParameter>.valueParameters
+    get() = filter { it.kind == IrParameterKind.Regular }
+
+/**
+ * Finds and returns the dispatch receiver parameter from a list of IrValueParameters.
+ */
+val List<IrValueParameter>.dispatchReceiver
+    get() = find { it.kind == IrParameterKind.DispatchReceiver }
+
+/**
+ * Creates an IR function call using the given function symbol and arguments.
+ */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+internal operator fun IrFunctionSymbol.invoke(
+    context: IrBuilderWithScope,
+    vararg args: IrExpression?
+): IrFunctionAccessExpression {
+    return context.irCall(this).apply {
+        args.forEachIndexed { i, arg -> arguments[i] = arg }
+    }
+}

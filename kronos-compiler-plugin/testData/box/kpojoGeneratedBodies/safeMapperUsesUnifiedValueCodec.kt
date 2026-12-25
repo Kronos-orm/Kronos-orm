@@ -19,6 +19,7 @@
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.DateTimeFormat
 import com.kotlinorm.annotations.Serialize
+import com.kotlinorm.beans.config.CodecMode
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueCodecOrigin
 import com.kotlinorm.enums.ValueStorage
@@ -45,6 +46,10 @@ data class MapperCodecTarget(
     var marker: MapperCodecMarker? = null,
 ) : KPojo
 
+/**
+ * Generated safe hydration must consult the current codec mode for each mapping.
+ * Reuse one entity declaration and the same registrations across all transitions.
+ */
 fun box(): String {
     var markerSupports = 0
     var markerConversions = 0
@@ -74,8 +79,8 @@ fun box(): String {
             MapperCodecMarker((value as String).removePrefix("marker:"))
         },
     ))
-    val originalStrict = Kronos.strictSetValue
-    Kronos.strictSetValue = false
+    val originalMode = Kronos.codec.mode
+    Kronos.codec.mode = CodecMode.AUTO
 
     try {
         val input = linkedMapOf<String, Any?>(
@@ -106,8 +111,22 @@ fun box(): String {
         if (serializedTargetType != typeOf<List<MapperCodecStatus>?>()) {
             return "Fail: serialized target type was $serializedTargetType"
         }
+
+        // A custom decoder still handles its own field without the built-in scalar codecs.
+        Kronos.codec.mode = CodecMode.CUSTOM_ONLY
+        val custom = mapOf<String, Any?>("marker" to "marker:only").safeMapperTo<MapperCodecTarget>()
+        if (custom.marker != MapperCodecMarker("only") || markerConversions != 2) {
+            return "Fail: custom-only hydration was $custom"
+        }
+
+        // Already logical values may pass through with all semantic codecs disabled.
+        Kronos.codec.mode = CodecMode.DISABLED
+        val exact = mapOf<String, Any?>("number" to 5, "status" to MapperCodecStatus.CLOSED)
+            .safeMapperTo<MapperCodecTarget>()
+        if (exact.number != 5 || exact.status != MapperCodecStatus.CLOSED) return "Fail: disabled result $exact"
+        if (markerConversions != 2 || serializedConversions != 1) return "Fail: disabled mapping called a codec"
     } finally {
-        Kronos.strictSetValue = originalStrict
+        Kronos.codec.mode = originalMode
         markerRegistration.close()
         serializedRegistration.close()
     }

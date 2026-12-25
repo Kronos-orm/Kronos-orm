@@ -80,12 +80,18 @@ class KronosCommandLineProcessor : CommandLineProcessor {
         )
     )
 
+    /**
+     * Record a compiler option in the corresponding provider configuration key. Validate option-
+     * specific values at the boundary so FIR and IR consumers receive a consistent provider
+     * configuration.
+     */
     override fun processOption(
         option: AbstractCliOption,
         value: String,
         configuration: CompilerConfiguration
     ) {
         when (option.optionName) {
+            // Keep file and inline inputs separate until all options are available for validation.
             NATIVE_PROVIDER_DEPENDENCY_ENTRIES_OPTION_NAME -> configuration.put(
                 NativeProviderDependencyEntriesKey, value.split(',').filter(String::isNotBlank)
             )

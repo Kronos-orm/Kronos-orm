@@ -24,7 +24,7 @@ val wrapper = KronosExecutionWrapper(source)
 fun openDatabase() {
     initializeKronosMetadata()
     source.open()
-    Kronos.dataSource = { wrapper }
+    Kronos.dataSource = wrapper
 }
 
 fun closeDatabase() {
@@ -39,13 +39,13 @@ fun closeDatabase() {
 The following operations use the `Person` model from the KMP guide and the same connection.
 
 ```kotlin name="nativeMain/People.kt" icon="kotlin"
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.delete.delete
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.update.update
 
-wrapper.table.createTable(Person())
+wrapper.schema.createTable(Person())
 val inserted = Person(name = "Ada", age = 28).insert().withId().execute()
 val saved = Person().select().where { it.name == "Ada" }.first()
 
@@ -114,16 +114,14 @@ Create one data source for each database owner. The reference adapter serializes
 
 Statement errors such as SQL syntax, constraint and lock conflicts close the statement while preserving a usable connection and existing data. A driver error inside a transaction aborts and rolls back the whole transaction; catching it in the callback does not permit further writes or a commit. A broken connection or unknown driver failure enters `FAILED` and requires an explicit `reopen()`.
 
-## Run the examples
+## Run the example
+
+Building the Native SQLite example on macOS requires Apple Silicon and Xcode 16 or newer. On an Intel Mac, use the JVM example in {{ $.keyword("database/connect-to-db", ["Connect to DB"]) }}.s
 
 The example includes desktop executables and a SwiftUI application. Run the Gradle command matching the host:
 
 ```bash name="Apple Silicon macOS" icon="terminal"
 ./gradlew :shared:macosArm64Test :shared:runDebugExecutableMacosArm64
-```
-
-```bash name="Intel macOS" icon="terminal"
-./gradlew :shared:macosX64Test :shared:runDebugExecutableMacosX64
 ```
 
 ```bash name="Linux x64" icon="terminal"

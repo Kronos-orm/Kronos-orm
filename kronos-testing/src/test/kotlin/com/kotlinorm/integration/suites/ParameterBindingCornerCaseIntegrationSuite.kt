@@ -17,7 +17,7 @@ import com.kotlinorm.integration.support.IntegrationDatabaseEnvironments.postgre
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironments.sqlServer
 import com.kotlinorm.integration.support.IntegrationDatabaseEnvironments.sqlite
 import com.kotlinorm.integration.support.IntegrationSuiteSupport
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.select.select
 import java.sql.Statement
 import kotlin.test.Test
@@ -155,7 +155,7 @@ abstract class ParameterBindingCornerCaseIntegrationSuite(
     private fun recreateParameterBindingTable() {
         requireDatabaseAvailable()
         configureKronos()
-        with(wrapper.table) {
+        with(wrapper.schema) {
             dropTable(ParameterBindingCornerCaseValue())
             syncTable(ParameterBindingCornerCaseValue())
             truncateTable(ParameterBindingCornerCaseValue(), restartIdentity = restartIdentity)

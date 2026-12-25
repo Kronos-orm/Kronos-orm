@@ -36,9 +36,11 @@ SELECT "id", "name", "age"
 FROM "user"
 ```
 
+For named results, `User().select { UserDTO(it.id, it.name) }.toList()` infers `List<UserDTO>`. See {{ $.keyword("query/projection", ["Constructor projections"]) }} for the DTO definition.
+
 ## {{ $.title("select") }}Specify query fields
 
-The `select` method is used to specify the query fields. At this time, Kronos will generate query field statements according to the fields set by the `select` method.
+Use `select` to choose the fields in the SQL `SELECT` list.
 
 It's supported to use `String` as a custom query field.
 
@@ -143,7 +145,7 @@ val users = User()
             Order()
                 .select { order -> order.status }
                 .where { order -> order.userId == user.id }
-                .limit(1)
+                .take(1)
                 .alias("lastOrderStatus")
         ]
     }
@@ -170,14 +172,14 @@ WHERE `user`.`id` IN (
 )
 ```
 
-Generated projections can be returned directly by no-argument `toList()` or `first()`. Use `filter` when a selected field or alias should be filtered through the next query layer.
+Generated projections can be returned directly by no-argument `toList()` or `first()`. Use `select().where` when a selected field or alias should be filtered through the next query layer.
 
 ```kotlin group="Case 1-4" name="kotlin" icon="kotlin"
 val nameLengths = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
 
 val rows = nameLengths
-    .filter { it.nameLength > 8 }
+    .select().where { it.nameLength > 8 }
     .toList()
 ```
 
@@ -540,17 +542,15 @@ WHERE id = :id
 
 ## {{ $.title("orderBy") }}Set sorting conditions
 
-The `orderBy` method is used to set the sort condition, at which point Kronos generates a sort condition statement based on the fields set by the `orderBy` method.
+Use `orderBy` or `orderByDesc` to specify the SQL `ORDER BY` clause. Bare fields sort ascending with `orderBy` and descending with `orderByDesc`.
 
-For the focused guide to sorting, `limit`, `page`, `withTotal`, `groupBy`, `having`, and aggregates, see {{ $.keyword("query/sorting-pagination-aggregation", ["Sorting, Pagination, and Aggregation"]) }}.
+For the focused guide to sorting, `skip`, `take`, `page`, `withTotal`, `groupBy`, `having`, and aggregates, see {{ $.keyword("query/sorting-pagination-aggregation", ["Sorting, Pagination, and Aggregation"]) }}.
 
-Use the `asc` method to set ascending sorting and the `desc` method to set descending sorting.
-
-When no sort method is set, the default is ascending, e.g. `orderBy { it.id }` is equivalent to `orderBy { it.id.asc() }`.
+An explicit `asc()` or `desc()` takes precedence for that field. The following query sorts by descending ID and ascending name.
 
 ```kotlin group="Case 5" name="kotlin" icon="kotlin" {1-3}
 val listOfUser: List<User> = User().select()
-    .orderBy { [it.id.desc(), it.name.asc()] }
+    .orderBy { [it.id.desc(), it.name] }
     .toList()
 ```
 
@@ -589,7 +589,7 @@ Selected aliases and scalar subqueries can also be used as sort items.
 ```kotlin group="Case 5-1" name="kotlin" icon="kotlin"
 val rows = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
-    .orderBy { it.nameLength.desc() }
+    .orderByDesc { it.nameLength }
     .toList()
 ```
 
@@ -651,13 +651,13 @@ GROUP BY "age"
 HAVING "age" > :age
 ```
 
-## {{ $.title("limit") }}Specify the maximum number of records to query
+## {{ $.title("take") }}Specify the maximum number of records to query
 
-The `limit` method is used to set the maximum number of records to query, at which point Kronos generates a limit condition statement based on the number set by the `limit` method.
+Use `take(n)` to return at most n rows. To skip the first m rows, specify a stable sort order and call `skip(m).take(n)`.
 
 ```kotlin group="Case 7" name="kotlin" icon="kotlin" {1-3}
 val listOfUser: List<User> = User().select()
-    .limit(10)
+    .take(10)
     .toList()
 ```
 
@@ -796,7 +796,7 @@ val nameLengths = User()
     .select { [it.id, length(it.name).alias("nameLength")] }
 
 val page = nameLengths
-    .filter { it.nameLength > 8 }
+    .select().where { it.nameLength > 8 }
     .page(1, 10)
     .withTotal()
     .toList()
@@ -827,7 +827,7 @@ val listOfUser: List<User> = User()
     .select { [it.id, it.username] }
     .toList()
 
-// Or the db method can be called directly after the select
+// Or the db method can be called directly after select
 // val listOfUser: List<User> = User()
 //            .select { [it.id, it.username] }
 //            .db("user_database")

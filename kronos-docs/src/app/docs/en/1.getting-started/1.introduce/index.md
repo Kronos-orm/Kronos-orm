@@ -12,6 +12,8 @@ Kronos analyzes Kotlin expressions and keeps common database operations close to
 
 New users should start with {{ $.keyword("getting-started/installation", ["Installation"]) }}, then follow {{ $.keyword("getting-started/first-query", ["First Query"]) }} for the smallest model, table creation, insert, and select flow. After that, read {{ $.keyword("mapping/kpojo", ["KPojo"]) }} for entity mapping, {{ $.keyword("query/select", ["Select"]) }} for reads, {{ $.keyword("mutation/insert", ["Insert"]) }} for writes, and {{ $.keyword("database/connect-to-db", ["Connect to DB"]) }} for production data source setup.
 
+{{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " migration guide"]) }}
+
 ```mermaid
 graph LR
     A[Kronos] --> B[Kronos-core]
@@ -29,7 +31,7 @@ graph LR
 
 # Why Kronos?
 
-* Shares models and queries across **JVM, Android and Kotlin/Native**, including iOS SQLite applications. See {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }} for setup and {{ $.keyword("database/native-sqlite", ["Native SQLite"]) }} for the iOS example.
+* Shares models and queries across **JVM, Android and 12 Kotlin/Native targets**. See {{ $.keyword("getting-started/kmp", ["Kotlin Multiplatform"]) }} for setup and {{ $.keyword("database/native-sqlite", ["Native SQLite"]) }} for the iOS example.
 * **Powered by Kotlin compiler plugins and coroutines**, with **NO reflection** used, Kronos delivers unmatched **high-performance** database operations.
 * Supports most **mainstream databases** and allows **freely adding database extensions through plugins**.
 * **Concise and expressive writing, supporting Kotlin native syntax** `==`, `>`, `<`, `in`, etc., instead of .eq, .gt, .lt, etc.
@@ -48,6 +50,11 @@ graph LR
 
 ```kotlin name="demo" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.orm.ddl.schema
+import com.kotlinorm.orm.delete.delete
+import com.kotlinorm.orm.insert.insert
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.update.update
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 import org.apache.commons.dbcp2.BasicDataSource
 
@@ -60,7 +67,7 @@ val wrapper = KronosJdbcWrapper(
     }
 )
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 
 // Create a User object
 val user: User = User(
@@ -70,7 +77,7 @@ val user: User = User(
 )
 
 // Create the table if it does not exist, otherwise synchronize columns and indexes.
-wrapper.table.syncTable(user)
+wrapper.schema.syncTable(user)
 
 // Insert data
 user.insert().execute()

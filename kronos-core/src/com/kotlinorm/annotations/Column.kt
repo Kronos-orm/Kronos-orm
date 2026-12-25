@@ -16,14 +16,24 @@
 
 package com.kotlinorm.annotations
 
+import com.kotlinorm.beans.config.Naming
+import com.kotlinorm.interfaces.NamingStrategy
+import kotlin.reflect.KClass
+
 /**
- * Column
+ * Overrides the mapping of one property. For example, `@Column(naming = Naming.NONE)`
+ * keeps userId unchanged even on an entity using snake case. Without an override,
+ * the column inherits the entity convention from [Table] or the global field strategy.
  *
- * Annotation to specify the name of a column in a database table.
- *
- * @property name The name of the column in the database table.
- * @author OUSC
+ * @property name A nonempty database name always takes precedence.
+ * @property naming Built-in convention evaluated by the compiler.
+ * @property namingWith Kotlin object implementing [NamingStrategy], used instead of [naming].
+ * The interface itself denotes an unspecified object.
  */
 @Target(AnnotationTarget.PROPERTY)
 @Retention(AnnotationRetention.RUNTIME)
-annotation class Column(val name: String)
+annotation class Column(
+    val name: String = "",
+    val naming: Naming = Naming.INHERIT,
+    val namingWith: KClass<out NamingStrategy> = NamingStrategy::class,
+)

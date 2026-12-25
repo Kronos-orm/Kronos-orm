@@ -42,4 +42,12 @@ class KPojoDiagnosticsTest : AbstractKronosJvmDiagnosticsSuite("kpojo") {
      */
     @Test
     fun inaccessibleKPojoFactory() = diagnostics("inaccessibleKPojoFactory")
+
+    /** Table and column conflicts highlight namingWith independently, in either argument order. */
+    @Test
+    fun conflictingNamingStrategies() = diagnostics("conflictingNamingStrategies")
+
+    /** The diagnostic covers the class literal, excluding the argument label in named calls. */
+    @Test
+    fun namingStrategyMustBeObject() = diagnostics("namingStrategyMustBeObject")
 }

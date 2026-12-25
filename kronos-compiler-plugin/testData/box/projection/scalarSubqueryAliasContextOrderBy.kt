@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -43,8 +44,8 @@ data class ProjectionScalarAliasOrder(
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val clause = ProjectionScalarAliasUser()
@@ -53,7 +54,7 @@ fun box(): String {
                 it.id,
                 ProjectionScalarAliasOrder()
                     .select { order -> order.amount }
-                    .limit(1)
+                    .take(1)
                     .alias("lastAmount")
             ]
         }

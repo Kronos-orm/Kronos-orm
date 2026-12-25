@@ -1,0 +1,187 @@
+/**
+ * Copyright 2022-2025 kronos-orm
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
+
+package com.kotlinorm.wrappers
+
+import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.task.ResultColumnMetadata
+import java.sql.ResultSet
+import kotlin.reflect.KType
+import kotlin.reflect.typeOf
+
+/** A null descriptor requests the physical value without logical decoding. */
+internal class JdbcReadColumn(val position: Int, val label: String, val metadata: ResultColumnMetadata?)
+
+/**
+ * Bind every label before decoding starts. The usual entity projection needs only
+ * the ordered descriptors: position is index + 1 and the JDBC label is the setter
+ * name. Store exceptions only for gaps or aliases, including differences in case.
+ */
+internal class JdbcEntityColumns(capacity: Int) {
+    private val descriptors = arrayOfNulls<ResultColumnMetadata>(capacity)
+    val physicalCount: Int get() = descriptors.size
+    private var positions: IntArray? = null
+    private var setterNames: Array<String?>? = null
+    private var size = 0
+
+    /**
+     * Compact matched columns into a prefix. When the first unknown column creates
+     * a gap, preceding entries still have sequential one-based physical positions.
+     * Keep the name observed at bind time even if a mapper later edits the Field.
+     */
+    fun bind(position: Int, name: String, metadata: ResultColumnMetadata) {
+        if (position != size + 1) {
+            // After the first gap every subsequent physical position also differs.
+            val indices = positions ?: allocatePositions()
+            indices[size] = position
+        }
+        // Preserve the field's exact String for custom setters, even for equal driver labels.
+        if (name !== metadata.columnLabel || setterNames != null) {
+            // Once a driver supplies a distinct String, materialize all names.
+            // This keeps the sequential loop independent of label identity.
+            val names = setterNames ?: arrayOfNulls<String>(descriptors.size).also { names ->
+                for (index in 0 until size) names[index] = descriptors[index]!!.columnLabel!!
+                setterNames = names
+            }
+            names[size] = name
+        }
+        descriptors[size++] = metadata
+    }
+
+    /** Only a sparse projection needs an index, and only its already bound prefix needs backfilling. */
+    private fun allocatePositions(): IntArray {
+        val indices = IntArray(descriptors.size)
+        for (index in 0 until size) indices[index] = index + 1
+        positions = indices
+        return indices
+    }
+
+    /**
+     * Consecutive columns need no physical index lookup. JDBC labels may be
+     * aliases or simply distinct String instances with the same spelling.
+     */
+    val isDense: Boolean get() = positions == null
+
+    /** Bind only the selected prefix. Unknown trailing columns remain completely unread. */
+    fun postgresColumns(result: ResultSet, context: KronosStatementContext): Array<PostgresReadColumn>? =
+        result.withPostgresMetadata(context) { driver ->
+            Array(size) { index ->
+                val descriptor = requireNotNull(descriptors[index])
+                val setter = setterNames?.get(index) ?: requireNotNull(descriptor.columnLabel)
+                PostgresReadColumn(setter, index + 1, driver.postgresGetter(index + 1), descriptor)
+            }
+        }
+
+    /** The caller checks [isDense] before entering this loop. */
+    inline fun forEachDense(assign: (Int, String, ResultColumnMetadata) -> Unit) {
+        val names = setterNames
+        if (names == null) {
+            for (index in 0 until size) {
+                val metadata = descriptors[index]!!
+                assign(index + 1, metadata.columnLabel!!, metadata)
+            }
+        } else {
+            for (index in 0 until size) assign(index + 1, names[index]!!, descriptors[index]!!)
+        }
+    }
+
+    /** Skip unknown columns entirely and retain repeated assignments in their physical order. */
+    inline fun forEach(assign: (Int, String, ResultColumnMetadata) -> Unit) {
+        val indices = positions
+        val aliases = setterNames
+        for (index in 0 until size) {
+            val metadata = descriptors[index]!!
+            assign(indices?.get(index) ?: (index + 1), aliases?.get(index) ?: metadata.columnLabel!!, metadata)
+        }
+    }
+}
+
+/** Resolve the driver's labels once per result set, preserving declared conversion policy. */
+internal fun ResultSet.mapColumns(
+    shape: MapResultShape,
+    declared: Map<String, ResultColumnMetadata>
+): Array<JdbcReadColumn> {
+    val driver = metaData
+    return Array(driver.columnCount) { index ->
+        val label = driver.getColumnLabel(index + 1)
+        JdbcReadColumn(index + 1, label, shape.column(label, declared.columnMetadata(label)))
+    }
+}
+
+/** Scalar queries may return a driver-specific alias for the sole planned column. */
+internal inline fun <R> ResultSet.withScalarColumn(
+    target: KType,
+    declared: Map<String, ResultColumnMetadata>,
+    read: (String, ResultColumnMetadata?) -> R
+): R {
+    val driver = metaData
+    require(driver.columnCount > 0) { "Scalar result has no columns" }
+    val label = driver.getColumnLabel(1)
+    val source = declared.columnMetadata(label) ?: declared.values.singleOrNull()
+    return read(label, resultColumnForType(target, source, label))
+}
+
+/**
+ * Bind physical columns to entity properties after the first successful cursor advance.
+ * Unknown columns must never trigger a physical read. Explicit field types take priority
+ * over projection types, while storage and formatting stay with the declared column.
+ */
+internal fun ResultSet.entityColumns(
+    fields: Map<String, Field>,
+    declared: Map<String, ResultColumnMetadata>
+): JdbcEntityColumns {
+    val driver = metaData
+    val count = driver.columnCount
+    val columns = JdbcEntityColumns(count)
+    for (position in 1..count) {
+        val label = driver.getColumnLabel(position)
+        val field = fields[label] ?: fields.caseInsensitiveValue(label) ?: continue
+        val type = field.kType ?: if (field.serializable) {
+            error("Serializable field '${field.name}' requires KType metadata for deserialization")
+        } else {
+            typeOf<Any?>()
+        }
+        // Preserve the field descriptor even for a raw Any property.
+        val metadata = declared.columnMetadata(label)?.forResultLabel(label, type, field.typeInfo)
+            ?: ResultColumnMetadata(type, field, columnLabel = label)
+        columns.bind(position, field.name, metadata)
+    }
+    return columns
+}
+
+/** Prefer an exact driver label to any case-insensitive aliases. */
+internal fun Map<String, ResultColumnMetadata>.columnMetadata(label: String): ResultColumnMetadata? =
+    this[label] ?: caseInsensitiveValue(label)
+
+/**
+ * Multiple aliases may describe one property. Only construct the list of candidate
+ * spellings when two different descriptors would make fallback ambiguous.
+ */
+private fun <T : Any> Map<String, T>.caseInsensitiveValue(label: String): T? {
+    if (isEmpty()) return null
+    var match: T? = null
+    for ((key, value) in this) {
+        if (!key.equals(label, ignoreCase = true)) continue
+        if (match != null && match != value) {
+            val labels = keys.filter { it.equals(label, ignoreCase = true) }.sorted()
+            error("Ambiguous result column metadata for label '$label': $labels")
+        }
+        if (match == null) match = value
+    }
+    return match
+}

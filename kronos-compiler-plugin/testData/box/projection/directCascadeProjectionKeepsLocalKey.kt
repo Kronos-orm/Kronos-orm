@@ -60,9 +60,13 @@ class DirectCascadeProjectionWrapper : KronosDataSourceWrapper {
     override fun first(task: KAtomicQueryTask): Any? = null
     override fun update(task: KAtomicActionTask): Int = 0
     override fun batchUpdate(task: KronosAtomicBatchTask): IntArray = intArrayOf()
-    override fun transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> Any?): Any? = null
+    override fun <T> transact(isolation: TransactionIsolation?, timeout: Int?, block: TransactionScope.() -> T): T = TransactionScope().block()
 }
 
+/**
+ * A key added solely for cascade hydration has storage, but its accessors must not become
+ * public on the emitted JVM class. Check the actual class together with the mapped key.
+ */
 fun box(): String {
     val wrapper = DirectCascadeProjectionWrapper()
     Kronos.dataSource = { wrapper }
@@ -73,7 +77,11 @@ fun box(): String {
     val fields = row?.toDataMap().orEmpty()
     val mappedType = wrapper.mappedTypes.singleOrNull()
 
+    // Inspect public methods only. Private implementation accessors may be optimized away.
+    val methods = requireNotNull(row).javaClass.methods.map { it.name }
     val failures = listOfNotNull(
+        expect("getProfile" in methods) { "missing selected profile getter" },
+        expect("getProfileId" !in methods && "setProfileId" !in methods) { "public cascade key in $methods" },
         expect(rows.size == 1) { "row count was ${rows.size}" },
         expect(row?.__tableName == "tb_direct_cascade_user") { "table name was ${row?.__tableName}" },
         expect(fields == mapOf("profile" to null, "profileId" to 7)) { "fields were $fields" },

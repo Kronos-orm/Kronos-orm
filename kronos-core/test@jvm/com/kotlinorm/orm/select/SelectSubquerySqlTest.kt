@@ -18,6 +18,7 @@ package com.kotlinorm.orm.select
 
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
@@ -28,6 +29,7 @@ import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.testutils.MysqlTestBase
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class SelectSubquerySqlTest : MysqlTestBase() {
     @Test
@@ -123,7 +125,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
                 it.id > (SubqueryOrder()
                     .select { order -> order.userId }
                     .where { order -> order.status == 33 }
-                    .limit(1) as Int?)
+                    .take(1) as Int?)
             }
             .build()
 
@@ -143,7 +145,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
                     SubqueryOrder()
                         .select { order -> order.userId }
                         .where { order -> order.status == 6 }
-                        .limit(1)
+                        .take(1)
                         .alias("lastOrderUserId"),
                     it.name
                 ]
@@ -158,9 +160,36 @@ class SelectSubquerySqlTest : MysqlTestBase() {
     }
 
     @Test
+    fun `entity where then select preserves the full inner query and outer projection`() {
+        val rows = SubqueryUser().where { it.id == 1 }
+        val (sql, params) = rows.select { [it.name] }.where { it.name == "Ada" }.build()
+        val (explicitSql, explicitParams) = SubqueryUser().select().where { it.id == 1 }
+            .select { [it.name] }.where { it.name == "Ada" }.build()
+        assertEquals(explicitSql, sql)
+        assertEquals(explicitParams, params)
+        assertEquals(mapOf("id" to 1, "name" to "Ada"), params)
+    }
+
+    @Test
+    fun `qualify filters the selected alias outside the source query`() {
+        val projected = SubqueryUser().select { [it.id.alias("uid")] }.where { it.id == 1 }
+        val (sql, params) = projected.qualify { it.uid == 2 }.build()
+        val (explicitSql, explicitParams) = projected.select().where { it.uid == 2 }.build()
+        assertEquals(explicitSql, sql)
+        assertEquals(explicitParams, params)
+        assertTrue(sql.contains("WHERE `q`.`uid` ="))
+    }
+
+    /**
+     * The first select establishes the inner query. The second projects that query's
+     * output, so its predicate must reference the derived alias instead of the entity.
+     */
+    @Test
     fun `selectable source can be filtered in the next query layer`() {
         val (sql, params) = SubqueryUser()
+            .select()
             .where { it.id == 1 }
+            // Explicitly project the inner result before applying the outer predicate.
             .select { [it.id, it.name] }
             .where { it.name == "Ada" }
             .build()
@@ -172,13 +201,36 @@ class SelectSubquerySqlTest : MysqlTestBase() {
         assertEquals(mapOf("id" to 1, "name" to "Ada"), params)
     }
 
+    /**
+     * A direct entity predicate belongs to its first SELECT. Adding a second predicate
+     * after the projection must preserve both conditions on that same physical table.
+     */
     @Test
-    fun `filter is syntax sugar for a derived result predicate`() {
-        val (filteredSql, filteredParams) = SubqueryUser()
+    fun `both predicates stay in the selected query layer`() {
+        val (sql, params) = SubqueryUser()
             .select { [it.id, it.name] }
             .where { it.id == 1 }
-            .filter { it.name == "Ada" }
+            .where { it.name == "Ada" }
             .build()
+
+        // Neither predicate should move into an implicit subquery or lose its binding.
+        assertEquals(
+            "SELECT `id`, `name` FROM `tb_subquery_user` WHERE `tb_subquery_user`.`id` = :id AND `tb_subquery_user`.`name` = :name",
+            sql
+        )
+        assertEquals(mapOf("id" to 1, "name" to "Ada"), params)
+    }
+
+    /**
+     * A generic selectable exposes only result rows. Its where extension starts
+     * an outer query, equivalent to explicitly selecting from the concrete clause.
+     * Both paths must preserve the inner predicate and its independent parameters.
+     */
+    @Test
+    fun `where on a generic selectable matches an explicit derived query`() {
+        val source: KSelectable<SubqueryUser> = SubqueryUser().select().where { it.id == 1 }
+        val (filteredSql, filteredParams) = source.where { it.name == "Ada" }.build()
+        // The concrete clause would apply where to its original layer without select().
         val (manualSql, manualParams) = SubqueryUser()
             .select { [it.id, it.name] }
             .where { it.id == 1 }
@@ -196,11 +248,12 @@ class SelectSubquerySqlTest : MysqlTestBase() {
     }
 
     @Test
-    fun `filter renames colliding inner and outer parameters`() {
+    fun `outer where renames colliding inner and outer parameters`() {
         val (sql, params) = SubqueryOrder()
             .select { [it.id, it.status] }
             .where { it.status == 10 }
-            .filter { it.status == 20 }
+            .select()
+            .where { it.status == 20 }
             .build()
 
         assertEquals(
@@ -211,11 +264,13 @@ class SelectSubquerySqlTest : MysqlTestBase() {
     }
 
     @Test
-    fun `repeated filters preserve one derived boundary per call`() {
+    fun `each nested select applies where to its own layer`() {
         val (sql, params) = SubqueryOrder()
             .select { [it.id, it.status] }
-            .filter { it.status > 1 }
-            .filter { it.status < 3 }
+            .select()
+            .where { it.status > 1 }
+            .select()
+            .where { it.status < 3 }
             .build()
 
         assertEquals(
@@ -226,10 +281,11 @@ class SelectSubquerySqlTest : MysqlTestBase() {
     }
 
     @Test
-    fun `filter keeps logic delete predicate in the inner query`() {
+    fun `outer where keeps logic delete predicate in the inner query`() {
         val (sql, params) = SubqueryLogicUser()
             .select { [it.id, it.deleted] }
-            .filter { it.id > 1 }
+            .select()
+            .where { it.id > 1 }
             .build()
 
         assertEquals(
@@ -240,13 +296,14 @@ class SelectSubquerySqlTest : MysqlTestBase() {
     }
 
     @Test
-    fun `filter preserves distinct ordering and limit in the inner query`() {
+    fun `outer where preserves distinct ordering and limit in the inner query`() {
         val (sql, params) = SubqueryOrder()
             .select { [it.id, it.status] }
             .distinct()
             .orderBy { it.status.desc() }
-            .limit(2)
-            .filter { it.status > 1 }
+            .take(2)
+            .select()
+            .where { it.status > 1 }
             .build()
 
         assertEquals(
@@ -257,7 +314,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
     }
 
     @Test
-    fun `filter preserves grouping having ordering and pagination in the inner query`() {
+    fun `outer where preserves grouping having ordering and pagination in the inner query`() {
         val (sql, params) = SubqueryOrder()
             .select {
                 [
@@ -269,14 +326,39 @@ class SelectSubquerySqlTest : MysqlTestBase() {
             .having { count(it.id) > 1 }
             .orderBy { it.status.asc() }
             .page(2, 3)
-            .filter { it.total > 2 }
+            .select()
+            .where { it.total > 2 }
             .build()
 
         assertEquals(
             "SELECT `q`.`status`, `q`.`total` FROM (SELECT `status`, COUNT(`id`) AS total FROM `tb_subquery_order` GROUP BY `status` HAVING COUNT(`id`) > :countMin ORDER BY `status` ASC LIMIT 3 OFFSET 3) AS `q` WHERE `q`.`total` > :totalMin",
             sql
         )
-        assertEquals(mapOf("totalMin" to 2, "countMin" to 1), params)
+        // The outer comparison binds against the projected Long COUNT column.
+        assertEquals(mapOf<String, Any?>("totalMin" to 2L, "countMin" to 1), params)
+    }
+
+    @Test
+    fun `whole row sort preserves descending order for every column`() {
+        val items = SubqueryUser().select().orderBy { user -> user.desc() }.context.orderByItems
+        assertEquals(listOf("id", "name"), items.map { (it as SelectOrderItem.FieldItem).field.name })
+        assertEquals(listOf(SqlOrdering.Desc, SqlOrdering.Desc), items.map { it.ordering })
+    }
+
+    @Test
+    fun `ordered scalar subquery keeps its parameters and surrounding sort fields`() {
+        val clause = SubqueryUser().select().orderBy { user ->
+            [
+                user.id.asc(),
+                SubqueryOrder().select { order -> order.status }.where { order -> order.userId == 29 }.take(1).desc(),
+                user.name.desc()
+            ]
+        }
+        val items = clause.context.orderByItems
+        assertEquals(listOf("FieldItem", "SelectableItem", "FieldItem"), items.map { it::class.simpleName })
+        assertEquals(listOf(SqlOrdering.Asc, SqlOrdering.Desc, SqlOrdering.Desc), items.map { it.ordering })
+        val (_, params) = clause.build()
+        assertEquals(mapOf("userId" to 29), params)
     }
 
     @Test
@@ -288,7 +370,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
                     SubqueryOrder()
                         .select { order -> order.status }
                         .where { order -> order.userId == 29 }
-                        .limit(1),
+                        .take(1),
                     SqlOrdering.Desc
                 )
             }
@@ -373,7 +455,7 @@ class SelectSubquerySqlTest : MysqlTestBase() {
                         (user.id > SubqueryOrder()
                             .select { order -> order.userId }
                             .where { order -> order.status == 52 }
-                            .limit(1))
+                            .take(1))
             }
             .build()
 

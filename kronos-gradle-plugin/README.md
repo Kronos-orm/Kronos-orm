@@ -6,8 +6,8 @@ Gradle plugin that wires the Kronos compiler plugin into Kotlin compilation.
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.21"
-    id("com.kotlinorm.kronos-gradle-plugin") version "0.4.0"
+    kotlin("jvm") version "2.5.0"
+    id("com.kotlinorm.kronos-gradle-plugin") version "0.5.0"
 }
 
 kotlin {
@@ -21,7 +21,11 @@ Collection literals enable DSL forms such as `select { [it.id, it.name] }`.
 
 ## How It Works
 
-Implements `KotlinCompilerPluginSupportPlugin`. Registers the `kronos-compiler-plugin` artifact as a compiler plugin dependency, making all IR transformations (KPojo augmentation, DSL parsing) happen automatically during compilation.
+The Gradle plugin registers `kronos-compiler-plugin` for Kotlin compilations. FIR resolves DSL calls and declares entity members. The backend emits the platform provider.
+
+For Native, the shared source task emits the module entry and the list of dependencies it registers. Each target compilation generates a Kotlin function for the remaining dependencies, including associated compilations. Gradle supplies the function name to the compiler, which links it into the shared entry before local registration. Dependency manifests are read during task execution.
+
+The Kotlin Toolchain plugin has its own Native source generator. Maven JVM builds register their provider through `META-INF/services`. Neither invokes these Gradle tasks.
 
 ## Build
 

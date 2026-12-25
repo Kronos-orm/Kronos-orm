@@ -14,9 +14,14 @@ describe('HomeComponent', () => {
         const fixture = TestBed.createComponent(HomeComponent); fixture.detectChanges();
         expect(fixture.nativeElement.querySelector('.nav-cta').textContent).toContain('Open docs');
         expect(fixture.nativeElement.querySelector('.nav-cta').getAttribute('href')).toContain('/documentation/en/');
+        const migration = () => fixture.nativeElement.querySelector('.install-links a:last-child');
+        expect(migration().getAttribute('href')).toContain('/documentation/en/resources/release-notes#upgrade-040-050');
+        expect(migration().textContent).toContain('0.5.0 migration guide');
         app.language = 'zh-CN'; fixture.detectChanges();
         expect(fixture.nativeElement.querySelector('.nav-cta').textContent).toContain('打开文档');
         expect(fixture.nativeElement.querySelector('.nav-cta').getAttribute('href')).toContain('/documentation/zh-CN/');
+        expect(migration().getAttribute('href')).toContain('/documentation/zh-CN/resources/release-notes#upgrade-040-050');
+        expect(migration().textContent).toContain('0.5.0 迁移指南');
         fixture.destroy();
     });
 });

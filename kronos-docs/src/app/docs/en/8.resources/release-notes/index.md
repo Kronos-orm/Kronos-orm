@@ -7,11 +7,295 @@
 
 ## Update Logs
 
-### Unreleased
+### 0.5.0
 
-- Aggregate filters, input ordering, ordered sets and window functions share compile-time modifier checks.
-- **Breaking change** SQL functions no longer use the `f.` receiver. Keep the built-in imports and change `f.sum(it.amount)` to `sum(it.amount)`. Replace the `FunctionHandler` receiver on custom extensions with `SqlScalarScope`, `SqlAggregateScope` or `SqlWindowScope` according to the function kind, then recompile.
-- Use `count()` to count all rows. Compiler checks cover nested aggregates at the same query level, window placement and statically known union projections.
+Kronos 0.5.0 targets Kotlin 2.5.0. Queries can return a DTO directly, use a correlated subquery as a column, or filter a window result with `qualify`. The compiler checks SQL expressions and assignments earlier. The runtime reuses compatible SQL structures and binds each execution's values separately.
+
+[Upgrade from 0.4.0 to 0.5.0](#upgrade-040-050)
+
+> **Upgrading from 0.4.0**
+> Keep `select`, `where`, `orderBy`, `toList`, `first` and `firstOrNull`. Review calls to `limit`, SQL functions on `f`, naming and codec settings, schema operations and custom transaction implementations. Recompile all modules that use the compiler plugin.
+
+<a id="upgrade-040-050"></a>
+
+#### 1. Align the build and platform targets
+
+Move from Kotlin `2.4.21` to `2.5.0`. Use the same Kronos version for the compiler plugin, runtime, drivers supplied by Kronos and code generator. Apply the plugin to modules that declare entities or compile DSL calls.
+
+```kotlin name="build.gradle.kts" icon="kotlin"
+plugins {
+    kotlin("jvm") version "2.5.0"
+    id("com.kotlinorm.kronos-gradle-plugin") version "{{ $.kronosVersion() }}"
+}
+
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.addAll("-Xcollection-literals", "-Xcontext-sensitive-resolution")
+    }
+}
+
+dependencies {
+    implementation("com.kotlinorm:kronos-core:{{ $.kronosVersion() }}")
+    implementation("com.kotlinorm:kronos-jdbc-wrapper:{{ $.kronosVersion() }}")
+}
+```
+
+- **Maven** — Set `kotlin-maven-plugin` to `2.5.0`. Enable `kronos-maven-plugin` under `compilerPlugins` and set its plugin dependency to `com.kotlinorm:kronos-maven-plugin:{{ $.kronosVersion() }}`. Pass the same compiler flags in `args`.
+- **Kotlin Toolchain** — Set `settings.kotlin.version` in `module.yaml` and update `com.kotlinorm:kronos-compiler-plugin:{{ $.kronosVersion() }}`. For JVM, keep the generated provider's fully qualified name in sync with the entry in `META-INF/services/com.kotlinorm.utils.GeneratedTypeProvider`. See {{ $.keyword("getting-started/installation", ["Installation"]) }}.
+- **KMP** — Remove `macosX64`, `tvosX64` and `watchosX64` from targets, source sets and CI. The 12 Native targets still include `iosX64`. Use Apple Silicon for Kotlin/Native builds on macOS. JVM applications on Intel Macs remain supported. See {{ $.keyword("getting-started/kmp", ["KMP setup"]) }} and {{ $.keyword("resources/kefs", ["IDE support"]) }}.
+
+#### 2. Update paging and result handling
+
+| 0.4.0 | 0.5.0 | Effect |
+|---|---|---|
+| `query.limit(20)` | `query.take(20)` | Return up to 20 rows. |
+| `union(a, b).limit(20, 40)` | `union(a, b).skip(40).take(20)` | Skip 40 rows of the union, then read up to 20. |
+| `query.orderBy { it.id.desc() }` | `query.orderByDesc { it.id }` | Both forms work. Explicit field direction wins. |
+
+The two-argument `limit` belonged to unions. Both `take` and `skip` require nonnegative counts. Remove a negative sentinel such as `limit(-1)` when building an unlimited query. Repeated `take` keeps the tighter bound and repeated `skip` adds offsets. Order by a unique key for stable pages.
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+val page = User().select().orderBy { it.id }
+    .page(2, 20).withTotal().toList()
+val rows = page.records
+val total = page.total
+```
+
+Use `toList()` for a list, `first()` for a required row, `firstOrNull()` for a possible miss and `toMapList()` for maps. The first page is page 1. See {{ $.keyword("query/result-methods", ["Result methods"]) }} and {{ $.keyword("query/sorting-pagination-aggregation", ["Pagination"]) }}.
+
+#### 3. Choose a result type and a query level
+
+Keep `select { [it.id, it.name] }` for a generated projection. To expose a stable result type, pass SQL expressions to a Kotlin constructor. Kronos maps columns by position. A plain DTO needs neither default arguments nor `KPojo`. Use nullable parameters for columns that can be absent in an outer join.
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+data class UserSummary(val id: Int?, val name: String?)
+
+val summaries: List<UserSummary> = User()
+    .select { UserSummary(it.id, it.name) }
+    .where { it.age >= 18 }
+    .toList()
+```
+
+Here `where` sees the source entity, so `age` need not be selected. A second `select` reads the previous result as a derived table. `User().where { ... }.select { ... }` also starts an outer query, equivalent to `User().select().where { ... }.select { ... }`.
+
+```kotlin
+import com.kotlinorm.functions.bundled.exts.WindowFunctions.rowNumber
+import com.kotlinorm.orm.select.qualify
+import com.kotlinorm.orm.select.select
+
+val latest = Order().select {
+    [
+        it.id, it.userId,
+        rowNumber().over {
+            partitionBy(it.userId)
+            orderByDesc(it.id)
+        }.alias("rn")
+    ]
+}.qualify { it.rn == 1 }.toList()
+```
+
+`qualify` filters the projected rows with an outer SQL `WHERE`. This returns the order with the highest ID per user, in one statement. Only projected fields are visible in this predicate. See {{ $.keyword("query/projection", ["Projection"]) }}.
+
+Field-dependent expressions run in SQL. The safe call and Elvis expression below produce `COALESCE(LOWER(...), ...)`. The `if` expression produces `CASE WHEN`. Use `when` for multiple branches.
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+val profiles = User().select {
+    [
+        (it.name?.lowercase() ?: "guest") to "displayName",
+        (if (it.age == null) 0 else 1).alias("hasAge")
+    ]
+}.toList()
+```
+
+#### 4. Put a scalar subquery inside a projection
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+val orders = Order().select { order ->
+    [
+        order.id,
+        User().select { it.name }
+            .where { it.id == order.userId }
+            .firstOrNull() to "username"
+    ]
+}.toList()
+```
+
+Inside the projection, `firstOrNull()` supplies one nullable column. An unmatched user leaves the order in the result with `username = null`. Outside the projection it executes a query. `first()` is rejected in scalar projections because an empty SQL subquery yields null. Import `com.kotlinorm.orm.select.find` to use `find { ... }` for a nullable match on projected fields. See {{ $.keyword("query/subqueries", ["Subqueries"]) }}.
+
+#### 5. Replace the SQL function receiver
+
+Keep the built-in function import and remove `f.`. To count rows including null values, use `count()`. To count non-null values of a column, use `count(it.age)`.
+
+```kotlin group="Aggregate migration" name="0.4.0" icon="kotlin"
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
+import com.kotlinorm.orm.select.select
+
+val totals = Order().select { f.sum(it.amount).alias("total") }.toList()
+```
+```kotlin group="Aggregate migration" name="0.5.0" icon="kotlin"
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.sum
+import com.kotlinorm.orm.select.select
+
+val totals = Order().select { sum(it.amount).alias("total") }.toList()
+```
+
+The compiler rejects nested aggregates at the same query level, such as `sum(count())`. Aggregate the first result in an outer query. In a projection, `count().filter { it.age >= 18 }` applies the condition only to this aggregate. Use `where` to filter input rows for the whole query.
+
+Replace `com.kotlinorm.functions.FunctionHandler` on custom extensions with the scope matching the SQL operation. Recompile the extension and its consumers.
+
+```kotlin
+package example
+
+import com.kotlinorm.annotations.KronosFunction
+import com.kotlinorm.functions.SqlScalarScope
+
+object TextFunctions {
+    @KronosFunction("lower")
+    fun SqlScalarScope.lowerText(value: String?): String? = null
+}
+```
+
+```kotlin
+import com.kotlinorm.orm.select.select
+import example.TextFunctions.lowerText
+
+val names = User().select { lowerText(it.name).alias("normalized") }.toList()
+```
+
+| Receiver | Modifiers in call order |
+|---|---|
+| `SqlScalarScope` | None |
+| `SqlAggregateScope` | Optional `filter`, then optional `over` |
+| `SqlOrderedAggregateScope` | Optional `orderBy` or `orderByDesc`, then optional `filter` |
+| `SqlOrderedSetScope` | Required `withinGroup`, then optional `filter` |
+| `SqlWindowScope` | Required `over` |
+
+Put `alias` last. Check the target database for support. See {{ $.keyword("query/functions", ["Built-in functions"]) }} and {{ $.keyword("advanced/custom-functions", ["Custom functions"]) }}.
+
+#### 6. Keep write conditions explicit
+
+The existing `update().set { ... }.where { ... }` form remains available. To reuse the predicate-first form for writes, start directly from the entity.
+
+```kotlin
+import com.kotlinorm.orm.select.where
+
+User().where { it.id == userId }
+    .update { it.age = nextAge }
+    .execute()
+
+User().where { it.id == expiredUserId }.delete().execute()
+```
+
+`user.update { it.age }` selects a column to write from the entity. Assign a new value in `set` or the filtered `update` block. The compiler diagnoses statically empty filtered assignments. The filtered write path also checks that a predicate survives dynamic conditions and that updates contain an assignment.
+
+In `update().where { ... }.patch(...)`, keys matching raw SQL placeholders bind the condition. Other valid field names supply assignments. Check for unknown keys and patches with no update fields. In conflict updates, assign only to `current`, for example `user.upsert().onConflict { it.username }.update { current, incoming -> current.age = incoming.age }.execute()`.
+
+Direct batches must expand to identical SQL and binding order. Check `unknownRowCountEntries` alongside `affectedRows` when a driver cannot report individual counts. See {{ $.keyword("mutation/update", ["Update"]) }}, {{ $.keyword("mutation/upsert", ["Upsert"]) }} and {{ $.keyword("mutation/batch-operations", ["Batch operations"]) }}.
+
+For an INSERT SELECT, the existing `query.insert<OrderArchive>()` remains available. Use `insertInto` to make the destination explicit. If you omit the assignment list, check the projection order against the insertable target fields.
+
+```kotlin
+import com.kotlinorm.orm.select.select
+
+Order().select { [it.id, it.userId, it.status] }
+    .where { it.status == 1 }
+    .insertInto<OrderArchive>()
+    .execute()
+```
+
+#### 7. Move naming and conversion settings
+
+```kotlin group="Configuration migration" name="0.4.0" icon="kotlin"
+import com.kotlinorm.Kronos
+
+Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
+Kronos.fieldNamingStrategy = Kronos.lineHumpNamingStrategy
+Kronos.strictSetValue = true
+```
+```kotlin group="Configuration migration" name="0.5.0" icon="kotlin"
+import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.CodecMode
+import com.kotlinorm.beans.config.Naming
+
+Kronos.naming.table = Naming.LINE_HUMP
+Kronos.naming.column = Naming.LINE_HUMP
+Kronos.codec.mode = CodecMode.STRICT
+```
+
+Explicit names win. A strategy on `@Column` overrides the default from `@Table`, followed by global settings. Use `@Table(naming = Naming.LINE_HUMP)` for a fixed strategy and `@Column(naming = Naming.NONE)` to preserve one Kotlin name. Replace `KronosNamingStrategy` with `com.kotlinorm.interfaces.NamingStrategy` for custom objects such as `@Table(namingWith = TenantNaming::class)`.
+
+In Codegen TOML, rename `tableNamingStrategy` and `fieldNamingStrategy` to `tableNaming` and `columnNaming`. Replace `"lineHumpNamingStrategy"` with `"LINE_HUMP"` and `"noneNamingStrategy"` with `"NONE"`. See {{ $.keyword("configuration/naming-strategy", ["Naming"]) }} and {{ $.keyword("resources/codegen", ["Code generator"]) }}.
+
+| `CodecMode` | Old `strictSetValue` | Registered codecs | Built-ins |
+|---|---|---|---|
+| `AUTO` | `false` | First | Scalars, enums and temporal values |
+| `STRICT` | `true` | First | Limited reads, including lossless numeric conversion and enum mapping. Temporal writes remain enabled. |
+| `CUSTOM_ONLY` | — | Enabled | Off |
+| `DISABLED` | — | Off | Off |
+
+With built-ins off, unmatched ordinary values must already fit the target type. Non-null `@Serialize` values require a registered codec and fail in `DISABLED`. Changing modes preserves registrations. See {{ $.keyword("configuration/value-codec", ["Value codecs"]) }}.
+
+#### 8. Route transactions and update custom wrappers
+
+`Kronos.dataSource = { resolveTenant() }` remains a dynamic route. For one fixed wrapper, assign `Kronos.dataSource = wrapper`. Use `with(wrapper)` at the call site to provide the context. An explicit wrapper argument takes precedence.
+
+```kotlin
+import com.kotlinorm.Kronos
+import com.kotlinorm.interfaces.KronosConnector
+import com.kotlinorm.orm.insert.insert
+
+fun save(user: User, wrapper: KronosConnector): Int = with(wrapper) {
+    Kronos.transact {
+        user.insert().execute().affectedRows
+    }
+}
+```
+
+`KronosConnector` is a type alias for `KronosDataSourceWrapper`. The result of `transact` now has the block's type. Remove casts such as `as Int`. Custom wrappers must replace the old `Any?` return and callback types together.
+
+```kotlin
+import com.kotlinorm.beans.task.TransactionScope
+import com.kotlinorm.enums.TransactionIsolation
+
+override fun <T> transact(
+    isolation: TransactionIsolation?,
+    timeout: Int?,
+    block: TransactionScope.() -> T
+): T = delegate.transact(isolation, timeout, block)
+```
+
+For constructor projections, custom JDBC wrappers must implement `com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper`. JDBC transaction timeout `0` expires immediately and `null` sets no deadline. Keep the transaction on one worker thread even when using coroutines. With Spring, use a transaction-aware data source for `@Transactional` methods. See {{ $.keyword("database/custom-wrapper", ["Custom wrappers"]) }}, {{ $.keyword("advanced/multi-tenant", ["Tenant routing"]) }} and {{ $.keyword("database/transactions", ["Transactions"]) }}.
+
+#### 9. Change the DDL import and inspect the plan
+
+```kotlin group="Schema migration" name="0.4.0" icon="kotlin"
+import com.kotlinorm.orm.ddl.table
+
+val exists = wrapper.table.exists<User>()
+```
+```kotlin group="Schema migration" name="0.5.0" icon="kotlin"
+import com.kotlinorm.orm.ddl.schema
+
+val exists = wrapper.schema.exists<User>()
+val changes = wrapper.schema.diff<User>()
+changes.toSql().forEach(::println)
+```
+
+`diff` reads the current schema. Review the SQL before calling `changes.execute()`. Use `wrapper.schema.alterTable<User> { addColumn(User::status) }` to plan a specific change. See {{ $.keyword("database/table-operations", ["Table operations"]) }} and {{ $.keyword("database/schema-sync", ["Schema synchronization"]) }}.
+
+#### Downstream upgrade checklist
+
+1. Align plugin and runtime versions in every module. Regenerate entities, rebuild custom SQL functions and wrappers, then refresh the IDE project and KEFS plugin configuration.
+2. Verify generated column names and inspect DDL on a copy of the schema. Exercise nulls, enum and time conversions, missing related rows, paged queries and constructor projections.
+3. Run integration tests for each target database and platform. Include empty write conditions, batch parameters of different lengths, generated keys, rollback and tenant isolation.
 
 ### 0.4.0
 
@@ -396,6 +680,7 @@ dependencies {
 
 | Kronos version | Supported Kotlin version | Notes |
 |----------------|--------------------------|-------|
+| `0.5.0` | `2.5.0` | Constructor projections, SQL function scopes and 12 Native targets |
 | `0.4.0` | `2.4.21` | Kotlin Multiplatform: JVM, Android/JVM and Kotlin/Native |
 | `0.3.1` | `2.4.0+` | H2 and DM8 dialects, JDBC connection and row mapping, and Kotlin `String` / cross-dialect SQL functions |
 | `0.3.0` | `2.4.0+` | Android/JVM SQLite support; see the [Android SQLite guide](https://kotlinorm.com/#/documentation/en/database/android-sqlite) |

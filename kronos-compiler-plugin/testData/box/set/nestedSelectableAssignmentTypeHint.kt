@@ -18,6 +18,7 @@
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.beans.dsl.KTableForSet.Companion.afterSet
@@ -56,15 +57,15 @@ fun NestedSelectableHintUser.collectSet(block: ToSet<NestedSelectableHintUser, U
 @Suppress("CAST_NEVER_SUCCEEDS")
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
 
     val user = NestedSelectableHintUser()
     val query = NestedSelectableHintOrder()
         .select { it.status }
         .where { it.status == 7 }
-        .limit(1)
+        .take(1)
 
     val result = user.collectSet {
         run {

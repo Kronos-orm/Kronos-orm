@@ -11,13 +11,13 @@ Configure the standard `google()`, `mavenCentral()`, and `gradlePluginPortal()` 
 ```kotlin name="build.gradle.kts" icon="gradlekts"
 plugins {
     id("com.android.application") version "8.13.2" apply false
-    id("org.jetbrains.kotlin.android") version "2.4.21" apply false
+    id("org.jetbrains.kotlin.android") version "2.5.0" apply false
     id("com.kotlinorm.kronos-gradle-plugin") version "{{ $.kronosVersion() }}" apply false
 }
 ```
 
 > **Note**
-> These snippets use Android Gradle Plugin `8.13.2` and Kotlin `2.4.21`. The reference application uses `minSdk 26` and JDK 17.
+> These snippets use Android Gradle Plugin `8.13.2` and Kotlin `2.5.0`. The reference application uses `minSdk 26` and JDK 17.
 
 Apply the plugin to every Android application or library module that declares a {{ $.code("KPojo") }}.
 
@@ -67,7 +67,7 @@ With that source available as `AndroidSQLiteDataSourceWrapper`, create it once i
 ```kotlin name="kotlin" icon="kotlin"
 import android.app.Application
 import com.kotlinorm.Kronos
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
@@ -80,9 +80,9 @@ class NotesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         database = AndroidSQLiteDataSourceWrapper(this)
-        Kronos.dataSource = { database }
+        Kronos.dataSource = database
         schemaReady = schemaExecutor.submit {
-            database.table.syncTable<Note>()
+            database.schema.syncTable<Note>()
         }
     }
 
@@ -133,7 +133,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.kotlinorm.Kronos
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 import java.util.concurrent.Executors

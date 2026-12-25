@@ -27,6 +27,20 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class UpsertSubquerySqlTest : MysqlTestBase() {
+    /** The nested status filter shares its column name with the INSERT value. */
+    @Test
+    fun conflictSubqueriesRebindInReverseBuildOrder() {
+        fun task(id: Int, status: Int, filter: Int) = SubqueryOrder(id, 5, status).upsert()
+            .patch("status" to SubqueryOrder().select { it.status }.where { it.status == filter }.take(1))
+            .onConflict().build().atomicTasks.single()
+
+        val first = task(1, 7, 25)
+        val second = task(2, 25, 7)
+        assertEquals(listOf(2, 5, 25, 7), second.parsed().jdbcParamList.toList())
+        assertEquals(listOf(1, 5, 7, 25), first.parsed().jdbcParamList.toList())
+        assertEquals(first.sql, second.sql)
+    }
+
     @Test
     fun `conflict assignment supports scalar subquery`() {
         val (sql, params) = SubqueryUser(id = 1, name = "seed")
@@ -35,7 +49,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 "name" to SubqueryOrder()
                     .select { it.status }
                     .where { it.status == 15 }
-                    .limit(1)
+                    .take(1)
             )
             .onConflict()
             .build()
@@ -55,7 +69,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 "status" to SubqueryOrder()
                     .select { it.status }
                     .where { it.status == 21 }
-                    .limit(1)
+                    .take(1)
             )
             .onConflict()
             .build()
@@ -75,7 +89,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 "name" to SubqueryOrder()
                     .select { it.status }
                     .where { it.status == 22 }
-                    .limit(1)
+                    .take(1)
             )
             .onConflict()
             .build(SamplePostgresJdbcWrapper())
@@ -95,7 +109,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 "name" to SubqueryOrder()
                     .select { it.status }
                     .where { it.status == 23 }
-                    .limit(1)
+                    .take(1)
             )
             .onConflict()
             .build(SampleSqliteJdbcWrapper)
@@ -117,7 +131,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                     SubqueryOrder()
                         .select { it.status }
                         .where { it.status == 19 }
-                        .limit(1)
+                        .take(1)
                 )
             }
             .onConflict()
@@ -139,7 +153,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 it.name = (SubqueryOrder()
                     .select { order -> order.status }
                     .where { order -> order.status == 21 }
-                    .limit(1) as String?)
+                    .take(1) as String?)
             }
             .onConflict()
             .build()
@@ -160,7 +174,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 it.name = (SubqueryOrder()
                     .select { order -> order.status }
                     .where { order -> order.status == 24 }
-                    .limit(1) as String?)
+                    .take(1) as String?)
             }
             .onConflict()
             .build(SamplePostgresJdbcWrapper())
@@ -181,7 +195,7 @@ class UpsertSubquerySqlTest : MysqlTestBase() {
                 it.name = (SubqueryOrder()
                     .select { order -> order.status }
                     .where { order -> order.status == 25 }
-                    .limit(1) as String?)
+                    .take(1) as String?)
             }
             .onConflict()
             .build(SampleSqliteJdbcWrapper)

@@ -64,7 +64,5 @@ internal expect fun registerPlatformGeneratedType(type: kotlin.reflect.KType, is
 
 internal expect fun platformValidateKPojoFactoryType(type: kotlin.reflect.KType)
 
-internal expect fun platformNamingLowercase(value: String): String
-
 /** Distinguishes unavailable optional JVM types from cancellation and fatal runtime failures. */
 internal expect fun platformIsUnavailableTypeMetadata(failure: Error): Boolean

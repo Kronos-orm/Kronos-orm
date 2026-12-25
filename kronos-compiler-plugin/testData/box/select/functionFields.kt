@@ -1,5 +1,6 @@
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.functions.bundled.exts.MathFunctions.add
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
@@ -26,9 +27,17 @@ fun FunctionSelectUser.collectSelectItems(block: ToSelect<FunctionSelectUser, An
 
 fun box(): String {
     with(Kronos) {
-        fieldNamingStrategy = lineHumpNamingStrategy
-        tableNamingStrategy = lineHumpNamingStrategy
+        naming.column = Naming.LINE_HUMP
+        naming.table = Naming.LINE_HUMP
     }
+
+    var calls = 0
+    fun increment(): Int = ++calls
+    val calculated = FunctionSelectUser().collectSelectItems {
+        add(it.age, increment()).alias("adjusted")
+    }.single() as SqlSelectItem.Expr
+    check(calls == 1)
+    check((calculated.expr as SqlExpr.Binary).left is SqlExpr.Column)
 
     val items = FunctionSelectUser().collectSelectItems { [count(it.id).alias("cnt"), sum(it.age).alias("sumAge")] }
     val count = items.getOrNull(0) as? SqlSelectItem.Expr

@@ -7,13 +7,13 @@
 |------|--------|------|
 | 必须 | 默认数据源 wrapper | [默认数据源设置](#默认数据源设置) |
 | 常用 | 表名/列名策略、默认日期格式、时间时区、日志 | [全局表名策略](#全局表名策略)、[全局列名策略](#全局列名策略)、[默认日期时间格式](#默认日期时间格式)、[时间时区](#时间时区)、[日志输出路径及开关](#日志输出路径及开关) |
-| 按业务启用 | 通用字段策略、无值行为、JSON 序列化、自定义值映射、Map 值转换 | [创建时间策略](#创建时间策略)、[逻辑删除策略](#逻辑删除策略)、[无值策略](#无值策略)、{{ $.keyword("mapping/serialization", ["序列化"]) }}、[自定义值映射](#自定义值映射)、[Map 值转换](#map-值转换) |
+| 按业务启用 | 通用字段策略、无值行为、JSON 序列化、自定义值映射、Map 值转换 | [创建时间策略](#创建时间策略)、[逻辑删除策略](#逻辑删除策略)、[无值策略](#无值策略)、{{ $.keyword("mapping/serialization", ["序列化"]) }}、[自定义值映射](#自定义值映射)、[Map 值转换](#map-值转换)、[值转换模式](#值转换模式) |
 
 编译插件配置在构建工具中完成。source set 和诊断检查见 {{ $.keyword("configuration/compiler-plugins", ["编译器插件"]) }}。
 
 ## 默认数据源设置
 
-在执行 ORM 操作前设置 `Kronos.dataSource`。没有显式传入 wrapper 的操作，会调用这个函数取得默认数据源。
+固定数据源直接赋值 `Kronos.dataSource = wrapper`。Kronos 会复用这个包装器，连接的借用和归还仍由连接池管理。原生 JDBC 连接池要先用 `KronosJdbcWrapper(pool)` 包装。
 
 数据源 wrapper 的创建方式见 {{ $.keyword("database/connect-to-db", ["连接到数据库"]) }}。
 
@@ -24,7 +24,7 @@ import org.apache.commons.dbcp2.BasicDataSource
 
 val wrapper = KronosJdbcWrapper(BasicDataSource())
 
-Kronos.dataSource = { wrapper }
+Kronos.dataSource = wrapper
 ```
 
 > **Warning**
@@ -42,7 +42,7 @@ User(id = 1)
     .execute(archiveWrapper)
 ```
 
-应用需要按运行时上下文选择数据源时，在 `Kronos.dataSource` 函数里返回不同 wrapper。
+多租户应用可以赋值一个 lambda。每次解析默认数据源时都会调用它，不缓存租户选择。重新赋值即替换原配置，显式传入的包装器优先。
 
 ```kotlin group="Data source 3" name="dynamic" icon="kotlin"
 import com.kotlinorm.Kronos
@@ -54,36 +54,34 @@ Kronos.dataSource = {
 
 ## 全局表名策略
 
-表名策略指在默认情况下（无注解配置），kronos自动根据**Kotlin类名**生成数据库的**表名**，如：`TbUser` -> `tb_user`。
+当 `@Table` 没有指定非空名称或策略时，表名由 `Kronos.naming.table` 决定。列级配置和自定义示例见 {{ $.keyword("configuration/naming-strategy", ["命名策略"]) }}。
 
-**参数**：
-{{$.params([['tableNamingStrategy', '全局表名策略', 'KronosNamingStrategy', 'NoneNamingStrategy']])}}
+{{$.params([['naming.table', '全局表名策略', 'NamingStrategy', 'Naming.NONE']])}}
 
-创建来自定义表名策略`KronosNamingStrategy`详见：{{ $.keyword("configuration/naming-strategy", ["概念","命名策略"]) }}。
+### {{ $.title("Naming.LINE_HUMP") }} 表名
 
-### {{ $.title("LineHumpNamingStrategy") }} 表名
-
-该策略将kotlin类名转换为下划线分隔的小写字符串，如：`ADataClass` -> `a_data_class`
-，将数据库表/列名转为驼峰命名，如：`user_name` -> `userName`。
+该策略将 Kotlin 类名转为小写并用下划线分隔单词，例如将 `ADataClass` 转为 `a_data_class`。反向转换时，`user_name` 会变成 `userName`。
 
 ```kotlin group="Naming 1" name="table" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 
-Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
+Kronos.naming.table = Naming.LINE_HUMP
 ```
 
 ```text group="Naming 1" name="result"
 UserProfile -> user_profile
 ```
 
-### {{ $.title("NoneNamingStrategy") }} 表名
+### {{ $.title("Naming.NONE") }} 表名
 
-`NoneNamingStrategy` 保持 Kotlin 类名和数据库名称原样。Kronos 默认使用该策略。
+`Naming.NONE` 保持 Kotlin 类名和数据库名称原样。Kronos 默认使用该策略。
 
 ```kotlin group="Naming 2" name="none" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 
-Kronos.tableNamingStrategy = Kronos.noneNamingStrategy
+Kronos.naming.table = Naming.NONE
 ```
 
 ```text group="Naming 2" name="none result"
@@ -92,17 +90,17 @@ UserProfile -> UserProfile
 
 ## 全局列名策略
 
-同全局表名策略类似，列名策略指在默认情况下，kronos自动根据Kotlin类的**属性名**生成**列名**，如：`classId` -> `class_id`。
+没有显式列名时，Kronos 依次查找 `@Column` 策略、`@Table` 策略和 `Kronos.naming.column`。显式表名不影响列名。
 
-**参数**：
-{{$.params([['fieldNamingStrategy', '全局列名策略', 'KronosNamingStrategy', 'NoneNamingStrategy']])}}
+{{$.params([['naming.column', '全局列名策略', 'NamingStrategy', 'Naming.NONE']])}}
 
-Kotlin 属性名需要映射到数据库列名时，给字段设置同样的命名策略。
+要将 `userName` 映射为 `user_name`，可以单独设置列名策略。
 
 ```kotlin group="Naming 3" name="field" icon="kotlin"
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.Naming
 
-Kronos.fieldNamingStrategy = Kronos.lineHumpNamingStrategy
+Kronos.naming.column = Naming.LINE_HUMP
 ```
 
 ```text group="Naming 3" name="field result"
@@ -351,10 +349,28 @@ val updated = User().safeFromMapData<User>(input)
 // User(id = 1, name = "Kronos")
 ```
 
-输入边界已经完成值规范化时，设置 `strictSetValue = true`。开启后，内置数值、布尔值和日期时间值在符合模型属性类型时可以直接使用；已注册的自定义映射仍然可用。例如，`User.id: Int?` 接受 `Int` 输入，传入 `Long` 时会报告映射错误。
+## 值转换模式
+
+`Kronos.codec.mode` 对所有数据源生效。下表说明 ORM 参数绑定与结果映射（包括 JDBC）的行为。
+
+| 映射场景 | `AUTO`（默认） | `STRICT` | `CUSTOM_ONLY` | `DISABLED` |
+| --- | --- | --- | --- | --- |
+| 已注册的自定义转换器 | 优先 | 优先 | 启用 | 关闭 |
+| 内置数值、布尔值等标量转换 | 启用 | 限制读取，保留数据库数值的无损转换 | 关闭 | 关闭 |
+| 内置枚举名称或序号映射 | 启用 | 启用 | 关闭 | 关闭 |
+| 内置日期和时间转换 | 启用 | 保留写入编码，读取时要求类型匹配 | 关闭 | 关闭 |
+| `@Serialize` 非空值 | 需注册匹配的转换器 | 需注册匹配的转换器 | 需注册匹配的转换器 | 报错 |
+| 已匹配目标类型的普通值 | 可直通 | 可直通 | 可直通 | 可直通 |
+
+已注册的转换器按注册顺序从新到旧匹配，也可以接管类型已匹配的值。`AUTO` 和 `STRICT` 仅在未匹配时尝试适用的内置转换。已匹配的转换器报错或返回错误类型时，Kronos 会报告映射错误。切换模式不会注销转换器。
+
+例如，JDBC 返回 `9L`，目标属性为 `Int`。没有自定义转换器时，`AUTO` 和 `STRICT` 都可无损读取为 `9`，`CUSTOM_ONLY` 和 `DISABLED` 要求输入已经是 `Int`。普通数值列的 `1` 映射为 `Boolean` 则只有 `AUTO` 默认支持。
+
+所有模式都检查空值、目标类型和数据库绑定约束。非空的 `@Serialize` 属性需要显式注册匹配的转换器，即使属性类型是 `String` 也不能直接绕过序列化。
 
 ```kotlin
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.CodecMode
 
-Kronos.strictSetValue = true
+Kronos.codec.mode = CodecMode.STRICT
 ```

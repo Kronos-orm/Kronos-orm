@@ -27,6 +27,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class SqlSyntaxValidatorDmlDdlTest {
+    /** Repetition order differs from declaration order. Each column must be diagnosed only once. */
+    @Test
+    fun duplicateColumnsAreReportedInDeclarationOrder() {
+        val insert = SqlDmlStatement.Insert(
+            table = table("user"),
+            columns = cols("z", "a", "a", "z", "a"),
+            mode = SqlInsertMode.Values(listOf(List(5) { num("1") }))
+        )
+        assertEquals(
+            listOf("Duplicate INSERT column `z`.", "Duplicate INSERT column `a`."),
+            SqlSyntaxValidator.validate(insert).map { it.message }
+        )
+    }
+
     @Test
     fun reportsInsertUpdateAndUpsertDiagnostics() {
         val insert = SqlDmlStatement.Insert(

@@ -19,7 +19,7 @@ package com.kotlinorm.toolchain
 import java.nio.file.Path
 import org.jetbrains.amper.plugins.Configurable
 
-/** Inputs that the Toolchain plugin API does not expose as Native artifact requests. */
+/** Inputs for Native metadata entry points and JVM service descriptors. */
 @Configurable
 interface KronosNativeSettings {
     /** Runtime modules without a dependency on kronos-core disable source generation. */
@@ -29,21 +29,4 @@ interface KronosNativeSettings {
     val jvmResourceFragment: String get() = "@jvm"
     /** Stable source-set naming, independent of a publication projection's resource fragment. */
     val jvmSourceSetPrefix: String get() = "jvm"
-
-    /** Optional existing compiler; otherwise the matching catalog-version official SDK is provisioned and SHA256-verified. */
-    val compilerExecutable: Path?
-    val sourceDirectories: Map<String, List<Path>> get() = emptyMap()
-    val watchLibraries: List<Path> get() = emptyList()
-    /** Root libs.versions.toml aliases whose actual watchos_x64 variants are resolved transitively. */
-    val watchExternalDependencies: List<String> get() = emptyList()
-    val compilerPlugin: Path?
-    val compilerPluginId: String get() = "kronos-compiler-plugin"
-    val compilerOptions: Map<String, String> get() = emptyMap()
-    val freeCompilerArgs: List<String> get() = emptyList()
-
-    /** Publishing runs against a private unsigned Maven stage before signatures are created. */
-    val stageRepository: Path?
-    /** Initial stage populated by a preceding CLI publication, outside this task graph. */
-    val bootstrapStageRepository: Path?
-    val publicationTemplateTarget: String get() = "macosX64"
 }

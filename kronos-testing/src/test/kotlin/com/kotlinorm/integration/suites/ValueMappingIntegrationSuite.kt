@@ -15,7 +15,7 @@ import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueStorage
 import com.kotlinorm.interfaces.serializedValueCodec
 import com.kotlinorm.interfaces.valueCodec
-import com.kotlinorm.orm.ddl.table
+import com.kotlinorm.orm.ddl.schema
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.utils.Extensions.safeMapperTo
@@ -69,8 +69,8 @@ abstract class ValueMappingIntegrationSuite(
         )
 
         try {
-            wrapper.table.dropTable(table)
-            wrapper.table.createTable(table)
+            wrapper.schema.dropTable(table)
+            wrapper.schema.createTable(table)
             expectedRows.forEach { row ->
                 assertEquals(1, row.insert().execute().affectedRows)
             }
@@ -145,7 +145,7 @@ abstract class ValueMappingIntegrationSuite(
             assertEquals(listOf(historyType, historyType), decodedTypes)
         } finally {
             try {
-                wrapper.table.dropTable(table)
+                wrapper.schema.dropTable(table)
             } finally {
                 serializationRegistration.close()
             }
@@ -165,8 +165,8 @@ abstract class ValueMappingIntegrationSuite(
         configureKronos()
         val table = IntegrationNumericEnumRow()
         try {
-            wrapper.table.dropTable(table)
-            wrapper.table.createTable(table)
+            wrapper.schema.dropTable(table)
+            wrapper.schema.createTable(table)
             listOf(
                 IntegrationNumericEnumRow(
                     id = 1,
@@ -267,7 +267,7 @@ abstract class ValueMappingIntegrationSuite(
                 overrideRegistration.close()
             }
         } finally {
-            wrapper.table.dropTable(table)
+            wrapper.schema.dropTable(table)
         }
     }
 }

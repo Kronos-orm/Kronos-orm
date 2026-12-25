@@ -43,14 +43,29 @@ fun installNativeMetadata(registry: GeneratedTypeMetadataRegistry) {
 fun installCommonDependency(registry: GeneratedTypeMetadataRegistry) { calls += "common;" }
 fun installTargetDependency(registry: GeneratedTypeMetadataRegistry) { calls += "target;" }
 
-fun installNativeMetadataDependencies(registry: GeneratedTypeMetadataRegistry = generatedTypeMetadataRegistry) {
+// A same-name call in the aggregate must not hide the target's actual registry entry.
+fun installTargetDependency(label: String) { calls += "$label;" }
+
+// Context parameters are not regular value parameters in FIR. A zero-argument startup
+// must not bind to this overload, even though it also returns Unit.
+context(label: String)
+fun installNativeMetadataDependencies() { calls += label }
+
+@PublishedApi
+internal fun installNativeMetadataDependencies() {
+    installNativeMetadataDependencies(generatedTypeMetadataRegistry)
+}
+
+@com.kotlinorm.annotations.InternalKronosApi
+fun installNativeMetadataDependencies(registry: GeneratedTypeMetadataRegistry) {
+    installTargetDependency("label")
     installCommonDependency(registry)
     installNativeMetadata(registry)
 }
 
 fun box(): String {
     initializeKronosMetadata()
-    if (calls != "target;common;") return "Fail: dependency calls were $calls"
+    if (calls != "target;label;common;") return "Fail: dependency calls were $calls"
     val instance = Kronos.createKPojo(typeOf<TargetDependencyPojo>()) as TargetDependencyPojo
     if (instance.id != 0) return "Fail: application factory returned $instance"
     return "OK"

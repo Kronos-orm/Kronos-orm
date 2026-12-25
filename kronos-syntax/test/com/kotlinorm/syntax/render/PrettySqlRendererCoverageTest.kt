@@ -112,6 +112,11 @@ class PrettySqlRendererCoverageTest {
         )
     }
 
+    /**
+     * Compare the same primary-key update across MERGE and ON CONFLICT dialects.
+     * SQLite must preserve untouched columns by updating the row in place.
+     * DDL without a dedicated pretty printer should keep its compact representation.
+     */
     @Test
     fun rendersPrettyUpsertForStandardPostgresqlSqliteAndFallbackStatements() {
         val upsert = SqlDmlStatement.Upsert(
@@ -138,22 +143,14 @@ class PrettySqlRendererCoverageTest {
             """.trimIndent(),
             upsert.toPrettySql()
         )
-        assertEquals(
-            """
+        val expectedUpsert = """
             INSERT INTO "user" ("id", "name")
             VALUES (1, 'Ada')
             ON CONFLICT ("id") DO UPDATE SET
               "name" = EXCLUDED."name"
-            """.trimIndent(),
-            upsert.toPrettySql(SqlDialect.PostgreSql)
-        )
-        assertEquals(
-            """
-            INSERT OR REPLACE INTO "user" ("id", "name")
-            VALUES (1, 'Ada')
-            """.trimIndent(),
-            upsert.toPrettySql(SqlDialect.SQLite)
-        )
+            """.trimIndent()
+        assertEquals(expectedUpsert, upsert.toPrettySql(SqlDialect.PostgreSql))
+        assertEquals(expectedUpsert, upsert.toPrettySql(SqlDialect.SQLite))
         assertEquals("""CREATE INDEX "idx_user_name" ON "user" ("name")""", createIndex.toPrettySql())
     }
 }

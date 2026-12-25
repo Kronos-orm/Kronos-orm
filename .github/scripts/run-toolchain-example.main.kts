@@ -14,9 +14,11 @@ fun alignExample(workspace: Path, current: Map<String, String>) {
     val template = workspace.resolve("common.module-template.yaml")
     val kotlinVersion = Regex("(?m)^(    version: )[^\\s]+$")
     require(kotlinVersion.findAll(template.text()).count() == 1) { "Expected one Kotlin version in the example template" }
-    require(!Regex("(?m)^repositories:").containsMatchIn(template.text())) { "The example repository configuration changed" }
-    template.write("repositories:\n  - id: stagedKronos\n    url: mavenLocal\n\n" +
-        kotlinVersion.replace(template.text()) { it.groupValues[1] + current.getValue("kotlin") })
+    val localRepository = "repositories:\n  - id: stagedKronos\n    url: mavenLocal\n\n"
+    require(template.text().startsWith(localRepository) && template.text().removePrefix(localRepository).startsWith("settings:")) {
+        "The example must resolve Kronos from the staged local repository"
+    }
+    template.write(kotlinVersion.replace(template.text()) { it.groupValues[1] + current.getValue("kotlin") })
     for ((module, artifacts) in mapOf(
         "models" to setOf("kronos-core", "kronos-compiler-plugin"),
         "jvm-app" to setOf("kronos-compiler-plugin"),

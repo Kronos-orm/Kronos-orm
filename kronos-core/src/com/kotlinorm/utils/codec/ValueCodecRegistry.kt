@@ -17,8 +17,8 @@
 package com.kotlinorm.utils.codec
 
 import com.kotlinorm.Kronos
-import com.kotlinorm.annotations.InternalKronosApi
-import com.kotlinorm.syntax.render.SqlDialect
+import com.kotlinorm.beans.config.CodecMode
+import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.enums.ValueCodecDirection
 import com.kotlinorm.enums.ValueCodecOrigin
 import com.kotlinorm.enums.ValueStorage
@@ -36,6 +36,7 @@ import com.kotlinorm.interfaces.asStaticValueCodec
 import com.kotlinorm.interfaces.asValueCodecRegistration
 import com.kotlinorm.interfaces.toStaticTypeRef
 import com.kotlinorm.utils.GeneratedTypeMetadataSnapshot
+import com.kotlinorm.utils.isRuntimeType
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.reflect.KType
 
@@ -72,7 +73,20 @@ internal object ValueCodecRegistry {
      * @return the validated logical result or JDBC-bindable encoded scalar
      * @throws ValueMappingException when no codec matches or conversion/output validation fails
      */
-    fun convert(request: ValueConversionRequest): Any? = convert(request, null)
+    fun convert(request: ValueConversionRequest): Any? {
+        // Retain this mode across user callbacks. A callback can change the policy
+        // for subsequent values, but cannot enable a fallback for this conversion.
+        val mode = Kronos.codec.mode
+        val value = request.value
+        if (mode.useBuiltIns && value != null && request.storage == ValueStorage.NONE && !KronosValueCodecs.hasUserCodecs()) {
+            request.directDatabaseScalar(value)?.let { return it }
+        }
+        return dispatch(request, null, mode)
+    }
+
+    /** A scalar reader already sampled the policy. Continue with its snapshot even on a miss. */
+    internal fun convertAfterScalarCheck(request: ValueConversionRequest, mode: CodecMode): Any? =
+        dispatch(request, null, mode)
 
     /**
      * Converts one request against an explicit generated metadata snapshot.
@@ -89,11 +103,22 @@ internal object ValueCodecRegistry {
     internal fun convert(
         request: ValueConversionRequest,
         generatedTypes: GeneratedTypeMetadataSnapshot?
+    ): Any? = dispatch(request, generatedTypes, Kronos.codec.mode)
+
+    /**
+     * Apply one conversion policy to all paths. Null, logical input validation,
+     * serialized storage and physical output validation are independent of codec
+     * availability. A disabled registry must not even invoke a user matcher.
+     */
+    private fun dispatch(
+        request: ValueConversionRequest,
+        generatedTypes: GeneratedTypeMetadataSnapshot?,
+        mode: CodecMode
     ): Any? {
         val value = request.value
-        val context = request.context()
-
         if (value == null) return validateResult(null, request, enforceSerializedText = false)
+
+        val context = request.context()
 
         if (request.direction == ValueCodecDirection.ENCODE) {
             val logicalInputType = request.targetType
@@ -103,7 +128,7 @@ internal object ValueCodecRegistry {
                     request.sourceTypeInfo,
                     request.targetTypeInfo
                 ) &&
-                !canBuiltInCoerceEncode(value, request, context)
+                !(mode.useBuiltIns && canBuiltInCoerceEncode(value, request, context))
             ) {
                 throw request.failure(
                     "encode input ${value::class.qualifiedName} is not assignable to logical target $logicalInputType"
@@ -124,18 +149,22 @@ internal object ValueCodecRegistry {
             return value
         }
 
-        val userCodec = selectStaticUserCodec(value, request.staticContext(context)) { request }
-        if (userCodec != null) {
-            return convertSelected(userCodec, value, request, context, generatedTypes)
-        }
+        // Select once per cell, even when the JDBC class already matches the target.
+        // A matcher may inspect the value or change registrations for the next row.
+        val userCodec = if (mode.useRegistered) request.selectStaticUserCodec(value, context) else null
+        if (userCodec != null) return convertSelected(value, request, context, generatedTypes, userCodec)
 
-        // Keep built-ins separate from the concrete user codec adapter on Kotlin/Native.
-        if (request.storage == ValueStorage.NONE) {
+        if (mode.useBuiltIns && request.storage == ValueStorage.NONE) {
+            // Preserve explicit strict requests used by internal conversion boundaries.
+            val policy = if (mode == CodecMode.STRICT && !request.strict) request.copy(strict = true) else request
             for (codec in builtInCodecs) {
-                if (invokeCodec(request, codec, "supports") { codec.supports(value, request, context) }) {
-                    return convertSelected(codec, value, request, context, generatedTypes)
+                if (invokeCodec(policy, codec, "supports") { codec.supports(value, policy, context) }) {
+                    return convertSelected(value, policy, context, generatedTypes, codec)
                 }
             }
+        }
+
+        if (request.storage == ValueStorage.NONE) {
             if (request.targetType.accepts(
                     value,
                     request.sourceType,
@@ -153,12 +182,13 @@ internal object ValueCodecRegistry {
         throw request.failure("no ValueCodec matched the conversion request")
     }
 
-    internal fun convertSelected(
-        codec: RegistryCodec,
+    /** All codec families share the same failure translation and result validation. */
+    private fun convertSelected(
         value: Any,
         request: ValueConversionRequest,
         context: ValueCodecContext,
-        generatedTypes: GeneratedTypeMetadataSnapshot?
+        generatedTypes: GeneratedTypeMetadataSnapshot?,
+        codec: RegistryCodec
     ): Any? {
         val result = invokeCodec(request, codec, "convert") {
             codec.convert(value, request, context, generatedTypes)
@@ -182,6 +212,33 @@ internal object ValueCodecRegistry {
     }
 
     /**
+     * Accept the reader's exact representation before testing conversion capability.
+     * Invoke the caller's normalization branch only on a miss in a permissive mode.
+     */
+    internal inline fun readColumn(
+        reader: DatabaseScalarReader,
+        value: Any,
+        mode: CodecMode = Kronos.codec.mode,
+        normalize: (DatabaseScalarConversion) -> Any?
+    ): Any? {
+        // Even read() can normalize integral widths on JDBC columns.
+        if (!mode.useBuiltIns) return null
+        reader.read(value)?.let { return it }
+        if (mode == CodecMode.STRICT || reader !is DatabaseScalarConversion) return null
+        return normalize(reader)
+    }
+
+    /**
+     * The exact read declined a non-null value in a mode permitting built-in coercion.
+     * Look up the zone for this value and preserve the normal codec error context.
+     */
+    internal inline fun normalizeColumn(
+        reader: DatabaseScalarConversion,
+        value: Any,
+        request: () -> ValueConversionRequest
+    ): Any? = invokeCodec(request, reader.codec, "convert") { reader.normalize(value, Kronos.timeZone) }
+
+    /**
      * Allows only the built-in scalar/temporal ENCODE coercions that preserve
      * established parameter semantics after declared-type validation fails.
      * Serialized values and user codecs never enter this exception path.
@@ -193,13 +250,21 @@ internal object ValueCodecRegistry {
     ): Boolean = request.storage == ValueStorage.NONE &&
         builtInEncodeCoercionCodecs.any { it.supports(value, request, context) }
 
+    /** Ordinary registry dispatch already owns the complete conversion request. */
+    private inline fun <T> invokeCodec(
+        request: ValueConversionRequest,
+        codec: RegistryCodec,
+        operation: String,
+        block: () -> T
+    ): T = invokeCodec({ request }, codec, operation, block)
+
     /**
      * Preserves contextual mapping failures and wraps arbitrary codec errors
      * with the selected codec and operation without attempting another codec.
      */
     @Suppress("TooGenericExceptionCaught")
-    private inline fun <T> invokeCodec(
-        request: ValueConversionRequest,
+    internal inline fun <T> invokeCodec(
+        request: () -> ValueConversionRequest,
         codec: RegistryCodec,
         operation: String,
         block: () -> T
@@ -212,7 +277,7 @@ internal object ValueCodecRegistry {
     } catch (cause: Error) {
         throw cause
     } catch (cause: Throwable) {
-        throw request.failure("${codec.description} failed in $operation", cause)
+        throw request().failure("${codec.description} failed in $operation", cause)
     }
 
     /**
@@ -287,22 +352,19 @@ internal fun ValueConversionRequest.context(): ValueCodecContext = ValueCodecCon
 )
 
 /**
- * Result-set-local decoder for undeclared, non-null JDBC scalars already of the exact target type.
- * Only the matching context is reusable. Predicates may depend on the value or change between rows.
+ * Only skip constructing the static extension context when both descriptors are already validated.
+ * A normal field binding repeats its exact target as the source. Prepared and synthetic inputs may
+ * have independent metadata, so they still resolve their descriptors before candidate selection.
  */
-@InternalKronosApi
-class ExactScalarDecoder(target: KType) {
-    private val template = ValueConversionRequest(null, ValueCodecDirection.DECODE, ValueCodecOrigin.DATABASE, target)
-    private val legacy: ValueCodecContext = template.context()
-    private var matchContext: StaticValueCodecContext = template.staticContext(legacy)
-
-    fun decode(value: Any, label: String, dialect: SqlDialect?): Any? {
-        val zone = Kronos.timeZone
-        if (zone != matchContext.timeZone) matchContext = template.copy(timeZone = zone).staticContext(legacy)
-        fun request() = template.copy(value = value, valueName = label, dialect = dialect, timeZone = zone)
-        val codec = selectStaticUserCodec(value, matchContext) { request() } ?: return value
-        return ValueCodecRegistry.convertSelected(codec, value, request(), legacy, null)
+private fun ValueConversionRequest.canSkipUserContext(): Boolean {
+    if (storage != ValueStorage.NONE || targetTypeInfo == null) return false
+    if (field != null && field::class != Field::class) return false
+    val stable = when (direction) {
+        ValueCodecDirection.DECODE -> origin == ValueCodecOrigin.DATABASE && sourceType == null
+        ValueCodecDirection.ENCODE -> origin == ValueCodecOrigin.PARAMETER &&
+            sourceType === targetType && sourceTypeInfo === targetTypeInfo
     }
+    return stable && targetType.isRuntimeType() && !KronosValueCodecs.hasUserCodecs()
 }
 
 /**
@@ -311,15 +373,16 @@ class ExactScalarDecoder(target: KType) {
  * newest-registration-first ledger as descriptor-based common codecs.
  */
 @Suppress("TooGenericExceptionCaught") // User codec callbacks need contextual wrapping; cancellation and errors pass through.
-private inline fun selectStaticUserCodec(
+private fun ValueConversionRequest.selectStaticUserCodec(
     value: Any,
-    staticContext: StaticValueCodecContext,
-    request: () -> ValueConversionRequest
+    legacyContext: ValueCodecContext
 ): SelectedStaticValueCodec? {
+    if (canSkipUserContext()) return null
+    val staticContext = staticContext(legacyContext)
     val codec = try {
         KronosValueCodecs.findMatchingCodec(value, staticContext)
     } catch (cause: StaticValueCodecException) {
-        throw request().failure(cause.detail, cause.cause ?: cause)
+        throw failure(cause.detail, cause.cause ?: cause)
     } catch (cause: CancellationException) {
         throw cause
     } catch (cause: ValueMappingException) {
@@ -327,7 +390,7 @@ private inline fun selectStaticUserCodec(
     } catch (cause: Error) {
         throw cause
     } catch (cause: Throwable) {
-        throw request().failure("user StaticValueCodec failed in supports", cause)
+        throw failure("user StaticValueCodec failed in supports", cause)
     }
     return codec?.let { SelectedStaticValueCodec(it, staticContext) }
 }

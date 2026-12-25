@@ -103,18 +103,24 @@ Add the matching pool dependency to the script when switching pools.
 
 ## Configure naming and special fields
 
-`lineHumpNamingStrategy` maps underscore database names to camel-case Kotlin names.
+Set `tableNaming` and `columnNaming` independently. `"LINE_HUMP"` maps `create_time` to `createTime`. `"NONE"` preserves `create_time`.
+
+表名和列名策略可分别设置。`"LINE_HUMP"` 将 `create_time` 转为 `createTime`，`"NONE"` 保留 `create_time`。
 
 ```toml
 [strategy]
-tableNamingStrategy = "lineHumpNamingStrategy"
-fieldNamingStrategy = "lineHumpNamingStrategy"
+tableNaming = "LINE_HUMP"
+columnNaming = "LINE_HUMP"
 primaryKeyStrategy = "id"
 createTimeStrategy = "create_time"
 updateTimeStrategy = "update_time"
 logicDeleteStrategy = "deleted"
 optimisticLockStrategy = "version"
 ```
+
+TOML controls the generated Kotlin names. In entity code, `@Table` and `@Column` each accept `name`, `naming` and `namingWith`. A nonempty name wins. Otherwise, the column strategy takes precedence over the table strategy and then the global defaults.
+
+TOML 控制生成的 Kotlin 名称。实体中的 `@Table` 和 `@Column` 都接受 `name`、`naming` 和 `namingWith`。非空名称优先。未指定名称时，依次使用列策略、表策略和全局默认策略。
 
 A table with matching columns generates Kronos annotations.
 

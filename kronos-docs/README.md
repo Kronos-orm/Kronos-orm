@@ -15,7 +15,7 @@ The development server runs at `http://localhost:3307`. `corepack pnpm` selects 
 
 ## Performance report
 
-The start, watch and build scripts resolve the public `Kronos-orm/orm-benchmark-project` branch `benchmarkresult` once and fetch `benchmark.json` by its commit SHA. The build compares the validated rolling report’s publication date with the [0.5.0 release measurement](https://github.com/Kronos-orm/orm-benchmark-project/blob/5f8da8af85a5aa22dfe5dfa0f24b5965a078b717/reports/0.5.0/benchmark.json) and pins the newer report by SHA. The release measurement covers all 378 comparisons including Exposed and has no paired baseline. Rolling reports still require complete paired data. Missing, partial or invalid results stop the build before the site can be deployed. The build uses no browser-side GitHub requests.
+The start, watch and build scripts resolve the public `Kronos-orm/orm-benchmark-project` branch `benchmarkresult` once and fetch `benchmark.json` by its commit SHA. The build compares the validated rolling report’s publication date with the [0.5.0 release measurement](https://github.com/Kronos-orm/orm-benchmark-project/blob/6c52e02fc9f486a7f883fae6c1ec20b511225252/reports/0.5.0/benchmark.json) and pins the newer report by SHA. The release measurement covers all 378 comparisons including Exposed and has no paired baseline. Rolling reports still require complete paired data. Missing, partial or invalid results stop the build before the site can be deployed. The build uses no browser-side GitHub requests.
 
 For a repeatable build, set `BENCHMARK_REVISION` to the full report commit SHA. For local development without network access, supply the validated JSON artifact directly.
 

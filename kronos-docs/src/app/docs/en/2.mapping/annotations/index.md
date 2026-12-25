@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 ## {{ $.annotation("Table") }} Table Name Setting
 
@@ -31,8 +30,8 @@ Used to specify the index of the data table.
 {{$.params([
 ['name', 'Index Name', 'String'],
 ['columns', 'Index Column Names', 'Array<String>'],
-['type', $.noun("table-index", "Index Type"), 'String', '""'],
-['method', $.noun("table-index", "Index Method"), 'String', '""'],
+['type', $.noun("indexes", "Index Type", "field-behavior"), 'String', '""'],
+['method', $.noun("indexes", "Index Method", "field-behavior"), 'String', '""'],
 ['concurrently', 'Whether to create index concurrently, <b>only applicable to PostgreSQL</b>', 'Boolean', false]
 ])}}
 

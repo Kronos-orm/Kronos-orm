@@ -1,46 +1,33 @@
-import {
-  Component,
-} from '@angular/core';
-import {SharedModule} from "../../shared.module";
-import {LayoutMenuBarComponent} from "../home/components/layout-menu-bar.component";
-import {TranslocoPipe} from "@jsverse/transloco";
-import {FooterComponent} from "../home/components/footer.component";
+import {Component, inject} from '@angular/core';
+import {RouterLink} from '@angular/router';
+import {AppService} from '../../app.service';
+import {SiteHeaderComponent} from '../home/components/site-header.component';
 
 @Component({
-  selector: 'exception-404',
-  imports: [
-    SharedModule,
-    LayoutMenuBarComponent,
-    TranslocoPipe,
-    FooterComponent
-  ],
-  template: `
-    <layout-menu-bar/>
-    <div class="flex card flex-col items-center justify-center gap-8 sm:p-20 h-screen">
-      <div class="flex flex-col sm:flex-row items-center justify-center gap-4 text-primary">
-        <span class="font-bold" style="font-size: 144px;"> 4 </span>
-        <div class="flex items-center justify-center bg-primary text-primary-contrast rounded-full w-32 h-32">
-          <img src="https://cdn.leinbo.com/assets/images/kronos/logo_dark.png" class="logo" draggable="false"
-               [style.width.px]="60" alt="logo"/>
-        </div>
-        <span class="font-bold" style="font-size: 144px;"> 4 </span>
-      </div>
-      <div
-        class="font-bold text-surface-900 dark:text-surface-0 text-center text-6xl border-t border-surface pt-8">{{ 'PAGE_NOT_FOUND' | transloco }}
-      </div>
-      <p-button [label]="'GO_TO_HOME' | transloco" routerLink="/"></p-button>
-    </div>
-    <kronos-footer/>
-  `,
-  standalone: true,
-  styles: [
-    `
-      .logo {
-        mix-blend-mode: color-dodge;
-        transform: scale(2.5);
-      }
-    `
-  ]
+    selector: 'exception-404',
+    imports: [RouterLink, SiteHeaderComponent],
+    template: `
+        <kronos-site-header active="404" apiUrl="/api/kronos-core/index.html" />
+        <main>
+            <code>404 &nbsp; / &nbsp; 0 rows</code>
+            <h1>{{ zh ? '找不到这个页面' : 'Page not found' }}</h1>
+            <p>{{ zh ? '按 / 搜索文档，或从这里继续浏览' : 'Press / to search the documentation or follow a link below.' }}</p>
+            <a routerLink="/home">{{ zh ? '返回首页' : 'Back home' }} ↗</a>
+            <a [routerLink]="'/documentation/' + app.language + '/getting-started/introduce'">
+                {{ zh ? '打开文档' : 'Open docs' }} ↗
+            </a>
+        </main>
+    `,
+    styles: [`
+        :host { display:block; min-height:100dvh; color:#f6f7ef; background:#050606; }
+        main { max-width:70rem; padding:clamp(80px,16vh,200px) 6vw; margin:auto; }
+        code, a { color:#dfff67; }
+        h1 { font-size:clamp(32px,6vw,78px); letter-spacing:-.04em; color:inherit; }
+        p { color:#bdc2bb; margin-bottom:42px; }
+        a { display:inline-flex; margin:0 24px 8px 0; padding:8px 0; border-bottom:1px solid currentColor; }
+    `]
 })
 export class Exception404Component {
+    readonly app = inject(AppService);
+    get zh() { return this.app.language === 'zh-CN'; }
 }

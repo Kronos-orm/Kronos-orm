@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 Make sure each `KPojo` has the table, column, primary key, index, and strategy annotations required by the table operation.
 

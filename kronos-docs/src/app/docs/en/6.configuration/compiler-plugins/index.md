@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 ## Set the Kotlin project baseline
 
@@ -350,4 +349,4 @@ Removing a field first makes the replacement intentional without opt-in:
 val query = User().select { [it - it.name, length(it.name).alias("name")] }
 ```
 
-For build setup, start from {{ $.keyword("getting-started/quick-start", ["Quick Start"]) }}. For database execution and SQL logging, see {{ $.keyword("database/connect-to-db", ["Connect to DB"]) }} and {{ $.keyword("configuration/logging", ["Logging"]) }}. For IDE inspection behavior, see {{ $.keyword("resources/kefs", ["IDE Support with KEFS"]) }}.
+For build setup, start from {{ $.keyword("getting-started/quick-start", ["Quick Start"]) }}. For database execution and SQL logging, see {{ $.keyword("database/connect-to-db", ["Connect to DB"]) }} and {{ $.keyword("configuration/logging", ["Logging"]) }}. For editor diagnostics and completion, see {{ $.keyword("resources/kefs", ["KEFS for IntelliJ IDEA"]) }} or {{ $.keyword("resources/openidea", ["OpenIDEA Plugin"]) }}.

@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 {{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " migration guide"]) }}
 

@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 ## {{ $.annotation("Table") }} 表名设置
 
@@ -30,8 +29,8 @@ data class User(
 {{$.params([
   ['name', '索引名', 'String'],
   ['columns', '索引列名', 'Array<String>'],
-  ['type', $.noun("table-index", "索引类型"), 'String', '""'],
-  ['method', $.noun("table-index", "索引方法"), 'String', '""'],
+  ['type', $.noun("indexes", "索引类型", "字段行为"), 'String', '""'],
+  ['method', $.noun("indexes", "索引方法", "字段行为"), 'String', '""'],
   ['concurrently', '是否并发创建索引，<b>仅适用于 PostgreSQL</b>', 'Boolean', false]
 ])}}
 

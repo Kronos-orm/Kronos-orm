@@ -1,46 +1,67 @@
+import {afterNextRender, Component, ElementRef, inject, Injector, viewChild} from '@angular/core';
+import {RouterLink, RouterLinkActive, RouterOutlet} from '@angular/router';
+import {NgDocRootComponent, NgDocSearchComponent, NgDocThemeToggleComponent} from '@ng-doc/app';
+import {NgDocSidebarService} from '@ng-doc/app/services/sidebar';
 import {AppService} from '../../app.service';
-import {NgDocLinksDirective} from './ng-doc-links.directive';
-import {DocumentationThemeDirective} from './documentation-theme.directive';
+import {KronosNgDocSidebarComponent} from '../../components/kronos-ng-doc-sidebar/kronos-ng-doc-sidebar.component';
+import {LanguageSwitchComponent} from '../../components/language-switch/language-switch.component';
+import {WikiComponent} from '../../components/wiki.component';
 import {CopyMarkdownComponent} from './copy-markdown.component';
-import {Component, ElementRef, inject} from '@angular/core';
-import {SharedModule} from "../../shared.module";
-import {KronosNgDocSidebarComponent} from "../../components/kronos-ng-doc-sidebar/kronos-ng-doc-sidebar.component";
-import {RouterLink} from "@angular/router";
-import {NgDocThemeToggleComponent} from "@ng-doc/app";
-import {NgDocSidebarService} from "@ng-doc/app/services/sidebar";
-import {NgDocButtonIconComponent, NgDocIconComponent, NgDocTooltipDirective} from "@ng-doc/ui-kit";
-import {WikiComponent} from "../../components/wiki.component";
-import {LanguageSwitchComponent} from "../../components/language-switch/language-switch.component";
+import {DocumentationThemeDirective} from './documentation-theme.directive';
+import {NgDocLinksDirective} from './ng-doc-links.directive';
 
 @Component({
     selector: 'app-documentation',
     standalone: true,
     imports: [
-        SharedModule, NgDocLinksDirective, DocumentationThemeDirective, CopyMarkdownComponent,
-        KronosNgDocSidebarComponent,
-        NgDocThemeToggleComponent,
-        NgDocIconComponent,
-        NgDocButtonIconComponent,
-        NgDocTooltipDirective,
-        WikiComponent,
-        RouterLink,
-        LanguageSwitchComponent
+        RouterLink, RouterLinkActive, RouterOutlet, NgDocRootComponent, NgDocSearchComponent, NgDocThemeToggleComponent,
+        NgDocLinksDirective, DocumentationThemeDirective, CopyMarkdownComponent,
+        KronosNgDocSidebarComponent, WikiComponent, LanguageSwitchComponent
     ],
     templateUrl: './documentation.component.html',
     styleUrl: './documentation.component.css'
 })
 export class DocumentationComponent {
-    wikiMode = typeof window !== 'undefined' && window.frames.length !== parent.frames.length;
-    sidebarCollapsed = false;
+    readonly wikiMode = typeof window !== 'undefined' && window.self !== window.parent;
+    readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
+    readonly app = inject(AppService);
     private readonly sidebarService = inject(NgDocSidebarService);
-    constructor(public elementRef: ElementRef, private app: AppService) {}
+    private readonly injector = inject(Injector);
+    private readonly outlineButton = viewChild<ElementRef<HTMLButtonElement>>('outlineButton');
+    sidebarCollapsed = false;
+    outlineOpen = false;
+
+    /** On narrow screens reuse NgDoc's actual headings, current location and anchor links. */
+    toggleOutline(event: Event): void {
+        event.stopPropagation();
+        this.outlineOpen = !this.outlineOpen;
+        if (!this.outlineOpen) return;
+        afterNextRender(() => {
+            const toc = this.elementRef.nativeElement.querySelector('ng-doc-toc');
+            const link = toc?.querySelector<HTMLAnchorElement>('a[aria-current]') ?? toc?.querySelector<HTMLAnchorElement>('a');
+            link?.focus({preventScroll: true});
+        }, {injector: this.injector});
+    }
+
+    dismissOutline(): void {
+        if (!this.outlineOpen) return;
+        this.outlineOpen = false;
+        this.outlineButton()?.nativeElement.focus({preventScroll: true});
+    }
+
+    get chinese(): boolean {
+        return this.app.language === 'zh-CN';
+    }
+
+    get sidebarOpen(): boolean {
+        return this.sidebarService.isMobile ? this.sidebarService.expandedState() : !this.sidebarCollapsed;
+    }
 
     get sidebarToggleTooltip(): string {
         if (this.sidebarService.isMobile) {
-            return this.app.language === 'zh-CN' ? '打开侧栏' : 'Open sidebar';
+            return this.chinese ? (this.sidebarOpen ? '关闭侧栏' : '打开侧栏') : (this.sidebarOpen ? 'Close sidebar' : 'Open sidebar');
         }
-
-        return this.app.language === 'zh-CN' ? (this.sidebarCollapsed ? '显示侧栏' : '隐藏侧栏') : (this.sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar');
+        return this.chinese ? (this.sidebarCollapsed ? '显示侧栏' : '隐藏侧栏') : (this.sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar');
     }
 
     toggleSidebar(): void {
@@ -48,9 +69,6 @@ export class DocumentationComponent {
             this.sidebarService.toggle();
             return;
         }
-
         this.sidebarCollapsed = !this.sidebarCollapsed;
     }
-
-
 }

@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 {{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " 迁移指南"]) }}
 
@@ -216,17 +215,13 @@ select、join、subquery 和 CTAS 的 SQL 示例见 {{ $.keyword("query/subqueri
 
 ## Codegen 或 IDE 插件入口
 
-数据库元数据需要生成 KPojo 文件时，使用 Codegen。
+数据库元数据需要生成 KPojo 文件时，使用 {{ $.keyword("resources/codegen", ["代码生成器"]) }}。
 
 ```kotlin group="Tools 1" name="codegen" icon="kotlin"
 @file:DependsOn("com.kotlinorm:kronos-codegen:{{ $.kronosVersion() }}")
 ```
 
-编辑器支持和诊断入口见 KEFS 配置页面。
+编辑器配置与投影诊断请按所用的工具查看。
 
-```text group="Tools 2" name="pages"
-资源 -> 代码生成器
-资源 -> KEFS 编辑器支持
-```
-
-详见 {{ $.keyword("resources/codegen", ["代码生成器"]) }} 和 {{ $.keyword("resources/kefs", ["KEFS 编辑器支持"]) }}。
+- IntelliJ IDEA · {{ $.keyword("resources/kefs", ["KEFS 编辑器支持"]) }}
+- OpenIDEA · {{ $.keyword("resources/openidea", ["OpenIDEA 插件"]) }}

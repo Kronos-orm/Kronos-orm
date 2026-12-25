@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import AdvancedCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * This chapter will guide you on how to configure a cascade deletion action in Kronos.
@@ -12,8 +11,6 @@ const CascadeDeleteActionPage: NgDocPage = {
     route: 'cascade-delete-action',
     order: 7,
     category: AdvancedCategory,
-    imports: [AnimateLogoComponent],
-    demos: {AnimateLogoComponent}
 };
 
 export default CascadeDeleteActionPage;

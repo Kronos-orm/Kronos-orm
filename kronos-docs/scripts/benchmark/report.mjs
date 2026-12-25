@@ -9,8 +9,9 @@ export function mount(shadow, report, css, language) {
     const t = (english, chinese) => zh ? chinese : english;
     const repo = 'https://github.com/Kronos-orm/orm-benchmark-project';
     const names = {Jdbc:'JDBC', Kronos:'Kronos', Jpa:'JPA', Jimmer:'Jimmer', Ktorm:'Ktorm', Mybatis:'MyBatis'};
+    if (report.versions.exposed) names.Exposed = 'Exposed';
     const adapters = Object.keys(names);
-    const orms = adapters.slice(1);
+    const orms = adapters.filter(a => a !== 'Jdbc');
     const engines = {mysql:'MySQL', postgres:'PostgreSQL'};
     const groups = [
         [t('Single-table reads', '单表查询'), ['entity1','entity100','map1','map100','scalar1','scalar100']],
@@ -60,7 +61,11 @@ export function mount(shadow, report, css, language) {
     const ratio = value => number(value) + '×';
     const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text} ↗</a>`;
     const dot = key => `<i class="dot ${key}"></i>`;
-    const mark = orm => `<span class="mark">${dot(orm)}${names[orm]}</span>`;
+    const mark = orm => {
+        const version = report.versions[orm.toLowerCase()];
+        const title = version ? ` title="${names[orm]} ${version}"` : '';
+        return `<span class="mark"${title}>${dot(orm)}${names[orm]}</span>`;
+    };
 
     let engine = 'mysql', selected = -1, relative = false;
     let expanded = null;
@@ -102,7 +107,7 @@ export function mount(shadow, report, css, language) {
     }
 
     /**
-     * Share one base-two axis across all six bars. Start at the power of two
+     * Share one base-two axis across all measured adapters. Start at the power of two
      * below the shortest bar so even the fastest implementation remains visible.
      * The marker at 1× identifies JDBC regardless of the sorted position.
      */
@@ -142,14 +147,18 @@ export function mount(shadow, report, css, language) {
 
     function table(rows) {
         const header = adapters.map(orm => `<th scope="col">${mark(orm)}</th>`).join('');
-        return `<div class="matrix" tabindex="0"><table>
+        const columns = adapters.length + 1;
+        return `<div class="matrix" tabindex="0" data-adapters="${adapters.length}"><table>
             <thead><tr><th>${t('Workload','场景')}</th>${header}</tr></thead>
             ${available.filter(g => selected < 0 || selected === g.index).map(g => `<tbody>
-                <tr class="division"><th colspan="7" scope="rowgroup">${g.label}</th></tr>
+                <tr class="division"><th colspan="${columns}" scope="rowgroup">${g.label}</th></tr>
                 ${g.ids.map(id => {
                     const row = rows[id], open = expanded === id;
                     const times = orms.map(a => row[a]).sort((a,b) => a-b);
-                    const fastest = times[0], median = times[2];
+                    // Exclude JDBC, then average the central pair for an even number of ORMs.
+                    const middle = Math.floor(times.length / 2);
+                    const median = times.length % 2 ? times[middle] : (times[middle - 1] + times[middle]) / 2;
+                    const fastest = times[0];
                     return `<tr class="case" data-row="${id}"><th scope="row"><button data-action="row" data-key="${id}"
                         aria-expanded="${open}"><span aria-hidden="true">${open ? '−':'+'}</span> ${title(id)}</button></th>
                         ${adapters.map(a => {
@@ -161,7 +170,7 @@ export function mount(shadow, report, css, language) {
                             return `<td data-adapter="${names[a]}" ${attributes} title="${names[a]} · ${number(row[a])} µs · ${ratio(r)} JDBC · ${hint}">
                                 ${a !== 'Jdbc' && row[a] === fastest ? '<b>'+cell+'</b>' : cell}</td>`;
                         }).join('')}</tr>
-                        ${open ? `<tr><td colspan="7" class="more">${detail(id)}</td></tr>` : ''}`;
+                        ${open ? `<tr><td colspan="${columns}" class="more">${detail(id)}</td></tr>` : ''}`;
                 }).join('')}
             </tbody>`).join('')}</table></div>`;
     }
@@ -201,8 +210,8 @@ export function mount(shadow, report, css, language) {
                     '按平均耗时对比，粗体标出最快的 ORM。展开场景查看详情。')}</p>
                 <div class="filters">${options('filter',[[-1,t('All','全部')],...available.map(g => [g.index,g.label])],selected)}</div>
                 <div class="key">
-                    <span>${t('Colors compare the five ORMs with their median in each row. Ratios use JDBC at 1×.',
-                        '颜色以每行五种 ORM 的中位耗时为基准。倍率以 JDBC 为 1×。')}</span>
+                    <span>${t('Colors compare each ORM with the ORM median in its row. Ratios use JDBC at 1×.',
+                        '颜色以每行各 ORM 的中位耗时为基准。倍率以 JDBC 为 1×。')}</span>
                     <div class="scale"><span>↓ ${t('Faster','更快')}</span><i></i>
                         <span>${t('Neutral','持平')} ±3%</span><i></i><span>↑ ${t('Slower','更慢')}</span></div>
                 </div>

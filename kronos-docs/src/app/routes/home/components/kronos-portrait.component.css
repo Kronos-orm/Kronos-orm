@@ -1,0 +1,112 @@
+:host {
+    display: block;
+    isolation: isolate;
+    overflow: clip;
+}
+
+button {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    padding: 0;
+    appearance: none;
+    background: transparent;
+    color: var(--mint);
+    cursor: crosshair;
+    touch-action: pan-y pinch-zoom;
+}
+button:focus-visible { outline: 2px solid var(--lime); outline-offset: -3px; }
+.portrait {
+    display: block;
+    width: 100%;
+    height: 100%;
+    mask-image: linear-gradient(90deg, transparent, black 9% 91%, transparent),
+                linear-gradient(transparent, black 8% 82%, transparent);
+    mask-composite: intersect;
+    --lens-x: 887px;
+    --lens-y: 444px;
+}
+
+.drawing { clip-path: circle(0 at var(--lens-x) var(--lens-y)) view-box; }
+.inspecting .drawing { clip-path: circle(168px at var(--lens-x) var(--lens-y)) view-box; }
+.unfold .drawing { clip-path: circle(2050px at var(--lens-x) var(--lens-y)) view-box; }
+.reticle {
+    transform: translate(var(--lens-x), var(--lens-y));
+    opacity: 0;
+}
+.inspecting .reticle { opacity: 1; }
+.rays, .pulse { opacity: 0; }
+
+.toggle {
+    position: absolute;
+    right: 6%;
+    bottom: 9%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    background: #050606dc;
+    font: 12px var(--mono);
+    color: #b7d7cb;
+    cursor: pointer;
+}
+
+.toggle svg { width: 16px; height: 16px; }
+button:is(:hover, :focus-visible) .toggle { color: var(--lime); }
+
+@media (prefers-reduced-motion: no-preference) {
+    .pulse, .rays { opacity: 1; }
+    .light, .sweep, .rays path {
+        stroke-dasharray: 1;
+        stroke-dashoffset: 1;
+        animation: etch 2.2s cubic-bezier(.18,.6,.32,1) both;
+    }
+    .sweep { animation-name: arc; animation-duration: 1.45s; stroke-dasharray: .18 .82; }
+    .rays path {
+        stroke-dasharray: .11 .89;
+        animation: arc 1.6s calc(var(--strand) * 48ms) ease-out both;
+    }
+    .inspecting .rays path { animation: stream 2s calc(var(--strand) * -150ms) linear infinite; }
+    .unfold .drawing { transition: clip-path .55s cubic-bezier(.3,.66,.26,1); }
+    .portrait:not(.inspecting, .unfold) .drawing { transition: clip-path .35s ease-in; }
+    @keyframes etch {
+        0% { stroke-dashoffset: 1; }
+        65% { stroke-dashoffset: 0; opacity: 1; }
+        100% { stroke-dashoffset: 0; opacity: 0; }
+    }
+    @keyframes arc {
+        0% { opacity: 0; stroke-dashoffset: .18; }
+        25%,65% { opacity: 1; }
+        100% { opacity: 0; stroke-dashoffset: -.82; }
+    }
+    @keyframes stream {
+        from { stroke-dashoffset: .11; opacity: .75; }
+        to { stroke-dashoffset: -.89; opacity: .75; }
+    }
+
+    @supports (animation-timeline: view()) {
+        :host { view-timeline-name: --portrait; }
+        .portrait {
+            animation: recede linear both;
+            animation-timeline: --portrait;
+            animation-range: exit 0% exit 100%;
+        }
+        /* As the illustration scrolls out the underlying paths become the query wiring. */
+        .portrait:not(.unfold, .inspecting) .drawing {
+            animation: develop linear both;
+            animation-timeline: --portrait;
+            animation-range: exit 0% exit 70%;
+        }
+        @keyframes develop {
+            from { clip-path: circle(0 at 50% 82%) view-box; }
+            to { clip-path: circle(1150px at 50% 82%) view-box; }
+        }
+        @keyframes recede { to { transform: translateY(22%) scale(1.22); opacity: .22; } }
+    }
+}
+
+@media (max-width: 540px) {
+    .toggle { right: 2%; bottom: 3%; font-size: 10px; }
+}

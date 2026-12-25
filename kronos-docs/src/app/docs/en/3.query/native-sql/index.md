@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 Raw SQL methods are extensions declared by `SqlExecutor`. Import the extension you use, for example:
 

@@ -1,7 +1,8 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 Use **Kotlin External FIR Support (KEFS)** by [Mr3zee](https://github.com/Mr3zee) to load Kronos compiler support in IntelliJ IDEA. Kotlin's editor analysis then provides generated projection members, property completion, inferred types and Kronos DSL diagnostics.
+
+Using OpenIDEA? See {{ $.keyword("resources/openidea", ["OpenIDEA Plugin"]) }}.
 
 ## Configure a Gradle project
 

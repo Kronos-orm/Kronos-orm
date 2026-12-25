@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import ConfigurationCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * Configure Kronos SQL execution logs with the bundled logger or a kronos-logging adapter.
@@ -12,8 +11,6 @@ const LoggingPage: NgDocPage = {
     route: 'logging',
     order: 7,
     category: ConfigurationCategory,
-    imports: [AnimateLogoComponent],
-    demos: {AnimateLogoComponent}
 };
 
 export default LoggingPage;

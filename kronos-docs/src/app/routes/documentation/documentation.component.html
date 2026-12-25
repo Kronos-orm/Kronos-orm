@@ -1,65 +1,61 @@
-<ng-doc-root kronosDocLinks kronosDocumentationTheme [noWidthLimit]="true" [footerContent]="footer" [class]="(wikiMode ? 'wiki_mode' : '') + (sidebarCollapsed ? ' sidebar-collapsed' : '')">
-    <ng-doc-navbar>
-        <div ngDocNavbarLeft class="flex items-center gap-4">
-            <a class="logo" [routerLink]="['/']">
-                <img class="mr-1" src="/assets/images/logo_circle.png" alt="Kronos ORM"/>
-                <span class="hidden! lg:block!">Kronos ORM</span>
+<ng-doc-root kronosDocLinks kronosDocumentationTheme [noWidthLimit]="true" [footerContent]="footer" (wikiRequest)="wiki.open($event)"
+             [class.outline-open]="outlineOpen" (click)="outlineOpen = false" (keydown.escape)="dismissOutline()"
+             [class.wiki-mode]="wikiMode" [class.sidebar-collapsed]="sidebarCollapsed">
+    <header ngDocCustomNavbar class="masthead">
+        <button class="icon-button" type="button" (click)="toggleSidebar()" aria-controls="ng-doc-sidenav"
+                [attr.aria-expanded]="sidebarOpen" [attr.aria-label]="sidebarToggleTooltip" [title]="sidebarToggleTooltip">
+            <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"
+                 stroke-linecap="round" aria-hidden="true">
+                <rect x="2" y="3" width="16" height="14" rx="2.5"/>
+                <path d="M8 3v14"/>
+                @if (sidebarOpen) { <path d="M4.5 6h1M4.5 9h1"/> }
+            </svg>
+        </button>
+        <a class="brand" routerLink="/" aria-label="Kronos ORM">
+            <img src="/assets/images/logo_circle.png" width="30" height="30" alt=""/>
+            <span>Kronos ORM</span>
+        </a>
+        <nav [attr.aria-label]="chinese ? '站点导航' : 'Site navigation'">
+            <a routerLinkActive="current" ariaCurrentWhenActive="page" [routerLink]="['/documentation', app.language, 'getting-started', 'introduce']">
+                {{ chinese ? '文档' : 'Docs' }}
             </a>
-            <span class="navbar-divider" style="width:1px; height:1.2rem; background: var(--ng-doc-base-4); opacity:0.5;"></span>
-            <a ng-doc-button-icon
-               class="sidebar-toggle-button"
-               [ngDocTooltip]="sidebarToggleTooltip"
-               size="large"
-               (click)="toggleSidebar()">
-                <svg class="sidebar-toggle-icon"
-                     [class.sidebar-toggle-icon-collapsed]="sidebarCollapsed"
-                     width="22"
-                     height="22"
-                     viewBox="0 0 24 24"
-                     fill="none"
-                     aria-hidden="true">
-                    <rect x="4" y="5" width="16" height="14" rx="3" stroke="currentColor" stroke-width="1.8"/>
-                    <path class="sidebar-toggle-rail" d="M9 5.75V18.25" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                    <path class="sidebar-toggle-line" d="M13 10H16.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                    <path class="sidebar-toggle-line" d="M13 14H16.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <a routerLinkActive="current" ariaCurrentWhenActive="page" [routerLink]="['/documentation', app.language, 'resources', 'benchmark']">
+                {{ chinese ? '性能' : 'Benchmarks' }}
+            </a>
+            <a routerLinkActive="current" ariaCurrentWhenActive="page" [routerLink]="['/documentation', app.language, 'resources', 'release-notes']">
+                {{ chinese ? '版本更新' : 'Releases' }}
+            </a>
+        </nav>
+        <div class="tools">
+            <button #outlineButton class="icon-button outline-toggle" type="button" [attr.aria-expanded]="outlineOpen"
+                    [attr.aria-label]="chinese ? '本页内容' : 'On this page'" [title]="chinese ? '本页内容' : 'On this page'"
+                    (click)="toggleOutline($event)">
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
+                     stroke-linecap="round" stroke-width="1.5" aria-hidden="true">
+                    <path d="M2 4h1M6 4h10M2 9h1M6 9h10M2 14h1M6 14h10"/>
                 </svg>
+            </button>
+            <ng-doc-search/>
+            <kronos-copy-markdown [container]="elementRef.nativeElement"/>
+            <kronos-language-switch/>
+            <ng-doc-theme-toggle/>
+            <a class="icon-button github" href="https://github.com/Kronos-orm/Kronos-orm" aria-label="GitHub"
+               title="GitHub" target="_blank" rel="noopener noreferrer">
+                <span aria-hidden="true"></span>
             </a>
         </div>
-        <div ngDocNavbarRight>
-            <div class="ng-doc-header-controls">
-                <kronos-copy-markdown [container]="elementRef.nativeElement"/>
-                <kronos-language-switch [appendTo]="elementRef.nativeElement"/>
-                <ng-doc-theme-toggle></ng-doc-theme-toggle>
-                <a
-                        href="https://github.com/Kronos-orm/Kronos-orm"
-                        ng-doc-button-icon
-                        ngDocTooltip="Repository on GitHub"
-                        size="large"
-                        target="_blank">
-                    <ng-doc-icon [size]="24" customIcon="github"></ng-doc-icon>
-                </a>
-            </div>
-        </div>
-    </ng-doc-navbar>
+    </header>
     <kronos-ng-doc-sidebar ngDocCustomSidebar/>
     <router-outlet/>
     <ng-template #footer>
-       <div class="flex">
-           <div class="hidden md:block" [style.width]="sidebarCollapsed ? '0' : '20rem'" style="transition: width 0.3s ease"></div>
-           <div class="w-full">
-               <div class="doc-footer">
-                   <span>Kronos-ORM &copy; 2026</span>
-                   <span class="doc-footer-sep">·</span>
-                   <a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank">Apache 2.0</a>
-                   <span class="doc-footer-sep">·</span>
-                   <span>Powered by <a href="https://ng-doc.com/" target="_blank">NgDoc</a></span>
-                   <span class="doc-footer-sep">·</span>
-                   <a class="doc-footer-stars" href="https://github.com/Kronos-orm/Kronos-orm/stargazers" target="_blank" rel="noreferrer">
-                       <img src="https://img.shields.io/github/stars/kronos-orm/kronos-orm.svg?style=social" alt="GitHub stars"/>
-                   </a>
-               </div>
-           </div>
-       </div>
+        <div class="doc-footer">
+            <span>Kronos ORM &copy; 2026</span>
+            <a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener noreferrer">Apache 2.0</a>
+            <a href="https://ng-doc.com/" target="_blank" rel="noopener noreferrer">NgDoc</a>
+            <a href="https://github.com/Kronos-orm/Kronos-orm/stargazers" target="_blank" rel="noopener noreferrer">
+                <img loading="lazy" src="https://img.shields.io/github/stars/kronos-orm/kronos-orm.svg?style=social" alt="GitHub stars"/>
+            </a>
+        </div>
     </ng-template>
 </ng-doc-root>
-<document-wiki/>
+<document-wiki #wiki/>

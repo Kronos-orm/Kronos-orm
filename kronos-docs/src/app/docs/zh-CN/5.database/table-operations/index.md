@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 请确保每个`KPojo`带有表操作所需的表名、列名、主键、索引和策略注解。
 

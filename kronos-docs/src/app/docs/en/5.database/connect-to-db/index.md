@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 Kronos executes database operations through {{ $.keyword("database/datasource-wrapper", ["Data source wrapper"]) }}. Use `Kronos.connect(...)` for the default connection.
 

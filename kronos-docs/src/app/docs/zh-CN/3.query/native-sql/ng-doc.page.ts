@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import QueryCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * Kronos提供了一个基础的SQL构建器，它允许您使用命名参数来构建SQL操作，本章将介绍如何使用该构建器执行SQL查询等操作。
@@ -11,8 +10,6 @@ const NamedArgumentsBaseSqlPage: NgDocPage = {
     route: "native-sql",
     category: QueryCategory,
     order: 9,
-    imports: [AnimateLogoComponent],
-    demos: {AnimateLogoComponent}
 };
 
 export default NamedArgumentsBaseSqlPage;

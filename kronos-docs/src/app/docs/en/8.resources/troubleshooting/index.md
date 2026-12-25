@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 {{ $.keyword("resources/release-notes", ["Kronos " + $.kronosVersion() + " migration guide"]) }}
 
@@ -216,17 +215,13 @@ For SQL generated from select, join, subquery, and CTAS, see {{ $.keyword("query
 
 ## Codegen or IDE plugin needs a starting point
 
-Use Codegen when database metadata should produce KPojo files.
+Use {{ $.keyword("resources/codegen", ["Code Generator"]) }} when database metadata should produce KPojo files.
 
 ```kotlin group="Tools 1" name="codegen" icon="kotlin"
 @file:DependsOn("com.kotlinorm:kronos-codegen:{{ $.kronosVersion() }}")
 ```
 
-Use the KEFS setup page for editor support and diagnostics.
+Choose your editor for setup and projection diagnostics.
 
-```text group="Tools 2" name="pages"
-Resources -> Code Generator
-Resources -> IDE Support with KEFS
-```
-
-See {{ $.keyword("resources/codegen", ["Code Generator"]) }} and {{ $.keyword("resources/kefs", ["IDE Support with KEFS"]) }}.
+- IntelliJ IDEA · {{ $.keyword("resources/kefs", ["IDE Support with KEFS"]) }}
+- OpenIDEA · {{ $.keyword("resources/openidea", ["OpenIDEA Plugin"]) }}

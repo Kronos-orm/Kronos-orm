@@ -1,7 +1,8 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 在 IntelliJ IDEA 中安装由 [Mr3zee](https://github.com/Mr3zee) 开发的 **Kotlin External FIR Support（KEFS）**，加载 Kronos 编译器支持。Kotlin 编辑器分析会识别生成的投影成员，提供属性补全、类型推断和 Kronos DSL 诊断。
+
+使用 OpenIDEA？请参阅 {{ $.keyword("resources/openidea", ["OpenIDEA 插件"]) }}。
 
 ## 配置 Gradle 项目
 

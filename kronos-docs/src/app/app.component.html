@@ -1,8 +1,13 @@
-<div class="alain-default__progress-bar" *ngIf="isFetching"></div>
+@if (isFetching()) { <div class="route-progress" aria-hidden="true"></div> }
 <router-outlet/>
 @if (icpNumber) {
     <footer class="icp-footer">
         <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">{{ icpNumber }}</a>
     </footer>
 }
-<p-toast />
+@if (navigationFailed()) {
+    <div class="route-error" role="alert">
+        {{ app.language === 'zh-CN' ? '页面加载失败，请刷新后重试' : 'Could not load the page. Refresh to try again.' }}
+        <button type="button" (click)="navigationFailed.set(false)" [attr.aria-label]="app.language === 'zh-CN' ? '关闭' : 'Close'">×</button>
+    </div>
+}

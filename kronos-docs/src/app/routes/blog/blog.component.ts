@@ -1,19 +1,17 @@
-import {CommonModule, Location} from '@angular/common';
-import {Component, ElementRef, signal, ViewChild} from '@angular/core';
-import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
+import {Location} from '@angular/common';
+import {httpResource} from '@angular/common/http';
+import {ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, signal, ViewChild} from '@angular/core';
+import {toSignal} from '@angular/core/rxjs-interop';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {MarkdownComponent} from 'ngx-markdown';
 import {AppService} from '../../app.service';
 import {applicationRoute} from '../../application-links';
+import {SiteHeaderComponent} from '../home/components/site-header.component';
 
-type LocalizedText = {
-    zh: string;
-    en: string;
-};
-
+type LocalizedText = {zh: string; en: string};
 type BlogEntry = {
     slug: string;
-    image: string;
+    published: string;
     title: LocalizedText;
     copy: LocalizedText;
     tag: LocalizedText;
@@ -21,25 +19,39 @@ type BlogEntry = {
 
 @Component({
     selector: 'blog',
-    imports: [
-        CommonModule,
-        RouterLink,
-        MarkdownComponent
-    ],
+    imports: [RouterLink, MarkdownComponent, SiteHeaderComponent],
     templateUrl: './blog.component.html',
     standalone: true,
-    styleUrl: './blog.component.css'
+    styleUrl: './blog.component.css',
+    changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class BlogComponent {
-    blog?: string;
-    readMinutes = 1;
-    readonly headings = signal<{id: string; title: string}[]>([]);
-    @ViewChild('articleBody', {read: ElementRef}) private articleBody?: ElementRef<HTMLElement>;
+    private readonly appService = inject(AppService);
+    private readonly route = inject(ActivatedRoute);
+    private readonly router = inject(Router);
+    private readonly location = inject(Location);
+    private readonly query = toSignal(this.route.queryParamMap, {initialValue: this.route.snapshot.queryParamMap});
+    private observer?: IntersectionObserver;
+    readonly headings = signal<{id: string; title: string; href: string}[]>([]);
+    readonly tocOpen = signal(false);
+    readonly activeSection = signal('');
+    private articleBody?: HTMLElement;
 
-    readonly blogs: BlogEntry[] = [
+    @ViewChild('articleBody', {read: ElementRef})
+    private set renderedBody(value: ElementRef<HTMLElement> | undefined) {
+        this.articleBody = value?.nativeElement;
+        if (!value) {
+            this.observer?.disconnect();
+            this.headings.set([]);
+            this.tocOpen.set(false);
+        }
+    }
+
+    // Group entries by their first publication date, newest first. The Markdown owns each cover.
+    readonly blogs: readonly BlogEntry[] = [
         {
             slug: 'kotlin-multiplatform-support',
-            image: '/assets/images/features/img-1.png',
+            published: '2026-11-29',
             title: {
                 zh: 'Kotlin 多平台支持',
                 en: 'Kotlin multiplatform support'
@@ -55,7 +67,7 @@ export class BlogComponent {
         },
         {
             slug: 'code-generation-support',
-            image: '/assets/images/features/img-3.png',
+            published: '2026-11-29',
             title: {
                 zh: 'Kronos 代码生成器',
                 en: 'Code generation framework'
@@ -71,7 +83,7 @@ export class BlogComponent {
         },
         {
             slug: 'kefs-editor-support',
-            image: '/assets/images/features/img-2.png',
+            published: '2026-11-29',
             title: {
                 zh: '使用 KEFS 支持 Kronos 编辑器分析',
                 en: 'Kronos editor support with KEFS'
@@ -87,52 +99,44 @@ export class BlogComponent {
         }
     ];
 
-    constructor(public appService: AppService, activatedRoute: ActivatedRoute, private router: Router,
-                private location: Location) {
-        activatedRoute.queryParams.pipe(takeUntilDestroyed()).subscribe(params => {
-            this.blog = this.blogs.some(entry => entry.slug === params['blog']) ? params['blog'] : undefined;
-        });
-    }
+    readonly article = computed(() => this.blogs.find(item => item.slug === this.query().get('blog')));
+    readonly nextArticle = computed(() => {
+        const current = this.article();
+        if (!current || this.blogs.length < 2) return undefined;
+        return this.blogs[(this.blogs.indexOf(current) + 1) % this.blogs.length];
+    });
 
-    get language(): string {
-        return this.appService.language;
+    // An invalid slug never becomes a URL. On a language or article change the resource
+    // cancels the previous request so a late response cannot replace the current article.
+    readonly markdown = httpResource.text(() => {
+        const entry = this.article();
+        return entry ? `/assets/blogs/${this.appService.language}/${entry.slug}.md` : undefined;
+    });
+    readonly readMinutes = computed(() => {
+        const text = this.markdown.value() ?? '';
+        return Math.max(1, Math.ceil(this.isZh ? text.length / 650 : text.split(/\s+/).length / 220));
+    });
+
+    constructor() {
+        inject(DestroyRef).onDestroy(() => this.observer?.disconnect());
     }
 
     get isZh(): boolean {
-        return this.language === 'zh-CN';
+        return this.appService.language === 'zh-CN';
     }
 
-    get docsUrl(): string {
-        return `/documentation/${this.language}/getting-started/introduce`;
+    text(value: LocalizedText): string {
+        return this.isZh ? value.zh : value.en;
     }
 
-    get quickStartUrl(): string {
-        return `/documentation/${this.language}/getting-started/quick-start`;
-    }
-
-    get articleTitle(): string {
-        const item = this.blogs.find(blog => blog.slug === this.blog);
-        return item ? this.text(item.title) : 'Kronos Blog';
-    }
-
-    get articleTag(): string {
-        const entry = this.blogs.find(item => item.slug === this.blog);
-        return entry ? this.text(entry.tag) : 'Kronos Blog';
-    }
-
-    onArticleLoad(markdown: string): void {
-        this.readMinutes = Math.max(1, Math.ceil(this.isZh ? markdown.length / 650 : markdown.split(/\s+/).length / 220));
-    }
-
-    headingUrl(id: string): string {
-        return this.location.prepareExternalUrl(`${this.router.url.split('#')[0]}#${encodeURIComponent(id)}`);
-    }
-
+    /** Run once after Markdown rendering, including for an article opened at a deep link. */
     prepareArticle(): void {
-        const body = this.articleBody?.nativeElement;
+        const body = this.articleBody;
         if (!body) return;
         const used = new Set<string>();
-        this.headings.set(Array.from(body.querySelectorAll('h2')).map((heading, index) => {
+        const sections = Array.from(body.querySelectorAll('h2'));
+        const route = this.router.url.split('#')[0];
+        this.headings.set(sections.map((heading, index) => {
             const title = heading.textContent?.trim() || '';
             const base = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || `section-${index + 1}`;
             let id = base;
@@ -140,8 +144,45 @@ export class BlogComponent {
             while (used.has(id)) id = `${base}-${suffix++}`;
             used.add(id);
             heading.id = id;
-            return {id, title};
+            return {id, title, href: this.location.prepareExternalUrl(`${route}#${encodeURIComponent(id)}`)};
         }));
+        this.prepareLinks(body);
+        this.prepareCode(body);
+        this.trackSections(sections);
+        // Router anchor scrolling may have run before the article's asynchronous HTTP load.
+        sections.find(heading => heading.id === this.route.snapshot.fragment)?.scrollIntoView();
+    }
+
+    /** The default router scroll ignores CSS scroll-margin and hides headings under the sticky header. */
+    async openSection(event: MouseEvent, id: string): Promise<void> {
+        if (!this.isPrimaryClick(event)) return;
+        event.preventDefault();
+        this.tocOpen.set(false);
+        const target = this.router.createUrlTree([], {
+            relativeTo: this.route, queryParamsHandling: 'preserve', fragment: id
+        });
+        await this.router.navigateByUrl(target, {scroll: 'manual'});
+        this.articleBody?.ownerDocument.getElementById(id)?.scrollIntoView();
+    }
+
+    /** Observe heading crossings only. Avoid scroll handlers and repeated layout reads. */
+    private trackSections(sections: HTMLHeadingElement[]): void {
+        this.observer?.disconnect();
+        this.activeSection.set('');
+        if (!sections.length || typeof IntersectionObserver === 'undefined') return;
+        const passed = new Set<Element>();
+        this.observer = new IntersectionObserver(entries => {
+            for (const entry of entries) {
+                if (entry.boundingClientRect.top < (entry.rootBounds?.top ?? 128)) passed.add(entry.target);
+                else passed.delete(entry.target);
+            }
+            const current = sections.reduce((id, heading) => passed.has(heading) ? heading.id : id, '');
+            this.activeSection.set(current);
+        }, {rootMargin: '-128px 0px 0px', threshold: 1});
+        for (const heading of sections) this.observer.observe(heading);
+    }
+
+    private prepareLinks(body: HTMLElement): void {
         for (const link of Array.from(body.querySelectorAll('a[href]'))) {
             const route = applicationRoute(link.getAttribute('href')!, location.origin, this.router.url);
             if (route) link.setAttribute('href', this.location.prepareExternalUrl(route));
@@ -150,6 +191,9 @@ export class BlogComponent {
                 link.setAttribute('rel', 'noopener noreferrer');
             }
         }
+    }
+
+    private prepareCode(body: HTMLElement): void {
         for (const pre of Array.from(body.querySelectorAll('pre'))) {
             if (pre.parentElement?.classList.contains('article-code')) continue;
             const code = pre.querySelector('code');
@@ -171,6 +215,10 @@ export class BlogComponent {
         }
     }
 
+    private isPrimaryClick(event: MouseEvent): boolean {
+        return event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+    }
+
     async onArticleClick(event: MouseEvent): Promise<void> {
         if (!(event.target instanceof Element)) return;
         const copy = event.target.closest<HTMLButtonElement>('button[data-copy-code]');
@@ -184,7 +232,7 @@ export class BlogComponent {
             }
             return;
         }
-        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        if (!this.isPrimaryClick(event)) return;
         const link = event.target.closest<HTMLAnchorElement>('a[href]');
         if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
         const route = applicationRoute(link.getAttribute('href')!, location.origin, this.router.url);
@@ -192,18 +240,5 @@ export class BlogComponent {
             event.preventDefault();
             await this.router.navigateByUrl(route);
         }
-    }
-
-    text(value: LocalizedText): string {
-        return this.isZh ? value.zh : value.en;
-    }
-
-    setLanguage(language: string): void {
-        this.appService.language = language;
-    }
-
-    backToList(): void {
-        this.blog = undefined;
-        this.router.navigateByUrl('/blog');
     }
 }

@@ -1,70 +1,98 @@
 :host {
     display: inline-flex;
-    --kronos-language-bg: rgba(255, 255, 255, 0.72);
-    --kronos-language-border: rgba(15, 23, 42, 0.14);
-    --kronos-language-text: #0f172a;
-    --kronos-language-hover-border: rgba(37, 99, 235, 0.45);
-    --kronos-language-hover-bg: rgba(37, 99, 235, 0.08);
-    --kronos-language-hover-text: #0f172a;
-    --kronos-language-active-bg: rgba(37, 99, 235, 0.12);
-    --kronos-language-active-text: #0f172a;
-    --kronos-language-accent: #2563eb;
-    --kronos-language-muted: rgba(15, 23, 42, 0.56);
+    color-scheme: light;
 }
 
+:host([dark]),
 :host-context(.dark),
 :host-context([data-theme="dark"]) {
-    --kronos-language-bg: #080909;
-    --kronos-language-border: rgba(223, 255, 103, 0.42);
-    --kronos-language-text: #f6f7ef;
-    --kronos-language-hover-border: rgba(223, 255, 103, 0.72);
-    --kronos-language-hover-bg: rgba(223, 255, 103, 0.1);
-    --kronos-language-hover-text: #ffffff;
-    --kronos-language-active-bg: rgba(223, 255, 103, 0.14);
-    --kronos-language-active-text: #faffd7;
-    --kronos-language-accent: #dfff67;
-    --kronos-language-muted: rgba(246, 247, 239, 0.58);
+    color-scheme: dark;
 }
 
 .kronos-language-trigger {
     box-sizing: border-box;
-    appearance: none;
-    -webkit-appearance: none;
-    display: inline-flex;
+    appearance: auto;
     width: 7.25rem;
     min-height: 2.6rem;
-    align-items: center;
-    justify-content: center;
-    gap: 0.35rem;
-    padding: 0;
+    padding-inline: .65rem;
     border: 1px solid var(--kronos-language-border);
     border-radius: 4px;
-    background: var(--kronos-language-bg);
+    background-color: var(--kronos-language-bg);
     color: var(--kronos-language-text);
     font: inherit;
-    font-size: 0.88rem;
+    font-size: .875rem;
     font-weight: 600;
-    line-height: 1;
-    text-decoration: none;
     cursor: pointer;
-    transition: border-color 180ms ease, background 180ms ease, color 180ms ease;
 }
 
-.kronos-language-trigger:hover,
-.kronos-language-trigger[aria-expanded="true"] {
+.kronos-language-trigger:hover {
     border-color: var(--kronos-language-hover-border);
-    background: var(--kronos-language-hover-bg);
-    color: var(--kronos-language-hover-text);
+    background-color: var(--kronos-language-hover-bg);
 }
 
-.kronos-language-trigger .pi {
-    font-size: 0.7rem;
+.kronos-language-trigger:focus-visible {
+    outline: 2px solid var(--kronos-language-accent);
+    outline-offset: 2px;
 }
 
-@media screen and (max-width: 1023px) {
+option {
+    background-color: Canvas;
+    color: CanvasText;
+}
+
+@media (max-width: 1023px) {
     .kronos-language-trigger {
-        width: 6.75rem;
-        min-height: 2.35rem;
-        font-size: 0.82rem;
+        width: 6.25rem;
+        min-height: 2.4rem;
+        font-size: .82rem;
+        padding-inline: .4rem;
+    }
+}
+
+/* The home and blog mastheads keep their dark palette even when docs are in light mode. */
+:host([dark]) {
+    --kronos-language-bg: #080909;
+    --kronos-language-border: #39423b;
+    --kronos-language-text: #f6f7ef;
+    --kronos-language-hover-border: #dfff67;
+    --kronos-language-hover-bg: #1d2414;
+    --kronos-language-accent: #dfff67;
+}
+
+.abbreviation { display: none; }
+
+@media (max-width: 620px) {
+    :host([dark]) {
+        position: relative;
+        width: 40px;
+        height: 40px;
+        flex: none;
+    }
+
+    /* The select remains the only click and keyboard target. Its native options
+       retain full language names even when only the abbreviated label fits. */
+    :host([dark]) .kronos-language-trigger {
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        font-size: 16px;
+    }
+
+    :host([dark]) .abbreviation {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        pointer-events: none;
+        border: 1px solid var(--kronos-language-border);
+        border-radius: 4px;
+        color: var(--kronos-language-text);
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    :host([dark]) .kronos-language-trigger:focus-visible + .abbreviation {
+        outline: 2px solid var(--kronos-language-accent);
+        outline-offset: 2px;
     }
 }

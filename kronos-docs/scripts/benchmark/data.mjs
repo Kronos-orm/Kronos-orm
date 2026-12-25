@@ -2,15 +2,21 @@ import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const repo = 'Kronos-orm/orm-benchmark-project';
+// This public seven-adapter measurement has no paired regression run.
+const release = {
+    revision: '5f8da8af85a5aa22dfe5dfa0f24b5965a078b717',
+    publishedAt: '2026-12-25T04:29:30+00:00',
+    path: 'reports/0.5.0/benchmark.json',
+};
 const sha = /^[0-9a-f]{40}$/;
-const adapters = ['Jdbc', 'Kronos', 'Jpa', 'Jimmer', 'Ktorm', 'Mybatis'];
+const originalAdapters = ['Jdbc', 'Kronos', 'Jpa', 'Jimmer', 'Ktorm', 'Mybatis'];
 const flat = ['entity1', 'entity100', 'map1', 'map100', 'scalar1', 'scalar100'];
 const relational = [1, 4].flatMap(n => ['page', 'seek', 'join', 'load'].map(op => op + n));
 const writes = ['insert1', 'insert100', 'batch1', 'update1', 'delete1'];
 const extra = ['lookupHit', 'lookupMiss', 'in10', 'in100', 'firstFiltered', 'filteredPage', 'countChildren', 'grouped'];
 const originalPairs = [...flat, ...relational, ...writes];
 const workloads = [...originalPairs, ...extra];
-const versions = ['kronos', 'kotlin', 'hibernate', 'mybatisPlus', 'jimmer', 'ktorm', 'jmh', 'druid',
+const originalVersions = ['kronos', 'kotlin', 'hibernate', 'mybatisPlus', 'jimmer', 'ktorm', 'jmh', 'druid',
     'mysql-jdbc-driver', 'postgresql-jdbc-driver'];
 
 function keys(object, expected) {
@@ -26,22 +32,41 @@ function samples(values, size) {
 /** Restrict data embedded in the public site to the complete, audited dual schema. */
 export function validate(report) {
     keys(report, ['schemaVersion', 'unit', 'publishedAt', 'run', 'benchmark', 'candidate', 'baseline', 'versions', 'databases']);
-    assert.equal(report.schemaVersion, 1);
-    assert.equal(report.unit, 'us/op');
     assert.match(report.run, /^[1-9]\d{0,19}$/);
+    assert.match(report.baseline, sha);
+    assert.notEqual(report.baseline, report.candidate);
+    return validateMatrix(report, true);
+}
+
+export function validateRelease(report) {
+    keys(report, ['schemaVersion', 'unit', 'publishedAt', 'run', 'runtimeSha256', 'benchmark', 'candidate', 'versions', 'databases']);
+    assert.equal(report.schemaVersion, 2);
+    assert.equal(report.versions.kronos, '0.5.0');
+    assert.equal(report.publishedAt, release.publishedAt);
+    assert.equal(report.run, 'local-20261225042930');
+    assert.match(report.runtimeSha256, /^[0-9a-f]{64}$/);
+    return validateMatrix(report, false);
+}
+
+function validateMatrix(report, hasPairs) {
+    // Version 2 is an all-or-nothing change across every workload and both databases.
+    // Historical reports keep their exact schema and never acquire synthetic observations.
+    assert([1, 2].includes(report.schemaVersion), 'Unsupported benchmark schema version');
+    const adapters = report.schemaVersion === 2 ? [...originalAdapters, 'Exposed'] : originalAdapters;
+    const versions = report.schemaVersion === 2 ? [...originalVersions, 'exposed'] : originalVersions;
+    assert.equal(report.unit, 'us/op');
     assert.match(report.publishedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|\+00:00)$/);
     assert(Number.isFinite(Date.parse(report.publishedAt)));
-    for (const key of ['benchmark', 'baseline', 'candidate']) assert.match(report[key], sha);
-    assert.notEqual(report.baseline, report.candidate);
+    for (const key of ['benchmark', 'candidate']) assert.match(report[key], sha);
     keys(report.versions, versions);
     for (const v of Object.values(report.versions)) assert.match(v, /^[\dA-Za-z.-]{1,48}$/);
     keys(report.databases, ['mysql', 'postgres']);
     // The original report paired 19 workloads. The expanded report pairs all
     // 27. Both database shards must use the same complete set in a single run.
-    const paired = Object.keys(report.databases.mysql.paired).length === originalPairs.length
+    const paired = hasPairs && Object.keys(report.databases.mysql.paired).length === originalPairs.length
         ? originalPairs : workloads;
     for (const [name, db] of Object.entries(report.databases)) {
-        keys(db, ['server', 'matrix', 'paired']);
+        keys(db, hasPairs ? ['server', 'matrix', 'paired'] : ['server', 'matrix']);
         assert.match(db.server, name === 'mysql' ? /^8\.\d+(\.\d+)?$/ : /^17\.\d+(\.\d+)?$/);
         keys(db.matrix, workloads);
         for (const [id, row] of Object.entries(db.matrix)) {
@@ -49,6 +74,7 @@ export function validate(report) {
             const count = writes.includes(id) ? id.startsWith('insert') ? 5 : 10 : 3;
             for (const values of Object.values(row)) samples(values, count);
         }
+        if (!hasPairs) continue;
         keys(db.paired, paired);
         for (const [id, row] of Object.entries(db.paired)) {
             keys(row, ['baseline', 'candidate']);
@@ -83,14 +109,25 @@ async function load(url) {
     }
 }
 
+// Compare measurement dates, not commit dates. Re-publishing an old run
+// must not displace the release data. A broken branch still fails the build.
+export function selectRevision(revision, publishedAt) {
+    assert.match(revision, sha);
+    assert(Number.isFinite(Date.parse(publishedAt)));
+    return Date.parse(publishedAt) >= Date.parse(release.publishedAt) ? revision : release.revision;
+}
+
 export async function resolveRevision() {
     const ref = await load(`https://api.github.com/repos/${repo}/git/ref/heads/benchmarkresult`);
     assert.equal(ref.ref, 'refs/heads/benchmarkresult');
     assert.match(ref.object.sha, sha);
-    return ref.object.sha;
+    const rolling = await download(ref.object.sha);
+    return selectRevision(ref.object.sha, rolling.publishedAt);
 }
 
 export async function download(revision) {
     assert.match(revision, sha);
-    return validate(await load(`https://raw.githubusercontent.com/${repo}/${revision}/benchmark.json`));
+    const base = `https://raw.githubusercontent.com/${repo}/${revision}`;
+    if (revision === release.revision) return validateRelease(await load(`${base}/${release.path}`));
+    return validate(await load(`${base}/benchmark.json`));
 }

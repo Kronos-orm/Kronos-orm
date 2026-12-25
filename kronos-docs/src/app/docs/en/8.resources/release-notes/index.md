@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 `Kronos` strictly adheres to the Semantic Versioning 2.0.0 specification.
 
@@ -16,9 +15,7 @@ Kronos 0.5.0 targets Kotlin 2.5.0. Queries can return a DTO directly, use a corr
 > **Upgrading from 0.4.0**
 > Keep `select`, `where`, `orderBy`, `toList`, `first` and `firstOrNull`. Review calls to `limit`, SQL functions on `f`, naming and codec settings, schema operations and custom transaction implementations. Recompile all modules that use the compiler plugin.
 
-<a id="upgrade-040-050"></a>
-
-#### 1. Align the build and platform targets
+#### <span id="upgrade-040-050">1. Align the build and platform targets</span>
 
 Move from Kotlin `2.4.21` to `2.5.0`. Use the same Kronos version for the compiler plugin, runtime, drivers supplied by Kronos and code generator. Apply the plugin to modules that declare entities or compile DSL calls.
 

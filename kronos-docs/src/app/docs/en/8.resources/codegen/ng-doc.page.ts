@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import ResourcesCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * This chapter introduces the Kronos code generator, which automatically generates entity classes from database tables.
@@ -11,9 +10,7 @@ const CodeGeneratorPage: NgDocPage = {
     mdFile: './index.md',
     route: 'codegen',
     order: 1,
-    category: ResourcesCategory,
-    imports: [AnimateLogoComponent],
-    demos: {AnimateLogoComponent}
+    category: ResourcesCategory
 };
 
 export default CodeGeneratorPage;

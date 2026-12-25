@@ -1,75 +1,114 @@
-<main class="blog-page">
-    <nav class="blog-nav" aria-label="Blog navigation">
-        <a class="brand" routerLink="/home" aria-label="Kronos ORM home">
-            <img src="/assets/images/logo_circle.png" alt="Kronos ORM logo"/>
-            <span>Kronos ORM</span>
-        </a>
-        <div class="nav-links">
-            <a [routerLink]="quickStartUrl">{{ isZh ? '快速开始' : 'Quick start' }}</a>
-            <a [routerLink]="docsUrl">{{ isZh ? '文档' : 'Docs' }}</a>
-            <a href="/api/kronos-core/index.html">API</a>
-            <a href="https://github.com/Kronos-orm/Kronos-orm" target="_blank" rel="noreferrer">GitHub</a>
-        </div>
-        <div class="nav-actions">
-            <button type="button"
-                    class="language-button"
-                    [class.active]="language === 'zh-CN'"
-                    (click)="setLanguage(language === 'zh-CN' ? 'en' : 'zh-CN')">
-                {{ language === 'zh-CN' ? '中文' : 'EN' }}
-            </button>
-        </div>
-    </nav>
+<kronos-site-header apiUrl="/api/kronos-core/index.html" active="blog"/>
 
-    @if (blog) {
-        <article class="article-shell">
-            <div class="article-toolbar">
-                <button type="button" class="back-button" (click)="backToList()">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="m12 19-7-7 7-7M5 12h14"/>
-                    </svg>
-                    <span>{{ isZh ? '返回博客列表' : 'Back to blogs' }}</span>
-                </button>
-                <span>{{ articleTag }} <span aria-hidden="true">/</span> {{ readMinutes }} {{ isZh ? '分钟阅读' : 'min read' }}</span>
-            </div>
-            <div class="article-layout">
-                <markdown #articleBody class="markdown-body"
-                          [src]="'/assets/blogs/' + language + '/' + blog + '.md'"
-                          (load)="onArticleLoad($event)" (ready)="prepareArticle()"
-                          (click)="onArticleClick($event)" lineNumbers/>
-                @if (headings().length) {
-                    <aside class="article-sidebar">
-                        <nav class="article-toc" [attr.aria-label]="isZh ? '文章目录' : 'On this page'"
-                             (click)="onArticleClick($event)">
-                            <p>{{ isZh ? '文章目录' : 'On this page' }}</p>
-                            @for (heading of headings(); track heading.id; let index = $index) {
-                                <a [href]="headingUrl(heading.id)"><span>{{ (index + 1).toString().padStart(2, '0') }}</span>{{ heading.title }}</a>
-                            }
-                        </nav>
-                    </aside>
-                }
-            </div>
+<main>
+    @if (article(); as entry) {
+        <article>
+            <header class="article-meta">
+                <a routerLink="/blog" class="back">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7M5 12h14"/></svg>
+                    {{ isZh ? '返回博客列表' : 'Back to articles' }}
+                </a>
+                <div>
+                    <span class="tag">{{ text(entry.tag) }}</span>
+                    <time [attr.datetime]="entry.published">{{ entry.published }}</time>
+                    @if (markdown.hasValue()) {
+                        <span>{{ readMinutes() }} {{ isZh ? '分钟阅读' : 'min read' }}</span>
+                    }
+                </div>
+            </header>
+
+            @if (markdown.error()) {
+                <div class="load-state" role="alert">
+                    <p>{{ isZh ? '文章加载失败' : 'Unable to load this article' }}</p>
+                    <button type="button" (click)="markdown.reload()">{{ isZh ? '重试' : 'Try again' }}</button>
+                </div>
+            } @else if (markdown.hasValue()) {
+                <div class="reader">
+                    @if (headings().length) {
+                        <aside (keydown.escape)="tocOpen.set(false)">
+                            <button class="toc-toggle" type="button" [attr.aria-expanded]="tocOpen()"
+                                    aria-controls="article-sections" (click)="tocOpen.set(!tocOpen())">
+                                {{ isZh ? '文章目录' : 'On this page' }}
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg>
+                            </button>
+                            <nav id="article-sections" class="article-toc" [class.expanded]="tocOpen()"
+                                 [attr.aria-label]="isZh ? '文章目录' : 'On this page'">
+                                <p>{{ isZh ? '文章目录' : 'On this page' }}</p>
+                                @for (heading of headings(); track heading.id; let index = $index) {
+                                    <a [href]="heading.href" [attr.aria-current]="activeSection() === heading.id ? 'location' : null"
+                                       (click)="openSection($event, heading.id)"><span>{{ (index + 1).toString().padStart(2, '0') }}</span>{{ heading.title }}</a>
+                                }
+                            </nav>
+                        </aside>
+                    }
+
+                    <div class="article-copy">
+                        <markdown #articleBody class="markdown-body" [data]="markdown.value()"
+                                  (ready)="prepareArticle()" (click)="onArticleClick($event)" lineNumbers/>
+                        @if (nextArticle(); as next) {
+                            <a class="next" routerLink="/blog" [queryParams]="{blog: next.slug}">
+                                <span>{{ isZh ? '下一篇' : 'Next article' }}</span>
+                                <b>{{ text(next.title) }}</b>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg>
+                            </a>
+                        }
+                    </div>
+                </div>
+            } @else {
+                <p class="load-state" role="status">{{ isZh ? '正在加载文章…' : 'Loading article…' }}</p>
+            }
         </article>
     } @else {
-        <section class="blog-hero" aria-labelledby="blog-title">
-            <p class="section-label">Kronos Blog</p>
-            <h1 id="blog-title">{{ isZh ? '博客与路线图' : 'Blog and roadmap' }}</h1>
-            <p>
+        <header class="masthead">
+            <div>
+                <p class="eyebrow">Kronos Blog</p>
+                <h1>{{ isZh ? '博客与路线图' : 'Blog and roadmap' }}</h1>
+            </div>
+            <p class="intro">
                 {{ isZh
                     ? '了解 Kotlin 多平台支持、代码生成器和 Kronos 的功能进展。'
                     : 'Read about Kotlin multiplatform support, code generation and Kronos feature updates.' }}
             </p>
-        </section>
+        </header>
 
-        <section class="blog-grid" aria-label="Blog posts">
-            @for (item of blogs; track item.slug) {
-                <a class="blog-card" routerLink="/blog" [queryParams]="{blog: item.slug}">
-                    <img [src]="item.image" [alt]="text(item.title)"/>
+        <section class="archive" [attr.aria-label]="isZh ? '博客文章' : 'Blog posts'">
+            @for (item of blogs; track item.slug; let index = $index) {
+                @if (index === 0 || blogs[index - 1].published !== item.published) {
+                    <div class="date-rule">
+                        <time [attr.datetime]="item.published">{{ item.published }}</time>
+                    </div>
+                }
+                <a class="entry" routerLink="/blog" [queryParams]="{blog: item.slug}">
+                    <div class="topic">
+                        <svg class="diagram" viewBox="0 0 96 54" aria-hidden="true">
+                            @switch (item.slug) {
+                                @case ('kotlin-multiplatform-support') {
+                                    <path d="M18 35V25H78V35M48 17V35"/>
+                                    <path class="bright" d="M36 3H60V17H36Z"/>
+                                    <path d="M6 35H30V49H6ZM36 35H60V49H36ZM66 35H90V49H66Z"/>
+                                    <path class="bright" d="M14 42H22M44 42H52M74 42H82"/>
+                                }
+                                @case ('code-generation-support') {
+                                    <path d="M4 9H36V45H4ZM4 18H36M4 27H36M4 36H36M15 18V45M43 27H56M51 22L56 27L51 32"/>
+                                    <path class="bright" d="M69 16L60 27L69 38M83 16L92 27L83 38M79 13L73 41"/>
+                                }
+                                @case ('kefs-editor-support') {
+                                    <path d="M4 5H72V47H4ZM12 14H22M27 14H45M12 23H26M12 32H22M26 32H32"/>
+                                    <path class="panel" d="M38 19H92V49H38Z"/>
+                                    <path class="bright" d="M45 27H52M58 27H79M45 34H52M58 34H72M45 41H52M58 41H83"/>
+                                }
+                            }
+                        </svg>
+                        <span class="tag">{{ text(item.tag) }}</span>
+                    </div>
                     <div>
-                        <span>{{ text(item.tag) }}</span>
                         <h2>{{ text(item.title) }}</h2>
                         <p>{{ text(item.copy) }}</p>
-                        <b>{{ isZh ? '阅读文章' : 'Read article' }}</b>
                     </div>
+                    <span class="read">
+                        <span>{{ isZh ? '阅读文章' : 'Read article' }}</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg>
+                    </span>
                 </a>
             }
         </section>

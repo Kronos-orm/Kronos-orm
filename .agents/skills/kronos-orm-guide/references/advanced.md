@@ -973,6 +973,10 @@ Native SQLite 示例的普通语句错误保留连接与已有数据；事务中
 
 点击生成投影属性会打开生成的 Kotlin 属性声明。例如 `rowNumber().alias("rn")` 对应 `rn: Int?`，补全、hover 和声明导航使用同一类型信息。
 
+### OpenIDEA 投影支持
+
+[OpenIDEA 插件](https://kotlinorm.com/documentation/zh-CN/resources/openidea/)可用于检查 `select` 结果的别名、类型和可空性。例如 `Person.id` 为 `Int?` 时，`it.id.alias("uid")` 对应 `row.uid: Int?`。本地开发包仅在启动器已配置 `KRONOS_KOTLIN_LSP` 并托管 Kotlin 服务时，才将当前项目的 Kotlin 选择改为 **None**，同时保持 `kronos-openidea` 启用。卸载前恢复 **Auto**。
+
 ### Kotlin Toolchain 多模块接入
 
 使用 Toolchain 0.13.0、Kotlin 2.5.0，在每个模型或查询模块的 `settings.kotlin.compilerPlugins` 配置 `id: kronos-compiler-plugin` 与 `dependency: com.kotlinorm:kronos-compiler-plugin:0.5.0`，保持 `compileIncrementally: false`。单 JVM 模块的 provider 配置及注册文件见 SKILL.md；KMP 项目使用[完整示例](https://kotlinorm.com/#/documentation/zh-CN/getting-started/kmp)的 `module-coordinate` 和 `prepare.main.kts`，由脚本统一生成 main/test 注册及 Native 入口。共享源码用 `src/`，平台目录用 `src@jvm/`、`src@native/`；最终 Native 应用调用 `initializeKronosMetadata()`。

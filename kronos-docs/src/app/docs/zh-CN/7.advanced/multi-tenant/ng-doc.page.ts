@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import AdvancedCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * 本文将指导您如使用Kronos的多租户功能
@@ -11,9 +10,7 @@ const MultiTenantPage: NgDocPage = {
   mdFile: './index.md',
   route: "multi-tenant",
   order: 11,
-  category: AdvancedCategory,
-  imports: [AnimateLogoComponent],
-  demos: {AnimateLogoComponent}
+  category: AdvancedCategory
 };
 
 export default MultiTenantPage;

@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import MutationCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * This chapter describes how to update records in the database.
@@ -11,9 +10,7 @@ const UpdateRecordsPage: NgDocPage = {
     mdFile: './index.md',
     route: "update",
     category: MutationCategory,
-    order: 2,
-    imports: [AnimateLogoComponent],
-    demos: {AnimateLogoComponent}
+    order: 2
 };
 
 export default UpdateRecordsPage;

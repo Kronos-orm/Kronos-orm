@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import MappingCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 const CodeFirstPage: NgDocPage = {
     title: `Code First`,
@@ -8,8 +7,6 @@ const CodeFirstPage: NgDocPage = {
     route: 'code-first',
     order: 12,
     category: MappingCategory,
-    imports: [AnimateLogoComponent],
-    demos: {AnimateLogoComponent},
 };
 
 export default CodeFirstPage;

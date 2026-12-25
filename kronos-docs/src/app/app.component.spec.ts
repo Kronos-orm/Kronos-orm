@@ -14,14 +14,17 @@ describe('AppComponent', () => {
         const fixture = TestBed.createComponent(AppComponent); fixture.detectChanges();
         expect(fixture.componentInstance.title).toBe('Kronos');
         expect(fixture.nativeElement.querySelector('router-outlet')).not.toBeNull();
-        expect(fixture.nativeElement.querySelector('p-toast')).not.toBeNull();
+        fixture.componentInstance.navigationFailed.set(true); fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain('Refresh');
+        fixture.nativeElement.querySelector('[role=alert] button').click(); fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('[role=alert]')).toBeNull();
         fixture.destroy();
     });
     it('shows the loading indicator only while a route is fetching', () => {
         const fixture = TestBed.createComponent(AppComponent); fixture.detectChanges();
-        expect(fixture.nativeElement.querySelector('.alain-default__progress-bar')).toBeNull();
-        fixture.componentInstance.isFetching = true; fixture.detectChanges();
-        expect(fixture.nativeElement.querySelector('.alain-default__progress-bar')).not.toBeNull();
+        expect(fixture.nativeElement.querySelector('.route-progress')).toBeNull();
+        fixture.componentInstance.isFetching.set(true); fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('.route-progress')).not.toBeNull();
         fixture.destroy();
     });
 });

@@ -1,0 +1,35 @@
+/* One decorative panel per article, outside the text used by search and Copy Markdown. */
+ng-doc-page-wrapper article > ng-doc-page-header::after,
+#doc-main > article > h1:first-child::after {
+    content: "";
+    display: block;
+    width: 100%;
+    aspect-ratio: 5.6;
+    min-height: 88px;
+    max-height: 146px;
+    margin-block: 16px 22px;
+    background: #080b09 url("/assets/images/kronos-panel.webp") 52% 55% / max(100%, 440px) auto no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+    ng-doc-page-wrapper article > ng-doc-page-header::after,
+    #doc-main > article > h1:first-child::after {
+        animation: kronos-panel-in .46s cubic-bezier(.2,.76,.24,1);
+    }
+    @keyframes kronos-panel-in {
+        from { clip-path: polygon(0 0, 13% 0, 0 100%, 0 100%); }
+        to { clip-path: polygon(0 0, 113% 0, 100% 100%, 0 100%); }
+    }
+}
+@media print {
+    ng-doc-page-wrapper article > ng-doc-page-header::after,
+    #doc-main > article > h1:first-child::after { display: none; }
+}
+
+/* NgDoc sets the dark class on the document. Static articles use data-theme. */
+:root:not(.dark):has(app-documentation),
+:root[data-theme="light"] {
+    --reader-thumb: #bec8d4;
+    --reader-track: transparent;
+    scrollbar-color: var(--reader-thumb) var(--reader-track);
+    scrollbar-width: thin;
+}

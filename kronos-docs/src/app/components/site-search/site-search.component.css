@@ -1,0 +1,54 @@
+:host {
+    --paper: #fff;
+    --ink: #15181d;
+    --rule: #dce1e7;
+    --hint: #546174;
+    --accent: #2563eb;
+    --highlight: #ecf2ff;
+    display: inline-flex;
+    color: var(--ink);
+    font: 14px/1.45 system-ui, sans-serif;
+    text-align: left;
+    letter-spacing: normal;
+    text-transform: none;
+}
+:host([dark]), :host-context(.dark) {
+    --paper: #101211;
+    --ink: #f6f7ef;
+    --rule: #343735;
+    --hint: #adb3aa;
+    --accent: #dfff67;
+    --highlight: #212719;
+}
+button, input { font: inherit; color: inherit; background: transparent; }
+button { cursor: pointer; }
+.trigger, header, [role=option] { display: flex; align-items: center; gap: 10px; }
+.trigger { border: 1px solid var(--rule); border-radius: 6px; padding: 0 10px; height: 36px; font-size: 13px; white-space: nowrap; color: var(--hint); }
+.trigger:hover, .close:hover { color: var(--ink); border-color: var(--hint); }
+.trigger span { margin-right: 10px; }
+kbd, .close { border: 1px solid var(--rule); border-radius: 4px; padding: 2px 6px; font: 12px/1.25 ui-monospace, monospace; color: var(--hint); }
+dialog { padding: 0; margin: min(12dvh, 96px) auto auto; background: var(--paper); color: var(--ink);
+    width: min(640px, 94vw); max-width: none; max-height: 80dvh; border: 1px solid var(--rule); border-radius: 12px;
+    box-shadow: 0 18px 72px #0004; }
+dialog::backdrop { background: rgb(7 10 11 / 66%); }
+section { display: flex; flex-direction: column; max-height: 79dvh; }
+header { padding: 16px 20px; border-bottom: 1px solid var(--rule); }
+header svg { color: var(--accent); }
+input { min-width: 0; flex: 1; border: 0; outline: none; font-size: 17px; }
+input::placeholder { color: var(--hint); }
+.caption, footer { color: var(--hint); padding: 13px 20px; font-size: 12px; }
+[role=listbox] { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; }
+[role=option] { padding: 10px 12px; width: 100%; text-align: left; border-radius: 6px; justify-content: space-between; }
+[role=option] div { min-width: 0; }
+strong, small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+strong { font-weight: 560; }
+small { color: var(--hint); margin-top: 3px; font-size: 12px; }
+[role=option] span { opacity: 0; }
+[aria-selected=true] { background: var(--highlight); color: var(--accent); }
+[aria-selected=true] span { opacity: 1; }
+footer { border-top: 1px solid var(--rule); }
+@media (max-width: 960px) {
+    .trigger { width: 40px; height: 40px; justify-content: center; border-color: transparent; }
+    kbd, .trigger span { display: none; }
+    dialog { margin-top: 5dvh; }
+}

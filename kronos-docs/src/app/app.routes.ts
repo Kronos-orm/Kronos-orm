@@ -1,5 +1,5 @@
+/* eslint-disable es-x/no-arrow-functions, es-x/no-dynamic-import -- Angular 22 targets ES2022. */
 import {Routes} from '@angular/router';
-import {NG_DOC_ROUTING} from "@ng-doc/generated";
 
 export const routes: Routes = [
   {
@@ -24,10 +24,7 @@ export const routes: Routes = [
       },
       {
         path: 'documentation',
-        loadComponent: () => import('./routes/documentation/documentation.component').then(m => m.DocumentationComponent),
-        children: [
-          ...NG_DOC_ROUTING
-        ]
+        loadChildren: () => import('./documentation.routes').then(m => m.documentationRoutes)
       },
     ],
   },

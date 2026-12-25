@@ -1,0 +1,96 @@
+<button type="button" [attr.aria-pressed]="blueprint()"
+        [attr.aria-label]="isZh() ? '切换 Kronos 线稿' : 'Toggle the Kronos line drawing'"
+        (click)="blueprint.set(!blueprint()); art.classList.remove('inspecting')"
+        (pointerleave)="art.classList.remove('inspecting')">
+    <svg #art class="portrait" [class.unfold]="blueprint()" viewBox="0 0 1774 887"
+         preserveAspectRatio="xMidYMid slice" aria-hidden="true" fill="none">
+        <defs>
+            <pattern id="iso-grid" patternUnits="userSpaceOnUse" width="64" height="64">
+                <path d="M0 64V0H64" stroke="#203730" stroke-width="2"/>
+                <path d="M0 6V0H6" stroke="#5dfdc2"/>
+            </pattern>
+            <pattern id="shade" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(34)">
+                <path d="M4 0v9" stroke="#7bdac1" stroke-width="2"/>
+            </pattern>
+            <linearGradient id="filament">
+                <stop stop-color="#5dfdc2"/>
+                <stop offset=".5" stop-color="#fcffec"/>
+                <stop offset="1" stop-color="#dfff67"/>
+            </linearGradient>
+            <path id="diadem" pathLength="1"
+                  d="M516 293 887 9 1256 284 882 78Z M521 292 882 113 1252 284M549 286 880 146 1212 278
+                     M887 9 872 145 834 414 793 330 869 257 947 313 984 105 882 112 782 103 738 314 793 330
+                     M695 208 642 350 574 347M666 235 673 326 603 312M1065 171 1086 296 1175 279
+                     M576 361 649 376 609 324 689 401 677 357 737 410 786 333 834 446 884 81
+                     M834 446 935 327 948 405 999 344 1037 379 1112 314 1060 376 1202 354
+                     M688 401 656 314 665 239 732 411 714 239 787 333 858 276 936 327 1019 237 990 340 1147 274
+                     M624 376 576 375 645 389 613 356M1112 343 1086 365 1199 357M1054 381 1101 378 1192 373"/>
+            <path id="orbit" pathLength="1" d="M260 578C-68 121 780 -195 1271 151S1357 1005 805 821 98 705 260 578Z"/>
+            <path id="jaw" d="M630 288Q610 374 614 405L630 435Q637 510 665 555L712 674Q758 773 804 768Q847 766 962 687L1065 609Q1115 564 1116 511"/>
+            <path id="portrait-outline" d="M620 352Q610 170 762 69Q913 -27 1099 126Q1230 222 1204 435L1153 545 1118 806 1267 900H-15V870Q142 764 286 684Q379 636 651 656L684 613 623 449 613 398Z"/>
+            <path id="feed" d="M-10 810C314 638 292 452 588 602S934 975 1320 814 1408 643 1790 625" pathLength="1"/>
+        </defs>
+        <image href="assets/images/kronos-engraving.webp" width="1774" height="887"/>
+        <!-- The second drawing is independent of the raster layer. A moving aperture exposes its geometry. -->
+        <g class="drawing">
+            <rect width="1774" height="887" fill="#06100e"/>
+            <rect width="1774" height="887" fill="url(#iso-grid)"/>
+            <g stroke="#caff68" stroke-width="2">
+                <circle cx="874" cy="440" r="451" fill="url(#shade)"/>
+                <circle cx="874" cy="440" r="474" stroke-dasharray="2 12" stroke-width="15"/>
+                <circle cx="874" cy="440" r="498" stroke-dasharray="2 63" stroke-width="32"/>
+                <use href="#orbit"/>
+                <use href="#orbit" transform="rotate(-35 887 443)"/>
+            </g>
+            <g stroke="#5dfdc2" stroke-width="1.8">
+                @for (strand of threads; track $index) {
+                    <path [attr.d]="strand.left"/>
+                    <path [attr.d]="strand.right"/>
+                }
+            </g>
+            <g stroke="#a0ffdd" stroke-linejoin="round" stroke-linecap="round" stroke-width="3">
+                <use href="#portrait-outline" fill="#06100e"/>
+                <path d="M622 399 604 345 681 211 873 82 1077 184 1184 299 1153 448 1089 612 941 733 850 767 990 865 844 798 713 674 616 405Z" fill="url(#iso-grid)"/>
+                <use href="#jaw" stroke-width="6"/>
+                <path d="M706 394 740 426 731 509 716 557 726 572 750 572 768 583 796 576 803 562 784 544 766 425 835 445 986 392 1091 404
+                         M715 557 750 548 786 560 760 572 746 558Z M733 585 718 605 749 607 763 600 816 608 758 619 717 612 757 638 784 626 816 608
+                         M719 614 748 643 772 648 801 637 833 655 850 706 810 746 765 738 749 720 753 680 773 665 817 669"/>
+                <path d="M627 434Q634 401 712 441Q684 479 627 434ZM786 459Q854 382 954 411Q896 465 786 459Z" fill="url(#shade)"/>
+                <path d="M784 450 816 413 917 379 974 388 940 393 842 425Z M630 400 660 398 714 418 691 392 652 381Z" fill="#dfff67"/>
+                <path d="M630 434 694 472 731 509 668 541 715 557 694 577 720 605 705 629 749 720M788 460 846 483 948 444 983 461 1057 421 1084 458 1017 503 903 524 813 565 817 610 905 607 942 641 1053 599 1090 522 1057 421
+                         M941 641 832 656 905 607 901 525 846 483 815 565 757 619M903 524 983 461 1017 503 905 607 1053 599
+                         M1090 427Q1167 322 1173 431Q1167 504 1115 511L1090 522 1110 435 1147 414 1140 466 1121 478
+                         M1121 514 1094 704 1010 846 945 755 1065 609 1094 704 1124 774 1150 587 1180 459
+                         M684 613 651 656 710 799 863 887M713 674 772 807 979 887M851 762 931 836 1010 846 1118 806"/>
+                <path d="M786 458 845 483 901 525 813 565 781 555 759 484ZM817 610 907 607 1017 503 1090 522 1053 599 941 641 832 656ZM1180 460 1118 806 1011 847 1094 704Z" fill="url(#shade)"/>
+                <path d="M13 884Q345 593 651 656M128 894Q363 600 651 656M249 897Q376 592 651 656M376 894Q382 594 651 656M530 902Q421 605 651 656M679 902Q497 648 651 656M780 901Q538 677 651 656"/>
+            </g>
+            <g stroke="#66fcd5" stroke-width="2" stroke-dasharray="9 10">
+                <path d="M0 444H1774M884 0V887M280 885 885 8 1582 885M741 0V887M0 611H1774"/>
+            </g>
+            <use href="#diadem" stroke="#dfff67" stroke-width="5"/>
+            <path d="M817 441Q862 443 920 415Q849 466 817 441M642 430 682 442 667 445Z" fill="#efff9c"/>
+        </g>
+        <g class="rays" stroke="url(#filament)" stroke-width="2">
+            @for (strand of threads; track $index) {
+                <path pathLength="1" [attr.d]="strand.left" [style.--strand]="$index"/>
+                <path pathLength="1" [attr.d]="strand.right" [style.--strand]="$index"/>
+            }
+        </g>
+        <g class="pulse" [kronosReplayStrokes]="scene()" stroke-linecap="round" stroke-linejoin="round">
+            <use href="#orbit" class="sweep" stroke="#79ffd8" stroke-width="2"/>
+            <use href="#diadem" class="light" stroke="#efffdc" stroke-width="6"/>
+            <use href="#feed" class="sweep" stroke="#dfff67" stroke-width="5"/>
+        </g>
+        <g class="reticle" stroke="#e0ff8e" stroke-width="2">
+            <circle r="172" stroke-dasharray="2 12" stroke-width="7"/>
+            <path d="M-194 0h36M0-194v36M158 0h36M0 158v36"/>
+        </g>
+    </svg>
+    <span aria-hidden="true" class="toggle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
+            <path d="M12 1 23 12 12 23 1 12Z M1 12H23M12 1 7 12 12 23 17 12Z"/>
+        </svg>
+        {{ blueprint() ? (isZh() ? '版画' : 'Engraving') : (isZh() ? '线稿' : 'Wireframe') }}
+    </span>
+</button>

@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import MutationCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * 从 insert 结果读取数据库生成的自增主键 ID。
@@ -11,9 +10,7 @@ const LastInsertIdPage: NgDocPage = {
     mdFile: './index.md',
     category: MutationCategory,
     order: 6,
-    route: 'last-insert-id',
-    imports: [AnimateLogoComponent],
-    demos: {AnimateLogoComponent}
+    route: 'last-insert-id'
 };
 
 export default LastInsertIdPage;

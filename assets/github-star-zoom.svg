@@ -23,13 +23,13 @@
       animation: starFill 5.2s ease-in-out infinite;
     }
 
-    .star-count-before {
-      animation: countBefore 5.2s ease-in-out infinite;
+    .star-label-before {
+      animation: labelBefore 5.2s ease-in-out infinite;
     }
 
-    .star-count-after {
+    .star-label-after {
       opacity: 0;
-      animation: countAfter 5.2s ease-in-out infinite;
+      animation: labelAfter 5.2s ease-in-out infinite;
     }
 
     .click-dot {
@@ -39,7 +39,7 @@
 
     @keyframes camera {
       0%, 34% { transform: translate(0, 0) scale(1); }
-      55%, 92% { transform: translate(-318px, -58px) scale(1.62); }
+      55%, 92% { transform: translate(-220px, 8px) scale(1.62); }
       100% { transform: translate(0, 0) scale(1); }
     }
 
@@ -57,13 +57,13 @@
       100% { opacity: 0; }
     }
 
-    @keyframes countBefore {
+    @keyframes labelBefore {
       0%, 59% { opacity: 1; }
       64%, 90% { opacity: 0; }
       100% { opacity: 1; }
     }
 
-    @keyframes countAfter {
+    @keyframes labelAfter {
       0%, 59% { opacity: 0; }
       64%, 90% { opacity: 1; }
       100% { opacity: 0; }
@@ -75,6 +75,10 @@
       78%, 100% { opacity: 0; }
     }
 
+    @media (prefers-reduced-motion: reduce) {
+      .scene, .cursor, .star-fill, .star-label-before, .star-label-after, .click-dot { animation: none; }
+      .cursor, .star-label-after { opacity: 0; }
+    }
   </style>
 
   <defs>
@@ -122,9 +126,8 @@
         <path class="star-fill" d="M18 10.5l3.1 6.3 7 1-5 4.9 1.2 6.9-6.3-3.3-6.3 3.3 1.2-6.9-5-4.9 7-1z"
               fill="#dfff67"/>
       </g>
-      <text x="46" y="22" fill="#f0f6fc" font-size="14" font-weight="700">Star</text>
-      <text class="star-count-before" x="96" y="22" fill="#8b949e" font-size="13">42</text>
-      <text class="star-count-after" x="96" y="22" fill="#8b949e" font-size="13">43</text>
+      <text class="star-label-before" x="75" y="22" text-anchor="middle" fill="#f0f6fc" font-size="14" font-weight="700">Star</text>
+      <text class="star-label-after" x="75" y="22" text-anchor="middle" fill="#dfff67" font-size="14" font-weight="700">Starred</text>
       <circle class="click-dot" cx="18" cy="17" r="6" fill="#dfff67" fill-opacity="0.62"/>
     </g>
 

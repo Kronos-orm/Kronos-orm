@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const repo = 'Kronos-orm/orm-benchmark-project';
@@ -117,12 +119,32 @@ export function selectRevision(revision, publishedAt) {
     return Date.parse(publishedAt) >= Date.parse(release.publishedAt) ? revision : release.revision;
 }
 
+// Query the public Git ref directly. Shared runners may have exhausted the
+// unauthenticated REST quota, and this checkout needs no cross-repository token.
+async function rollingRevision() {
+    const ref = 'refs/heads/benchmarkresult';
+    const args = ['ls-remote', '--exit-code', '--refs', `https://github.com/${repo}.git`, ref];
+    const run = promisify(execFile);
+    for (let attempt = 0; ; attempt++) {
+        try {
+            const {stdout} = await run('git', args, {
+                timeout: 15000, env: {...process.env, GIT_TERMINAL_PROMPT: '0'},
+            });
+            const [revision, name] = stdout.trim().split('\t');
+            assert.equal(name, ref);
+            assert.match(revision, sha);
+            return revision;
+        } catch (error) {
+            if (attempt >= 2 || (error.code !== 128 && !error.killed)) throw error;
+            await delay(1500);
+        }
+    }
+}
+
 export async function resolveRevision() {
-    const ref = await load(`https://api.github.com/repos/${repo}/git/ref/heads/benchmarkresult`);
-    assert.equal(ref.ref, 'refs/heads/benchmarkresult');
-    assert.match(ref.object.sha, sha);
-    const rolling = await download(ref.object.sha);
-    return selectRevision(ref.object.sha, rolling.publishedAt);
+    const revision = await rollingRevision();
+    const rolling = await download(revision);
+    return selectRevision(revision, rolling.publishedAt);
 }
 
 export async function download(revision) {

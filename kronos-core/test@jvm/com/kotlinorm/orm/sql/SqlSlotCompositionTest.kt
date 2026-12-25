@@ -4,6 +4,7 @@ import com.kotlinorm.Kronos
 import com.kotlinorm.beans.dsl.CompiledSqlSlotOccurrenceMismatchException
 import com.kotlinorm.beans.dsl.SqlSlotBinding
 import com.kotlinorm.beans.dsl.SqlSlotBindings
+import com.kotlinorm.beans.dsl.UnboundCompiledSqlSlotException
 import com.kotlinorm.beans.parser.NamedParameterUtils
 import com.kotlinorm.database.renderForCore
 import com.kotlinorm.database.renderPreparedForCore
@@ -14,6 +15,7 @@ import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlInRightOperand
 import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.order.SqlOrderingItem
+import com.kotlinorm.syntax.render.RenderedSql
 import com.kotlinorm.syntax.render.RenderedSqlSlotOccurrence
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
@@ -245,6 +247,95 @@ class SqlSlotCompositionTest {
         assertFailsWith<IllegalStateException> {
             bindings.validateOccurrences(listOf(first, first.copy(parameterName = "two")))
         }
+    }
+
+    /**
+     * A cached layout can have the right length and still refer to a different query.
+     * Reject a missing id, an unexpected id and an invalid ordinal before binding.
+     */
+    @Test
+    fun staleLayoutsIdentifyMissingAndUnexpectedSlots() {
+        val first = RenderedSqlSlotOccurrence("first", SqlParameter.SlotRef("page", 0), 0)
+        val last = RenderedSqlSlotOccurrence("last", SqlParameter.SlotRef("page", 1), 0)
+        val extra = RenderedSqlSlotOccurrence("extra", SqlParameter.SlotRef("other", 0), 0)
+        val bindings = SqlSlotBindings().apply {
+            bind(first.slotRef, SqlSlotBinding(10, null))
+            bind(last.slotRef, SqlSlotBinding(20, null))
+        }
+
+        val missing = assertFailsWith<CompiledSqlSlotOccurrenceMismatchException> {
+            bindings.validateOccurrences(listOf(first, extra), uniqueLayout = true)
+        }
+        assertEquals(last.slotRef, missing.slot)
+        assertEquals(0, missing.occurrenceCount)
+        assertEquals(1, missing.bindingCount)
+
+        val unexpected = assertFailsWith<CompiledSqlSlotOccurrenceMismatchException> {
+            bindings.validateOccurrences(listOf(first, last, extra))
+        }
+        assertEquals(extra.slotRef, unexpected.slot)
+        assertEquals(1, unexpected.occurrenceCount)
+        assertEquals(0, unexpected.bindingCount)
+        assertFailsWith<IllegalStateException> {
+            bindings.validateOccurrences(listOf(first.copy(occurrenceIndex = 1), last))
+        }
+        assertFailsWith<IllegalStateException> {
+            bindings.validateOccurrences(listOf(first, first.copy(parameterName = "last")))
+        }
+    }
+
+    /**
+     * Rebasing two overlapping scopes must never allocate a negative id or overwrite
+     * the parent's low slots. Repeated values follow the remapped child, in order.
+     */
+    @Test
+    fun nestedSlotsWrapPastTheLargestIdWithoutAliasingTheParent() {
+        val end = SqlParameter.SlotRef("nested", Int.MAX_VALUE)
+        val start = end.copy(slotId = 0)
+        val parent = SqlSlotBindings().apply {
+            bind(end, SqlSlotBinding(1, null))
+            bind(start, SqlSlotBinding(2, null))
+        }
+        val child = SqlSlotBindings().apply {
+            bind(end, SqlSlotBinding(3, null))
+            bind(end, SqlSlotBinding(null, null))
+            bind(start, SqlSlotBinding(4, null))
+        }
+        val changes = parent.importSlots(child)
+        assertEquals(end.copy(slotId = 1), changes.getValue(end))
+        assertEquals(end.copy(slotId = 2), changes.getValue(start))
+        assertEquals(1, parent.binding(end, 0).value)
+        assertEquals(2, parent.binding(start, 0).value)
+        assertEquals(3, parent.binding(changes.getValue(end), 0).value)
+        assertEquals(null, parent.binding(changes.getValue(end), 1).value)
+        assertEquals(4, parent.binding(changes.getValue(start), 0).value)
+        assertFailsWith<UnboundCompiledSqlSlotException> { parent.binding(changes.getValue(start), 1) }
+        assertFailsWith<IllegalArgumentException> { parent.importSlots(parent) }
+    }
+
+    /**
+     * A wrapped, prepared query must retain the names of already converted parameters.
+     * Importing a second prepared query must not mutate the first query's name set.
+     */
+    @Test
+    fun importedPreparedNamesRemainLocalToTheCombinedQuery() {
+        val key = SqlParameter.SlotRef("wrapped", 0)
+        fun prepared(name: String, value: Int) = SqlSlotBindings().preparedFor(
+            RenderedSql(
+                sql = "SELECT :$name",
+                parameters = mapOf(name to value),
+                slotOccurrences = listOf(RenderedSqlSlotOccurrence(name, key, 0))
+            )
+        )
+        val original = prepared("owner", 11)
+        val combined = original.detachedCopy()
+        val child = prepared("tenant", 22)
+        val imported = combined.importSlots(child).getValue(key)
+        child.clear()
+        assertEquals(setOf("owner"), original.preparedParameterNames())
+        assertEquals(setOf("owner", "tenant"), combined.preparedParameterNames())
+        assertEquals(11, combined.binding(key, 0).value)
+        assertEquals(22, combined.binding(imported, 0).value)
     }
 
     private enum class Marker { LEFT, RIGHT }

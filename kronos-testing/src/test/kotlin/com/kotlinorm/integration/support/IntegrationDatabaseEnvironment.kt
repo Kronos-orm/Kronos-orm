@@ -18,18 +18,15 @@ data class IntegrationDatabaseEnvironment(
     val probeSql: String = "SELECT 1",
     val wrapperFactory: (DataSource) -> KronosDataSourceWrapper = { KronosJdbcWrapper(it) },
 ) {
-    fun createWrapper(): KronosDataSourceWrapper {
-        val source = BasicDataSource().apply {
-            driverClassName = this@IntegrationDatabaseEnvironment.driverClassName
-            url = this@IntegrationDatabaseEnvironment.url
-            username = this@IntegrationDatabaseEnvironment.username
-            password = this@IntegrationDatabaseEnvironment.password
-            maxTotal = 3
-            maxIdle = 2
-            minIdle = 0
-            validationQuery = probeSql
-        }
-        return wrapperFactory(source)
+    fun createDataSource(): BasicDataSource = BasicDataSource().apply {
+        driverClassName = this@IntegrationDatabaseEnvironment.driverClassName
+        url = this@IntegrationDatabaseEnvironment.url
+        username = this@IntegrationDatabaseEnvironment.username
+        password = this@IntegrationDatabaseEnvironment.password
+        maxTotal = 3
+        maxIdle = 2
+        minIdle = 0
+        validationQuery = probeSql
     }
 }
 

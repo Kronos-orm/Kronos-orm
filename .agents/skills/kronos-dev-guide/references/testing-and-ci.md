@@ -253,18 +253,24 @@ It keeps the protected names `kronos-core-unittests`, `kronos-compiler-plugin-un
 `kronos-codegen-unittests`, `Run integration tests`, `Check Code Quality`, `kronos-core-coverage`,
 `Build documentation site`, and `KMP gate`. Codacy remains a separately required GitHub App check.
 
-The `changes` job uses `.github/scripts/ci-scope.mjs` to compare the full PR merge-base range
-or merge-group range without GitHub file-list limits. PRs limited to `kronos-docs/` (except
-`deploy-docs.sh`), root README/CONTRIBUTING/CHANGELOG Markdown, and `.agents/skills/` run only
-website policy, link, build/static and Angular checks. Kotlin root lanes are skipped and their
-consumers inherit that result. The unit-receipt matrix keeps its protected check names and reports
-that tests are unnecessary; coverage, integration and Detekt retain their named skipped checks.
-`KMP gate` requires successful scope detection and website checks, rejects failed/cancelled jobs,
-and skips Toolchain/artifact verification on this path. Mixed, unknown, build, workflow and
-production deployment-script changes run full CI. Release pushes, manual runs and workflow calls without a supported range also run full CI. Main pushes use
-the event's complete before/after range: `publish.yml` skips Kotlin verification, publication
-Codacy polling and artifact publishing for documentation-only changes. Website deployments
-still build the complete Dokka site.
+The `changes` job uses `.github/scripts/ci-scope.mjs` to compare the entire PR merge-base,
+merge-group or main-push range. Both sides of a rename count. Each changed path contributes
+its requirements, so mixing metadata with source files always retains full verification.
+
+| Changed paths | PR checks | Main push |
+| --- | --- | --- |
+| Root Codacy configuration, repository metadata, root guides, skill files, community templates, repository images | Scope checks, YAML and exclusion-list validation when Codacy configuration changes, protected check names and Codacy | No artifact publication or CN site build |
+| `kronos-docs/` except `deploy-docs.sh` | Also run website policy, links, static build and Angular tests | Deploy the site |
+| Test roots, integration fixtures, CI scripts, workflows and actions | Full verification except for the two community automation workflows classified as metadata | No artifact publication |
+| Documentation deployment script or workflow | Full verification | Deploy the site |
+| Production, build, module documentation and unrecognized files | Full verification | Full publication pipeline and site deployment |
+
+The unit-receipt matrix keeps the protected check names on lightweight changes. The gate
+rejects failed or cancelled jobs and requires a successful website build whenever the scope
+requests it. Manual CI runs, release pushes and empty or unknown ranges use full verification.
+Scheduled and manual CN deployments keep their existing benchmark refresh behavior.
+Codacy path exclusions affect static analysis alone. Changes to generated JOIN sources or
+their generator still require full verification.
 
 Validate the scope and final-gate behavior with:
 

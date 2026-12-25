@@ -1,3 +1,4 @@
+/* eslint-disable @lwc/lwc/no-restricted-browser-globals-during-ssr, es-x/no-accessor-properties, es-x/no-arrow-functions, es-x/no-class-fields, es-x/no-nullish-coalescing-operators, es-x/no-optional-chaining -- Angular 22 targets ES2022, client-only code. */
 import {afterNextRender, Component, ElementRef, inject, Injector, viewChild} from '@angular/core';
 import {RouterLink, RouterLinkActive, RouterOutlet} from '@angular/router';
 import {NgDocRootComponent, NgDocSearchComponent, NgDocThemeToggleComponent} from '@ng-doc/app';
@@ -22,17 +23,17 @@ import {NgDocLinksDirective} from './ng-doc-links.directive';
     styleUrl: './documentation.component.css'
 })
 export class DocumentationComponent {
-    readonly wikiMode = typeof window !== 'undefined' && window.self !== window.parent;
-    readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
-    readonly app = inject(AppService);
+    protected readonly wikiMode = typeof window !== 'undefined' && window.self !== window.parent;
+    protected readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
+    protected readonly app = inject(AppService);
     private readonly sidebarService = inject(NgDocSidebarService);
     private readonly injector = inject(Injector);
     private readonly outlineButton = viewChild<ElementRef<HTMLButtonElement>>('outlineButton');
-    sidebarCollapsed = false;
-    outlineOpen = false;
+    public sidebarCollapsed = false;
+    protected outlineOpen = false;
 
     /** On narrow screens reuse NgDoc's actual headings, current location and anchor links. */
-    toggleOutline(event: Event): void {
+    protected toggleOutline(event: Event): void {
         event.stopPropagation();
         this.outlineOpen = !this.outlineOpen;
         if (!this.outlineOpen) return;
@@ -43,28 +44,28 @@ export class DocumentationComponent {
         }, {injector: this.injector});
     }
 
-    dismissOutline(): void {
+    protected dismissOutline(): void {
         if (!this.outlineOpen) return;
         this.outlineOpen = false;
         this.outlineButton()?.nativeElement.focus({preventScroll: true});
     }
 
-    get chinese(): boolean {
+    protected get chinese(): boolean {
         return this.app.language === 'zh-CN';
     }
 
-    get sidebarOpen(): boolean {
+    protected get sidebarOpen(): boolean {
         return this.sidebarService.isMobile ? this.sidebarService.expandedState() : !this.sidebarCollapsed;
     }
 
-    get sidebarToggleTooltip(): string {
+    public get sidebarToggleTooltip(): string {
         if (this.sidebarService.isMobile) {
             return this.chinese ? (this.sidebarOpen ? '关闭侧栏' : '打开侧栏') : (this.sidebarOpen ? 'Close sidebar' : 'Open sidebar');
         }
         return this.chinese ? (this.sidebarCollapsed ? '显示侧栏' : '隐藏侧栏') : (this.sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar');
     }
 
-    toggleSidebar(): void {
+    public toggleSidebar(): void {
         if (this.sidebarService.isMobile) {
             this.sidebarService.toggle();
             return;

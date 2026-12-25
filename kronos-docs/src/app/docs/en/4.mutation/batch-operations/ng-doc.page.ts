@@ -9,7 +9,7 @@ const BatchOperationsPage: NgDocPage = {
     mdFile: './index.md',
     route: "batch-operations",
     category: MutationCategory,
-    order: 5,
+    order: 5
 };
 
 export default BatchOperationsPage;

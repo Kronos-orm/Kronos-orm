@@ -1,20 +1,26 @@
+/* eslint-disable @lwc/lwc/no-restricted-browser-globals-during-ssr, compat/compat, es-x/no-array-prototype-map, es-x/no-arrow-functions, es-x/no-destructuring, es-x/no-for-of-loops, es-x/no-import-meta, es-x/no-optional-catch-binding, es-x/no-optional-chaining, es-x/no-spread-elements, lodash/prefer-lodash-method -- Browser ES modules, native platform APIs, client-only code, standard URL support. */
 // Enhance server-rendered links and articles without bootstrapping the Angular application.
-const html = document.documentElement;
-const zh = html.lang === 'zh-CN';
+const root = document.documentElement;
+const zh = root.lang === 'zh-CN';
+const locale = zh ? 'zh-CN' : 'en';
 const one = selector => document.querySelector(selector);
 const revision = new URL(import.meta.url).search;
 
+function savePreference(key, value) {
+    try { window.localStorage.setItem(key, value); } catch { /* Private mode */ }
+}
+
 function theme(dark) {
-    html.dataset.theme = dark ? 'dark' : 'light';
+    root.dataset.theme = dark ? 'dark' : 'light';
     one('kronos-statistics')?.toggleAttribute('dark', dark);
 }
 
-theme(html.dataset.theme === 'dark');
+theme(root.dataset.theme === 'dark');
 one('.theme').onclick = () => {
-    theme(html.dataset.theme !== 'dark');
-    try { localStorage.setItem('ng-doc-theme-id', html.dataset.theme); } catch { /* Private mode */ }
+    theme(root.dataset.theme !== 'dark');
+    savePreference('ng-doc-theme-id', root.dataset.theme);
 };
-try { localStorage.setItem('language', html.lang); } catch { /* Private mode */ }
+savePreference('language', locale);
 
 const language = one('.language');
 const interactive = one('.interactive');
@@ -34,19 +40,25 @@ const chapters = [...document.querySelectorAll('.chapter')].map(node => ({
         item, title: (item.textContent + ' ' + item.firstElementChild.pathname).toLowerCase()
     }))
 }));
+
+// Filtering may open several chapters. Clearing the filter must restore the reader's choices.
+function updateChapter(node, query) {
+    if (node.tagName !== 'DETAILS') return;
+    if (query) {
+        if (node.dataset.previous === undefined) node.dataset.previous = String(node.open);
+        node.open = !node.hidden;
+    } else if (node.dataset.previous !== undefined) {
+        node.open = node.dataset.previous === 'true';
+        delete node.dataset.previous;
+    }
+}
+
 filter.addEventListener('input', () => {
     const query = filter.value.toLowerCase().trim();
     for (const {node, links} of chapters) {
         for (const {item, title} of links) item.hidden = !title.includes(query);
         node.hidden = links.every(({item}) => item.hidden);
-        if (node.tagName === 'DETAILS') {
-            if (query && node.dataset.previous === undefined) node.dataset.previous = String(node.open);
-            if (query) node.open = !node.hidden;
-            else if (node.dataset.previous !== undefined) {
-                node.open = node.dataset.previous === 'true';
-                delete node.dataset.previous;
-            }
-        }
+        updateChapter(node, query);
     }
     one('.empty').hidden = !chapters.every(({node}) => node.hidden);
 });
@@ -156,38 +168,65 @@ const input = one('dialog input');
 const results = one('.results');
 const status = one('dialog [role=status]');
 let loading;
+let searchVersion = 0;
+
 async function load() {
     const [policy, response] = await Promise.all([
         import('./static-search.js' + revision),
         fetch('/assets/ng-doc/indexes.json')
     ]);
     if (!response.ok) throw Error('Missing index');
-    return policy.createDocumentationSearch(await response.json(), html.lang);
+    const rank = policy.createDocumentationSearch(await response.json(), locale);
+    // Only navigate to known pages in the current language, even with an outdated search index.
+    const destinations = new Map();
+    for (const anchor of document.querySelectorAll('.chapter li a')) {
+        destinations.set(anchor.pathname, anchor.href);
+    }
+    return {rank, destinations};
+}
+
+function showResults(matches, destinations) {
+    const list = document.createDocumentFragment();
+    for (const {index} of matches) {
+        const destination = destinations.get(index.route + '/');
+        if (!destination) continue;
+        const link = document.createElement('a');
+        link.href = destination;
+        const title = document.createElement('strong');
+        title.textContent = index.title;
+        const body = document.createElement('span');
+        body.textContent = index.content;
+        link.append(title, body);
+        list.append(link);
+    }
+    results.replaceChildren(list);
+    const empty = zh ? '找不到相关文档' : 'No matching pages';
+    status.textContent = results.childElementCount ? '' : empty;
+}
+
+function searchIndex() {
+    if (!loading) {
+        status.textContent = zh ? '正在加载…' : 'Loading…';
+        loading = load().catch(error => {
+            loading = undefined;
+            throw error;
+        });
+    }
+    return loading;
 }
 
 async function search() {
+    const version = ++searchVersion;
     const query = input.value.trim();
     results.replaceChildren();
     status.textContent = '';
     if (!query) return;
-    if (!loading) status.textContent = zh ? '正在加载…' : 'Loading…';
     try {
-        const rank = await (loading ??= load());
-        if (query !== input.value.trim() || !dialog.open) return;
-        const matches = rank(query);
-        status.textContent = matches.length ? '' : zh ? '找不到相关文档' : 'No matching pages';
-        for (const {index} of matches) {
-            const link = document.createElement('a');
-            link.href = index.route + '/';
-            const title = document.createElement('strong');
-            title.textContent = index.title;
-            const body = document.createElement('span');
-            body.textContent = index.content;
-            link.append(title, body);
-            results.append(link);
-        }
+        const {rank, destinations} = await searchIndex();
+        if (version !== searchVersion || !dialog.open) return;
+        showResults(rank(query), destinations);
     } catch {
-        loading = undefined;
+        if (version !== searchVersion || !dialog.open) return;
         status.textContent = zh ? '暂时无法加载搜索，请重试' : 'Search could not load. Please try again.';
     }
 }
@@ -198,6 +237,14 @@ one('.search').onclick = () => {
     input.select();
     if (input.value.trim()) search();
 };
+function moveResultFocus(event) {
+    event.preventDefault();
+    const links = [...results.querySelectorAll('a')];
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    const next = links.indexOf(event.target) + step;
+    (links[next] ?? input).focus();
+}
+
 dialog.addEventListener('keydown', event => {
     if (event.isComposing) return;
     // Search inputs normally consume the first Escape to clear the text.
@@ -207,21 +254,23 @@ dialog.addEventListener('keydown', event => {
         dialog.close();
         return;
     }
-    const links = [...results.querySelectorAll('a')];
     if (event.key === 'Enter' && event.target === input) {
         event.preventDefault();
-        links[0]?.click();
+        results.querySelector('a')?.click();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        const next = links.indexOf(event.target) + (event.key === 'ArrowDown' ? 1 : -1);
-        (links[next] ?? input).focus();
+        moveResultFocus(event);
     }
 });
+
+function isSearchShortcut(event) {
+    if (event.metaKey || event.ctrlKey) return event.key.toLowerCase() === 'k';
+    return event.key === '/' && !event.target.closest('input,textarea,[contenteditable]');
+}
+
 document.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.isComposing || dialog.open || drawer?.open || event.altKey) return;
-    if ((event.metaKey || event.ctrlKey) ? event.key.toLowerCase() !== 'k' :
-        event.key !== '/' || event.target.closest('input,textarea,[contenteditable]')) return;
+    if (!isSearchShortcut(event)) return;
     event.preventDefault();
     one('.search').click();
 });
-html.classList.add('ready');
+root.classList.add('ready');

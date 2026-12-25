@@ -9,7 +9,7 @@ const OptimisticLockPage: NgDocPage = {
     mdFile: './index.md',
     route: "optimistic-lock",
     category: MutationCategory,
-    order: 8,
+    order: 8
 };
 
 export default OptimisticLockPage;

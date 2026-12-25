@@ -10,7 +10,7 @@ const DeleteRecordsPage: NgDocPage = {
     mdFile: './index.md',
     route: "delete",
     category: MutationCategory,
-    order: 3,
+    order: 3
 };
 
 export default DeleteRecordsPage;

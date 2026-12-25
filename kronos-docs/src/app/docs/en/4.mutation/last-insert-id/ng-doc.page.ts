@@ -10,7 +10,7 @@ const LastInsertIdPage: NgDocPage = {
     mdFile: './index.md',
     category: MutationCategory,
     order: 6,
-    route: 'last-insert-id',
+    route: 'last-insert-id'
 };
 
 export default LastInsertIdPage;

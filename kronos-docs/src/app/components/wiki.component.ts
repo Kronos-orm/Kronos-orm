@@ -1,6 +1,6 @@
+/* eslint-disable es-x/no-arrow-functions, es-x/no-class-fields, es-x/no-classes, es-x/no-optional-chaining, lodash/prefer-lodash-method -- Angular 22 targets ES2022, native platform APIs. */
 import {DOCUMENT} from '@angular/common';
 import {Component, ElementRef, inject, OnDestroy, signal, viewChild} from '@angular/core';
-import {DomSanitizer, SafeResourceUrl} from '@angular/platform-browser';
 import {Router, Routes} from '@angular/router';
 import {TranslocoPipe} from '@jsverse/transloco';
 import {NG_DOC_ROUTING} from '@ng-doc/generated';
@@ -48,9 +48,7 @@ export function wikiPath(routes: Routes, language: string, slug: string): string
                         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16"/></svg>
                     </button>
                 </header>
-                @if (safeUrl(); as url) {
-                    <iframe title="Kronos Wiki" [src]="url" (load)="syncTheme($event)"></iframe>
-                }
+                <iframe #wikiFrame title="Kronos Wiki" src="about:blank" (load)="syncTheme(wikiFrame)"></iframe>
             </div>
         </dialog>
         @if (unavailable()) {
@@ -128,19 +126,18 @@ export function wikiPath(routes: Routes, language: string, slug: string): string
 export class WikiComponent implements OnDestroy {
     private readonly document = inject(DOCUMENT);
     private readonly app = inject(AppService);
-    private readonly sanitizer = inject(DomSanitizer);
+    private readonly wikiFrame = viewChild.required<ElementRef<HTMLIFrameElement>>('wikiFrame');
     private readonly router = inject(Router);
     private readonly preview = viewChild.required<ElementRef<HTMLDialogElement>>('preview');
     private noticeTimer?: ReturnType<typeof setTimeout>;
     private observer?: MutationObserver;
     private route = '';
-    readonly unavailable = signal(false);
-    maximized = false;
-    href = '';
-    readonly safeUrl = signal<SafeResourceUrl | null>(null);
+    protected readonly unavailable = signal(false);
+    protected maximized = false;
+    protected href = '';
 
     /** The generated noun buttons send their page slug and optional heading through the documentation shell. */
-    open(request: {id: string; anchor?: string}): void {
+    public open(request: {id: string; anchor?: string}): void {
         const path = wikiPath(NG_DOC_ROUTING, this.app.language, request.id);
         clearTimeout(this.noticeTimer);
         this.unavailable.set(!path);
@@ -148,47 +145,50 @@ export class WikiComponent implements OnDestroy {
             this.noticeTimer = setTimeout(() => this.unavailable.set(false), 3000);
             return;
         }
-        this.route = this.router.serializeUrl(this.router.createUrlTree([path], {fragment: request.anchor || undefined}));
-        this.href = '/#' + this.route;
-        this.safeUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.href));
+        this.route = this.router.serializeUrl(this.router.createUrlTree([path], {fragment: request.anchor}));
+        // Lock the origin and path before adding the documentation route as a fragment.
+        const url = new URL('/', this.document.location.origin);
+        url.hash = this.route;
+        this.href = url.href;
+        this.wikiFrame().nativeElement.contentWindow?.location.replace(url.href);
         const dialog = this.preview().nativeElement;
         if (!dialog.open) dialog.showModal();
     }
 
-    closeOnBackdrop(event: MouseEvent): void {
+    protected closeOnBackdrop(event: MouseEvent): void {
         const dialog = this.preview().nativeElement;
         if (event.target === dialog) dialog.close();
     }
 
-    expand(): void {
+    protected expand(): void {
         this.preview().nativeElement.close();
         void this.router.navigateByUrl(this.route);
     }
 
     /** Observe theme changes only while a same-origin preview is mounted. */
-    syncTheme(event: Event): void {
+    protected syncTheme(frame: HTMLIFrameElement): void {
         this.observer?.disconnect();
-        const frame = event.target as HTMLIFrameElement;
+        if (!frame.contentDocument || frame.contentDocument.URL === 'about:blank' || !this.preview().nativeElement.open) return;
         const root = this.document.documentElement;
-        const apply = () => {
+        const apply = (): void => {
             const child = frame.contentDocument?.documentElement;
             if (!child) return;
             child.classList.toggle('dark', root.classList.contains('dark'));
-            child.dataset['theme'] = root.dataset['theme'] || 'auto';
+            child.setAttribute('data-theme', root.getAttribute('data-theme') ?? 'auto');
         };
         apply();
         this.observer = new MutationObserver(apply);
         this.observer.observe(root, {attributes: true, attributeFilter: ['class', 'data-theme']});
     }
 
-    releasePreview(): void {
+    protected releasePreview(): void {
         this.observer?.disconnect();
         this.observer = undefined;
         this.maximized = false;
-        this.safeUrl.set(null);
+        this.wikiFrame().nativeElement.contentWindow?.location.replace('about:blank');
     }
 
-    ngOnDestroy(): void {
+    public ngOnDestroy(): void {
         this.observer?.disconnect();
         clearTimeout(this.noticeTimer);
     }

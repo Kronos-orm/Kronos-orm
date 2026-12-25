@@ -10,7 +10,7 @@ const UpsertRecordsPage: NgDocPage = {
     mdFile: './index.md',
     route: "upsert",
     category: MutationCategory,
-    order: 4,
+    order: 4
 };
 
 export default UpsertRecordsPage;

@@ -9,7 +9,7 @@ const LogicDeletePage: NgDocPage = {
     mdFile: './index.md',
     route: "logic-delete",
     category: MutationCategory,
-    order: 7,
+    order: 7
 };
 
 export default LogicDeletePage;

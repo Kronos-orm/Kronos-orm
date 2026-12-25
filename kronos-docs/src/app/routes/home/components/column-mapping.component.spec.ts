@@ -1,8 +1,9 @@
-import {TestBed} from '@angular/core/testing';
+/* eslint-disable es-x/no-arrow-functions, es-x/no-async-functions, es-x/no-destructuring, es-x/no-optional-chaining, jest/prefer-importing-jest-globals -- Angular 22 targets ES2022, Jasmine tests. */
+import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {ColumnMappingComponent} from './column-mapping.component';
 
 describe('ColumnMappingComponent', () => {
-    async function render() {
+    async function render(): Promise<{root: HTMLElement; fixture: ComponentFixture<ColumnMappingComponent>}> {
         await TestBed.configureTestingModule({imports: [ColumnMappingComponent]}).compileComponents();
         const fixture = TestBed.createComponent(ColumnMappingComponent);
         fixture.componentRef.setInput('isZh', false);
@@ -27,8 +28,9 @@ describe('ColumnMappingComponent', () => {
 
     it('preserves the input across locale changes, empty edits and leading capitals', async () => {
         const {root, fixture} = await render();
-        const field = root.querySelector('input')!;
-        const edit = (value: string) => {
+        const field = root.querySelector('input');
+        if (!field) throw new Error('Missing editable Kotlin property');
+        const edit = (value: string): void => {
             field.value = value;
             field.dispatchEvent(new Event('input'));
             fixture.detectChanges();

@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-arrow-functions, es-x/no-class-fields, es-x/no-optional-catch-binding, lodash/prefer-lodash-method -- Angular 22 targets ES2022, native platform APIs. */
 import {Component, DestroyRef, Input, inject, signal} from '@angular/core';
 import TurndownService from 'turndown';
 import {gfm} from 'turndown-plugin-gfm';
@@ -43,30 +44,30 @@ import {AppService} from '../../app.service';
     `]
 })
 export class CopyMarkdownComponent {
-    @Input({required: true}) container!: HTMLElement;
+    @Input({required: true}) public container!: HTMLElement;
     private readonly app = inject(AppService);
     protected readonly status = signal<'ready' | 'copied' | 'failed'>('ready');
     private reset?: ReturnType<typeof setTimeout>;
     private readonly destroy = inject(DestroyRef);
 
-    constructor() {
-        this.destroy.onDestroy(() => clearTimeout(this.reset));
+    public constructor() {
+        this.destroy.onDestroy(() => { clearTimeout(this.reset); });
     }
 
-    label(): string {
+    public label(): string {
         const zh = this.app.language === 'zh-CN';
         return this.status() === 'copied' ? (zh ? '已复制' : 'Copied') : this.status() === 'failed' ?
             (zh ? '复制失败' : 'Copy failed') : (zh ? '复制 Markdown' : 'Copy Markdown');
     }
 
     /** Copy the article as read, excluding interactive controls rendered by NgDoc. */
-    async copy(): Promise<void> {
+    public async copy(): Promise<void> {
         const article = this.container.querySelector('article');
         if (!article) return;
         try {
             const clone = article.cloneNode(true) as HTMLElement;
             clone.querySelectorAll('.ng-doc-page-controls, ng-doc-breadcrumb, ng-doc-page-navigation, ng-doc-toc, ' +
-                'ng-doc-heading-anchor, ng-doc-copy-button, style, script').forEach(node => node.remove());
+                'ng-doc-heading-anchor, ng-doc-copy-button, style, script').forEach(node => { node.remove(); });
             const converter = new TurndownService({headingStyle: 'atx', codeBlockStyle: 'fenced'});
             converter.use(gfm);
             await navigator.clipboard.writeText(converter.turndown(clone.innerHTML));
@@ -75,6 +76,6 @@ export class CopyMarkdownComponent {
             this.status.set('failed');
         }
         clearTimeout(this.reset);
-        if (!this.destroy.destroyed) this.reset = setTimeout(() => this.status.set('ready'), 2000);
+        if (!this.destroy.destroyed) this.reset = setTimeout(() => { this.status.set('ready'); }, 2000);
     }
 }

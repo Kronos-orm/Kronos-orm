@@ -1,3 +1,4 @@
+/* eslint-disable @salesforce/aura/ecma-intrinsics, es-x/no-array-prototype-map, es-x/no-arrow-functions, es-x/no-for-of-loops, es-x/no-object-entries, es-x/no-object-fromentries, lodash/prefer-lodash-method -- Node 24 ESM, native platform APIs. */
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import ts from 'typescript';
@@ -28,16 +29,16 @@ function readableText(node) {
 // Share ranking and excerpt logic with Angular, without loading its runtime on static pages.
 const assets = {
     'static-docs.css': Buffer.concat([
-        readFileSync(join(root, 'scripts/static-docs/reader.css')),
-        readFileSync(join(root, 'src/docs-reader.css'))
+        readFileSync(new URL('../scripts/static-docs/reader.css', import.meta.url)),
+        readFileSync(new URL('../src/docs-reader.css', import.meta.url))
     ]),
-    'static-docs.js': readFileSync(join(root, 'scripts/static-docs/reader.js')),
-    'static-search.js': ts.transpileModule(readFileSync(join(root, 'src/app/search-policy.ts'), 'utf8'), {
+    'static-docs.js': readFileSync(new URL('../scripts/static-docs/reader.js', import.meta.url)),
+    'static-search.js': ts.transpileModule(readFileSync(new URL('../src/app/search-policy.ts', import.meta.url), 'utf8'), {
         compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext}
     }).outputText
 };
 const hash = createHash('sha256');
-mkdirSync(join(output, 'assets/ng-doc'), {recursive: true});
+mkdirSync(new URL('../docs/assets/ng-doc/', import.meta.url), {recursive: true});
 for (const [file, content] of Object.entries(assets)) {
     writeFileSync(join(output, 'assets', file), content);
     hash.update(content);

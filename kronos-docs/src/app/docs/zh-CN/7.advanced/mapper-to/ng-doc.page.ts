@@ -10,7 +10,7 @@ const MapperToPage: NgDocPage = {
   mdFile: './index.md',
   route: "mapper-to",
   order: 9,
-  category: AdvancedCategory,
+  category: AdvancedCategory
 };
 
 export default MapperToPage;

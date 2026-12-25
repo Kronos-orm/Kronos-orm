@@ -9,7 +9,7 @@ const NamedArgumentsBaseSqlPage: NgDocPage = {
     mdFile: './index.md',
     route: "native-sql",
     category: QueryCategory,
-    order: 9,
+    order: 9
 };
 
 export default NamedArgumentsBaseSqlPage;

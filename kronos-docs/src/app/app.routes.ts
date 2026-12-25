@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-arrow-functions, es-x/no-dynamic-import -- Angular 22 targets ES2022. */
 import {Routes} from '@angular/router';
 
 export const routes: Routes = [

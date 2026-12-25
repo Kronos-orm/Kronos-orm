@@ -6,7 +6,7 @@ const DatabaseDialectPage: NgDocPage = {
     mdFile: './index.md',
     route: 'dialect-support',
     order: 6,
-    category: DatabaseCategory,
+    category: DatabaseCategory
 };
 
 export default DatabaseDialectPage;

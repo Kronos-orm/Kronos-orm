@@ -19,7 +19,7 @@
         <figcaption>
             <b>MySQL</b><span>{{ zh ? '平均耗时' : 'Mean latency' }} · μs/op ↓</span><b>PostgreSQL</b>
         </figcaption>
-        @if (data.error()) {
+        @if (data.error() || (data.hasValue() && !rows().length)) {
             <button type="button" (click)="data.reload()">{{ zh ? '重新加载数据' : 'Reload measurements' }}</button>
         } @else {
             <div class="plot" aria-live="polite" aria-atomic="true">

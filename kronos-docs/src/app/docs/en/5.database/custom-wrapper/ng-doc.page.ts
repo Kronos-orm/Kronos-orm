@@ -10,7 +10,7 @@ const DatasourceWrapperAndThirdPartFrameworkPage: NgDocPage = {
     mdFile: './index.md',
     category: DatabaseCategory,
     order: 8,
-    route: 'custom-wrapper',
+    route: 'custom-wrapper'
 };
 
 export default DatasourceWrapperAndThirdPartFrameworkPage;

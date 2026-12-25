@@ -9,7 +9,7 @@ const TroubleshootingPage: NgDocPage = {
     mdFile: './index.md',
     route: 'troubleshooting',
     order: 8,
-    category: ResourcesCategory,
+    category: ResourcesCategory
 };
 
 export default TroubleshootingPage;

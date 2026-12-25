@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-top-level-await -- Node 24 ESM. */
 import {mergeSite} from './merge-site.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

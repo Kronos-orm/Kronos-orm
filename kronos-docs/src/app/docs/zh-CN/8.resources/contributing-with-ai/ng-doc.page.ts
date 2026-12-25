@@ -10,7 +10,7 @@ const ContributingWithAiPage: NgDocPage = {
     mdFile: './index.md',
     route: 'contributing-with-ai',
     category: ResourcesCategory,
-    order: 6,
+    order: 6
 };
 
 export default ContributingWithAiPage;

@@ -36,10 +36,10 @@
     "@taiga-ui/polymorpheus": "^5.0.1",
     "di-controls": "^2.1.0",
     "github-markdown-css": "^5.8.1",
-    "katex": "^0.16.47",
+    "katex": "0.18.10",
     "marked": "^17.0.5",
-    "marked-katex-extension": "^5.1.13",
-    "ngx-markdown": "^22.1.1",
+    "marked-katex-extension": "5.1.13",
+    "ngx-markdown": "22.1.1",
     "prismjs": "^1.30.0",
     "rxjs": "~7.8.2",
     "tslib": "^2.8.1",
@@ -64,14 +64,16 @@
     "karma-jasmine-html-reporter": "~2.2.0",
     "postcss": "^8.5.16",
     "tailwindcss": "^4.3.2",
-    "typescript": "~6.0.3"
-  },
-  "resolutions": {
-    "dompurify": "3.1.6"
+    "typescript": "6.0.3"
   },
   "pnpm": {
     "overrides": {
-      "dompurify": "3.1.6"
+      "css-what@6.1.0": "8.1.0",
+      "hast-util-from-html>parse5@7": "8.1.1",
+      "mermaid@10.9.8>katex": "$katex",
+      "ng-morph@4.9.0>minimatch": "11.0.23",
+      "posthtml-parser@0.11.0": "0.13.2",
+      "terser@5.51.2": "5.51.4"
     }
   }
 }

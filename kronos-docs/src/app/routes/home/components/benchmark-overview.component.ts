@@ -1,3 +1,4 @@
+/* eslint-disable @salesforce/aura/ecma-intrinsics, es-x/no-array-prototype-every, es-x/no-array-prototype-filter, es-x/no-array-prototype-flat, es-x/no-array-prototype-map, es-x/no-arrow-functions, es-x/no-class-fields, es-x/no-classes, es-x/no-destructuring, es-x/no-number-isfinite, es-x/no-spread-elements, lodash/prefer-constant, lodash/prefer-lodash-method -- Angular 22 targets ES2022, native platform APIs. */
 import {ChangeDetectionStrategy, Component, computed, input, signal} from '@angular/core';
 import {httpResource} from '@angular/common/http';
 import {RouterLink} from '@angular/router';
@@ -32,24 +33,48 @@ const workloads = [
     ['grouped', 'GROUP BY · COUNT', 'GROUP BY · COUNT']
 ] as const;
 
-type Row = Record<string, number>;
-type Matrix = {means: Record<string, Row>};
-type Overview = {databases: {mysql: Matrix; postgres: Matrix}};
+type Row = Readonly<Record<string, number>>;
+interface Matrix { means: Record<string, Row> }
+interface Overview { databases: {mysql: Matrix; postgres: Matrix} }
+interface Matrices { mysql: Map<string, Row>; postgres: Map<string, Row> }
+interface MeasurementPair { name: string; mysql: number; postgres: number }
+interface Sample { time: string; width: number; fastest: boolean }
+interface Series { name: string; values: [Sample, Sample] }
 
-/** The two halves of the chart use a shared linear scale, including the zero point. */
-export function compareLatency(mysql: Row, postgres: Row) {
-    const engines = [mysql, postgres];
-    const names = ['Kronos', 'Ktorm', 'Jimmer', 'Exposed'].filter(
-        name => engines.every(row => Number.isFinite(row[name]) && row[name] > 0)
-    );
-    const max = Math.max(...engines.flatMap(db => names.map(name => db[name])));
-    return names.map(name => ({
-        name,
-        values: engines.map(db => ({
-            time: db[name].toFixed(2),
-            width: 100 * db[name] / max,
-            fastest: names.every(other => db[name] <= db[other])
-        }))
+function workloadsById(database?: Matrix): Map<string, Row> {
+    return new Map(Object.entries<Row>(database?.means ?? {}));
+}
+
+/** Only own, finite, positive measurements can enter the chart or its scale. */
+function measurements(row: Row): Map<string, number> {
+    return new Map(Object.entries(row).filter(([, time]) => Number.isFinite(time) && time > 0));
+}
+
+/** The two halves share one linear scale. Each database has its own minimum, including ties. */
+export function compareLatency(mysql: Row, postgres: Row): Series[] {
+    const mysqlTimes = measurements(mysql);
+    const postgresTimes = measurements(postgres);
+    const pairs: MeasurementPair[] = [];
+    for (const name of ['Kronos', 'Ktorm', 'Jimmer', 'Exposed']) {
+        const mysqlTime = mysqlTimes.get(name);
+        const postgresTime = postgresTimes.get(name);
+        if (mysqlTime !== undefined && postgresTime !== undefined) {
+            pairs.push({name, mysql: mysqlTime, postgres: postgresTime});
+        }
+    }
+    if (!pairs.length) return [];
+
+    const max = Math.max(...pairs.map(pair => Math.max(pair.mysql, pair.postgres)));
+    const minMysql = Math.min(...pairs.map(pair => pair.mysql));
+    const minPostgres = Math.min(...pairs.map(pair => pair.postgres));
+    const sample = (time: number, minimum: number): Sample => ({
+        time: time.toFixed(2),
+        width: time / max * 100,
+        fastest: time === minimum
+    });
+    return pairs.map((pair): Series => ({
+        name: pair.name,
+        values: [sample(pair.mysql, minMysql), sample(pair.postgres, minPostgres)]
     }));
 }
 
@@ -61,18 +86,31 @@ export function compareLatency(mysql: Row, postgres: Row) {
     styleUrl: './benchmark-overview.component.css'
 })
 export class BenchmarkOverviewComponent {
-    readonly isZh = input.required<boolean>();
-    readonly workloads = workloads;
-    readonly index = signal(0);
-    readonly data = httpResource<Overview>(() => 'assets/benchmark/overview.json');
-    readonly rows = computed(() => {
-        if (!this.data.hasValue()) return [];
-        const {mysql, postgres} = this.data.value().databases;
-        const id = workloads[this.index()][0];
-        return compareLatency(mysql.means[id], postgres.means[id]);
+    public readonly isZh = input.required<boolean>();
+    protected readonly workloads = workloads;
+    protected readonly index = signal(0);
+    protected readonly data = httpResource<Overview>((): string => 'assets/benchmark/overview.json');
+
+    // Index the downloaded data once, independently of the active workload.
+    private readonly matrices = computed((): Matrices | undefined => {
+        if (!this.data.hasValue()) return undefined;
+        const databases = this.data.value()?.databases;
+        return {
+            mysql: workloadsById(databases?.mysql),
+            postgres: workloadsById(databases?.postgres)
+        };
     });
 
-    move(by: number): void {
+    protected readonly rows = computed((): Series[] => {
+        const matrices = this.matrices();
+        const workload = workloads.at(this.index());
+        if (!matrices || !workload) return [];
+        const mysql = matrices.mysql.get(workload[0]);
+        const postgres = matrices.postgres.get(workload[0]);
+        return mysql && postgres ? compareLatency(mysql, postgres) : [];
+    });
+
+    protected move(by: number): void {
         this.index.update(i => (i + by + workloads.length) % workloads.length);
     }
 }

@@ -10,7 +10,7 @@ const GlobalConfigPage: NgDocPage = {
 	mdFile: './index.md',
 	route: "global-config",
 	category: ConfigurationCategory,
-	order: 1,
+	order: 1
 };
 
 export default GlobalConfigPage;

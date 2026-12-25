@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-accessor-properties, es-x/no-array-prototype-map, es-x/no-arrow-functions, es-x/no-class-fields, es-x/no-classes, es-x/no-destructuring, es-x/no-keyword-properties, es-x/no-nullish-coalescing-operators, es-x/no-optional-chaining, es-x/no-string-prototype-trim, lodash/prefer-lodash-method, rxjs/macro -- Angular 22 targets ES2022, native platform APIs, no Babel macros. */
 import {NgTemplateOutlet} from '@angular/common';
 import {Component, ElementRef, HostListener, Injector, OnDestroy, ViewChild, inject, signal} from '@angular/core';
 import {Router} from '@angular/router';
@@ -11,32 +12,36 @@ interface Destination {title: string; route: string; detail: string;}
     standalone: true, imports: [NgTemplateOutlet],
     selector: 'kronos-site-search',
     templateUrl: './site-search.component.html',
-    styleUrl: './site-search.component.css',
+    styleUrl: './site-search.component.css'
 })
 export class SiteSearchComponent implements OnDestroy {
     private readonly app = inject(AppService);
     private readonly injector = inject(Injector);
     private request?: Subscription;
-    @ViewChild('sheet', {static: true}) sheet!: ElementRef<HTMLDialogElement>;
-    @ViewChild('field', {static: true}) field!: ElementRef<HTMLInputElement>;
-    readonly matches = signal<Destination[]>([]);
-    readonly selected = signal(0);
-    readonly pending = signal(false);
-    readonly failed = signal(false);
-    readonly query = signal('');
-    get zh(): boolean { return this.app.language === 'zh-CN'; }
+    @ViewChild('sheet', {static: true}) public sheet!: ElementRef<HTMLDialogElement>;
+    @ViewChild('field', {static: true}) private field!: ElementRef<HTMLInputElement>;
+    protected readonly matches = signal<Destination[]>([]);
+    protected readonly selected = signal(0);
+    protected readonly pending = signal(false);
+    protected readonly failed = signal(false);
+    protected readonly query = signal('');
+    protected get zh(): boolean { return this.app.language === 'zh-CN'; }
 
     @HostListener('document:keydown', ['$event'])
-    shortcut(event: KeyboardEvent) {
+    protected shortcut(event: KeyboardEvent): void {
         if (event.defaultPrevented || event.isComposing || event.altKey || this.sheet.nativeElement.open) return;
-        const command = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k';
-        if (!command && (event.key !== '/' || event.ctrlKey || event.metaKey ||
-            (event.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable]'))) return;
+        if (!this.isSearchShortcut(event)) return;
         event.preventDefault();
         this.open();
     }
 
-    open() {
+    private isSearchShortcut(event: KeyboardEvent): boolean {
+        if (event.ctrlKey || event.metaKey) return event.key.toLowerCase() === 'k';
+        const editing = event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]');
+        return event.key === '/' && !editing;
+    }
+
+    protected open(): void {
         const field = this.field.nativeElement;
         field.value = '';
         this.search('');
@@ -44,7 +49,7 @@ export class SiteSearchComponent implements OnDestroy {
         field.focus();
     }
 
-    search(value: string) {
+    public search(value: string): void {
         this.request?.unsubscribe();
         this.selected.set(0);
         this.failed.set(false);
@@ -76,7 +81,7 @@ export class SiteSearchComponent implements OnDestroy {
         });
     }
 
-    move(event: KeyboardEvent) {
+    public move(event: KeyboardEvent): void {
         const size = this.matches().length;
         if (!size || event.isComposing) return;
         if (event.key === 'Enter') {
@@ -89,11 +94,11 @@ export class SiteSearchComponent implements OnDestroy {
         }
     }
 
-    visit(item: Destination) {
+    protected visit(item: Destination): void {
         this.sheet.nativeElement.close();
         void this.injector.get(Router).navigateByUrl(item.route);
     }
 
-    cancel() { this.request?.unsubscribe(); }
-    ngOnDestroy() { this.cancel(); }
+    protected cancel(): void { this.request?.unsubscribe(); }
+    public ngOnDestroy(): void { this.cancel(); }
 }

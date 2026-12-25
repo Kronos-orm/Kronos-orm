@@ -8,7 +8,7 @@ const ChangeLogPage: NgDocPage = {
     mdFile: './index.md',
     route: "release-notes",
     category: ResourcesCategory,
-    order: 4,
+    order: 4
 };
 
 export default ChangeLogPage;

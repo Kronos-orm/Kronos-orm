@@ -10,7 +10,7 @@ const LanguagePage: NgDocPage = {
     mdFile: './index.md',
     category: ConfigurationCategory,
     order: 8,
-    route: 'compiler-plugins',
+    route: 'compiler-plugins'
 };
 
 export default LanguagePage;

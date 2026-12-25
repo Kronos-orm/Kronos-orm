@@ -10,7 +10,7 @@ const TransactPage: NgDocPage = {
     mdFile: './index.md',
     route: "transactions",
     category: DatabaseCategory,
-    order: 5,
+    order: 5
 };
 
 export default TransactPage;

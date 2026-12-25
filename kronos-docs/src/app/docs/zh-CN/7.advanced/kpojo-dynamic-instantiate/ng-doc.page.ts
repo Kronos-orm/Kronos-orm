@@ -10,7 +10,7 @@ const KPojoGenericInstantiatePage: NgDocPage = {
     mdFile: './index.md',
     route: 'kpojo-dynamic-instantiate',
     order: 14,
-    category: AdvancedCategory,
+    category: AdvancedCategory
 };
 
 export default KPojoGenericInstantiatePage;

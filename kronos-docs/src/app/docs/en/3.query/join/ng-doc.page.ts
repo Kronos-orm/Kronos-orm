@@ -10,7 +10,7 @@ const SelectJoinTablesPage: NgDocPage = {
     mdFile: './index.md',
     route: "join",
     category: QueryCategory,
-    order: 5,
+    order: 5
 };
 
 export default SelectJoinTablesPage;

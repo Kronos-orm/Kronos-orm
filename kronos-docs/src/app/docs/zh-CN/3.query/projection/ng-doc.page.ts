@@ -10,7 +10,7 @@ const ProjectionPage: NgDocPage = {
     mdFile: './index.md',
     route: "projection",
     category: QueryCategory,
-    order: 3,
+    order: 3
 };
 
 export default ProjectionPage;

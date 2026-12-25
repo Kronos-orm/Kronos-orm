@@ -1,16 +1,29 @@
+/* eslint-disable es-x/no-array-prototype-every, es-x/no-array-prototype-filter, es-x/no-array-prototype-map, es-x/no-arrow-functions, es-x/no-class-fields, es-x/no-nullish-coalescing-operators, es-x/no-optional-chaining, es-x/no-rest-spread-properties, es-x/no-string-prototype-padstart-padend, es-x/no-string-prototype-trim, lodash/prefer-lodash-method -- Angular 22 targets ES2022, native platform APIs. */
 import {afterRenderEffect, ChangeDetectionStrategy, Component, computed, ElementRef, inject, linkedSignal, signal, viewChild} from '@angular/core';
-import {toSignal} from '@angular/core/rxjs-interop';
-import {NavigationEnd, Router, RouterLink} from '@angular/router';
+import {Router, RouterLink} from '@angular/router';
 import {NgDocNavigation} from '@ng-doc/app';
 import {NG_DOC_CONTEXT} from '@ng-doc/app/tokens';
-import {filter, map} from 'rxjs';
 import {LocaleService} from '../../locale/locale.service';
 
-const byOrder = (a: NgDocNavigation, b: NgDocNavigation) => (a.order ?? 0) - (b.order ?? 0);
-const documentPath = (url: string) => url.split(/[?#]/, 1)[0].replace(/\/$/, '');
+interface ChapterPage {
+    route: string;
+    title: string;
+    search: string;
+    badges: string[];
+}
+
+interface Chapter {
+    route: string;
+    number: string;
+    title: string;
+    pages: ChapterPage[];
+}
+
+const byOrder = (a: NgDocNavigation, b: NgDocNavigation): number => (a.order ?? 0) - (b.order ?? 0);
+const documentPath = (url: string): string => url.split(/[?#]/, 1)[0].replace(/\/$/, '');
 
 /** Keep chapter numbering stable across filtering, and index slugs for API-name searches in either locale. */
-export function chapterIndex(navigation: readonly NgDocNavigation[], language: string) {
+export function chapterIndex(navigation: readonly NgDocNavigation[], language: string): Chapter[] {
     const prefix = '/documentation/' + language + '/';
     return navigation.filter(section => !section.hidden && section.route.startsWith(prefix)).sort(byOrder).map((section, index) => ({
         route: section.route,
@@ -21,12 +34,10 @@ export function chapterIndex(navigation: readonly NgDocNavigation[], language: s
             title: page.title,
             search: [section.title, page.title, page.route.slice(prefix.length)].join(' ').toLowerCase(),
             // NgDoc tags with only a colour, e.g. ":stable", have no public badge text.
-            badges: (page.metadata?.tags?.['status'] ?? []).map(tag => tag.replace(/^:\S+\s*/, '').trim()).filter(Boolean)
+            badges: (page.metadata?.tags?.status ?? []).map(tag => tag.replace(/^:\S+\s*/, '').trim()).filter(Boolean)
         }))
     }));
 }
-
-type Chapter = ReturnType<typeof chapterIndex>[number];
 
 export function filterChapters(chapters: Chapter[], input: string): Chapter[] {
     const query = input.trim().toLowerCase();
@@ -55,10 +66,8 @@ export class KronosNgDocSidebarComponent {
     protected readonly filtering = computed(() => !!this.query().trim());
     private readonly chapters = computed(() => chapterIndex(this.navigation, this.locale()));
     protected readonly results = computed(() => filterChapters(this.chapters(), this.query()));
-    protected readonly path = toSignal(this.router.events.pipe(
-        filter((event): event is NavigationEnd => event instanceof NavigationEnd),
-        map(event => documentPath(event.urlAfterRedirects))
-    ), {initialValue: documentPath(this.router.url)});
+    protected readonly path = computed(() =>
+        documentPath(this.router.lastSuccessfulNavigation()?.finalUrl?.toString() ?? this.router.url));
     private readonly activeChapter = computed(() =>
         this.chapters().find(chapter => chapter.pages.some(page => page.route === this.path()))?.route);
     // Remember manual expansion while ensuring that a new destination is immediately visible.
@@ -75,7 +84,7 @@ export class KronosNgDocSidebarComponent {
     private readonly currentVisible = computed(() => this.open().has(this.activeChapter() ?? ''));
     protected readonly expanded = computed(() => this.chapters().every(chapter => this.open().has(chapter.route)));
 
-    constructor() {
+    public constructor() {
         // Only scroll the chapter list. scrollIntoView() can also move the article off a deep-linked heading.
         afterRenderEffect(() => {
             this.path();

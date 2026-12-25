@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-class-fields -- Angular 22 targets ES2022. */
 import {ChangeDetectionStrategy, Component} from '@angular/core';
 import {TranslocoPipe} from '@jsverse/transloco';
 
@@ -48,5 +49,5 @@ import {TranslocoPipe} from '@jsverse/transloco';
     `
 })
 export class FeatureCardsComponent {
-    readonly features = ['FEATURE_1', 'FEATURE_2', 'FEATURE_3'] as const;
+    protected readonly features = ['FEATURE_1', 'FEATURE_2', 'FEATURE_3'] as const;
 }

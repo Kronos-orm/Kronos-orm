@@ -10,7 +10,7 @@ const DatabaseOperationPage: NgDocPage = {
     mdFile: './index.md',
     route: "table-operations",
     category: DatabaseCategory,
-    order: 2,
+    order: 2
 };
 
 export default DatabaseOperationPage;

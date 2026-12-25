@@ -10,7 +10,7 @@ const SomeLocksPage: NgDocPage = {
   mdFile: './index.md',
   route: "locks",
   order: 10,
-  category: QueryCategory,
+  category: QueryCategory
 };
 
 export default SomeLocksPage;

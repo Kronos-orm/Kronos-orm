@@ -10,7 +10,7 @@ const SortingPaginationAggregationPage: NgDocPage = {
     mdFile: './index.md',
     route: "sorting-pagination-aggregation",
     category: QueryCategory,
-    order: 7,
+    order: 7
 };
 
 export default SortingPaginationAggregationPage;

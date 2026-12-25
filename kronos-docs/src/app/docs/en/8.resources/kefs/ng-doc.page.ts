@@ -10,7 +10,7 @@ const KefsPage: NgDocPage = {
     mdFile: './index.md',
     route: 'kefs',
     order: 2,
-    category: ResourcesCategory,
+    category: ResourcesCategory
 };
 
 export default KefsPage;

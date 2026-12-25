@@ -10,7 +10,7 @@ const DataGuardPluginPage: NgDocPage = {
     mdFile: './index.md',
     category: AdvancedCategory,
     order: 13,
-    route: 'data-guard',
+    route: 'data-guard'
 };
 
 export default DataGuardPluginPage;

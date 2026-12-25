@@ -10,7 +10,7 @@ const LoggingPage: NgDocPage = {
     mdFile: './index.md',
     route: 'logging',
     order: 7,
-    category: ConfigurationCategory,
+    category: ConfigurationCategory
 };
 
 export default LoggingPage;

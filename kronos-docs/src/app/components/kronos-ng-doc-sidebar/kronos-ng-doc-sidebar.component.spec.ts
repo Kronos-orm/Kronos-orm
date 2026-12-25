@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-array-prototype-map, es-x/no-arrow-functions, es-x/no-optional-chaining, jest/prefer-importing-jest-globals, lodash/prefer-lodash-method -- Angular 22 targets ES2022, native platform APIs, Jasmine tests. */
 import type {NgDocNavigation} from '@ng-doc/app';
 import {chapterIndex, filterChapters} from './kronos-ng-doc-sidebar.component';
 

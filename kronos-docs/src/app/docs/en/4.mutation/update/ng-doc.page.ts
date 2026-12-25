@@ -10,7 +10,7 @@ const UpdateRecordsPage: NgDocPage = {
     mdFile: './index.md',
     route: "update",
     category: MutationCategory,
-    order: 2,
+    order: 2
 };
 
 export default UpdateRecordsPage;

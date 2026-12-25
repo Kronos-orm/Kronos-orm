@@ -1,3 +1,4 @@
+/* eslint-disable @salesforce/aura/ecma-intrinsics, es-x/no-accessor-properties, es-x/no-array-from, es-x/no-arrow-functions, es-x/no-async-functions, es-x/no-optional-chaining, es-x/no-promise -- Angular 22 targets ES2022, native platform APIs. */
 import {provideHttpClient} from '@angular/common/http';
 import {HttpTestingController, provideHttpClientTesting} from '@angular/common/http/testing';
 import {signal} from '@angular/core';
@@ -9,6 +10,12 @@ import {BlogComponent} from './blog.component';
 
 describe('Blog article rendering', () => {
     const language = signal('zh-CN');
+
+    function element<T extends HTMLElement>(root: HTMLElement, selector: string): T {
+        const found = root.querySelector<T>(selector);
+        if (!found) throw new Error('Missing blog element ' + selector);
+        return found;
+    }
 
     async function renderArticle(fixture: ComponentFixture<BlogComponent>): Promise<void> {
         // Resolve httpResource first. Only then does the template create ngx-markdown.
@@ -24,7 +31,7 @@ describe('Blog article rendering', () => {
         await TestBed.configureTestingModule({imports: [BlogComponent], providers: [
             provideHttpClient(), provideHttpClientTesting(), provideMarkdown(),
             provideRouter([{path: '**', component: BlogComponent}], withHashLocation()),
-            {provide: AppService, useValue: {get language() { return language(); }}}
+            {provide: AppService, useValue: {get language(): string { return language(); }}}
         ]}).compileComponents();
     });
 
@@ -54,7 +61,7 @@ describe('Blog article rendering', () => {
         await fixture.whenStable();
         fixture.detectChanges();
         const body: HTMLElement = fixture.nativeElement;
-        const retry = body.querySelector<HTMLButtonElement>('.load-state button')!;
+        const retry = element<HTMLButtonElement>(body, '.load-state button');
         expect(retry.textContent).toContain('Try again');
         retry.click();
         fixture.detectChanges();
@@ -78,19 +85,19 @@ describe('Blog article rendering', () => {
         );
         await renderArticle(fixture);
         const body: HTMLElement = fixture.nativeElement;
-        const toc = body.querySelector<HTMLAnchorElement>('.article-toc a')!;
+        const toc = element<HTMLAnchorElement>(body, '.article-toc a');
         expect(toc.textContent?.trim()).toBe('01共享模型');
         expect(toc.getAttribute('href')).toBe('#/blog?blog=kotlin-multiplatform-support#%E5%85%B1%E4%BA%AB%E6%A8%A1%E5%9E%8B');
-        const link = body.querySelector<HTMLAnchorElement>('markdown a')!;
+        const link = element<HTMLAnchorElement>(body, 'markdown a');
         expect(link.getAttribute('href')).toBe('#/documentation/zh-CN/resources/kefs');
         const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
         link.click(); await fixture.whenStable();
         expect(navigate).toHaveBeenCalledOnceWith('/documentation/zh-CN/resources/kefs');
         const clipboard = spyOn(navigator.clipboard, 'writeText').and.resolveTo();
-        body.querySelector<HTMLButtonElement>('button[data-copy-code]')!.click();
+        element<HTMLButtonElement>(body, 'button[data-copy-code]').click();
         await fixture.whenStable();
         expect(clipboard).toHaveBeenCalledOnceWith('val name = "Kotlin"\n');
-        expect(body.querySelector('button[data-copy-code]')!.textContent).toBe('已复制');
+        expect(element(body, 'button[data-copy-code]').textContent).toBe('已复制');
         fixture.componentInstance.prepareArticle();
         expect(body.querySelectorAll('.article-code-toolbar').length).toBe(1);
         http.verify(); fixture.destroy();

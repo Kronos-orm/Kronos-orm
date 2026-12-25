@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-arrow-functions, es-x/no-class-fields, es-x/no-classes, es-x/no-for-of-loops, jest/prefer-importing-jest-globals -- Angular 22 targets ES2022, Jasmine tests. */
 import {Component} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
@@ -7,12 +8,10 @@ import {NgDocLinksDirective} from './ng-doc-links.directive';
 
 @Component({
     standalone: true,
-    imports: [NgDocLinksDirective],
-    template: '<article kronosDocLinks (wikiRequest)="open($event)"></article>'
+    hostDirectives: [NgDocLinksDirective],
+    template: ''
 })
-class WikiHost {
-    readonly open = jasmine.createSpy('open');
-}
+class WikiHost {}
 
 describe('Wiki links', () => {
     for (const language of ['en', 'zh-CN']) {
@@ -29,11 +28,16 @@ describe('Wiki links', () => {
         TestBed.configureTestingModule({providers: [provideRouter([])]});
         const fixture = TestBed.createComponent(WikiHost);
         fixture.detectChanges();
-        const article: HTMLElement = fixture.nativeElement.querySelector('article');
-        article.innerHTML = '<button data-wiki-page="indexes" data-wiki-anchor="字段行为"><svg></svg></button>';
-        const icon = article.querySelector('svg')!;
+        const links = fixture.debugElement.injector.get(NgDocLinksDirective);
+        const open = spyOn(links.wikiRequest, 'emit');
+        const button = document.createElement('button');
+        button.dataset.wikiPage = 'indexes';
+        button.dataset.wikiAnchor = '字段行为';
+        const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        button.append(icon);
+        fixture.nativeElement.append(button);
         icon.dispatchEvent(new MouseEvent('click', {bubbles: true}));
-        expect(fixture.componentInstance.open).toHaveBeenCalledOnceWith({id: 'indexes', anchor: '字段行为'});
+        expect(open).toHaveBeenCalledOnceWith({id: 'indexes', anchor: '字段行为'});
         fixture.destroy();
     });
 });

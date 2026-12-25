@@ -9,7 +9,7 @@ const ConnectToDbPage: NgDocPage = {
     mdFile: './index.md',
     route: "connect-to-db",
     category: DatabaseCategory,
-    order: 1,
+    order: 1
 };
 
 export default ConnectToDbPage;

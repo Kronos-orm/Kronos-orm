@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-accessor-properties, es-x/no-class-fields -- Angular 22 targets ES2022. */
 import {Component, inject} from '@angular/core';
 import {RouterLink} from '@angular/router';
 import {AppService} from '../../app.service';
@@ -28,6 +29,6 @@ import {SiteHeaderComponent} from '../home/components/site-header.component';
     `]
 })
 export class Exception404Component {
-    readonly app = inject(AppService);
-    get zh() { return this.app.language === 'zh-CN'; }
+    protected readonly app = inject(AppService);
+    protected get zh(): boolean { return this.app.language === 'zh-CN'; }
 }

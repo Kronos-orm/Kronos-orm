@@ -10,7 +10,7 @@ const MultiTenantPage: NgDocPage = {
   mdFile: './index.md',
   route: "multi-tenant",
   order: 11,
-  category: AdvancedCategory,
+  category: AdvancedCategory
 };
 
 export default MultiTenantPage;

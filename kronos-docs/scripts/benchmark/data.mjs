@@ -8,7 +8,7 @@ const repo = 'Kronos-orm/orm-benchmark-project';
 const release = {
     revision: '5f8da8af85a5aa22dfe5dfa0f24b5965a078b717',
     publishedAt: '2026-12-25T04:29:30+00:00',
-    path: 'reports/0.5.0/benchmark.json',
+    path: 'reports/0.5.0/benchmark.json'
 };
 const sha = /^[0-9a-f]{40}$/;
 const originalAdapters = ['Jdbc', 'Kronos', 'Jpa', 'Jimmer', 'Ktorm', 'Mybatis'];
@@ -31,6 +31,57 @@ function samples(values, size) {
     assert(values.every(n => Number.isFinite(n) && n > 0 && n < 1e12), 'Invalid latency');
 }
 
+function validateWorkloads(matrix, adapters) {
+    keys(matrix, workloads);
+    for (const [id, row] of Object.entries(matrix)) {
+        keys(row, adapters);
+        const count = writes.includes(id) ? (id.startsWith('insert') ? 5 : 10) : 3;
+        for (const values of Object.values(row)) samples(values, count);
+    }
+}
+
+function validatePairs(pairs, expected) {
+    keys(pairs, expected);
+    for (const [id, row] of Object.entries(pairs)) {
+        keys(row, ['baseline', 'candidate']);
+        const iterations = writes.includes(id) ? 60 : relational.includes(id) ? 9 : 5;
+        for (const group of Object.values(row)) {
+            assert(Array.isArray(group) && group.length === 5, 'Expected five paired JVM forks');
+            for (const fork of group) samples(fork, iterations);
+        }
+    }
+}
+
+function validateMetadata(report) {
+    // Version 2 is an all-or-nothing change across every workload and both databases.
+    // Historical reports keep their exact schema and never acquire synthetic observations.
+    assert([1, 2].includes(report.schemaVersion), 'Unsupported benchmark schema version');
+    const adapters = report.schemaVersion === 2 ? [...originalAdapters, 'Exposed'] : originalAdapters;
+    const versions = report.schemaVersion === 2 ? [...originalVersions, 'exposed'] : originalVersions;
+    assert.equal(report.unit, 'us/op');
+    assert.match(report.publishedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|\+00:00)$/);
+    assert(Number.isFinite(Date.parse(report.publishedAt)));
+    for (const key of ['benchmark', 'candidate']) assert.match(report[key], sha);
+    keys(report.versions, versions);
+    for (const v of Object.values(report.versions)) assert.match(v, /^[\dA-Za-z.-]{1,48}$/);
+    keys(report.databases, ['mysql', 'postgres']);
+    return adapters;
+}
+
+function validateMatrix(report, hasPairs) {
+    const adapters = validateMetadata(report);
+    // Both databases must use the same set of 19 (historical) or 27 pairs.
+    const paired = hasPairs && Object.keys(report.databases.mysql.paired).length === originalPairs.length
+        ? originalPairs : workloads;
+    for (const [name, db] of Object.entries(report.databases)) {
+        keys(db, hasPairs ? ['server', 'matrix', 'paired'] : ['server', 'matrix']);
+        assert.match(db.server, name === 'mysql' ? /^8\.\d+(\.\d+)?$/ : /^17\.\d+(\.\d+)?$/);
+        validateWorkloads(db.matrix, adapters);
+        if (hasPairs) validatePairs(db.paired, paired);
+    }
+    return report;
+}
+
 /** Restrict data embedded in the public site to the complete, audited dual schema. */
 export function validate(report) {
     keys(report, ['schemaVersion', 'unit', 'publishedAt', 'run', 'benchmark', 'candidate', 'baseline', 'versions', 'databases']);
@@ -48,48 +99,6 @@ export function validateRelease(report) {
     assert.equal(report.run, 'local-20261225042930');
     assert.match(report.runtimeSha256, /^[0-9a-f]{64}$/);
     return validateMatrix(report, false);
-}
-
-function validateMatrix(report, hasPairs) {
-    // Version 2 is an all-or-nothing change across every workload and both databases.
-    // Historical reports keep their exact schema and never acquire synthetic observations.
-    assert([1, 2].includes(report.schemaVersion), 'Unsupported benchmark schema version');
-    const adapters = report.schemaVersion === 2 ? [...originalAdapters, 'Exposed'] : originalAdapters;
-    const versions = report.schemaVersion === 2 ? [...originalVersions, 'exposed'] : originalVersions;
-    assert.equal(report.unit, 'us/op');
-    assert.match(report.publishedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|\+00:00)$/);
-    assert(Number.isFinite(Date.parse(report.publishedAt)));
-    for (const key of ['benchmark', 'candidate']) assert.match(report[key], sha);
-    keys(report.versions, versions);
-    for (const v of Object.values(report.versions)) assert.match(v, /^[\dA-Za-z.-]{1,48}$/);
-    keys(report.databases, ['mysql', 'postgres']);
-    // The original report paired 19 workloads. The expanded report pairs all
-    // 27. Both database shards must use the same complete set in a single run.
-    const paired = hasPairs && Object.keys(report.databases.mysql.paired).length === originalPairs.length
-        ? originalPairs : workloads;
-    for (const [name, db] of Object.entries(report.databases)) {
-        keys(db, hasPairs ? ['server', 'matrix', 'paired'] : ['server', 'matrix']);
-        assert.match(db.server, name === 'mysql' ? /^8\.\d+(\.\d+)?$/ : /^17\.\d+(\.\d+)?$/);
-        keys(db.matrix, workloads);
-        for (const [id, row] of Object.entries(db.matrix)) {
-            keys(row, adapters);
-            const count = writes.includes(id) ? id.startsWith('insert') ? 5 : 10 : 3;
-            for (const values of Object.values(row)) samples(values, count);
-        }
-        if (!hasPairs) continue;
-        keys(db.paired, paired);
-        for (const [id, row] of Object.entries(db.paired)) {
-            keys(row, ['baseline', 'candidate']);
-            for (const group of Object.values(row)) {
-                assert(Array.isArray(group) && group.length === 5, 'Expected five paired JVM forks');
-                // The benchmark uses nine iterations for ExtendedBenchmark
-                // reads and five for both flat and supplemental reads.
-                const iterations = writes.includes(id) ? 60 : relational.includes(id) ? 9 : 5;
-                for (const fork of group) samples(fork, iterations);
-            }
-        }
-    }
-    return report;
 }
 
 /** Resolve once. Only retry transient failures of that request, never switch to an older result. */
@@ -128,7 +137,7 @@ async function rollingRevision() {
     for (let attempt = 0; ; attempt++) {
         try {
             const {stdout} = await run('git', args, {
-                timeout: 15000, env: {...process.env, GIT_TERMINAL_PROMPT: '0'},
+                timeout: 15000, env: {...process.env, GIT_TERMINAL_PROMPT: '0'}
             });
             const [revision, name] = stdout.trim().split('\t');
             assert.equal(name, ref);

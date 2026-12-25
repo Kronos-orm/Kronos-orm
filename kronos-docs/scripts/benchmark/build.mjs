@@ -1,3 +1,4 @@
+/* eslint-disable @salesforce/aura/ecma-intrinsics, @typescript-eslint/explicit-module-boundary-types, es-x/no-arrow-functions, es-x/no-default-parameters, es-x/no-destructuring, es-x/no-json, es-x/no-object-entries, es-x/no-object-fromentries, es-x/no-rest-spread-properties, lodash/prefer-lodash-method -- Node 24 ESM, native platform APIs, plain JavaScript exports. */
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
@@ -26,7 +27,7 @@ export function renderer(data, summary = overview(data)) {
     const versions = data.schemaVersion === 2
         ? {...summary.versions, exposed: data.versions.exposed}
         : summary.versions;
-    const literal = JSON.stringify({benchmark: data.benchmark, versions, databases: summary.databases}).replaceAll('<', '\\u003c');
+    const literal = JSON.stringify({benchmark: data.benchmark, versions, databases: summary.databases}).replace(/</g, '\\u003c');
     return `(() => {
         const report = ${literal};
         const style = ${JSON.stringify(style)};
@@ -45,16 +46,16 @@ export function renderer(data, summary = overview(data)) {
     })();\n`;
 }
 
-export function desktop(data, lang = 'zh-CN') {
-    return standalone(renderer(data), lang);
-}
-
 function standalone(script, lang) {
     return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Kronos ORM · Benchmarks</title>
 <style>body{margin:auto;background:#0e1119;color-scheme:dark;padding:clamp(16px,4vw,64px);max-width:1232px}
 @media print{body{background:white;color-scheme:light;padding:0}}</style></head>
 <body><kronos-statistics standalone dark lang="${lang}"></kronos-statistics><script>${script}</script></body></html>`;
+}
+
+export function desktop(data, lang = 'zh-CN') {
+    return standalone(renderer(data), lang);
 }
 
 async function main() {
@@ -69,7 +70,7 @@ async function main() {
     const summary = overview(data);
     const script = renderer(data, summary);
     mkdirSync(output, {recursive: true});
-    writeFileSync(new URL('report.js', output), script);
+    writeFileSync(new URL('../../src/assets/benchmark/report.js', import.meta.url), script);
     writeFileSync(new URL('overview.json', output), JSON.stringify(summary) + '\n');
     writeFileSync(new URL('benchmark.json', output), JSON.stringify(data) + '\n');
     writeFileSync(new URL('revision.txt', output), revision + '\n');

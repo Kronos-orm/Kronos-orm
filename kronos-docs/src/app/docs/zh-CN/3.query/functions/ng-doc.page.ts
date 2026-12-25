@@ -10,7 +10,7 @@ const BuiltInFunctionPage: NgDocPage = {
     mdFile: './index.md',
     route: "functions",
     category: QueryCategory,
-    order: 8,
+    order: 8
 };
 
 export default BuiltInFunctionPage;

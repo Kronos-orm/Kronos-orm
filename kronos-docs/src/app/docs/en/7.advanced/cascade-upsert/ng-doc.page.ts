@@ -10,7 +10,7 @@ const CascadeUpsertPage: NgDocPage = {
     mdFile: './index.md',
     route: 'cascade-upsert',
     category: AdvancedCategory,
-    order: 5,
+    order: 5
 };
 
 export default CascadeUpsertPage;

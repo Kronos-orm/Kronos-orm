@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-spread-elements -- Angular 22 targets ES2022. */
 import {provideDocumentationTexts} from './routes/documentation/documentation-texts';
 import type {Routes} from '@angular/router';
 import {
@@ -19,7 +20,7 @@ export const documentationRoutes: Routes = [{
         ...provideDocumentationTexts(),
         {provide: NgDocSearchEngine, useExisting: DocSearchEngine},
         providePageSkeleton(NG_DOC_DEFAULT_PAGE_SKELETON),
-        provideMainPageProcessor(NG_DOC_DEFAULT_PAGE_PROCESSORS),
+        provideMainPageProcessor(NG_DOC_DEFAULT_PAGE_PROCESSORS)
     ],
     children: NG_DOC_ROUTING
 }];

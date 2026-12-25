@@ -10,7 +10,7 @@ const UsingKronosWithAiPage: NgDocPage = {
     mdFile: './index.md',
     route: 'using-kronos-with-ai',
     category: ResourcesCategory,
-    order: 5,
+    order: 5
 };
 
 export default UsingKronosWithAiPage;

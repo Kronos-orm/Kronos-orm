@@ -10,7 +10,7 @@ const KPojoPropAccessor: NgDocPage = {
     mdFile: './index.md',
     route: "kpojo-accessors",
     order: 10,
-    category: AdvancedCategory,
+    category: AdvancedCategory
 };
 
 export default KPojoPropAccessor;

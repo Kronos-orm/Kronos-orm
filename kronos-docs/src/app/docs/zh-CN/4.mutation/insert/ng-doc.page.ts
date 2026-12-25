@@ -9,7 +9,7 @@ const InsertRecordsPage: NgDocPage = {
     mdFile: './index.md',
     route: "insert",
     category: MutationCategory,
-    order: 1,
+    order: 1
 };
 
 export default InsertRecordsPage;

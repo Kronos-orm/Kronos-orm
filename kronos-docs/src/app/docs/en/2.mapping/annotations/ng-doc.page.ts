@@ -10,7 +10,7 @@ const AnnotationConfigPage: NgDocPage = {
 	mdFile: './index.md',
 	route: 'annotations',
 	category: MappingCategory,
-	order: 3,
+	order: 3
 };
 
 export default AnnotationConfigPage;

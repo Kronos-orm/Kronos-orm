@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-arrow-functions, es-x/no-destructuring, jest/prefer-importing-jest-globals -- Angular 22 targets ES2022, Jasmine tests. */
 import {signal} from '@angular/core';
 import {NG_DOC_DEFAULT_TEXTS} from '@ng-doc/app/tokens';
 import {NG_DOC_TEXTS_ZH} from '@ng-doc/app/texts/zh';

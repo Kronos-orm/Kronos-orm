@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-arrow-functions, es-x/no-spread-elements, lodash/prefer-lodash-method -- Node 24 ESM, native platform APIs. */
 import assert from 'node:assert/strict';
 import {readFileSync, existsSync} from 'node:fs';
 import {join} from 'node:path';
@@ -6,7 +7,7 @@ import {documentationPages, literal, root} from './docs-model.mjs';
 const pages = documentationPages();
 const output = join(root, 'docs');
 const routes = new Set(pages.map(page => page.route));
-assert(existsSync(join(output, 'assets/images/kronos-panel.webp')), 'Missing documentation banner');
+assert(existsSync(new URL('../docs/assets/images/kronos-panel.webp', import.meta.url)), 'Missing documentation banner');
 const ids = new Map();
 const links = [];
 for (const page of pages) {

@@ -9,7 +9,7 @@ const SchemaSyncPage: NgDocPage = {
     mdFile: './index.md',
     route: "schema-sync",
     category: DatabaseCategory,
-    order: 3,
+    order: 3
 };
 
 export default SchemaSyncPage;

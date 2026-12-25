@@ -10,7 +10,7 @@ const CustomFunctionPage: NgDocPage = {
     mdFile: './index.md',
     route: 'custom-functions',
     category: AdvancedCategory,
-    order: 8,
+    order: 8
 };
 
 export default CustomFunctionPage;

@@ -10,7 +10,7 @@ const CodeGeneratorPage: NgDocPage = {
     mdFile: './index.md',
     route: 'codegen',
     order: 1,
-    category: ResourcesCategory,
+    category: ResourcesCategory
 };
 
 export default CodeGeneratorPage;

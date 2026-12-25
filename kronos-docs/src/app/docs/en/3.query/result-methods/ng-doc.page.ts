@@ -10,7 +10,7 @@ const ResultMethodsPage: NgDocPage = {
     mdFile: './index.md',
     route: "result-methods",
     category: QueryCategory,
-    order: 2,
+    order: 2
 };
 
 export default ResultMethodsPage;

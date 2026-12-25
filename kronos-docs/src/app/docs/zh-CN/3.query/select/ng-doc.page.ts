@@ -9,7 +9,7 @@ const SelectRecordsPage: NgDocPage = {
   mdFile: './index.md',
     route: "select",
   category: QueryCategory,
-  order: 1,
+  order: 1
 };
 
 export default SelectRecordsPage;

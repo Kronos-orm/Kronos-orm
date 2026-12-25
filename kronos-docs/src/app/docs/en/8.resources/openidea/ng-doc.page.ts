@@ -6,7 +6,7 @@ const OpenIdeaPage: NgDocPage = {
     mdFile: './index.md',
     route: 'openidea',
     order: 2.5,
-    category: ResourcesCategory,
+    category: ResourcesCategory
 };
 
 export default OpenIdeaPage;

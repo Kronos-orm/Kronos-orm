@@ -10,7 +10,7 @@ const CreateTableAsSelectPage: NgDocPage = {
     mdFile: './index.md',
     route: "create-table-as-select",
     category: DatabaseCategory,
-    order: 4,
+    order: 4
 };
 
 export default CreateTableAsSelectPage;

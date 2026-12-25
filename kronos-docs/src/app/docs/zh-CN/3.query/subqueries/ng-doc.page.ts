@@ -10,7 +10,7 @@ const SubqueriesPage: NgDocPage = {
     mdFile: './index.md',
     route: "subqueries",
     category: QueryCategory,
-    order: 6,
+    order: 6
 };
 
 export default SubqueriesPage;

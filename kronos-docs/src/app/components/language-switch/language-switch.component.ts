@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-accessor-properties, es-x/no-class-fields -- Angular 22 targets ES2022. */
 import {Component, inject} from '@angular/core';
 import {AppService} from '../../app.service';
 import {isLocale} from '../../locale/locale-policy';
@@ -12,11 +13,11 @@ import {isLocale} from '../../locale/locale-policy';
 export class LanguageSwitchComponent {
     private readonly app = inject(AppService);
 
-    get language(): string {
+    protected get language(): string {
         return this.app.language;
     }
 
-    setLanguage(value: string): void {
+    protected setLanguage(value: string): void {
         if (isLocale(value) && value !== this.language) this.app.language = value;
     }
 }

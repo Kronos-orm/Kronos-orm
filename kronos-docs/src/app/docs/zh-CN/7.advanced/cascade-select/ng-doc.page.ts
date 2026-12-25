@@ -10,7 +10,7 @@ const CascadeSelectPage: NgDocPage = {
     mdFile: './index.md',
     route: 'cascade-select',
     category: AdvancedCategory,
-    order: 6,
+    order: 6
 };
 
 export default CascadeSelectPage;

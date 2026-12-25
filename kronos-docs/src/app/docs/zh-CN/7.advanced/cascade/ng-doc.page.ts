@@ -10,7 +10,7 @@ const CascadeDefinitionPage: NgDocPage = {
     mdFile: './index.md',
     route: 'cascade',
     category: AdvancedCategory,
-    order: 1,
+    order: 1
 };
 
 export default CascadeDefinitionPage;

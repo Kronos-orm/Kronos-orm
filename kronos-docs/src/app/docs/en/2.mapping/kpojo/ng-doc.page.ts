@@ -10,7 +10,7 @@ const TableClassDefinition: NgDocPage = {
     mdFile: './index.md',
     route: 'kpojo',
     category: MappingCategory,
-    order: 1,
+    order: 1
 };
 
 export default TableClassDefinition;

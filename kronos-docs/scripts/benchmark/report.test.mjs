@@ -1,3 +1,4 @@
+/* eslint-disable @salesforce/aura/ecma-intrinsics, es-x/no-arrow-functions, es-x/no-object-fromentries, es-x/no-string-prototype-repeat, lodash/prefer-lodash-method -- Node 24 ESM, native platform APIs. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {JSDOM} from 'jsdom';
@@ -105,7 +106,7 @@ for (const [version, count] of [[1, 324], [2, 378]]) {
         input.databases.postgres.matrix.grouped.Kronos = [2, 2, 1];
         const original = structuredClone(input);
         const data = validate(input);
-        const summary = JSON.parse(JSON.stringify(overview(data)));
+        const summary = overview(data);
         assert.deepEqual(Object.keys(summary).sort(), ['databases', 'versions']);
         assert.deepEqual(summary.versions, {kronos: '0.5.0'});
         assert.deepEqual(Object.keys(summary.databases).sort(), ['mysql', 'postgres']);

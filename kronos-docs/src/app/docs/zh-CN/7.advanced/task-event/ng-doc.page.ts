@@ -10,7 +10,7 @@ const TaskEventPage: NgDocPage = {
   mdFile: './index.md',
   route: "task-event",
   order: 12,
-  category: AdvancedCategory,
+  category: AdvancedCategory
 };
 
 export default TaskEventPage;

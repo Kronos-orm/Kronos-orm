@@ -6,7 +6,7 @@ const CreateDatabaseDialectPage: NgDocPage = {
     mdFile: './index.md',
     route: 'create-database-dialect',
     order: 9,
-    category: DatabaseCategory,
+    category: DatabaseCategory
 };
 
 export default CreateDatabaseDialectPage;

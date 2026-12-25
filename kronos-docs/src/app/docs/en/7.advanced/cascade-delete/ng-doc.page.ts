@@ -10,7 +10,7 @@ const CascadeDeletePage: NgDocPage = {
     mdFile: './index.md',
     route: 'cascade-delete',
     category: AdvancedCategory,
-    order: 3,
+    order: 3
 };
 
 export default CascadeDeletePage;

@@ -6,8 +6,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 const repo = 'Kronos-orm/orm-benchmark-project';
 // This public seven-adapter measurement has no paired regression run.
 const release = {
-    revision: '5f8da8af85a5aa22dfe5dfa0f24b5965a078b717',
-    publishedAt: '2026-12-25T04:29:30+00:00',
+    revision: '6c52e02fc9f486a7f883fae6c1ec20b511225252',
+    publishedAt: '2026-12-25T10:35:28+00:00',
     path: 'reports/0.5.0/benchmark.json'
 };
 const sha = /^[0-9a-f]{40}$/;
@@ -96,7 +96,7 @@ export function validateRelease(report) {
     assert.equal(report.schemaVersion, 2);
     assert.equal(report.versions.kronos, '0.5.0');
     assert.equal(report.publishedAt, release.publishedAt);
-    assert.equal(report.run, 'local-20261225042930');
+    assert.equal(report.run, 'local-20261225103528');
     assert.match(report.runtimeSha256, /^[0-9a-f]{64}$/);
     return validateMatrix(report, false);
 }

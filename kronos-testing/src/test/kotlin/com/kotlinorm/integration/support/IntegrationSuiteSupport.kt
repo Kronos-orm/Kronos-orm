@@ -7,13 +7,24 @@ import com.kotlinorm.enums.DBType
 import com.kotlinorm.integration.fixtures.IntegrationTableState
 import com.kotlinorm.integration.fixtures.IntegrationUserRecord
 import com.kotlinorm.integration.profiles.IntegrationScenarioProfile
+import kotlin.test.AfterTest
 import kotlin.test.assertEquals
 
 abstract class IntegrationSuiteSupport(
     protected val environment: IntegrationDatabaseEnvironment,
     protected val profile: IntegrationScenarioProfile,
 ) {
-    protected val wrapper by lazy { environment.createWrapper() }
+    private val previousDataSource = Kronos.dataSource
+    private val pool = environment.createDataSource()
+    protected val wrapper by lazy { environment.wrapperFactory(pool) }
+
+    // Each test owns a pool. Returning a JDBC connection to it leaves the physical
+    // session open, including after a failed setup or a decorated wrapper.
+    @AfterTest
+    fun releaseTestDataSource() {
+        Kronos.dataSource = previousDataSource
+        pool.close()
+    }
 
     protected fun recreateTables() {
         requireDatabaseAvailable()

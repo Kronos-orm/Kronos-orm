@@ -223,11 +223,13 @@ ng-doc-search { margin-right: 7px; }
 }
 :host ::ng-deep article table.ngde th { color: var(--kronos-doc-heading); background: var(--kronos-doc-base-2); }
 :host ::ng-deep article table.ngde :is(td, th) { padding: 8px 12px; }
+/* NgDoc frames standalone snippets and tabbed examples at their outermost element. */
+:host ::ng-deep article ng-doc-tabs:not(.ng-doc-content-tabs) > ng-doc-tab-group {
+    --ng-doc-tab-group-border: none;
+    --ng-doc-tab-group-border-radius: 0;
+}
 :host ::ng-deep article .ng-doc-code-wrapper {
     max-width: 100%;
-    border: 1px solid var(--kronos-doc-rule);
-    border-radius: 6px;
-    box-shadow: none;
 }
 :host ::ng-deep article .ng-doc-code-body pre {
     max-height: none;

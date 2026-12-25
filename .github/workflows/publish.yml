@@ -22,7 +22,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      kotlin: ${{ steps.scope.outputs.kotlin }}
+      publish: ${{ steps.scope.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -36,7 +36,7 @@ jobs:
 
   kmp-verification:
     needs: changes
-    if: needs.changes.outputs.kotlin == 'true'
+    if: needs.changes.outputs.publish == 'true'
     uses: ./.github/workflows/kronos-kmp-testing.yml
     permissions:
       contents: write
@@ -45,7 +45,7 @@ jobs:
 
   codacy:
     needs: changes
-    if: needs.changes.outputs.kotlin == 'true'
+    if: needs.changes.outputs.publish == 'true'
     name: Verify Codacy on the publication commit
     runs-on: ubuntu-24.04
     timeout-minutes: 50

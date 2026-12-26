@@ -58,6 +58,7 @@ internal enum class CompiledHelper(nameInCore: String) {
     SCALAR_COMPARISON("compiledScalarComparison"),
     COLUMN_COMPARISON("compiledColumnComparison"),
     COLUMN_FILTER("compiledColumnFilter"),
+    COLUMN_OPERAND("compiledColumnOperand"),
     COLUMN_PAIR_FILTER("compiledColumnPairFilter"),
     FIELD_FILTER("compiledFieldFilter"),
     LOGICAL_FILTER("compiledLogicalFilter"),

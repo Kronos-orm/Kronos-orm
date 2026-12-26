@@ -67,9 +67,7 @@ internal class StaticQueryFields(
         weight: Int,
         initializer: (IrBuilderWithScope) -> IrExpression?
     ): IrCall? {
-        if (context.platform?.isJvm() != true || !file.fileEntry.name.endsWith(".kt")) return null
-        if (file.hasAnnotation(multiFile)) return null
-        if (weight !in 1..MAX_INITIALIZER_UNITS) return null
+        if (!supportsHolder(file, weight)) return null
         val owners = pending.getOrPut(file) { FileHolders() }
         val current = owners.classes.lastOrNull()
         // A range costs two leaves. A larger tree gets a fresh holder rather
@@ -102,6 +100,11 @@ internal class StaticQueryFields(
         return builder.irCall(reader.symbol)
     }
 
+    /** Only JVM source files with their own facade can own a bounded initializer. */
+    private fun supportsHolder(file: IrFile, weight: Int): Boolean =
+        context.platform?.isJvm() == true && file.fileEntry.name.endsWith(".kt") &&
+            !file.hasAnnotation(multiFile) && weight in 1..MAX_INITIALIZER_UNITS
+
     /**
      * A private field has no generated Kotlin property. Emit the read in its owner
      * so the VM needs neither nestmate access nor a class instance. The resulting
@@ -127,13 +130,7 @@ internal class StaticQueryFields(
      * JVM file facade. Reject collisions rather than changing a user's declarations.
      */
     private fun newHolder(file: IrFile, part: Int): IrClass? {
-        val classes = file.declarations.filterIsInstance<IrClass>()
-        // A custom facade can let two source files of the same name share a package.
-        if (classes.isEmpty() && file.hasAnnotation(customFacade)) return null
-        val anchor = classes.firstOrNull()?.name?.asString() ?: file.fileEntry.name
-            .substringAfterLast('/').substringAfterLast('\\').removeSuffix(".kt")
-            .takeIf { it.isNotEmpty() && it.all { c -> c.isLetterOrDigit() || c == '_' } }
-            ?.let { "File\$$it" } ?: return null
+        val anchor = holderAnchor(file) ?: return null
         val suffix = if (part == 0) "" else "\$Part$part"
         val holderName = Name.identifier(holderPrefix + anchor + suffix)
         val names = reservedNames ?: existingHolderNames(file).also { reservedNames = it }
@@ -149,6 +146,16 @@ internal class StaticQueryFields(
             superTypes = listOf(context.irBuiltIns.anyType)
             createThisReceiverParameter()
         }
+    }
+
+    /** A custom facade can let two source files of the same name share a package. */
+    private fun holderAnchor(file: IrFile): String? {
+        val firstClass = file.declarations.firstOrNull { it is IrClass } as? IrClass
+        if (firstClass != null) return firstClass.name.asString()
+        if (file.hasAnnotation(customFacade)) return null
+        val stem = file.fileEntry.name.substringAfterLast('/').substringAfterLast('\\').removeSuffix(".kt")
+        if (stem.isEmpty() || !stem.all { it.isLetterOrDigit() || it == '_' }) return null
+        return "File\$$stem"
     }
 
     /** A source can backtick-escape a generated-looking class name. Scan the module once. */

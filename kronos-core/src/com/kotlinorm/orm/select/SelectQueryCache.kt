@@ -74,24 +74,42 @@ internal object SelectQueryCache {
         // Repeated compiler nodes can be compared directly with their frozen counterparts.
         // Never call equality on a caller's expression while probing an unrelated bucket.
         val recent = queries.loadAt(recentBucket)
-        if (recent != null && recent.where === where && recent.limit === limit &&
-            recent.quantifier === quantifier && recent.matchesTable(tableName) &&
-            recent.matchesGroup(group, byIdentity = true) &&
-            recent.matchesOrder(order, direction, byIdentity = true) && recent.sameProjection(select)
+        if (recent != null && recent.matchesIdentity(where, limit, quantifier, tableName) &&
+            recent.matchesKeys(group, order, direction, byIdentity = true) && recent.sameProjection(select)
         ) return recent
 
         // A rebuilt but structurally equal expression can still hit its regular bucket.
-        val index = index(
-            tableName, select, if (order == null) 0 else 1, direction,
-            if (group == null) 0 else 1, limit, where
-        )
+        val index = index(tableName, select, keyCount(order), direction, keyCount(group), limit, where)
         val query = queries.loadAt(index) ?: return null
-        if (query.quantifier != quantifier || query.limit != limit || !query.matchesTable(tableName)) return null
-        if (!query.matchesGroup(group, byIdentity = false) ||
-            !query.matchesOrder(order, direction, byIdentity = false)
-        ) return null
+        if (!query.matchesShape(quantifier, limit, tableName, group, order, direction)) return null
         return query.takeIf { it.where == where && it.select == select }
     }
+
+    private fun keyCount(key: SqlExpr?): Int = if (key == null) 0 else 1
+
+    private fun SqlQuery.Select.matchesIdentity(
+        predicate: SqlExpr?,
+        page: SqlLimit?,
+        mode: SqlQuantifier?,
+        table: String
+    ): Boolean = where === predicate && limit === page && quantifier === mode && matchesTable(table)
+
+    private fun SqlQuery.Select.matchesShape(
+        mode: SqlQuantifier?,
+        page: SqlLimit?,
+        table: String,
+        group: SqlExpr?,
+        order: SqlExpr?,
+        direction: SqlOrdering?
+    ): Boolean = quantifier == mode && limit == page && matchesTable(table) &&
+        matchesKeys(group, order, direction, byIdentity = false)
+
+    private fun SqlQuery.Select.matchesKeys(
+        group: SqlExpr?,
+        order: SqlExpr?,
+        direction: SqlOrdering?,
+        byIdentity: Boolean
+    ): Boolean = matchesGroup(group, byIdentity) && matchesOrder(order, direction, byIdentity)
 
     /** Match every position. The outer list belongs to this execution and cannot be retained. */
     private fun SqlQuery.Select.sameProjection(items: List<SqlSelectItem>): Boolean {
@@ -144,20 +162,15 @@ internal object SelectQueryCache {
             quantifier, select, listOf(from), where, groupBy, having,
             orderBy = orderBy, limit = limit, lock = lock
         )
-        if (!explicit || lock != null || having != null) return build()
-        if (select.size !in 1..MAX_CACHED_SELECT_ITEMS || orderBy.size > MAX_CACHED_ORDER_ITEMS) return build()
-        if (from !is SqlTable.Ident && from !is SqlTable.Join) return build()
-        if (where != null && where !is SqlExpr.Binary && where !is SqlExpr.In && where !is SqlExpr.Between) return build()
+        if (!cacheableProjection(explicit, lock, having, select, orderBy)) return build()
+        if (!cacheableSource(from, where)) return build()
 
         // A hash collision merely replaces a bucket. Check all resolved inputs, not just
         // the query's call site, since dynamic predicates and aliases change the shape.
         val index = index(from, select, orderBy, groupBy, limit, where)
         fun hit(): SqlQuery.Select? {
             val query = queries.loadAt(index) ?: return null
-            return query.takeIf {
-                it.quantifier == quantifier && it.limit == limit && it.groupBy == groupBy &&
-                    it.from[0] == from && it.where == where && it.orderBy == orderBy && it.select == select
-            }
+            return query.takeIf { it.matchesStatement(quantifier, limit, groupBy, from, where, orderBy, select) }
         }
         hit()?.let { return it }
         return locks[index % locks.size].withLock {
@@ -170,6 +183,30 @@ internal object SelectQueryCache {
             frozen
         }
     }
+
+    private fun cacheableProjection(
+        explicit: Boolean,
+        lock: SqlLock?,
+        having: SqlExpr?,
+        select: List<SqlSelectItem>,
+        orderBy: List<SqlOrderingItem>
+    ): Boolean = explicit && lock == null && having == null &&
+        select.size in 1..MAX_CACHED_SELECT_ITEMS && orderBy.size <= MAX_CACHED_ORDER_ITEMS
+
+    private fun cacheableSource(from: SqlTable, where: SqlExpr?): Boolean =
+        (from is SqlTable.Ident || from is SqlTable.Join) &&
+            (where == null || where is SqlExpr.Binary || where is SqlExpr.In || where is SqlExpr.Between)
+
+    private fun SqlQuery.Select.matchesStatement(
+        mode: SqlQuantifier?,
+        page: SqlLimit?,
+        grouping: SqlGroup?,
+        source: SqlTable,
+        predicate: SqlExpr?,
+        ordering: List<SqlOrderingItem>,
+        projection: List<SqlSelectItem>
+    ): Boolean = quantifier == mode && limit == page && groupBy == grouping &&
+        from[0] == source && where == predicate && orderBy == ordering && select == projection
 
     /** Never hash the whole tree or a captured argument just to locate a potential entry. */
     private fun index(
@@ -233,19 +270,23 @@ internal object SelectQueryCache {
         null -> PredicateBucket.Absent
         is SqlExpr.In -> if (where.withNot) PredicateBucket.NotMembership else PredicateBucket.Membership
         is SqlExpr.Between -> PredicateBucket.Between
-        is SqlExpr.Binary -> when (val op = where.operator) {
-            SqlBinaryOperator.Equal -> PredicateBucket.Equal
-            SqlBinaryOperator.GreaterThan -> PredicateBucket.GreaterThan
-            SqlBinaryOperator.LessThan -> PredicateBucket.LessThan
-            SqlBinaryOperator.And -> PredicateBucket.And
-            SqlBinaryOperator.Or -> PredicateBucket.Or
-            is SqlBinaryOperator.Is -> when {
-                where.right !== SqlExpr.NullLiteral -> PredicateBucket.OtherBinary
-                op.withNot -> PredicateBucket.IsNotNull
-                else -> PredicateBucket.IsNull
-            }
-            else -> PredicateBucket.OtherBinary
-        }
+        is SqlExpr.Binary -> binaryBucket(where)
         else -> PredicateBucket.Other
+    }
+
+    private fun binaryBucket(where: SqlExpr.Binary): PredicateBucket = when (val op = where.operator) {
+        SqlBinaryOperator.Equal -> PredicateBucket.Equal
+        SqlBinaryOperator.GreaterThan -> PredicateBucket.GreaterThan
+        SqlBinaryOperator.LessThan -> PredicateBucket.LessThan
+        SqlBinaryOperator.And -> PredicateBucket.And
+        SqlBinaryOperator.Or -> PredicateBucket.Or
+        is SqlBinaryOperator.Is -> isBucket(where.right, op.withNot)
+        else -> PredicateBucket.OtherBinary
+    }
+
+    private fun isBucket(right: SqlExpr, negated: Boolean): PredicateBucket = when {
+        right !== SqlExpr.NullLiteral -> PredicateBucket.OtherBinary
+        negated -> PredicateBucket.IsNotNull
+        else -> PredicateBucket.IsNull
     }
 }

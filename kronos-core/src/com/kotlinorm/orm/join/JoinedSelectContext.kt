@@ -647,11 +647,19 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         val match = if ('@' in name) parameterSuffixRegex.matchEntire(name) else null
         val baseName = match?.groupValues?.get(1) ?: name
         val existingSuffix = match?.groupValues?.get(2)?.toIntOrNull()
-        if (name !in parameterValues) {
-            counters[baseName] = maxOf((counters[baseName] ?: 0), existingSuffix ?: 0)
+        return reserveParameterName(name, baseName, existingSuffix, counters)
+    }
+
+    /** Explicit suffixes advance the counter even when the original name is available. */
+    private fun reserveParameterName(
+        name: String, baseName: String, existingSuffix: Int?, counters: MutableMap<String, Int>
+    ): String {
+        val occupied = name in parameterValues
+        var count = maxOf(counters[baseName] ?: 0, existingSuffix ?: 0)
+        if (!occupied) {
+            counters[baseName] = count
             return name
         }
-        var count = maxOf((counters[baseName] ?: 0), existingSuffix ?: 0)
         var candidate: String
         do {
             candidate = "$baseName@${++count}"

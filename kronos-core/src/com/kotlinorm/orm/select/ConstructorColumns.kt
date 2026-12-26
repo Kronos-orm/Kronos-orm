@@ -75,25 +75,44 @@ internal fun <T : KPojo, R : Any> T.selectConstructorColumns(
  */
 private fun SelectClause<*, *, *>.captureConstructorColumns(items: List<Pair<String, SqlSelectItem.Expr>>) {
     val binding = context.sourceBinding
-    val physical = if (binding.requiresRebinding || binding.derived) null else PhysicalSelection()
+    var physical = if (binding.requiresRebinding || binding.derived) null else PhysicalSelection()
     var records: MutableList<ProjectionItem>? = null
     for (index in items.indices) {
         val (property, candidate) = items[index]
-        val record = if (candidate.expr is SqlExpr.Column) {
-            val source = compiledColumn(pojo, property)
-            val label = checkNotNull(candidate.metadata).outputName
-            val field = source.copy(name = label)
-            if (records == null && physical?.appendColumn(field, candidate) == true) continue
-            ProjectionItem.FieldItem(field, binding.projectionColumn(source), label)
-        } else {
-            // A nullary aggregate has no source property and must not trigger __columns.
-            val item = if (property.isEmpty()) candidate else binding.bindAggregate(pojo, property, candidate)
-            if (records == null && physical?.append(item) == true) continue
-            ProjectionItem.SelectItemValue(item)
+        val record = captureConstructorItem(binding, physical, property, candidate) ?: continue
+        if (records == null) {
+            records = physical?.records() ?: ArrayList(items.size)
+            physical = null
         }
-        val target = records ?: (physical?.records() ?: ArrayList<ProjectionItem>(items.size)).also { records = it }
-        target.add(record)
+        records.add(record)
     }
+    finishConstructorColumns(records, physical)
+}
+
+/** Return a record only when the physical prefix cannot absorb this item. */
+private fun SelectClause<*, *, *>.captureConstructorItem(
+    binding: SourceBinding,
+    target: PhysicalSelection?,
+    property: String,
+    candidate: SqlSelectItem.Expr
+): ProjectionItem? {
+    if (candidate.expr is SqlExpr.Column) {
+        val source = compiledColumn(pojo, property)
+        val label = checkNotNull(candidate.metadata).outputName
+        val field = source.copy(name = label)
+        if (target?.appendColumn(field, candidate) == true) return null
+        return ProjectionItem.FieldItem(field, binding.projectionColumn(source), label)
+    }
+    // A nullary aggregate has no source property and must not trigger __columns.
+    val item = if (property.isEmpty()) candidate else binding.bindAggregate(pojo, property, candidate)
+    if (target?.append(item) == true) return null
+    return ProjectionItem.SelectItemValue(item)
+}
+
+private fun SelectClause<*, *, *>.finishConstructorColumns(
+    records: MutableList<ProjectionItem>?,
+    physical: PhysicalSelection?
+) {
     if (records == null && physical != null && adoptProjection(physical)) return
     context.setProjectionItems(records ?: checkNotNull(physical).records(), null)
 }

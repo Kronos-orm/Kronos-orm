@@ -30,6 +30,20 @@ internal inline fun <T> scalarDescriptorShape(
     }
     // Comparable always refers to the non-null scalar, including for a nullable root.
     if (position >= parents.size || !matches(parents[position++], "kotlin.Comparable", key)) return null
+    return scalarDescriptorTail(key, parents, position, matches)
+}
+
+/**
+ * String alone requires CharSequence after Comparable. The only permitted
+ * trailing parent for any scalar is the platform's Serializable marker.
+ */
+private inline fun <T> scalarDescriptorTail(
+    key: String,
+    parents: List<T>,
+    start: Int,
+    matches: (parent: T, expectedKey: String, invariantArgument: String?) -> Boolean
+): ScalarDescriptorShape? {
+    var position = start
     if (key == "kotlin.String") {
         if (position >= parents.size || !matches(parents[position++], "kotlin.CharSequence", null)) return null
     }

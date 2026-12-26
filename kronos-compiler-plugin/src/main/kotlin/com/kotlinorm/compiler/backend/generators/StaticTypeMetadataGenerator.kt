@@ -40,6 +40,7 @@ import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.builders.irNull
 import org.jetbrains.kotlin.ir.builders.irString
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
+import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.impl.IrGetEnumValueImpl
 import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
@@ -58,6 +59,7 @@ private const val TYPE_INFO_ELEMENT_TYPE_INDEX = 3
 private const val TYPE_INFO_KPOJO_INDEX = 4
 private const val TYPE_INFO_ENUM_KEY_INDEX = 5
 private const val TYPE_INFO_VARIANCES_INDEX = 6
+private const val SCALAR_FACTORY_ARITY = 3
 
 /**
  * Builds the common static type descriptor emitted with every generated property Field.
@@ -74,7 +76,13 @@ fun buildStaticTypeInfo(type: IrType): IrExpression? {
     // The backend can see a different parent list than FIR. Verify it independently
     // before sharing any descriptor emitted in a provider or projection initializer.
     val parents = simpleType.substitutedDirectSupertypes()
-    scalarTypeInfo(simpleType, parents)?.let { return it }
+    return scalarTypeInfo(simpleType, parents) ?: fullTypeInfo(simpleType, typeRef, parents)
+}
+
+/** Keep the resolved type reference and substituted parents when the scalar shortcut is unavailable. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+context(context: IrPluginContext, builder: IrBuilderWithScope)
+private fun fullTypeInfo(simpleType: IrSimpleType, typeRef: IrExpression, parents: List<IrType>): IrExpression? {
     val directSupertypes = parents.map { buildStaticTypeRef(it) ?: return null }
     val shape = simpleType.staticContainerShape()
     val elementType = shape.elementType?.let { buildStaticTypeRef(it) }
@@ -107,27 +115,34 @@ fun buildStaticTypeInfo(type: IrType): IrExpression? {
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext, builder: IrBuilderWithScope)
 private fun scalarTypeInfo(type: IrSimpleType, parents: List<IrType>): IrExpression? {
-    val owner = type.classOrNull?.owner ?: return null
-    if (owner.kind != ClassKind.CLASS || owner.typeParameters.isNotEmpty() || type.arguments.isNotEmpty()) return null
+    if (!type.isScalarCandidate()) return null
     val key = type.staticClassifierKey() ?: return null
-    val shape = scalarDescriptorShape(key, parents) { parent, expected, argument ->
-        parent.matchesScalarParent(expected, argument)
-    } ?: return null
+    val shape = scalarDescriptorShape(key, parents, IrType::matchesScalarParent) ?: return null
 
     val factory = context.referenceFunctions(GeneratedScalarTypeInfoId).singleOrNull() ?: return null
-    val parameters = factory.owner.parameters
-    if (factory.owner.isSuspend || factory.owner.typeParameters.isNotEmpty() ||
-        parameters.size != 3 || parameters.any { it.kind != IrParameterKind.Regular } ||
-        factory.owner.returnType != staticTypeInfoClassSymbol.defaultType ||
-        parameters[0].type != context.irBuiltIns.stringType || parameters[1].type != context.irBuiltIns.booleanType ||
-        parameters[2].type != context.irBuiltIns.booleanType
-    ) return null
+    if (!factory.owner.matchesScalarFactory()) return null
     val nullable = type.nullability == SimpleTypeNullability.MARKED_NULLABLE
     return builder.irCall(factory).apply {
         arguments[0] = builder.irString(key)
         arguments[1] = builder.irBoolean(nullable)
         arguments[2] = builder.irBoolean(shape == ScalarDescriptorShape.SERIALIZABLE)
     }
+}
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun IrSimpleType.isScalarCandidate(): Boolean {
+    val owner = classOrNull?.owner ?: return false
+    return owner.kind == ClassKind.CLASS && owner.typeParameters.isEmpty() && arguments.isEmpty()
+}
+
+/** The runtime factory accepts a classifier key followed by nullability and serialization flags. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+context(context: IrPluginContext)
+private fun IrSimpleFunction.matchesScalarFactory(): Boolean {
+    if (isSuspend || typeParameters.isNotEmpty() || parameters.size != SCALAR_FACTORY_ARITY) return false
+    if (parameters.any { it.kind != IrParameterKind.Regular }) return false
+    return returnType == staticTypeInfoClassSymbol.defaultType && parameters[0].type == context.irBuiltIns.stringType &&
+        parameters[1].type == context.irBuiltIns.booleanType && parameters[2].type == context.irBuiltIns.booleanType
 }
 
 /** Check the exact non-null parent and its optional invariant, non-null scalar argument. */
@@ -138,8 +153,13 @@ private fun IrType.matchesScalarParent(key: String, argument: String?): Boolean 
     ) return false
     if (argument == null) return arguments.isEmpty()
     val projection = arguments.singleOrNull() as? IrTypeProjection ?: return false
-    val child = projection.type as? IrSimpleType ?: return false
-    return projection.variance == Variance.INVARIANT && child.arguments.isEmpty() &&
+    return projection.matchesScalarArgument(argument)
+}
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun IrTypeProjection.matchesScalarArgument(argument: String): Boolean {
+    val child = type as? IrSimpleType ?: return false
+    return variance == Variance.INVARIANT && child.arguments.isEmpty() &&
         child.nullability != SimpleTypeNullability.MARKED_NULLABLE && child.staticClassifierKey() == argument
 }
 

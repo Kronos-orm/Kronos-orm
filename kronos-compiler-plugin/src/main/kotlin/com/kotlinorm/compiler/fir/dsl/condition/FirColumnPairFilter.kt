@@ -35,10 +35,12 @@ internal fun FirRuntimeCalls.columnPairFilter(
     if (left.row.callable() !== right.row.callable() || left.value.resolvedType != right.value.resolvedType) return null
     return emit(
         origin, CompiledHelper.COLUMN_PAIR_FILTER, left.scope, logical[0], logical[1], left.row,
-        left.site, left.operator, left.name, left.value, left.type,
-        right.site, right.operator, right.name, right.value
+        operand(origin, left) ?: return null, left.type, operand(origin, right) ?: return null
     )
 }
+
+private fun FirRuntimeCalls.operand(origin: FirExpression, input: DirectComparison): FirFunctionCall? =
+    emit(origin, CompiledHelper.COLUMN_OPERAND, input.site, input.operator, input.name, input.value)
 
 private class DirectComparison(
     val scope: FirExpression, val site: FirExpression, val operator: FirExpression,

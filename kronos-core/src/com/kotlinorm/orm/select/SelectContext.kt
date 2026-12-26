@@ -592,6 +592,13 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     }
 
     /**
+     * Only a fresh namespace can adopt unsuffixed names. A callback can expose
+     * either map while binding a source, so check again after rebinding.
+     */
+    private fun canAdoptParameters(name: String, second: KTableForCondition.CapturedParameter?): Boolean =
+        namedValues == null && namedFields == null && '@' !in name && (second == null || '@' !in second.name)
+
+    /**
      * Capture WHERE and HAVING only after nested queries have finalized the source alias.
      * An omitted predicate contributes neither its local names nor its compiled slots.
      * Preserve values and descriptors together if callbacks have edited either mutable map.
@@ -600,11 +607,7 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         val expression = table.sqlExpr?.qualifySourceAliasIfPresent(sourceTableAlias) ?: return
         val first = table.firstParameter
         val second = table.secondParameter
-        // A fresh namespace needs no suffix allocation for distinct unsuffixed names.
-        // Exposed maps and numbered names keep the ordinary collision and counter rules.
-        if (first != null && namedValues == null && namedFields == null &&
-            '@' !in first.name && (second == null || '@' !in second.name)
-        ) {
+        if (first != null && canAdoptParameters(first.name, second)) {
             val slots = table.compiledSqlSlots
             val scoped = if (slots.isEmpty) expression else compiledSqlSlots.importExpression(expression, slots)
             captureNamedPredicate(scoped, first.name, first.value, first.field, second, forHaving)
@@ -629,9 +632,7 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         val bound = bindExpr(expression)
         val values = SmallBindings(name, value, second?.name, second?.value)
         val fields = SmallBindings(name, field, second?.name, second?.field ?: field)
-        val predicate = if (namedValues == null && namedFields == null &&
-            '@' !in name && (second == null || '@' !in second.name)
-        ) {
+        val predicate = if (canAdoptParameters(name, second)) {
             namedValues = values
             namedFields = fields
             bound

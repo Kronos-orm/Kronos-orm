@@ -22,11 +22,14 @@ import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
+import org.jetbrains.kotlin.ir.IrStatement
 import org.jetbrains.kotlin.ir.builders.irGetObject
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
+import org.jetbrains.kotlin.ir.declarations.IrField
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
+import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrCall
@@ -129,54 +132,93 @@ private val mapPut = StandardClassIds.MutableMap.asSingleFqName().child(Name.ide
  * Inspect the actual body so changing the generator to call a getter fails closed.
  */
 private fun IrClass.pureExport(): Boolean {
-    if (parent !is IrFile || kind != ClassKind.CLASS || modality != Modality.FINAL || isValue ||
-        typeParameters.isNotEmpty() || superTypes.filterNot {
-            it.classFqName == StandardClassIds.Any.asSingleFqName()
-        }.singleOrNull()?.classFqName != KPojoFqName
-    ) return false
-    val method = functions.singleOrNull { it.name == KPojoMembers.toDataMap && it.parameters.size == 1 } ?: return false
-    if (method.isFakeOverride ||
-        (method.origin as? IrDeclarationOrigin.GeneratedByPlugin)?.pluginKey !== KronosEntityKey
-    ) return false
+    if (!isDirectEntity()) return false
+    val method = generatedExporter() ?: return false
     val body = (method.body as? IrBlockBody)?.statements ?: return false
     val result = body.lastOrNull() as? IrReturn ?: return false
     if (result.returnTargetSymbol != method.symbol) return false
+    return if (body.size == 1) isPackedSnapshot(method, result.value)
+    else isLocalSnapshot(method, body, result)
+}
 
-    fun stored(value: Any?): Boolean {
-        val read = value as? IrGetField ?: return false
-        val receiver = (read.receiver as? IrGetValue)?.symbol ?: return false
-        if (receiver != method.parameters[0].symbol && receiver != thisReceiver?.symbol) return false
-        val field = read.symbol.owner
-        val property = field.correspondingPropertySymbol?.owner ?: return false
-        return field.parent === this && !field.isStatic && !property.isDelegated && !property.isLateinit &&
-            field.type.classOrNull?.owner?.isValue == false &&
-            volatileAnnotations.none { field.hasAnnotation(it) || property.hasAnnotation(it) }
+/** The receiver must have a single, statically known KPojo implementation. */
+private fun IrClass.isDirectEntity(): Boolean =
+    parent is IrFile && kind == ClassKind.CLASS && modality == Modality.FINAL && !isValue &&
+        typeParameters.isEmpty() && superTypes.filterNot {
+            it.classFqName == StandardClassIds.Any.asSingleFqName()
+        }.singleOrNull()?.classFqName == KPojoFqName
+
+/** Check provenance as well as the signature before relying on the FIR export format. */
+private fun IrClass.generatedExporter(): IrSimpleFunction? {
+    val method = functions.singleOrNull { it.name == KPojoMembers.toDataMap && it.parameters.size == 1 } ?: return null
+    if (method.isFakeOverride) return null
+    val origin = method.origin as? IrDeclarationOrigin.GeneratedByPlugin ?: return null
+    return if (origin.pluginKey === KronosEntityKey) method else null
+}
+
+/** Only direct reads from the method's receiver or its owning class are safe to elide. */
+private fun IrClass.isStoredRead(method: IrSimpleFunction, value: Any?): Boolean {
+    val read = value as? IrGetField ?: return false
+    val receiver = (read.receiver as? IrGetValue)?.symbol ?: return false
+    if (receiver != method.parameters[0].symbol && receiver != thisReceiver?.symbol) return false
+    return read.symbol.owner.isPlainStorageOf(this)
+}
+
+/** A volatile read, delegated property or lateinit check can be observable even if its value is unused. */
+private fun IrField.isPlainStorageOf(entity: IrClass): Boolean {
+    val property = correspondingPropertySymbol?.owner ?: return false
+    return parent === entity && !isStatic && !property.isDelegated && !property.isLateinit &&
+        type.classOrNull?.owner?.isValue == false &&
+        volatileAnnotations.none { hasAnnotation(it) || property.hasAnnotation(it) }
+}
+
+/**
+ * The packed factory receives alternating literal names and field reads. Check
+ * its exact array shape before indexing the value that follows each name.
+ */
+private fun IrClass.isPackedSnapshot(method: IrSimpleFunction, result: IrExpression): Boolean {
+    val factory = result as? IrCall ?: return false
+    if (factory.symbol.owner.kotlinFqName != GeneratedEntitySnapshotId.asSingleFqName()) return false
+    val slots = factory.arguments.singleOrNull() as? IrVararg ?: return false
+    if (!slots.hasSnapshotPairs()) return false
+    val values = slots.elements
+    return (values.indices step 2).all { index ->
+        (values[index] as? IrConst)?.value is String && isStoredRead(method, values[index + 1])
     }
+}
 
-    if (body.size == 1) {
-        val factory = result.value as? IrCall ?: return false
-        if (factory.symbol.owner.kotlinFqName != GeneratedEntitySnapshotId.asSingleFqName()) return false
-        val slots = factory.arguments.singleOrNull() as? IrVararg ?: return false
-        val values = slots.elements
-        return slots.varargElementType.classFqName == StandardClassIds.Any.asSingleFqName() &&
-            values.size in 10..64 && values.size % 2 == 0 &&
-            (values.indices step 2).all { (values[it] as? IrConst)?.value is String && stored(values[it + 1]) }
-    }
+/** The packed FIR exporter writes five to thirty-two fields into an Any? vararg. */
+private fun IrVararg.hasSnapshotPairs(): Boolean =
+    varargElementType.classFqName == StandardClassIds.Any.asSingleFqName() &&
+        elements.size in 10..64 && elements.size % 2 == 0
 
+/**
+ * The unpacked exporter creates one local map, writes only to that local, then
+ * returns it. Any extra statement could publish the map or invoke user code.
+ */
+private fun IrClass.isLocalSnapshot(method: IrSimpleFunction, body: List<IrStatement>, result: IrReturn): Boolean {
     val map = body.first() as? IrVariable ?: return false
-    val factory = map.initializer as? IrCall ?: return false
-    if (factory.symbol.owner.kotlinFqName != GeneratedEntityMapId.asSingleFqName() ||
-        (factory.arguments.singleOrNull() as? IrConst)?.value !is Int ||
-        (result.value as? IrGetValue)?.symbol != map.symbol
-    ) return false
+    if (!map.isReturnedSnapshot(result)) return false
     for (index in 1 until body.lastIndex) {
         val write = body[index] as? IrCall ?: return false
-        val target = write.symbol.owner.kotlinFqName
-        if (target != AppendGeneratedEntityFieldId.asSingleFqName() && target != mapPut) return false
-        val args = write.arguments
-        if (args.size != 3 || (args[0] as? IrGetValue)?.symbol != map.symbol ||
-            (args[1] as? IrConst)?.value !is String || !stored(args[2])
-        ) return false
+        if (!isSnapshotWrite(method, map, write)) return false
     }
     return true
+}
+
+/** Match the generated map factory and the identity of the returned variable. */
+private fun IrVariable.isReturnedSnapshot(result: IrReturn): Boolean {
+    val factory = initializer as? IrCall ?: return false
+    return factory.symbol.owner.kotlinFqName == GeneratedEntityMapId.asSingleFqName() &&
+        (factory.arguments.singleOrNull() as? IrConst)?.value is Int &&
+        (result.value as? IrGetValue)?.symbol == symbol
+}
+
+/** Both appendGeneratedEntityField and MutableMap.put use the same three IR argument slots. */
+private fun IrClass.isSnapshotWrite(method: IrSimpleFunction, map: IrVariable, write: IrCall): Boolean {
+    val target = write.symbol.owner.kotlinFqName
+    if (target != AppendGeneratedEntityFieldId.asSingleFqName() && target != mapPut) return false
+    val args = write.arguments
+    return args.size == 3 && (args[0] as? IrGetValue)?.symbol == map.symbol &&
+        (args[1] as? IrConst)?.value is String && isStoredRead(method, args[2])
 }

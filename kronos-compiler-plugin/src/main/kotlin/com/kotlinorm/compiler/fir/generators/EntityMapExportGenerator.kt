@@ -69,12 +69,22 @@ internal fun generateEntityMapExport(
         session.packedSnapshot(body, fields)?.let { return it }
     }
 
-    val initializer = session.newSnapshot(body.resultType, fields.size) ?: return null
-    val append = if (distinct) session.topLevelFunctions(AppendGeneratedEntityFieldId).singleOrNull {
-        it.fir.valueParameters.size == 3 && it.fir.typeParameters.isEmpty()
-    } else null
-    val writer = append ?: session.mutableMapPut() ?: return null
-    val snapshot = session.snapshotVariable(body.resultType, initializer)
+    return session.localSnapshot(body, fields, distinct)
+}
+
+/**
+ * Use the append helper only for distinct names. Older runtimes and duplicate
+ * names both retain MutableMap.put, including its last-write-wins behavior.
+ */
+private fun FirSession.localSnapshot(
+    body: EntityBodyBuilder,
+    fields: List<FirProperty>,
+    distinct: Boolean
+): FirBlock? {
+    val initializer = newSnapshot(body.resultType, fields.size) ?: return null
+    val append = if (distinct) snapshotAppender() else null
+    val writer = append ?: mutableMapPut() ?: return null
+    val snapshot = snapshotVariable(body.resultType, initializer)
     return buildBlock {
         coneTypeOrNull = body.resultType
         statements += snapshot
@@ -84,14 +94,20 @@ internal fun generateEntityMapExport(
             val name = stringLiteral(property.name.asString())
             val value = body.access(property)
             statements += if (append != null) {
-                append.call(session.builtinTypes.unitType.coneType, listOf(map, name, value))
+                append.call(builtinTypes.unitType.coneType, listOf(map, name, value))
             } else {
-                writer.call(session.builtinTypes.nullableAnyType.coneType, listOf(name, value), receiver = map)
+                writer.call(builtinTypes.nullableAnyType.coneType, listOf(name, value), receiver = map)
             }
         }
         statements += body.returnStatement(snapshot.readSnapshot(body.resultType))
     }
 }
+
+/** Require the non-generic map, name and value overload supplied by Core. */
+private fun FirSession.snapshotAppender(): FirNamedFunctionSymbol? =
+    topLevelFunctions(AppendGeneratedEntityFieldId).singleOrNull {
+        it.fir.valueParameters.size == 3 && it.fir.typeParameters.isEmpty()
+    }
 
 /** After ignore rules, a duplicate still requires put's last-value, first-position semantics. */
 private fun List<FirProperty>.haveUniqueNames(): Boolean {

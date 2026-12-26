@@ -20,12 +20,17 @@ fun generatedScalarTypeInfo(key: String, nullable: Boolean, serializable: Boolea
         "kotlin.Long" -> longDescriptor
         "kotlin.Float" -> floatDescriptor
         "kotlin.Double" -> doubleDescriptor
-        "kotlin.Boolean" -> booleanDescriptor
-        "kotlin.Char" -> charDescriptor
-        "kotlin.String" -> stringDescriptor
-        else -> error("Unsupported generated scalar type: $key")
+        else -> nonNumericDescriptor(key)
     }
     return descriptor.read(nullable, serializable)
+}
+
+/** Non-numeric primitives and text have no Number supertype. Reject unknown compiler keys. */
+private fun nonNumericDescriptor(key: String): ScalarDescriptor = when (key) {
+    "kotlin.Boolean" -> booleanDescriptor
+    "kotlin.Char" -> charDescriptor
+    "kotlin.String" -> stringDescriptor
+    else -> error("Unsupported generated scalar type: $key")
 }
 
 /**

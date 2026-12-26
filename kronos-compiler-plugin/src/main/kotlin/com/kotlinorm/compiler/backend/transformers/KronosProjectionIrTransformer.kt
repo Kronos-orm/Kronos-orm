@@ -111,18 +111,26 @@ class KronosProjectionIrTransformer(
     override fun visitCall(expression: IrCall): IrExpression {
         val file = currentSourceFile
         val queries = if (inlineDepth == 0) staticQueries else null
-        // Constructors and skip/take chains need their complete shape before child calls change.
-        val prepared = when {
-            file == null || queries == null -> null
-            expression.symbol.owner.name == SelectConstructorProjectionCallableId.callableName ->
-                queryTypes?.lowerConstructor(file, expression, queries.emitter, currentScope?.scope?.scopeOwnerSymbol)
-            else -> queries.lowerLiteralLimit(file, expression)
-        }
+        val prepared = prepareQuery(file, queries, expression)
         val call = super.visitCall(prepared ?: expression) as IrCall
         val resolved = bindProjectionTypes(call) ?: redirectProjectionAccessorCall(call) ?: call
         if (file == null || queries == null) return resolved
+        return lowerResolvedQuery(file, queries, resolved)
+    }
+
+    /** Constructors and skip/take chains need their complete shape before child calls change. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun prepareQuery(file: IrFile?, queries: StaticQueryLowering?, expression: IrCall): IrCall? {
+        if (file == null || queries == null) return null
+        return if (expression.symbol.owner.name == SelectConstructorProjectionCallableId.callableName) {
+            queryTypes?.lowerConstructor(file, expression, queries.emitter, currentScope?.scope?.scopeOwnerSymbol)
+        } else queries.lowerLiteralLimit(file, expression)
+    }
+
+    /** The generated result and context classes must exist before publishing their type literals. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun lowerResolvedQuery(file: IrFile, queries: StaticQueryLowering, resolved: IrCall): IrExpression {
         val lowered = queries.lower(file, resolved) ?: resolved
-        // The generated result/context must be materialized before publishing their type literals.
         if (lowered !is IrCall) return lowered
         return queryTypes?.lower(file, lowered, currentScope?.scope?.scopeOwnerSymbol) ?: lowered
     }
@@ -208,12 +216,7 @@ class KronosProjectionIrTransformer(
         val useSite = currentSourceFile ?: (generatedClass.parent as? IrFile)
             ?.takeUnless { it.packageFqName == GeneratedProjectionPackageFqName }
             ?: error("Kronos projection materializer could not determine the source file for $fqName")
-        val classId = ClassId.topLevel(fqName)
-        val owner = (generatedClass.metadata as? FirMetadataSource.Class)?.fir?.moduleData
-        val caller = (useSite.metadata as? FirMetadataSource.File)?.fir?.moduleData
-        val members = owner?.let { KronosProjectionRegistry.generatedMembers(it.session, classId) }
-            ?: caller?.let { KronosProjectionRegistry.generatedMembers(it.session, classId) }
-            ?: return null
+        val members = projectionMembers(generatedClass, useSite, ClassId.topLevel(fqName)) ?: return null
         // A cross-file getter must record dependencies against the query, not its consumer.
         // Some target compilations omit common source files from the physical module.
         val sourceFile = files.sourceOf(members.queryFile) ?: useSite
@@ -225,6 +228,19 @@ class KronosProjectionIrTransformer(
         return generator.generate(generatedClass, output, members, table).also {
             materializedProjectionClasses[fqName] = it
         }
+    }
+
+    /** Consult the declaration's FIR session first, then the calling file's session. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun projectionMembers(
+        generatedClass: IrClass,
+        useSite: IrFile,
+        classId: ClassId
+    ): KronosProjectionGeneratedMembers? {
+        val owner = (generatedClass.metadata as? FirMetadataSource.Class)?.fir?.moduleData
+        val caller = (useSite.metadata as? FirMetadataSource.File)?.fir?.moduleData
+        return owner?.let { KronosProjectionRegistry.generatedMembers(it.session, classId) }
+            ?: caller?.let { KronosProjectionRegistry.generatedMembers(it.session, classId) }
     }
 
     /** A reselect can reference a local table only by its original IR symbol. */

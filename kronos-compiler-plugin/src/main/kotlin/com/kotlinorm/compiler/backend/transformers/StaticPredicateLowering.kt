@@ -34,6 +34,7 @@ import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrReturn
+import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.classFqName
@@ -58,26 +59,35 @@ internal class StaticPredicateLowering(
     private val context: IrPluginContext,
     private val emitter: StaticQueryAstEmitter
 ) {
+    /** Replace only a fully matched recorder, preserving its enclosing return when present. */
     fun lower(file: IrFile, where: IrCall, callback: StaticQueryCallback): IrCall? {
         val lambda = callback.function
         val body = lambda.body as? IrBlockBody ?: return null
-        val statement = body.statements.singleOrNull() ?: return null
-        if (statement !is IrReturn && statement !is IrCall) return null
+        val statement = body.predicateStatement() ?: return null
         val root = callback.recorder
         val scope = callback.scope
         val row = callback.row
-        val source = row.type.classOrNull?.owner ?: return null
-        if (!source.canResolvePhysicalColumns()) return null
+        val source = row.physicalSource() ?: return null
         val finish = filter ?: return null
         val plan = Matcher(scope, row, source).branch(root, 0) ?: return null
         val syntax = emitter.emit(file, root, plan.syntax) ?: return null
         val builder = DeclarationIrBuilder(context, lambda.symbol, root.startOffset, root.endOffset)
-        val bound = builder.irCall(finish).apply {
-            arguments[0] = root.arguments[0]
-            arguments[1] = plan.emit(builder, syntax)
-        }
+        // Emit the entire replacement before changing the original callback.
+        val bound = builder.irCall(finish)
+        bound.arguments[0] = root.arguments[0]
+        bound.arguments[1] = plan.emit(builder, syntax)
         if (statement is IrReturn) statement.value = bound else body.statements[0] = bound
         return where
+    }
+
+    /** A callback containing any other statement must retain its original evaluation order. */
+    private fun IrBlockBody.predicateStatement() =
+        statements.singleOrNull()?.takeIf { it is IrReturn || it is IrCall }
+
+    /** A row with unresolved or computed columns must retain its dynamic recorder. */
+    private fun IrValueParameter.physicalSource(): IrClass? {
+        val source = type.classOrNull?.owner ?: return null
+        return source.takeIf { it.canResolvePhysicalColumns() }
     }
 
     /** Compiler-only generator. Its captured IR is never stored in the syntax initializer. */
@@ -98,6 +108,15 @@ internal class StaticPredicateLowering(
             val inputs = Inputs(call, source)
             if (!inputs.site(start)) return null
             val operator = inputs.connective(start + 1) ?: return null
+            return logicalPlan(call, operator, start, depth)
+        }
+
+        /**
+         * Match left before right to reserve parameter names in source order.
+         * During emission each child references the same temporary parent, even
+         * when an empty collection changes the resulting logical expression.
+         */
+        private fun logicalPlan(call: IrCall, operator: IrClassSymbol, start: Int, depth: Int): Plan? {
             val bind = logical ?: return null
             val left = leftGetter ?: return null
             val right = rightGetter ?: return null
@@ -118,39 +137,52 @@ internal class StaticPredicateLowering(
             }
         }
 
+        /** Logical nodes recurse without consuming the leaf budget. A leaf must read this WHERE scope. */
         private fun child(expression: IrExpression?, depth: Int): Plan? {
             val call = expression as? IrCall ?: return null
             if (call.matches(CompiledHelper.LOGICAL_PREDICATE, 4)) return branch(call, depth)
             if (++leaves > MAX_STATIC_PREDICATE_LEAVES || call.arguments.size < 2 || !call.reads(0, scope)) return null
             val inputs = Inputs(call, source)
             if (!inputs.site(1)) return null
-            return when {
-                call.matches(CompiledHelper.COLUMN_COMPARISON, 7) -> {
-                    // The KType is passed unchanged. FIR emits typeOf<T>() for scalar types
-                    // such as Double that do not have a shared Core token.
-                    val type = call.arguments[6] as? IrCall ?: return null
-                    if (!call.reads(3, row) || !inputs.scalarSource(type) &&
-                        (type.symbol.owner.kotlinFqName != KotlinStdlib.typeOf.asSingleFqName() ||
-                            type.arguments.isNotEmpty() || type.typeArguments.size != 1)
-                    ) return null
-                    val name = call.text(4) ?: return null
-                    val node = inputs.comparison(1, false, name) ?: return null
-                    leaf(call, node, column ?: return null, 3)
-                }
-                call.matches(CompiledHelper.FIELD_COMPARISON, 5) -> {
-                    val name = call.arguments[3].recordedField(row)?.text(1) ?: return null
-                    val node = inputs.comparison(1, true, name) ?: return null
-                    val parameter = node.parameter ?: return null
-                    leaf(call, node.copy(parameter = reserve(parameter)), field ?: return null, 3)
-                }
-                call.matches(CompiledHelper.FIELD_MEMBERSHIP, 5) -> {
-                    val name = call.arguments[2].recordedField(row)?.text(1) ?: return null
-                    if (call.arguments[3]?.type?.classFqName !in collections) return null
-                    val node = inputs.membership(name) ?: return null
-                    leaf(call, node.copy(parameter = reserve(node.parameter)), membership ?: return null, 2)
-                }
-                else -> null
-            }
+            return matchLeaf(call, inputs)
+        }
+
+        /** Only inspect argument positions after checking the recorder's identity and complete arity. */
+        private fun matchLeaf(call: IrCall, inputs: Inputs): Plan? = when {
+            call.matches(CompiledHelper.COLUMN_COMPARISON, 7) -> columnComparison(call, inputs)
+            call.matches(CompiledHelper.FIELD_COMPARISON, 5) -> fieldComparison(call, inputs)
+            call.matches(CompiledHelper.FIELD_MEMBERSHIP, 5) -> fieldMembership(call, inputs)
+            else -> null
+        }
+
+        /** A typed comparison keeps the live value and KType at the original argument positions. */
+        private fun columnComparison(call: IrCall, inputs: Inputs): Plan? {
+            val type = call.arguments[6] as? IrCall ?: return null
+            if (!call.reads(3, row) || !inputs.acceptsScalarType(type)) return null
+            val name = call.text(4) ?: return null
+            val node = inputs.comparison(1, false, name) ?: return null
+            return leaf(call, node, column ?: return null, 3)
+        }
+
+        /** FIR uses typeOf<T>() for scalars such as Double without a shared Core token. */
+        private fun Inputs.acceptsScalarType(type: IrCall): Boolean =
+            scalarSource(type) || (type.symbol.owner.kotlinFqName == KotlinStdlib.typeOf.asSingleFqName() &&
+                type.arguments.isEmpty() && type.typeArguments.size == 1)
+
+        /** Named comparisons and membership predicates share a single parameter namespace. */
+        private fun fieldComparison(call: IrCall, inputs: Inputs): Plan? {
+            val name = call.arguments[3].recordedField(row)?.text(1) ?: return null
+            val node = inputs.comparison(1, true, name) ?: return null
+            val parameter = node.parameter ?: return null
+            return leaf(call, node.copy(parameter = reserve(parameter)), field ?: return null, 3)
+        }
+
+        /** Leave subquery membership and unknown collection types on the ordinary recorder path. */
+        private fun fieldMembership(call: IrCall, inputs: Inputs): Plan? {
+            val name = call.arguments[2].recordedField(row)?.text(1) ?: return null
+            if (call.arguments[3]?.type?.classFqName !in collections) return null
+            val node = inputs.membership(name) ?: return null
+            return leaf(call, node.copy(parameter = reserve(node.parameter)), membership ?: return null, 2)
         }
 
         /** Core rechecks the key when a field is renamed or an empty IN omitted a parameter. */

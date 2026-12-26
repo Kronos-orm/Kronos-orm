@@ -204,22 +204,39 @@ internal actual fun databaseScalarReader(
  * conflicting declaration, resolve normally without displacing the original.
  */
 private fun resolveScalarReader(type: KType, info: StaticTypeInfo?, normalize: Boolean): DatabaseScalarReader {
-    if (!type.isRuntimeType() || info?.enumKey != null || type.arguments.isNotEmpty()) return DatabaseScalarReader.NONE
-    val classifier = type.classifier as? KClass<*> ?: return DatabaseScalarReader.NONE
+    val classifier = type.scalarClassifier(info) ?: return DatabaseScalarReader.NONE
     val parameter = exactScalars[classifier] ?: DatabaseScalarReader.NONE
+    // A parameter-only lookup without cacheable metadata need not initialize JDBC readers.
     if (!normalize && (info == null || parameter === DatabaseScalarReader.NONE)) return parameter
-    val exact = jdbcScalars[classifier] ?: return DatabaseScalarReader.NONE
-    // A mismatched static key permits exact identity only, never width conversion.
-    val result = when {
+    val result = classifier.jdbcResultReader(info) ?: return DatabaseScalarReader.NONE
+    info.cacheScalarReaders(type, parameter, result)
+    return if (normalize) result else parameter
+}
+
+/** Exclude forwarding types before accessing their potentially dynamic metadata. */
+private fun KType.scalarClassifier(info: StaticTypeInfo?): KClass<*>? {
+    if (!isRuntimeType() || info?.enumKey != null || arguments.isNotEmpty()) return null
+    return classifier as? KClass<*>
+}
+
+/** A mismatching generated type key permits exact identity only, never integer width conversion. */
+private fun KClass<*>.jdbcResultReader(info: StaticTypeInfo?): DatabaseScalarReader? {
+    val exact = jdbcScalars[this] ?: return null
+    return when {
         exact !== exactInt && exact !== exactLong -> exact
-        info != null && info.type.key != classifier.qualifiedName -> exact
+        info != null && info.type.key != qualifiedName -> exact
         exact === exactInt -> jdbcInt
         else -> jdbcLong
     }
-    if (info != null && info.scalarReaders == null) {
-        info.scalarReaders = StaticTypeInfo.ScalarReaders(type, parameter, result)
+}
+
+/** A different declaration sharing the descriptor must not displace an existing pair. */
+private fun StaticTypeInfo?.cacheScalarReaders(
+    type: KType, parameter: DatabaseScalarReader, result: DatabaseScalarReader
+) {
+    if (this != null && scalarReaders == null) {
+        scalarReaders = StaticTypeInfo.ScalarReaders(type, parameter, result)
     }
-    return if (normalize) result else parameter
 }
 
 // JVM class identity avoids constructing reflection wrappers on every parameter. The accepted classes

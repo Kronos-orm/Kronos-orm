@@ -51,7 +51,7 @@ internal class StaticQueryAstEmitter(private val context: IrPluginContext) {
     fun emit(file: IrFile, call: IrCall, ast: StaticQueryAst): IrExpression? {
         val weight = when (ast) {
             is StaticQueryAst.Logical, is StaticQueryAst.Pair ->
-                ast.predicateLeaves(0, MAX_STATIC_PREDICATE_LEAVES) ?: return null
+                predicateLeaves(ast, 0, MAX_STATIC_PREDICATE_LEAVES) ?: return null
             else -> 1
         }
         return fields.read(file, call, weight) { builder -> builder.buildNode(ast) }
@@ -62,18 +62,21 @@ internal class StaticQueryAstEmitter(private val context: IrPluginContext) {
      * The depth guard protects recursive compiler visitors even for a long, skewed
      * chain. A SELECT item or page limit cannot accidentally become a predicate.
      */
-    private fun StaticQueryAst.predicateLeaves(depth: Int, budget: Int): Int? {
+    private fun predicateLeaves(ast: StaticQueryAst, depth: Int, budget: Int): Int? {
         if (depth > MAX_STATIC_PREDICATE_DEPTH || budget <= 0) return null
-        return when (this) {
-            is StaticQueryAst.Logical -> {
-                val first = left.predicateLeaves(depth + 1, budget) ?: return null
-                val second = right.predicateLeaves(depth + 1, budget - first) ?: return null
-                first + second
-            }
+        return when (ast) {
+            is StaticQueryAst.Logical -> logicalLeaves(ast, depth + 1, budget)
             is StaticQueryAst.Pair -> if (depth < MAX_STATIC_PREDICATE_DEPTH && budget >= 2) 2 else null
             is StaticQueryAst.Comparison, is StaticQueryAst.Membership -> 1
             else -> null
         }
+    }
+
+    /** Charge the left subtree before visiting the right one at the same depth. */
+    private fun logicalLeaves(ast: StaticQueryAst.Logical, depth: Int, budget: Int): Int? {
+        val first = predicateLeaves(ast.left, depth, budget) ?: return null
+        val second = predicateLeaves(ast.right, depth, budget - first) ?: return null
+        return first + second
     }
 
     fun finish(file: IrFile) = fields.finish(file)
@@ -83,13 +86,19 @@ internal class StaticQueryAstEmitter(private val context: IrPluginContext) {
         is StaticQueryAst.Comparison -> comparison(ast)
         is StaticQueryAst.Pair -> logical(ast.left, ast.connective, ast.right)
         is StaticQueryAst.Logical -> logical(ast.left, ast.connective, ast.right)
-        is StaticQueryAst.Limit -> limit(ast)
         is StaticQueryAst.Membership -> membership(ast)
+        else -> selectionNode(ast)
+    }
+
+    /** Only a recognized SELECT clause can publish a non-predicate node. */
+    private fun IrBuilderWithScope.selectionNode(ast: StaticQueryAst): IrExpression? = when (ast) {
+        is StaticQueryAst.Limit -> limit(ast)
         is StaticQueryAst.Group -> group(ast)
         is StaticQueryAst.Order -> order(ast)
         is StaticQueryAst.Projection -> projection(ast)
         is StaticQueryAst.NullaryProjection -> nullaryProjection(ast)
         is StaticQueryAst.UnaryProjection -> unaryProjection(ast)
+        else -> null
     }
 
     /** Build a real constructor call. The symbol resolver checked its complete argument order. */
@@ -118,16 +127,20 @@ internal class StaticQueryAstEmitter(private val context: IrPluginContext) {
     private fun IrBuilderWithScope.comparison(ast: StaticQueryAst.Comparison): IrExpression? {
         if (ast.operator.owner.kind != ClassKind.OBJECT) return null
         val column = column(ast.table, ast.column) ?: return null
-        val slot = ast.site
-        val key = if (slot != null) {
-            if (ast.parameter != null || !sitePattern.matches(slot)) return null
-            node(symbols.slot ?: return null, irString(slot), irInt(0))
-        } else {
-            val parameter = ast.parameter?.takeIf { it.isNotBlank() } ?: return null
-            node(symbols.named ?: return null, irString(parameter))
-        }
+        val key = comparisonKey(ast) ?: return null
         val right = node(symbols.parameter ?: return null, key, irBoolean(false))
         return node(symbols.binary ?: return null, column, irGetObject(ast.operator), right)
+    }
+
+    /** A positional slot must have a valid site and no competing named parameter. */
+    private fun IrBuilderWithScope.comparisonKey(ast: StaticQueryAst.Comparison): IrExpression? {
+        val slot = ast.site
+        if (slot != null) {
+            if (ast.parameter != null || !sitePattern.matches(slot)) return null
+            return node(symbols.slot ?: return null, irString(slot), irInt(0))
+        }
+        val parameter = ast.parameter?.takeIf { it.isNotBlank() } ?: return null
+        return node(symbols.named ?: return null, irString(parameter))
     }
 
     /**
@@ -188,18 +201,26 @@ internal class StaticQueryAstEmitter(private val context: IrPluginContext) {
     private fun IrBuilderWithScope.limit(ast: StaticQueryAst.Limit): IrExpression? {
         val count = ast.count
         val start = ast.offset
-        if (count == null && start == null) return null
-        if ((count != null && count < 0) || (start != null && start < 0)) return null
+        if (!validLimit(count, start)) return null
         val literal = symbols.number ?: return null
         val offset = if (start == null) irNull() else node(literal, irString(start.toString()))
-        val fetch = if (count == null) irNull() else node(
+        val fetch = if (count == null) irNull() else fetchRows(literal, count) ?: return null
+        return node(symbols.limit ?: return null, offset, fetch)
+    }
+
+    /** The DSL asks for a row count without ties. Missing enum entries keep the dynamic call intact. */
+    private fun IrBuilderWithScope.fetchRows(literal: IrConstructorSymbol, count: Int): IrExpression? {
+        return node(
             symbols.fetch ?: return null,
             node(literal, irString(count.toString())),
             entry(symbols.fetchRows ?: return null),
             entry(symbols.fetchOnly ?: return null)
         )
-        return node(symbols.limit ?: return null, offset, fetch)
     }
+
+    /** Either clause may be omitted independently, including LIMIT without an OFFSET. */
+    private fun validLimit(count: Int?, start: Int?): Boolean =
+        (count != null || start != null) && (count == null || count >= 0) && (start == null || start >= 0)
 
     /** Physical ORDER BY has an explicit direction and no table qualifier or NULLS modifier. */
     private fun IrBuilderWithScope.order(ast: StaticQueryAst.Order): IrExpression? {
@@ -217,6 +238,18 @@ internal class StaticQueryAstEmitter(private val context: IrPluginContext) {
         if (ast.column.isBlank() || ast.name.isBlank()) return null
         val alias = ast.name.takeIf { it != ast.column }
         val scope = (if (alias == null) symbols.sourceScope else symbols.selectedScope) ?: return null
+        return projectedColumn(ast, alias, scope)
+    }
+
+    /**
+     * Resolve all constructor symbols before emitting the block. Its two temporary values ensure
+     * that both the origin and the output metadata reference the same frozen physical identifier.
+     */
+    private fun IrBuilderWithScope.projectedColumn(
+        ast: StaticQueryAst.Projection,
+        alias: String?,
+        scope: IrEnumEntry
+    ): IrExpression? {
         val identifier = symbols.identifier ?: return null
         val column = symbols.column ?: return null
         val source = symbols.source ?: return null

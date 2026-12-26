@@ -10,6 +10,7 @@ package com.kotlinorm.compiler.backend.transformers
 
 import com.kotlinorm.compiler.backend.generators.StaticQueryFields
 import com.kotlinorm.compiler.backend.symbols.typeOfFunctionSymbol
+import com.kotlinorm.compiler.fir.projection.ProjectionSymbols
 import com.kotlinorm.compiler.utils.FirstOrNullFunctionName
 import com.kotlinorm.compiler.utils.GeneratedContextClassPrefix
 import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
@@ -45,6 +46,7 @@ import org.jetbrains.kotlin.ir.builders.irTemporary
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrPackageFragment
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
+import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrExpression
@@ -93,35 +95,56 @@ internal class StaticQueryTypeLowering(
     fun lowerConstructor(
         file: IrFile, call: IrCall, emitter: StaticQueryAstEmitter, scope: IrSymbol?
     ): IrCall? {
-        val function = call.symbol.owner
-        if (function.name != SelectConstructorProjectionCallableId.callableName || !function.isInline ||
-            function.kotlinFqName != SelectConstructorProjectionCallableId.asSingleFqName() ||
-            function.parameters.firstOrNull()?.kind != IrParameterKind.ExtensionReceiver ||
-            function.parameters[0].type.classOrNull != null || call.arguments.size != 3 ||
-            call.typeArguments.size != 2 || call.arguments[0] == null || scope == null
-        ) return null
+        if (!call.isConstructorProjection() || scope == null) return null
         val select = constructorWithSelection ?: directConstructor ?: return null
+        return constructorProjection(file, call, emitter, select, scope)
+    }
+
+    private fun IrCall.isConstructorProjection(): Boolean {
+        val function = symbol.owner
+        return function.name == SelectConstructorProjectionCallableId.callableName && function.isInline &&
+            function.kotlinFqName == SelectConstructorProjectionCallableId.asSingleFqName() &&
+            function.hasEntityReceiver() && arguments.size == CONSTRUCTOR_INPUTS &&
+            typeArguments.size == 2 && arguments[0] != null
+    }
+
+    /** Bind the source and result types to the same mapper that FIR supplied. */
+    private fun constructorProjection(
+        file: IrFile, call: IrCall, emitter: StaticQueryAstEmitter,
+        select: IrSimpleFunctionSymbol, scope: IrSymbol
+    ): IrCall? {
         val source = call.typeArguments[0] ?: return null
         val result = call.typeArguments[1] ?: return null
         val mapper = call.arguments[2] ?: return null
         val columns = call.constructorColumns(source) ?: return null
-        val marker = context.referenceClass(KPojoClassId)?.defaultType ?: return null
-        val tokens = tokens(file, call, marker, result) ?: return null
+        val tokens = constructorTokens(file, call, result) ?: return null
         val items = emitter.constructorColumns(file, call, columns) ?: return null
         val builder = DeclarationIrBuilder(context, scope, call.startOffset, call.endOffset)
-        return builder.irCall(select).apply {
+        val query = builder.irCall(select)
+        with(query) {
             type = call.type
             typeArguments[0] = source
             typeArguments[1] = result
             arguments[0] = call.arguments[0]
             arguments[1] = items
             arguments[2] = mapper
-            tokens.forEachIndexed { i, token -> arguments[i + 3] = token }
-            if (select == constructorWithSelection) {
-                arguments[6] = builder.irNull()
-                immediate.record(this, this, 6, constructor = true)
-            }
+            tokens.forEachIndexed { i, token -> arguments[i + CONSTRUCTOR_INPUTS] = token }
         }
+        return recordConstructor(query, builder)
+    }
+
+    /** Only the newer overload has a callback slot for the immediate-selection marker. */
+    private fun recordConstructor(query: IrCall, builder: DeclarationIrBuilder): IrCall {
+        if (query.symbol == constructorWithSelection) {
+            query.arguments[CONSTRUCTOR_CALLBACK_INDEX] = builder.irNull()
+            immediate.record(query, query, CONSTRUCTOR_CALLBACK_INDEX, constructor = true)
+        }
+        return query
+    }
+
+    private fun constructorTokens(file: IrFile, call: IrCall, result: IrType): List<IrCall>? {
+        val marker = context.referenceClass(KPojoClassId)?.defaultType ?: return null
+        return tokens(file, call, marker, result)
     }
 
     fun lower(file: IrFile, call: IrCall, scope: IrSymbol?): IrExpression? {
@@ -132,44 +155,59 @@ internal class StaticQueryTypeLowering(
             if (call.typeArguments.isEmpty()) immediate.constructorTerminal(call)
             return terminal(file, call)
         }
-        if (name !in selectors || function.parameters.firstOrNull()?.kind != IrParameterKind.ExtensionReceiver ||
-            function.parameters[0].type.classOrNull != null || !function.isInline
-        ) return null
+        if (name !in selectors || !function.hasEntityReceiver() || !function.isInline) return null
+        return lowerSelection(file, call, scope)
+    }
+
+    private fun lowerSelection(file: IrFile, call: IrCall, scope: IrSymbol?): IrExpression? {
         val types = call.typeArguments.map { it ?: return null }
-        val target = function.kotlinFqName
+        val target = call.symbol.owner.kotlinFqName
         val builder = DeclarationIrBuilder(context, scope ?: return null, call.startOffset, call.endOffset)
-        return when {
-            target == SelectExtensionId.asSingleFqName() && types.size == 1 && call.arguments.size == 2 -> {
-                // T.select(fields) already delegates to selectWithType, including a default null callback.
-                val select = selectWithType ?: return null
-                val tokens = tokens(file, call, types.first()) ?: return null
-                builder.irCall(select).apply {
-                    type = call.type
-                    typeArguments[0] = types.first()
-                    arguments[0] = call.arguments[0]
-                    arguments[1] = tokens[0]
-                    arguments[2] = tokens[1]
-                    arguments[3] = call.arguments[1] ?: builder.irNull()
-                    immediate.record(this, this, 3)
-                }
-            }
-            target == SelectConstructorProjectionCallableId.asSingleFqName() &&
-                types.size == 2 && call.arguments.size == 3 -> {
-                val select = constructor ?: return null
-                val marker = context.referenceClass(KPojoClassId)?.defaultType ?: return null
-                val tokens = tokens(file, call, marker, types[1]) ?: return null
-                builder.irCall(select).apply {
-                    type = call.type
-                    types.forEachIndexed { i, t -> typeArguments[i] = t }
-                    for (i in 0..2) arguments[i] = call.arguments[i]
-                    tokens.forEachIndexed { i, token -> arguments[i + 3] = token }
-                }
-            }
-            types.size == 3 && target == SelectGeneratedProjectionCallableId.asSingleFqName() ->
-                projection(file, call, builder, types, column = call.arguments.size == 3)
-            types.size == 3 && target == expression.asSingleFqName() ->
-                projection(file, call, builder, types, column = false, aggregate = true)
+        return when (target) {
+            SelectExtensionId.asSingleFqName() -> entitySelection(file, call, builder, types)
+            SelectConstructorProjectionCallableId.asSingleFqName() -> constructorSelection(file, call, builder, types)
+            SelectGeneratedProjectionCallableId.asSingleFqName() ->
+                projection(file, call, builder, types, column = call.arguments.size == COLUMN_INPUTS)
+            expression.asSingleFqName() -> projection(file, call, builder, types, column = false, aggregate = true)
             else -> null
+        }
+    }
+
+    /** A concrete receiver such as a derived query has a different projection contract. */
+    private fun IrSimpleFunction.hasEntityReceiver(): Boolean =
+        parameters.firstOrNull()?.kind == IrParameterKind.ExtensionReceiver && parameters[0].type.classOrNull == null
+
+    /** T.select(fields) delegates to selectWithType, including the default null callback. */
+    private fun entitySelection(
+        file: IrFile, call: IrCall, builder: DeclarationIrBuilder, types: List<IrType>
+    ): IrCall? {
+        if (types.size != 1 || call.arguments.size != 2) return null
+        val select = selectWithType ?: return null
+        val source = types.first()
+        val tokens = tokens(file, call, source) ?: return null
+        return builder.irCall(select).apply {
+            type = call.type
+            typeArguments[0] = source
+            arguments[0] = call.arguments[0]
+            arguments[1] = tokens[0]
+            arguments[2] = tokens[1]
+            arguments[SELECT_CALLBACK_INDEX] = call.arguments[1] ?: builder.irNull()
+            immediate.record(this, this, SELECT_CALLBACK_INDEX)
+        }
+    }
+
+    /** Preserve the original column callback and mapper when only their type literals can be shared. */
+    private fun constructorSelection(
+        file: IrFile, call: IrCall, builder: DeclarationIrBuilder, types: List<IrType>
+    ): IrCall? {
+        if (types.size != 2 || call.arguments.size != CONSTRUCTOR_INPUTS) return null
+        val select = constructor ?: return null
+        val tokens = constructorTokens(file, call, types[1]) ?: return null
+        return builder.irCall(select).apply {
+            type = call.type
+            types.forEachIndexed { i, t -> typeArguments[i] = t }
+            for (i in 0 until CONSTRUCTOR_INPUTS) arguments[i] = call.arguments[i]
+            tokens.forEachIndexed { i, token -> arguments[i + CONSTRUCTOR_INPUTS] = token }
         }
     }
 
@@ -178,36 +216,60 @@ internal class StaticQueryTypeLowering(
         file: IrFile, call: IrCall, builder: DeclarationIrBuilder, types: List<IrType>,
         column: Boolean, aggregate: Boolean = false
     ): IrExpression? {
-        if (call.arguments.size != (if (column) 3 else 2) || column && call.text(1) == null) return null
+        if (!call.hasProjectionInputs(types, column)) return null
         val original = generated ?: return null
         val capture = when {
-            column -> captureColumn ?: return null
-            aggregate -> captureExpression ?: return null
+            column -> captureColumn
+            aggregate -> captureExpression
             else -> null
         }
+        if (!call.acceptsCapture(capture, column, aggregate)) return null
+        val start = projectionCall(file, call, builder, types, original, capture == null) ?: return null
+        return captureProjection(call, builder, start, capture, column)
+    }
+
+    private fun IrCall.hasProjectionInputs(types: List<IrType>, column: Boolean): Boolean {
+        if (types.size != ProjectionSymbols.typeCount) return false
+        return if (column) arguments.size == COLUMN_INPUTS && text(1) != null else arguments.size == 2
+    }
+
+    private fun IrCall.acceptsCapture(capture: IrSimpleFunctionSymbol?, column: Boolean, aggregate: Boolean): Boolean {
+        if (capture == null) return !column && !aggregate
         val expected = if (aggregate) PhysicalSelectionFqName else itemType
-        if (capture != null && call.arguments.lastOrNull()?.type?.classFqName != expected) return null
+        return arguments.lastOrNull()?.type?.classFqName == expected
+    }
+
+    /** Select the constructor plan only when the loaded runtime supplies its exact overload. */
+    private fun projectionCall(
+        file: IrFile, call: IrCall, builder: DeclarationIrBuilder, types: List<IrType>,
+        original: IrSimpleFunctionSymbol, keepCallback: Boolean
+    ): IrCall? {
         val tokens = tokens(file, call, types[1], types[2]) ?: return null
         val plan = contextPlan(file, call, types[2], tokens[2])
         val select = if (plan == null) original else generatedWithPlan ?: return null
-        fun query(receiver: IrExpression) = builder.irCall(select).apply {
+        return builder.irCall(select).apply {
             type = call.type
             types.forEachIndexed { i, t -> typeArguments[i] = t }
-            arguments[0] = receiver
-            arguments[1] = if (capture == null) call.arguments[1] ?: builder.irNull() else builder.irNull()
+            arguments[1] = if (keepCallback) call.arguments[1] ?: builder.irNull() else builder.irNull()
             arguments[2] = tokens[0]
             arguments[3] = tokens[1]
             arguments[4] = plan ?: tokens[2]
         }
+    }
+
+    /** Evaluate the receiver and SQL item in order before invoking the context factory. */
+    private fun captureProjection(
+        call: IrCall, builder: DeclarationIrBuilder, start: IrCall, capture: IrSimpleFunctionSymbol?, column: Boolean
+    ): IrExpression? {
         val source = call.arguments[0] ?: return null
-        if (capture == null) return query(source)
-        // The temporary also preserves left-to-right evaluation of the original
-        // receiver and SQL item before the context factory can run.
-        lateinit var start: IrCall
+        if (capture == null) {
+            start.arguments[0] = source
+            return start
+        }
         val result = builder.irBlock(resultType = call.type) {
             val receiver = irTemporary(source)
             val item = irTemporary(call.arguments.last()!!)
-            start = query(irGet(receiver))
+            start.arguments[0] = irGet(receiver)
             val clause = irTemporary(start)
             +irCall(capture).apply {
                 arguments[0] = irGet(clause)
@@ -226,38 +288,27 @@ internal class StaticQueryTypeLowering(
      * listAs and firstAs are the original terminal bodies, including all hooks.
      */
     private fun terminal(file: IrFile, call: IrCall): IrExpression? {
-        val function = call.symbol.owner
-        if (call.arguments.size != 3 || function.typeParameters.size != 1 ||
-            function.parameters[0].kind != IrParameterKind.DispatchReceiver ||
-            function.parameters[1].kind != IrParameterKind.Regular ||
-            function.parameters[1].type.classFqName != wrapper ||
-            function.parameters[2].name != targetTypeInfoParameter ||
-            function.parameters[2].type.classFqName != StaticTypeInfoFqName
-        ) return null
-        val owner = function.kotlinFqName.parent()
-        val target = if (function.name.asString() == ToListFunctionName) {
-            if (owner != SelectClauseFqName) return null
-            listAs
-        } else {
-            if (owner != SelectClauseFqName && owner != KSelectableFqName) return null
-            firstAs
-        } ?: return null
-        val type = call.typeArguments.singleOrNull() ?: return null
-        val actual = if (function.name.asString() == FirstOrNullFunctionName) type.makeNullable() else type
+        val target = call.terminalTarget() ?: return null
+        val actual = call.terminalResultType() ?: return null
         val descriptor = call.arguments[2] as? IrCall ?: return null
-        if (descriptor.symbol != scalarDescriptor || descriptor.arguments.size != 3) return null
-        val key = descriptor.text(0) ?: return null
-        val nullable = (descriptor.arguments[1] as? IrConst)?.value as? Boolean ?: return null
-        val serializable = (descriptor.arguments[2] as? IrConst)?.value as? Boolean ?: return null
-        if (key !in scalars || actual.classFqName?.asString() != key || actual.isNullable() != nullable) return null
+        val scalar = descriptor.scalarFor(actual) ?: return null
         val token = token(file, call, actual) ?: return null
-        val info = read(file, call, Scalar(key, nullable, serializable)) { builder ->
+        val info = read(file, call, scalar) { builder ->
             builder.irCall(descriptor.symbol).apply {
-                arguments[0] = builder.irString(key)
-                arguments[1] = builder.irBoolean(nullable)
-                arguments[2] = builder.irBoolean(serializable)
+                arguments[0] = builder.irString(scalar.key)
+                arguments[1] = builder.irBoolean(scalar.nullable)
+                arguments[2] = builder.irBoolean(scalar.serializable)
             }
         } ?: return null
+        return emitTerminal(call, target, token, info)
+    }
+
+    private fun IrCall.terminalResultType(): IrType? {
+        val type = typeArguments.singleOrNull() ?: return null
+        return if (symbol.owner.name.asString() == FirstOrNullFunctionName) type.makeNullable() else type
+    }
+
+    private fun emitTerminal(call: IrCall, target: IrSimpleFunctionSymbol, token: IrCall, info: IrCall): IrExpression {
         val builder = DeclarationIrBuilder(context, call.symbol, call.startOffset, call.endOffset)
         val value = builder.irCall(target).apply {
             arguments[0] = call.arguments[0]
@@ -268,6 +319,36 @@ internal class StaticQueryTypeLowering(
         immediate.consume(call)
         return builder.irAs(value, call.type)
     }
+
+    private fun IrCall.isTypedTerminal(): Boolean {
+        val function = symbol.owner
+        if (arguments.size != TYPED_TERMINAL_INPUTS || function.typeParameters.size != 1) return false
+        val parameters = function.parameters
+        return parameters[0].kind == IrParameterKind.DispatchReceiver &&
+            parameters[1].kind == IrParameterKind.Regular && parameters[1].type.classFqName == wrapper &&
+            parameters[2].name == targetTypeInfoParameter && parameters[2].type.classFqName == StaticTypeInfoFqName
+    }
+
+    /** Only SelectClause supplies listAs. Both terminal owners can dispatch firstAs. */
+    private fun IrCall.terminalTarget(): IrSimpleFunctionSymbol? {
+        if (!isTypedTerminal()) return null
+        val owner = symbol.owner.kotlinFqName.parent()
+        if (symbol.owner.name.asString() == ToListFunctionName) return if (owner == SelectClauseFqName) listAs else null
+        return if (owner == SelectClauseFqName || owner == KSelectableFqName) firstAs else null
+    }
+
+    /** Validate the literals before publishing either the KType or its descriptor. */
+    private fun IrCall.scalarFor(actual: IrType): Scalar? {
+        if (symbol != scalarDescriptor || arguments.size != SCALAR_DESCRIPTOR_INPUTS) return null
+        val key = text(0) ?: return null
+        val nullable = (arguments[1] as? IrConst)?.value as? Boolean ?: return null
+        val serializable = (arguments[2] as? IrConst)?.value as? Boolean ?: return null
+        if (!actual.matchesScalar(key, nullable)) return null
+        return Scalar(key, nullable, serializable)
+    }
+
+    private fun IrType.matchesScalar(key: String, nullable: Boolean): Boolean =
+        key in scalars && classFqName?.asString() == key && isNullable() == nullable
 
     private data class ContextPlan(val type: IrType)
 
@@ -377,6 +458,12 @@ internal class StaticQueryTypeLowering(
     private val firstAs by terminal(false)
 
     private companion object {
+        const val CONSTRUCTOR_INPUTS = 3 // receiver, column callback and mapper
+        const val COLUMN_INPUTS = 3 // receiver, property name and projection item
+        const val SELECT_CALLBACK_INDEX = 3
+        const val CONSTRUCTOR_CALLBACK_INDEX = 6
+        const val TYPED_TERMINAL_INPUTS = 3 // receiver, wrapper and type descriptor
+        const val SCALAR_DESCRIPTOR_INPUTS = 3 // classifier key, nullability and serialization flag
         val expression = CallableId(SelectPackageFqName, Name.identifier("selectGeneratedExpression"))
         val selectors = setOf(SelectExtensionId.callableName, SelectConstructorProjectionCallableId.callableName,
             SelectGeneratedProjectionCallableId.callableName, expression.callableName)

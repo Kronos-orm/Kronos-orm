@@ -118,11 +118,16 @@ object NamedParameterUtils {
      * These layouts are private to this execution and never enter the SQL-only cache.
      */
     internal fun dialectLayout(sql: String, dialect: SqlDialect): ParsedSql? {
-        val ambiguous = (!dialect.standardEscapeStrings && '\\' in sql) ||
-            (dialect.family == SqlDialectFamily.PostgreSql && '\\' in sql) ||
-            ((dialect.family == SqlDialectFamily.PostgreSql || dialect.family == SqlDialectFamily.SqlServer) && "/*" in sql) ||
-            (dialect.family == SqlDialectFamily.MySql && '#' in sql) || '[' in sql || '$' in sql
+        val escaped = (!dialect.standardEscapeStrings || dialect.family == SqlDialectFamily.PostgreSql) && '\\' in sql
+        val ambiguous = escaped || dialect.family.hasDialectComment(sql) || '[' in sql || '$' in sql
         return if (ambiguous) parseLayout(sql, dialect) else null
+    }
+
+    /** Nested block comments and MySQL line comments can hide parameter-like text. */
+    private fun SqlDialectFamily.hasDialectComment(sql: String): Boolean = when (this) {
+        SqlDialectFamily.PostgreSql, SqlDialectFamily.SqlServer -> "/*" in sql
+        SqlDialectFamily.MySql -> '#' in sql
+        else -> false
     }
 
     /** Carry only the detached lexical ranges and this execution's prepared parameters. */
@@ -552,19 +557,24 @@ object NamedParameterUtils {
         val values: Array<Any?> = when (value) {
             is Collection<*> -> value.toTypedArray<Any?>()
             is Array<*> -> arrayOfNulls<Any?>(value.size).also { value.copyInto(it) }
-            is IntArray -> Array<Any?>(value.size) { value[it] }
-            is LongArray -> Array<Any?>(value.size) { value[it] }
-            is ShortArray -> Array<Any?>(value.size) { value[it] }
-            is ByteArray -> Array<Any?>(value.size) { value[it] }
-            is CharArray -> Array<Any?>(value.size) { value[it] }
-            is DoubleArray -> Array<Any?>(value.size) { value[it] }
-            is FloatArray -> Array<Any?>(value.size) { value[it] }
-            is BooleanArray -> Array<Any?>(value.size) { value[it] }
             is Iterable<*> -> value.toList().toTypedArray<Any?>()
-            else -> arrayOf(value)
+            is CharArray -> Array<Any?>(value.size) { value[it] }
+            is BooleanArray -> Array<Any?>(value.size) { value[it] }
+            else -> numericArrayOrScalar(value)
         }
         if (values.isEmpty()) emptyListParameter(name)
         return values
+    }
+
+    /** Box primitive numbers at their original width. A scalar, including null, occupies one slot. */
+    private fun numericArrayOrScalar(value: Any?): Array<Any?> = when (value) {
+        is ByteArray -> Array<Any?>(value.size) { value[it] }
+        is ShortArray -> Array<Any?>(value.size) { value[it] }
+        is IntArray -> Array<Any?>(value.size) { value[it] }
+        is LongArray -> Array<Any?>(value.size) { value[it] }
+        is FloatArray -> Array<Any?>(value.size) { value[it] }
+        is DoubleArray -> Array<Any?>(value.size) { value[it] }
+        else -> arrayOf(value)
     }
 
     /**

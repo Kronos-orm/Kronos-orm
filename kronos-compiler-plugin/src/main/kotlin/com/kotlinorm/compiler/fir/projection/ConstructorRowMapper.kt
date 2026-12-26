@@ -175,23 +175,27 @@ internal class ConstructorRowMapper(
      */
     private fun scalarReader(type: ConeKotlinType): FirNamedFunctionSymbol? {
         val scalar = type.fullyExpandedType(session) as? ConeClassLikeType ?: return null
-        val nullable = scalar.isMarkedNullable
-        val helper = when (scalar.lookupTag.classId) {
-            StandardClassIds.Int ->
-                if (nullable) CompiledHelper.CONSTRUCTOR_NULLABLE_INT else CompiledHelper.CONSTRUCTOR_INT
-            StandardClassIds.Long ->
-                if (nullable) CompiledHelper.CONSTRUCTOR_NULLABLE_LONG else CompiledHelper.CONSTRUCTOR_LONG
-            StandardClassIds.String ->
-                if (nullable) CompiledHelper.CONSTRUCTOR_NULLABLE_STRING else CompiledHelper.CONSTRUCTOR_STRING
-            else -> return null
-        }
-        // Never generate an unresolved reference or bind an incompatible overload.
+        val helper = scalar.readerHelper() ?: return null
         val symbol = runtime.resolve(helper) ?: return null
-        val parameters = symbol.valueParameterSymbols
-        return symbol.takeIf {
-            it.typeParameterSymbols.isEmpty() && it.resolvedReturnType == scalar && parameters.size == 2 &&
-                parameters[0].resolvedReturnType == rowType.coneType &&
-                parameters[1].resolvedReturnType == reader.valueParameterSymbols[1].resolvedReturnType
-        }
+        return symbol.takeIf { it.matchesReader(scalar) }
+    }
+
+    /** Null extension has already run, so choose the reader for the final SQL result type. */
+    private fun ConeClassLikeType.readerHelper(): CompiledHelper? = when (lookupTag.classId) {
+        StandardClassIds.Int ->
+            if (isMarkedNullable) CompiledHelper.CONSTRUCTOR_NULLABLE_INT else CompiledHelper.CONSTRUCTOR_INT
+        StandardClassIds.Long ->
+            if (isMarkedNullable) CompiledHelper.CONSTRUCTOR_NULLABLE_LONG else CompiledHelper.CONSTRUCTOR_LONG
+        StandardClassIds.String ->
+            if (isMarkedNullable) CompiledHelper.CONSTRUCTOR_NULLABLE_STRING else CompiledHelper.CONSTRUCTOR_STRING
+        else -> null
+    }
+
+    /** Reject incompatible helpers before emitting a non-reified read into the user's mapper. */
+    private fun FirNamedFunctionSymbol.matchesReader(scalar: ConeClassLikeType): Boolean {
+        val parameters = valueParameterSymbols
+        return typeParameterSymbols.isEmpty() && resolvedReturnType == scalar && parameters.size == 2 &&
+            parameters[0].resolvedReturnType == rowType.coneType &&
+            parameters[1].resolvedReturnType == reader.valueParameterSymbols[1].resolvedReturnType
     }
 }

@@ -122,21 +122,26 @@ internal abstract class BoundedSqlTemplates<S : SqlStatement>(private val histor
         val snapshot = if (dialect in templateDialects) query.templateSnapshot() else null
         val source: SqlStatement = snapshot ?: query
         val rendered = source.toRenderedSql(SqlRenderContext(dialect, values))
-        // Even an unused input name can force a generated placeholder to take a suffix.
-        // Never publish that execution's layout for a different set of reserved names.
-        if (snapshot != null && rendered.sql.length <= MAX_SQL_LENGTH &&
-            (rendered.slotOccurrences.isEmpty() || !values.reservesSlotNames())
-        ) {
-            // A racing miss can evict a template, never change its parameter layout.
-            val template = SqlTemplate(snapshot, dialect, rendered)
-            if (historyCapacity > 0) precedingTemplate?.let { remember(it) }
-            precedingTemplate = previous
-            latest = template
-            // The cold render already proved the logical binding order. Use this local template,
-            // never the volatile head which a racing request can replace immediately.
-            if (rendered.parameters.isEmpty() && template.layout.parameterNames is UniqueParameterOrder) return template.layout
-        }
-        return rendered
+        if (snapshot == null || !rendered.canShareLayout(values)) return rendered
+
+        val template = SqlTemplate(snapshot, dialect, rendered)
+        publish(template, previous)
+        // The cold render already proved the logical binding order. Use this local
+        // template even if another miss replaced the volatile head immediately.
+        return if (rendered.parameters.isEmpty() && template.layout.parameterNames is UniqueParameterOrder) {
+            template.layout
+        } else rendered
+    }
+
+    /** Even an unused input name can force a generated placeholder to take a suffix. */
+    private fun RenderedSql.canShareLayout(values: Map<String, Any?>): Boolean =
+        sql.length <= MAX_SQL_LENGTH && (slotOccurrences.isEmpty() || !values.reservesSlotNames())
+
+    /** Keep each published template immutable. A racing miss can only evict an older entry. */
+    private fun publish(template: SqlTemplate, previous: SqlTemplate?) {
+        if (historyCapacity > 0) precedingTemplate?.let { remember(it) }
+        precedingTemplate = previous
+        latest = template
     }
 }
 

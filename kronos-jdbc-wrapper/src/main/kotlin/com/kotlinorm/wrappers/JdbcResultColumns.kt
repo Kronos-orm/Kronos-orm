@@ -78,15 +78,21 @@ internal class JdbcEntityColumns(capacity: Int) {
      */
     val isDense: Boolean get() = positions == null
 
+    /** Physical bindings belong to this cursor and are needed only after the first row. */
+    var physical: Array<JdbcPhysicalColumn>? = null
+        private set
+
     /** Bind only the selected prefix. Unknown trailing columns remain completely unread. */
-    fun physicalColumns(driver: ResultSetMetaData, context: KronosStatementContext): Array<JdbcPhysicalColumn>? =
-        context.withPhysicalMetadata { db ->
+    fun bindPhysicalColumns(driver: ResultSetMetaData, context: KronosStatementContext) {
+        if (!isDense) return
+        physical = context.withPhysicalMetadata { db ->
             Array(size) { index ->
                 val descriptor = requireNotNull(descriptors[index])
                 val setter = setterNames?.get(index) ?: requireNotNull(descriptor.columnLabel)
                 JdbcPhysicalColumn(setter, index + 1, driver.physicalGetter(db, index + 1), descriptor)
             }
         }
+    }
 
     /** The caller checks [isDense] before entering this loop. */
     inline fun forEachDense(assign: (Int, String, ResultColumnMetadata) -> Unit) {

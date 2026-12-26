@@ -35,6 +35,20 @@ fun compiledColumnComparison(
     )
 }
 
+/** A single comparison captured for an execution. Only the value-free SQL node can be cached. */
+class CompiledColumnOperand internal constructor(
+    internal val site: String,
+    internal val operator: SqlBinaryOperator,
+    internal val name: String,
+    internal val value: Any?
+)
+
+/** Static query lowering consumes this call directly. Dynamic callbacks retain the operand until binding. */
+fun compiledColumnOperand(site: String, operator: SqlBinaryOperator, name: String, value: Any?): CompiledColumnOperand {
+    require(operator !is SqlBinaryOperator.UnsafeCustom)
+    return CompiledColumnOperand(site, operator, name, value)
+}
+
 /**
  * Record both comparisons as a single callback condition, even for a shared call site.
  * FIR passes stable inputs, but each field lookup must happen in source order because
@@ -42,20 +56,18 @@ fun compiledColumnComparison(
  */
 fun compiledColumnPairFilter(
     scope: KTableForCondition<*>, site: String, connective: SqlBinaryOperator, owner: KPojo,
-    firstSite: String, firstOp: SqlBinaryOperator, firstName: String, firstValue: Any?, source: KType,
-    secondSite: String, secondOp: SqlBinaryOperator, secondName: String, secondValue: Any?
+    left: CompiledColumnOperand, source: KType, right: CompiledColumnOperand
 ): Boolean? {
     val slots = scope.compiledSqlSlots
     val binding = scope.sourceBinding
     require(connective === SqlBinaryOperator.And || connective === SqlBinaryOperator.Or)
-    require(firstOp !is SqlBinaryOperator.UnsafeCustom && secondOp !is SqlBinaryOperator.UnsafeCustom)
     val pair = CompiledSqlAstCache.scalarPairCandidate(site, connective)
     val first = slots.bindScalarComparison(
-        binding, firstSite, COMPARISON_SHAPE, firstOp, compiledColumn(owner, firstName), firstValue, source,
+        binding, left.site, COMPARISON_SHAPE, left.operator, compiledColumn(owner, left.name), left.value, source,
         sourceTypeInfo = null, functionName = null, paired = true, candidate = pair?.left
     )
     val second = slots.bindScalarComparison(
-        binding, secondSite, COMPARISON_SHAPE, secondOp, compiledColumn(owner, secondName), secondValue, source,
+        binding, right.site, COMPARISON_SHAPE, right.operator, compiledColumn(owner, right.name), right.value, source,
         sourceTypeInfo = null, functionName = null, paired = true, candidate = pair?.right
     )
     // Publish only after both operands have resolved their actual slots and columns.

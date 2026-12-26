@@ -29,6 +29,9 @@ import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 
+// constructorAggregate takes the function name, physical column and output alias.
+private const val CONSTRUCTOR_AGGREGATE_ARITY = 3
+
 /**
  * Resolve the optional JVM syntax ABI once in this compilation. A changed constructor
  * or absent helper disables only sites that use it. No symbol crosses compiler sessions.
@@ -79,7 +82,8 @@ internal class StaticSyntaxSymbols(private val context: IrPluginContext) {
         }
     }
     val unaryProjection by stringFunction(
-        SelectPackageFqName.asString(), "constructorAggregate", 3, statement("SqlSelectItem.Expr").asSingleFqName()
+        SelectPackageFqName.asString(), "constructorAggregate", CONSTRUCTOR_AGGREGATE_ARITY,
+        statement("SqlSelectItem.Expr").asSingleFqName()
     )
     val functionSelection by stringFunction(
         SelectPackageFqName.asString(), "generatedFunctionSelection", 2, PhysicalSelectionFqName

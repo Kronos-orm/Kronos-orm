@@ -247,11 +247,16 @@ internal class JoinedSelectPlanner(
             val left = table(node.left)
             val right = table(node.right)
             val on = if (cross) null else context.and(condition, deletion)
+            return joinTable(left, node.joinType, right, on)
+        }
+
+        /** Reuse a join only after both routed sources and the complete ON expression match. */
+        private fun joinTable(left: SqlTable, type: SqlJoinType, right: SqlTable, on: SqlExpr?): SqlTable.Join {
             val previous = recentQuery?.from?.singleOrNull() as? SqlTable.Join
-            if (previous != null && previous.joinType == node.joinType &&
+            if (previous != null && previous.joinType == type &&
                 previous.left == left && previous.right == right && previous.matchesOn(on)
             ) return previous
-            return SqlTable.Join(left, node.joinType, right, on?.let(SqlJoinCondition::On))
+            return SqlTable.Join(left, type, right, on?.let(SqlJoinCondition::On))
         }
 
         /** A missing ON is distinct from USING, even when the current JOIN is a CROSS. */

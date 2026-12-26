@@ -104,9 +104,13 @@ private fun KronosStatementContext.configureOrClose(statement: PreparedStatement
         }
         return statement
     } catch (error: Throwable) {
-        runCatching { statement.close() }.exceptionOrNull()?.let(error::addSuppressed)
+        statement.closeAfterConfigurationFailure(error)
         throw error
     }
+}
+
+private fun PreparedStatement.closeAfterConfigurationFailure(error: Throwable) {
+    runCatching { close() }.exceptionOrNull()?.let(error::addSuppressed)
 }
 
 /** JDBC zero is unlimited, so a transaction deadline still takes precedence. */

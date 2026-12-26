@@ -105,13 +105,18 @@ private fun ResultSetMetaData.mysqlGetter(position: Int): JdbcPhysicalGetter = w
  * bool as BIT. A real bit string must retain the driver's getObject behavior.
  * NUMERIC also stays generic because it can contain non-decimal special values.
  */
-internal fun ResultSetMetaData.postgresGetter(position: Int): JdbcPhysicalGetter = when (getColumnType(position)) {
+internal fun ResultSetMetaData.postgresGetter(position: Int): JdbcPhysicalGetter = when (val type = getColumnType(position)) {
     Types.INTEGER -> JdbcPhysicalGetter.INT
     Types.BIGINT -> JdbcPhysicalGetter.LONG
     Types.REAL -> JdbcPhysicalGetter.FLOAT
     Types.DOUBLE -> JdbcPhysicalGetter.DOUBLE
     Types.BOOLEAN -> JdbcPhysicalGetter.BOOLEAN
     Types.BIT -> if (getColumnTypeName(position) == "bool") JdbcPhysicalGetter.BOOLEAN else JdbcPhysicalGetter.OBJECT
+    else -> postgresReferenceGetter(type)
+}
+
+/** Reference getters return SQL NULL directly. No second JDBC metadata read is needed. */
+private fun postgresReferenceGetter(type: Int): JdbcPhysicalGetter = when (type) {
     Types.VARCHAR, Types.CHAR -> JdbcPhysicalGetter.STRING
     Types.BINARY, Types.VARBINARY -> JdbcPhysicalGetter.BYTES
     Types.DATE -> JdbcPhysicalGetter.DATE
@@ -139,29 +144,43 @@ internal enum class JdbcPhysicalGetter(val plainClass: Class<*>? = null) {
      */
     fun read(result: ResultSet, position: Int): Any? = when (this) {
         STRING -> result.getString(position)
-        INT -> {
-            val value = result.getInt(position)
-            if (value == 0 && result.wasNull()) null else value
-        }
-        LONG -> {
-            val value = result.getLong(position)
-            if (value == 0L && result.wasNull()) null else value
-        }
-        FLOAT -> {
-            val value = result.getFloat(position)
-            if (value == 0f && result.wasNull()) null else value
-        }
-        DOUBLE -> {
-            val value = result.getDouble(position)
-            if (value == 0.0 && result.wasNull()) null else value
-        }
-        BOOLEAN -> {
-            val value = result.getBoolean(position)
-            if (!value && result.wasNull()) null else value
-        }
+        INT -> result.nullableInt(position)
+        LONG -> result.nullableLong(position)
+        FLOAT -> result.nullableFloat(position)
+        DOUBLE -> result.nullableDouble(position)
+        BOOLEAN -> result.nullableBoolean(position)
+        BYTES, DATE, TIMESTAMP, NUMERIC, OBJECT -> readReference(result, position)
+    }
+
+    private fun readReference(result: ResultSet, position: Int): Any? = when (this) {
         BYTES -> result.getBytes(position)
         DATE -> result.getDate(position)
         TIMESTAMP -> result.getTimestamp(position)
-        NUMERIC, OBJECT -> result.getObject(position)
+        else -> result.getObject(position)
+    }
+
+    private fun ResultSet.nullableInt(position: Int): Int? {
+        val value = getInt(position)
+        return if (value == 0 && wasNull()) null else value
+    }
+
+    private fun ResultSet.nullableLong(position: Int): Long? {
+        val value = getLong(position)
+        return if (value == 0L && wasNull()) null else value
+    }
+
+    private fun ResultSet.nullableFloat(position: Int): Float? {
+        val value = getFloat(position)
+        return if (value == 0f && wasNull()) null else value
+    }
+
+    private fun ResultSet.nullableDouble(position: Int): Double? {
+        val value = getDouble(position)
+        return if (value == 0.0 && wasNull()) null else value
+    }
+
+    private fun ResultSet.nullableBoolean(position: Int): Boolean? {
+        val value = getBoolean(position)
+        return if (!value && wasNull()) null else value
     }
 }

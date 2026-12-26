@@ -273,15 +273,7 @@ abstract class KSelectable<Selected : KPojo>(
     @OptIn(InternalKronosApi::class)
     private fun projectionResultColumns(fields: Map<String, Field>): Map<String, ResultColumnMetadata> {
         if (fields.isEmpty()) return emptyMap()
-        if (fields is ProjectionFieldPair) {
-            val first = fields.firstField.resultDescriptor(fields.firstLabel)
-            val second = fields.secondField.resultDescriptor(fields.secondLabel)
-            return when {
-                first != null -> ProjectionResultColumns(first, second)
-                second != null -> ProjectionResultColumns(second, null)
-                else -> emptyMap()
-            }
-        }
+        if (fields is ProjectionFieldPair) return fields.pairResultColumns()
         var first: ResultColumnMetadata? = null
         for ((label, field) in fields) {
             val column = field.resultDescriptor(label) ?: continue
@@ -289,6 +281,18 @@ abstract class KSelectable<Selected : KPojo>(
             first = column
         }
         return if (first == null) emptyMap() else ProjectionResultColumns(first, null)
+    }
+
+    /** Resolve both fields in order without materializing the pair's map entries. */
+    @OptIn(InternalKronosApi::class)
+    private fun ProjectionFieldPair.pairResultColumns(): Map<String, ResultColumnMetadata> {
+        val first = firstField.resultDescriptor(firstLabel)
+        val second = secondField.resultDescriptor(secondLabel)
+        return when {
+            first != null -> ProjectionResultColumns(first, second)
+            second != null -> ProjectionResultColumns(second, null)
+            else -> emptyMap()
+        }
     }
 
     /** A computed expression without a declared field type has no physical descriptor. */
@@ -336,18 +340,21 @@ abstract class KSelectable<Selected : KPojo>(
         if (target::class != Field::class) return null
         val label = target.name.ifBlank { target.columnName }
         val field = if (scalar == null && fieldsByLabel.isEmpty()) target else {
-            // Differently cased labels still need the normal ambiguity check.
-            val source = when {
-                scalar == null -> fieldsByLabel[label] ?: return null
-                scalar.singleLabel == label -> checkNotNull(scalar.singleField)
-                else -> return null
-            }
+            val source = singleSourceField(label, fieldsByLabel, scalar) ?: return null
             if (source::class != Field::class) return null
             if (source.kType != null) source else target
         }
-        val type = field.kType ?: return emptyMap()
         // The label is captured here, so a cursor can safely bind it once.
-        return ProjectionResultColumns(ResultColumnMetadata(type, field, columnLabel = label), null)
+        return scalarColumns(field, label)
+    }
+
+    /** Differently cased labels still need the normal ambiguity check in the full merge. */
+    private fun singleSourceField(
+        label: String, fieldsByLabel: Map<String, Field>, scalar: PhysicalSelection?
+    ): Field? = when {
+        scalar == null -> fieldsByLabel[label]
+        scalar.singleLabel == label -> checkNotNull(scalar.singleField)
+        else -> null
     }
 
     /** Most default fields already came from the same cached column instance. */

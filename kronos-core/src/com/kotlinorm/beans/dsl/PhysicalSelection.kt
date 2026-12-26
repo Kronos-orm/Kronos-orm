@@ -77,18 +77,17 @@ internal class PhysicalSelection {
         val alias = field.name.takeUnless { it == field.columnName }
         val item = if (candidate != null && candidate.matchesColumn(name, alias)) candidate
             else projectedColumn(name, alias)
-        // The first physical column cannot collide. Its metadata is already
-        // verified or was built from the live names above. Mixed projections
-        // and additional columns still reserve their labels in encounter order.
-        if (!closed && columns.size == 0) {
-            val label = item.metadata?.outputName ?: return false
-            if (label.isBlank()) return false
-            firstField = field
-            firstLabel = label
-            columns.append(item)
-            return true
-        }
-        return append(item, field)
+        return if (!closed && columns.size == 0) appendFirstColumn(item, field) else append(item, field)
+    }
+
+    /** The first physical column owns its label without consulting the collision index. */
+    private fun appendFirstColumn(item: SqlSelectItem.Expr, field: Field): Boolean {
+        val label = item.metadata?.outputName ?: return false
+        if (label.isBlank()) return false
+        firstField = field
+        firstLabel = label
+        columns.append(item)
+        return true
     }
 
     /**

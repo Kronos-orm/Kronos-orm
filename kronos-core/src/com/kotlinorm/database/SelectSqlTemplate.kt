@@ -18,6 +18,7 @@ import com.kotlinorm.syntax.order.SqlOrderingItem
 import com.kotlinorm.syntax.quantifier.SqlQuantifier
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
+import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
 import com.kotlinorm.syntax.statement.SqlSelectItemSource
 import com.kotlinorm.syntax.table.SqlJoinCondition
 import com.kotlinorm.syntax.table.SqlJoinType
@@ -117,15 +118,19 @@ private fun SqlSelectItem.snapshotColumn(): SqlSelectItem.Expr? {
     val item = this as? SqlSelectItem.Expr ?: return null
     if (item.alias?.isTemplateName() == false) return null
     val column = item.expr.snapshotProjection() ?: return null
-    val metadata = item.metadata?.let {
-        if (!it.outputName.isTemplateName() || column != it.expression) return null
-        val source = it.source?.let { origin -> origin.snapshotOrigin() ?: return null }
-        // Default projections reuse immutable column objects across calls. Keep them
-        // by identity only when the alias cannot retain a second, mutable expression.
-        if (column === it.expression && source === it.source) it else it.copy(expression = column, source = source)
-    }
+    val metadata = item.metadata?.let { it.snapshotFor(column) ?: return null }
     return if (column === item.expr && metadata === item.metadata) item
         else item.copy(expr = column, metadata = metadata)
+}
+
+/**
+ * The alias and projection can be equal but come from separate mutable trees.
+ * Share the alias only if both the expression and its origin are already frozen.
+ */
+private fun SqlSelectItemAliasMetadata.snapshotFor(column: SqlExpr): SqlSelectItemAliasMetadata? {
+    if (!outputName.isTemplateName() || column != expression) return null
+    val frozen = source?.let { it.snapshotOrigin() ?: return null }
+    return if (column === expression && frozen === source) this else copy(expression = column, source = frozen)
 }
 
 /**

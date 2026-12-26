@@ -234,10 +234,7 @@ class SqlSlotBindings {
             }
             return false
         }
-        val rest = overflow()
-        val present = rest[slot] != null
-        if (!present || replace) rest.put(slot, binding)
-        return !present
+        return overflow().put(slot, binding, replace)
     }
 
     /** A repeated call site keeps its original value at index zero. */
@@ -376,13 +373,17 @@ class SqlSlotBindings {
         for (index in occurrences.indices) {
             val item = occurrences[index]
             if (item.occurrenceIndex != 0 || !contains(item.slotRef)) return false
-            if (!uniqueLayout) {
-                for (prior in 0 until index) {
-                    if (occurrences[prior].slotRef == item.slotRef) return false
-                }
-            }
+            if (!uniqueLayout && occurrences.hasEarlierSlot(index, item.slotRef)) return false
         }
         return true
+    }
+
+    /** Scan only the short, unverified prefix. A duplicate requires full occurrence counting. */
+    private fun List<RenderedSqlSlotOccurrence>.hasEarlierSlot(index: Int, slot: SqlParameter.SlotRef): Boolean {
+        for (prior in 0 until index) {
+            if (this[prior].slotRef == slot) return true
+        }
+        return false
     }
 
     /**
@@ -461,18 +462,25 @@ private class SlotOverflow {
 
     val size: Int get() = if (first == null) 0 else 1 + (others?.size ?: 0)
 
-    /** Updating a captured assignment never moves its position relative to other slots. */
-    fun put(slot: SqlParameter.SlotRef, binding: SqlSlotBinding) {
+    /**
+     * Return true only for newly reserved slots. Replacements preserve insertion
+     * order, and a repeated predicate must leave the initial binding untouched.
+     */
+    fun put(slot: SqlParameter.SlotRef, binding: SqlSlotBinding, replace: Boolean): Boolean {
         if (first == null) {
             first = slot
             value = binding
-        } else if (slot == first) {
-            value = binding
-        } else {
-            val rest = others ?: LinkedHashMap<SqlParameter.SlotRef, SqlSlotBinding>(INITIAL_SLOT_OVERFLOW_CAPACITY)
-                .also { others = it }
-            rest[slot] = binding
+            return true
         }
+        if (slot == first) {
+            if (replace) value = binding
+            return false
+        }
+        // The first overflow slot needs no map. Allocate one only for later keys.
+        val rest = others ?: LinkedHashMap<SqlParameter.SlotRef, SqlSlotBinding>(INITIAL_SLOT_OVERFLOW_CAPACITY)
+            .also { others = it }
+        if (!replace && slot in rest) return false
+        return rest.put(slot, binding) == null
     }
 
     /** A nullable SQL argument still has a non-null binding. */

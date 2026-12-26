@@ -9,6 +9,7 @@
 package com.kotlinorm.compiler.backend.transformers
 
 import com.kotlinorm.compiler.utils.CompiledHelper
+import org.jetbrains.kotlin.ir.IrStatement
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrValueParameter
@@ -48,21 +49,36 @@ internal class StaticQueryCallback private constructor(
         val declaration = read.symbol.owner
         if (declaration.type != read.type || read.type.isNullable()) return false
         return when (declaration) {
-            is IrValueParameter -> declaration.kind == IrParameterKind.Regular && declaration !== row && declaration !== scope
-            is IrVariable -> !declaration.isVar && !declaration.isLateinit && declaration.initializer != null &&
-                declaration.endOffset in 0..function.startOffset
+            is IrValueParameter -> isCapturedParameter(declaration)
+            is IrVariable -> isInitializedCapture(declaration)
             else -> false
         }
     }
 
+    /** The row and scope cease to exist when the callback is removed. */
+    private fun isCapturedParameter(parameter: IrValueParameter): Boolean =
+        parameter.kind == IrParameterKind.Regular && parameter !== row && parameter !== scope
+
+    /** Keep delegated, uninitialized and callback-local reads inside their original scope. */
+    private fun isInitializedCapture(variable: IrVariable): Boolean =
+        !variable.isVar && !variable.isLateinit && variable.initializer != null &&
+            variable.endOffset in 0..function.startOffset
+
     companion object {
+        /** A matching callback must record directly on its own DSL receiver. */
         fun match(call: IrCall, scopeType: FqName): StaticQueryCallback? {
-            if (call.arguments.size != 2 || call.arguments[0] == null) return null
-            val lambda = (call.arguments[1] as? IrFunctionExpression)?.function ?: return null
-            if (lambda.parameters.size != 2 || lambda.parameters[0].type.classFqName != scopeType) return null
+            val lambda = call.selectionLambda(scopeType) ?: return null
             val recorder = lambda.soleRecorder() ?: return null
             if (recorder.arguments.isEmpty() || !recorder.reads(0, lambda.parameters[0])) return null
             return StaticQueryCallback(lambda, recorder)
+        }
+
+        /** Ignore overloads with extra arguments or a callback for a different DSL. */
+        private fun IrCall.selectionLambda(scopeType: FqName): IrSimpleFunction? {
+            if (arguments.size != 2 || arguments[0] == null) return null
+            val lambda = (arguments[1] as? IrFunctionExpression)?.function ?: return null
+            if (lambda.parameters.size != 2 || lambda.parameters[0].type.classFqName != scopeType) return null
+            return lambda
         }
     }
 }
@@ -81,29 +97,30 @@ internal fun IrExpression?.recordedField(row: IrValueParameter): IrCall? {
     return field.takeIf { it.matches(CompiledHelper.COLUMN, 2) && it.reads(0, row) && it.text(1) != null }
 }
 
-/**
- * FIR may return the recorder itself, or discard its result and return a neutral null or
- * Unit for a more precise callback type. Strip only the compiler's implicit discard.
- * A cast, expression before the recorder, or return targeting another function must run.
- */
+/** A callback can return its recorder directly, or discard the result and return null or Unit. */
 private fun IrSimpleFunction.soleRecorder(): IrCall? {
     val statements = (body as? IrBlockBody)?.statements ?: return null
-    if (statements.size == 2) {
-        val exit = statements.last() as? IrReturn ?: return null
-        if (exit.returnTargetSymbol != symbol) return null
-        when (val unused = exit.value) {
-            is IrConst -> if (unused.value != null) return null
-            is IrGetObjectValue -> if (!unused.type.isUnit()) return null
-            else -> return null
-        }
-    } else if (statements.size != 1) return null
-
-    val first = statements.first()
-    return when {
-        first is IrCall -> first
-        first is IrReturn && first.returnTargetSymbol == symbol -> first.value as? IrCall
-        first is IrTypeOperatorCall && first.operator == IrTypeOperator.IMPLICIT_COERCION_TO_UNIT ->
-            first.argument as? IrCall
-        else -> null
+    when (statements.size) {
+        1 -> Unit
+        2 -> if (!isNeutralExit(statements.last() as? IrReturn)) return null
+        else -> return null
     }
+    val first = statements.first()
+    return if (first is IrReturn && first.returnTargetSymbol == symbol) {
+        first.value as? IrCall
+    } else first.recorderCall()
+}
+
+/** Only a local return of a neutral value can be dropped without changing control flow. */
+private fun IrSimpleFunction.isNeutralExit(exit: IrReturn?): Boolean =
+    exit != null && exit.returnTargetSymbol == symbol && exit.value.isNeutralResult()
+
+internal fun IrExpression.isNeutralResult(): Boolean =
+    this is IrConst && value == null || this is IrGetObjectValue && type.isUnit()
+
+/** Strip only the implicit Unit coercion. A user cast must still run. */
+internal fun IrStatement.recorderCall(): IrCall? = when {
+    this is IrCall -> this
+    this is IrTypeOperatorCall && operator == IrTypeOperator.IMPLICIT_COERCION_TO_UNIT -> argument as? IrCall
+    else -> null
 }

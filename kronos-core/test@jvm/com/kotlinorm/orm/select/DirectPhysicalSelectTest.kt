@@ -9,6 +9,7 @@ import com.kotlinorm.beans.dsl.SqlSlotBinding
 import com.kotlinorm.database.snapshotColumn
 import com.kotlinorm.functions.bindOrder
 import com.kotlinorm.functions.bindWhere
+import com.kotlinorm.functions.compiledColumnOperand
 import com.kotlinorm.functions.compiledColumnPairFilter
 import com.kotlinorm.functions.compiledProjectField
 import com.kotlinorm.functions.compiledSortColumn
@@ -70,8 +71,8 @@ class DirectPhysicalSelectTest : MysqlTestBase() {
         val bounds: ToFilter<ReuseParent, Boolean?> = {
             compiledColumnPairFilter(
                 this, "bounds", SqlBinaryOperator.And, it,
-                "low", SqlBinaryOperator.GreaterThanEqual, "id", 3, intType,
-                "high", SqlBinaryOperator.LessThan, "id", 7
+                compiledColumnOperand("low", SqlBinaryOperator.GreaterThanEqual, "id", 3), intType,
+                compiledColumnOperand("high", SqlBinaryOperator.LessThan, "id", 7)
             )
         }
         val sort: ToSort<ReuseParent, Any?> = { compiledSortColumn(this, it, "id", "asc", "sort_id", 1L) }

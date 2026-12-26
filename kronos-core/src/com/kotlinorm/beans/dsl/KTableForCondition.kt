@@ -45,6 +45,8 @@ import kotlin.jvm.JvmName
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
+private const val EXPANDED_PARAMETER_CAPACITY = 4
+
 /**
  * kTableForCondition
  *
@@ -91,8 +93,8 @@ open class KTableForCondition<T : KPojo>(
 
     /** On a collision, wider predicate or public access, publish both mutable views together. */
     private fun expandParameters(first: CapturedParameter) {
-        val values = LinkedHashMap<String, Any?>(4)
-        val fields = LinkedHashMap<String, Field>(4)
+        val values = LinkedHashMap<String, Any?>(EXPANDED_PARAMETER_CAPACITY)
+        val fields = LinkedHashMap<String, Field>(EXPANDED_PARAMETER_CAPACITY)
         values[first.name] = first.value
         fields[first.name] = first.field
         secondParameter?.let {
@@ -1231,15 +1233,17 @@ open class KTableForCondition<T : KPojo>(
          *
          * @param T The type of the KPojo object.
          * @param block The block of code to be applied to the [KTableForCondition] instance.
-         * @return The resulting [KTableForCondition] instance after applying the block.
          */
-        fun <T : KPojo> T.afterFilter(block: KTableForCondition<T>.(T) -> Unit) =
+        fun <T : KPojo> T.afterFilter(block: KTableForCondition<T>.(T) -> Unit) {
             KTableForCondition<T>().block(this)
+        }
 
         fun <T : KPojo> T.afterFilter(
             sourceBinding: SourceBinding?,
             block: KTableForCondition<T>.(T) -> Unit
-        ) = KTableForCondition<T>(sourceBinding).block(this)
+        ) {
+            KTableForCondition<T>(sourceBinding).block(this)
+        }
     }
 }
 
@@ -1268,15 +1272,10 @@ internal fun SqlSlotBindings.bindScalarComparison(
     candidate: SqlExpr? = null
 ): SqlExpr.Binary {
     val sourceField = source?.bindField(field) ?: field
-    val tableName = if (functionName != null && !KronosFunctionExpressions.fieldArgumentsAreQualified()) null
-    else source.comparisonTableName(field, sourceField)
+    val tableName = source.comparisonQualifier(field, sourceField, functionName)
     val columnName = source?.columnName(sourceField) ?: sourceField.columnName
     val predicate = if (paired && value != null && functionName == null) {
-        if (candidate is SqlExpr.Binary && candidate.matchesColumnSlot(callSiteId, operator, tableName, columnName)) {
-            candidate
-        } else {
-            CompiledSqlAstCache.newPairOperand(callSiteId, operator, tableName, columnName)
-        }
+        pairOperand(candidate, callSiteId, operator, tableName, columnName)
     } else {
         CompiledSqlAstCache.scalarComparison(
             callSiteId, shapeCode, tableName, columnName, operator, value == null, functionName
@@ -1289,6 +1288,18 @@ internal fun SqlSlotBindings.bindScalarComparison(
     val target = if (functionName == null) sourceField else Field(functionName, functionName)
     return bindOperand(predicate, parameter, value, target, sourceType, sourceTypeInfo)
 }
+
+/** Only function arguments can omit their source qualifier under the current function policy. */
+private fun SourceBinding?.comparisonQualifier(field: Field, bound: Field, functionName: String?): String? =
+    if (functionName != null && !KronosFunctionExpressions.fieldArgumentsAreQualified()) null
+    else comparisonTableName(field, bound)
+
+/** A routed or renamed column must replace only its own operand in a cached pair. */
+private fun pairOperand(
+    candidate: SqlExpr?, site: String, operator: SqlBinaryOperator, table: String?, column: String
+): SqlExpr.Binary =
+    if (candidate is SqlExpr.Binary && candidate.matchesColumnSlot(site, operator, table, column)) candidate
+    else CompiledSqlAstCache.newPairOperand(site, operator, table, column)
 
 /** Reuse the routed descriptor unless a custom field requires its original getter sequence. */
 internal fun SourceBinding?.comparisonTableName(field: Field, bound: Field): String? = when {
@@ -1341,13 +1352,18 @@ internal fun Any?.isEmptyArrayOrCollection(): Boolean = when (this) {
     is Collection<*> -> isEmpty()
     is Array<*> -> isEmpty()
     is BooleanArray -> isEmpty()
+    is CharArray -> isEmpty()
+    else -> isEmptyNumericArray()
+}
+
+/** Primitive arrays do not implement Array<*> and checking their size needs no boxing. */
+private fun Any?.isEmptyNumericArray(): Boolean = when (this) {
     is ByteArray -> isEmpty()
     is ShortArray -> isEmpty()
     is IntArray -> isEmpty()
     is LongArray -> isEmpty()
     is FloatArray -> isEmpty()
     is DoubleArray -> isEmpty()
-    is CharArray -> isEmpty()
     else -> false
 }
 

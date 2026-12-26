@@ -44,6 +44,10 @@ import org.jetbrains.kotlin.name.StandardClassIds
 internal const val PROJECTION_COLUMN_SHAPE = 0x0001_0002L
 internal val staticNullaryFunctions = setOf("count", "pi", "rand")
 
+/** A single-column recorder must carry the shape code emitted for physical projections. */
+internal fun IrCall.isProjectionColumn(): Boolean =
+    matches(CompiledHelper.PROJECT_COLUMN, 6) && (arguments[5] as? IrConst)?.value == PROJECTION_COLUMN_SHAPE
+
 internal val projectionRecorders = setOf(
     CompiledHelper.PROJECT_PAIR.fqName.shortName(), CompiledHelper.PROJECT_COLUMN.fqName.shortName()
 )
@@ -65,20 +69,42 @@ internal class StaticProjectionPairLowering(
      */
     fun lower(file: IrFile, call: IrCall): IrExpression? {
         val pair = call.matches(CompiledHelper.PROJECT_PAIR, 8)
-        if (!pair) {
-            if (!call.matches(CompiledHelper.PROJECT_COLUMN, 6)) return null
-            if ((call.arguments[5] as? IrConst)?.value != PROJECTION_COLUMN_SHAPE) return null
-        }
-        val scope = (call.arguments[0] as? IrGetValue)?.symbol?.owner as? IrValueParameter ?: return null
-        val owner = (call.arguments[1] as? IrGetValue)?.symbol?.owner as? IrValueParameter ?: return null
+        if (!pair && !call.isProjectionColumn()) return null
+        val lambda = call.selectionScope() ?: return null
+        val source = lambda.parameters[1].type.classOrNull?.owner ?: return null
+        if (!source.canResolvePhysicalColumns()) return null
+        val target = collector ?: return null
+        return emitColumns(file, call, lambda, target, Inputs(call, source), pair)
+    }
+
+    /** Both arguments must be direct reads from the same selection lambda. */
+    private fun IrCall.selectionScope(): IrSimpleFunction? {
+        val scope = parameter(0) ?: return null
+        val owner = parameter(1) ?: return null
         val lambda = scope.parent as? IrSimpleFunction ?: return null
         if (lambda.parameters.size != 2 || lambda.parameters[0] !== scope || lambda.parameters[1] !== owner ||
             scope.type.classFqName != KTableForSelectFqName
         ) return null
-        val source = owner.type.classOrNull?.owner ?: return null
-        if (!source.canResolvePhysicalColumns()) return null
-        val target = collector ?: return null
-        val inputs = Inputs(call, source)
+        return lambda
+    }
+
+    private fun IrCall.parameter(index: Int): IrValueParameter? =
+        (arguments[index] as? IrGetValue)?.symbol?.owner as? IrValueParameter
+
+    /**
+     * Validate both items before publishing the first field. Keep the original receiver and
+     * order of descriptor reads even if the second field cannot be placed in a holder.
+     */
+    private fun emitColumns(
+        file: IrFile,
+        call: IrCall,
+        lambda: IrSimpleFunction,
+        target: IrSimpleFunctionSymbol,
+        inputs: Inputs,
+        pair: Boolean
+    ): IrExpression? {
+        val scope = lambda.parameters[0]
+        val owner = lambda.parameters[1]
         val first = call.item(inputs, 2) ?: return null
         val second = if (pair) call.item(inputs, 5) ?: return null else null
         val left = emitter.emit(file, call, first) ?: return null
@@ -125,14 +151,17 @@ internal class StaticProjectionPairLowering(
 
     /** An older Core has only the five-argument collector. Leave its FIR recorders intact. */
     private val collector by lazy {
-        context.referenceClass(KTableForSelectClassId)?.owner?.functions?.singleOrNull { function ->
-            val args = function.parameters
-            function.name == collectorName && function.returnType.isUnit() && args.size == 7 &&
-                args[0].kind == IrParameterKind.DispatchReceiver && args[1].type.classFqName == KPojoFqName &&
-                (2..4).all { args[it].type.classFqName == StringFqName } &&
-                args[5].type.classFqName == StandardClassIds.Long.asSingleFqName() &&
-                args[6].type.classFqName == itemType
-        }?.symbol
+        context.referenceClass(KTableForSelectClassId)?.owner?.functions?.singleOrNull { acceptsColumns(it) }?.symbol
+    }
+
+    /** Match the receiver, field owner and SQL item before relying on positional IR arguments. */
+    private fun acceptsColumns(function: IrSimpleFunction): Boolean {
+        val args = function.parameters
+        return function.name == collectorName && function.returnType.isUnit() && args.size == 7 &&
+            args[0].kind == IrParameterKind.DispatchReceiver && args[1].type.classFqName == KPojoFqName &&
+            (2..4).all { args[it].type.classFqName == StringFqName } &&
+            args[5].type.classFqName == StandardClassIds.Long.asSingleFqName() &&
+            args[6].type.classFqName == itemType
     }
 
     private companion object {

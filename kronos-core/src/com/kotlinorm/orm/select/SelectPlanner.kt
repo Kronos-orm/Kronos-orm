@@ -25,6 +25,7 @@ import com.kotlinorm.syntax.group.SqlGroupingItem
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.order.SqlOrderingItem
 import com.kotlinorm.syntax.quantifier.SqlQuantifier
+import com.kotlinorm.syntax.statement.SqlLock
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
@@ -69,9 +70,7 @@ internal value class SelectPlanner(
     ): SqlQuery.Select {
         val select = selectItems(dataSource, bindings, totalCount)
         // Capture FROM before the dialect callback. A blank name still fails validation here.
-        val deferTable = !context.selectAll && context.sourceQuery == null && context.databaseName == null &&
-            context.effectiveSourceAlias() == null && context.tableName.isNotBlank()
-        val source = if (deferTable) null else table(dataSource, bindings)
+        val source = resolveSource(dataSource, bindings)
 
         // The dialect can edit the order list. Bind a single expression before
         // WHERE but leave its SQL wrapper to a cache miss. An arbitrary List
@@ -85,12 +84,13 @@ internal value class SelectPlanner(
             orderItems(orders, select, dataSource, bindings)
         } else emptyList()
 
-        // All orders, including nested queries, have reserved their parameters.
-        // Read the live flags once before a strategy or cursor can change them.
-        val explicit = !context.selectAll
-        val quantifier = if (context.distinct) SqlQuantifier.Distinct else null
-        val predicate = where(dataSource, bindings)
-        return finishStatement(select, source, explicit, quantifier, predicate, single, key, ordering, totalCount)
+        return finishStatement(select, source, single, key, ordering, totalCount, dataSource, bindings)
+    }
+
+    private fun resolveSource(dataSource: KronosDataSourceWrapper, bindings: SelectBindings): SqlTable? {
+        val deferTable = !context.selectAll && context.sourceQuery == null && context.databaseName == null &&
+            context.effectiveSourceAlias() == null && context.tableName.isNotBlank()
+        return if (deferTable) null else table(dataSource, bindings)
     }
 
     /**
@@ -101,14 +101,18 @@ internal value class SelectPlanner(
     private fun finishStatement(
         select: List<SqlSelectItem>,
         source: SqlTable?,
-        explicit: Boolean,
-        quantifier: SqlQuantifier?,
-        predicate: SqlExpr?,
         single: SelectOrderItem?,
         key: SqlExpr?,
         ordering: List<SqlOrderingItem>,
-        totalCount: Boolean
+        totalCount: Boolean,
+        dataSource: KronosDataSourceWrapper,
+        bindings: SelectBindings
     ): SqlQuery.Select {
+        // All orders, including nested queries, have reserved their parameters.
+        // Read the live flags once before a strategy or cursor can change them.
+        val explicit = !context.selectAll
+        val quantifier = if (context.distinct) SqlQuantifier.Distinct else null
+        val predicate = where(dataSource, bindings)
         val grouping = context.grouping?.let { bindGrouping(it) }
         // A plain key cannot represent a quantified group, even if its expression is identical.
         val groupKey = if (grouping != null && grouping.quantifier == null) {
@@ -119,9 +123,7 @@ internal value class SelectPlanner(
         val lock = context.lock.takeUnless { totalCount }
 
         // Cursor values, strategy fields and slots have already been resolved for this execution.
-        if (source == null && explicit && ordering.isEmpty() && (grouping == null || groupKey != null) &&
-            having == null && lock == null
-        ) {
+        if (canLookupPhysical(source, explicit, ordering, grouping, groupKey, having, lock)) {
             SelectQueryCache.findPhysical(
                 context.tableName, select, predicate, groupKey, key, single?.ordering, quantifier, limit
             )?.let { return it }
@@ -139,6 +141,17 @@ internal value class SelectPlanner(
             lock = lock
         )
     }
+
+    private fun canLookupPhysical(
+        source: SqlTable?,
+        explicit: Boolean,
+        ordering: List<SqlOrderingItem>,
+        grouping: SqlGroup?,
+        groupKey: SqlExpr?,
+        having: SqlExpr?,
+        lock: SqlLock?
+    ): Boolean = source == null && explicit && ordering.isEmpty() && (grouping == null || groupKey != null) &&
+        having == null && lock == null
 
     /**
      * Before a later strategy callback can change a caller-owned identifier list, capture
@@ -187,12 +200,15 @@ internal value class SelectPlanner(
         totalCount: Boolean
     ): List<SqlSelectItem> {
         if (totalCount && canCountWithoutProjection()) return countProjection
-        val physical = context.physicalSelection
-        val visible = if (physical != null && context.sourceQuery == null &&
-            context.effectiveSourceAlias() == null && context.matchesSelection(physical)
-        ) physical.items else materializeProjection(dataSource, bindings)
+        val visible = physicalProjection() ?: materializeProjection(dataSource, bindings)
         // A nested projection may have added cursor-only labels or changed aliases.
         return if (totalCount || context.cursorOnlySelectFields.isEmpty()) visible else appendCursorItems(visible)
+    }
+
+    private fun physicalProjection(): List<SqlSelectItem>? {
+        val physical = context.physicalSelection ?: return null
+        if (context.sourceQuery != null || context.effectiveSourceAlias() != null) return null
+        return if (context.matchesSelection(physical)) physical.items else null
     }
 
     /** Keep mutable projection records and subquery materialization out of direct column selection. */
@@ -383,14 +399,7 @@ internal value class SelectPlanner(
         val parameters = bindings.writableValues()
         val parameterFields = bindings.writableFields()
         require(context.orderByItems.isNotEmpty()) { "Cursor pagination requires orderBy()." }
-        // A clause can be sorted again after a first render. Reuse a local template only
-        // while the order snapshot and effective source alias still match. Avoid allocating
-        // a lock for every SELECT, including queries which never use a cursor.
-        val items = context.orderByItems
-        val alias = context.effectiveSourceAlias()
-        val template = context.cachedCursorCondition?.takeIf { cached ->
-            cached.order === items && cached.alias == alias && cached.parameterNames.none { it in parameters }
-        } ?: buildCursorConditionTemplate(parameters).also { context.cachedCursorCondition = it }
+        val template = cursorTemplate(parameters)
         for ((index, item) in template.fields.withIndex()) {
             require(spec.values.containsKey(item.field.name)) {
                 "Cursor token is missing orderBy field '${item.field.name}'."
@@ -402,6 +411,15 @@ internal value class SelectPlanner(
             parameterFields[parameterName] = item.field
         }
         return template.expression
+    }
+
+    /** A clause may be sorted again or receive new bindings after its first render. */
+    private fun cursorTemplate(parameters: Map<String, Any?>): CursorConditionTemplate {
+        val items = context.orderByItems
+        val alias = context.effectiveSourceAlias()
+        return context.cachedCursorCondition?.takeIf { cached ->
+            cached.order === items && cached.alias == alias && cached.parameterNames.none { it in parameters }
+        } ?: buildCursorConditionTemplate(parameters).also { context.cachedCursorCondition = it }
     }
 
     /**

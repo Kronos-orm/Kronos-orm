@@ -64,6 +64,8 @@ import org.jetbrains.kotlin.name.ClassIdBasedLocality
 import org.jetbrains.kotlin.name.StandardClassIds
 import org.jetbrains.kotlin.types.Variance
 
+private const val SCALAR_FACTORY_ARITY = 3
+
 /**
  * Typed query terminals need a concrete runtime target. In generic code even List<T> may
  * describe different result types on successive invocations, so leave its descriptor absent.
@@ -82,12 +84,14 @@ internal fun entityStaticTypeInfo(session: FirSession, type: ConeKotlinType): Fi
     val declared = type.runtimeMetadataType(session)
     val classifier = declared.toSymbol(session) ?: return null
     val parents = declared.metadataParents(session, classifier) ?: return null
-    val shape = if (declared is ConeClassLikeType) {
+    val shape = (if (declared is ConeClassLikeType) {
         declared.containerShape(session)
     } else {
         parameterShape(session, parents)
-    }
-    return buildTypeInfo(session, declared, classifier as? FirRegularClassSymbol, parents, shape ?: return null)
+    }) ?: return null
+    val regularClass = classifier as? FirRegularClassSymbol
+    return scalarTypeInfo(session, declared, regularClass, parents, shape)
+        ?: buildTypeInfo(session, declared, regularClass, parents, shape)
 }
 
 /** A field's immediate parents come from either its instantiated class or its declared parameter bounds. */
@@ -126,9 +130,6 @@ private fun buildTypeInfo(
     parents: List<ConeKotlinType>,
     shape: ContainerShape,
 ): FirExpression? {
-    if (shape.kind == "NONE" && classifier != null && declared is ConeClassLikeType) {
-        scalarTypeInfo(session, declared, classifier, parents)?.let { return it }
-    }
     // Only references are nested, so recursive bounds cannot cause infinite descriptor expansion.
     val references = directParentReferences(session, parents) ?: return null
     val arguments = linkedMapOf<String, FirExpression>(
@@ -152,32 +153,49 @@ private fun buildTypeInfo(
  */
 private fun scalarTypeInfo(
     session: FirSession,
-    declared: ConeClassLikeType,
-    classifier: FirRegularClassSymbol,
-    parents: List<ConeKotlinType>
+    declared: ConeKotlinType,
+    classifier: FirRegularClassSymbol?,
+    parents: List<ConeKotlinType>,
+    container: ContainerShape
 ): FirExpression? {
-    if (classifier.classKind != ClassKind.CLASS || classifier.typeParameterSymbols.isNotEmpty() ||
-        declared.typeArguments.isNotEmpty() || declared.lookupTag.classId != classifier.classId
-    ) return null
+    if (container.kind != "NONE" || classifier == null || declared !is ConeClassLikeType) return null
+    if (!declared.isScalarCandidate(classifier)) return null
     val key = declared.classifierKey(session) ?: return null
-    val shape = scalarDescriptorShape(key, parents) { parent, expected, argument ->
-        parent.matchesScalarParent(expected, argument)
-    } ?: return null
-    // Only a matching runtime entry can replace the original constructor.
-    val factory = session.topLevelFunctions(GeneratedScalarTypeInfoId).singleOrNull() ?: return null
-    val parameters = factory.fir.valueParameters
-    if (factory.fir.status.isSuspend || factory.fir.receiverParameter != null ||
-        factory.fir.contextParameters.isNotEmpty() || factory.typeParameterSymbols.isNotEmpty() ||
-        parameters.size != 3 || factory.resolvedReturnType.isMarkedNullable ||
-        factory.resolvedReturnType.classId != StaticTypeInfoClassId ||
-        parameters[0].symbol.resolvedReturnType.classId != StandardClassIds.String ||
-        parameters[1].symbol.resolvedReturnType.classId != StandardClassIds.Boolean ||
-        parameters[2].symbol.resolvedReturnType.classId != StandardClassIds.Boolean
-    ) return null
+    val shape = scalarDescriptorShape(key, parents, ConeKotlinType::matchesScalarParent) ?: return null
+    return session.scalarFactoryCall(key, declared, shape)
+}
+
+private fun ConeClassLikeType.isScalarCandidate(classifier: FirRegularClassSymbol): Boolean =
+    classifier.classKind == ClassKind.CLASS && classifier.typeParameterSymbols.isEmpty() &&
+        typeArguments.isEmpty() && lookupTag.classId == classifier.classId
+
+/** Only a matching runtime entry can replace the original descriptor constructor. */
+private fun FirSession.scalarFactoryCall(
+    key: String, declared: ConeClassLikeType, shape: ScalarDescriptorShape
+): FirExpression? {
+    val factory = topLevelFunctions(GeneratedScalarTypeInfoId).singleOrNull() ?: return null
+    if (!factory.matchesScalarFactory()) return null
     return factory.call(factory.resolvedReturnType, listOf(
         stringLiteral(key), booleanLiteral(declared.isMarkedNullable),
         booleanLiteral(shape == ScalarDescriptorShape.SERIALIZABLE)
     ))
+}
+
+/** Check the declaration before resolving parameter types from a potentially older Core. */
+private fun FirNamedFunctionSymbol.matchesScalarFactory(): Boolean {
+    val parameters = fir.valueParameters
+    if (fir.status.isSuspend || fir.receiverParameter != null ||
+        fir.contextParameters.isNotEmpty() || typeParameterSymbols.isNotEmpty()
+    ) return false
+    return parameters.size == SCALAR_FACTORY_ARITY && !resolvedReturnType.isMarkedNullable &&
+        resolvedReturnType.classId == StaticTypeInfoClassId && hasScalarParameters()
+}
+
+private fun FirNamedFunctionSymbol.hasScalarParameters(): Boolean {
+    val parameters = fir.valueParameters
+    return parameters[0].symbol.resolvedReturnType.classId == StandardClassIds.String &&
+        parameters[1].symbol.resolvedReturnType.classId == StandardClassIds.Boolean &&
+        parameters[2].symbol.resolvedReturnType.classId == StandardClassIds.Boolean
 }
 
 /** A bare ConeClassLikeType argument is invariant. Reject stars, projections and flexible types. */
@@ -187,9 +205,11 @@ private fun ConeKotlinType.matchesScalarParent(key: String, argument: String?): 
     ) return false
     if (argument == null) return typeArguments.isEmpty()
     val child = typeArguments.singleOrNull() as? ConeClassLikeType ?: return false
-    return child !is ConeErrorType && !child.isMarkedNullable && child.typeArguments.isEmpty() &&
-        child.lookupTag.classId.asFqNameString() == argument
+    return child.matchesScalarArgument(argument)
 }
+
+private fun ConeClassLikeType.matchesScalarArgument(argument: String): Boolean =
+    this !is ConeErrorType && !isMarkedNullable && typeArguments.isEmpty() && lookupTag.classId.asFqNameString() == argument
 
 /** Descriptor lists have a fixed Core element type. Only columns and indexes require mutable storage. */
 private fun metadataList(session: FirSession, elementId: ClassId, values: List<FirExpression>): FirExpression? =

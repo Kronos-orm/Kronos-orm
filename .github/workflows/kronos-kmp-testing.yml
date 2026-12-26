@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       kotlin: ${{ steps.scope.outputs.kotlin }}
+      docs: ${{ steps.scope.outputs.docs }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -29,6 +30,17 @@ jobs:
     - name: Classify all changed paths
       id: scope
       run: node .github/scripts/ci-scope.mjs
+    - name: Validate Codacy configuration
+      if: steps.scope.outputs.codacy == 'true'
+      run: |
+        ruby -ryaml -e '
+          files = %w[.codacy.yml .codacy.yaml].select { |path| File.file?(path) }
+          abort "Expected one Codacy configuration file" unless files.size == 1
+          config = YAML.safe_load(File.read(files.first))
+          paths = config.fetch("exclude_paths")
+          abort "Invalid exclude_paths" unless paths.is_a?(Array) && !paths.empty? &&
+            paths.all? { |path| path.is_a?(String) && !path.strip.empty? } && paths.uniq == paths
+        '
   jvm-candidate:
     needs: changes
     if: needs.changes.outputs.kotlin == 'true'
@@ -385,9 +397,9 @@ jobs:
         - codegen
         - syntax
     steps:
-    - name: Documentation-only change
+    - name: No Kotlin changes
       if: needs.changes.outputs.kotlin == 'false'
-      run: echo 'Kotlin unit tests are not required for documentation-only changes.'
+      run: echo 'Kotlin unit tests are not required for this change.'
     - if: needs.changes.outputs.kotlin == 'true'
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -621,6 +633,7 @@ jobs:
   docs:
     name: Build documentation site
     needs: changes
+    if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

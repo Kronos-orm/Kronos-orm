@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-top-level-await -- Node 24 ESM. */
 import {mergeSite} from './merge-site.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -141,7 +142,7 @@ test('deployment merge serves all API navigation targets and preserves static pa
         const apiLinks = [...apiIndex.matchAll(/href="([^"]+)"/g)].map(match => match[1]);
         assert.deepEqual(apiLinks, modules.map(name => `./${name}/index.html`));
         assert.deepEqual(apiLinks.map(link => readFileSync(join(site, 'api', link), 'utf8')), modules.map(name => `${name} API`));
-        for (const source of ['home/home.component.html', 'home/home.component.ts', 'home/components/layout-menu-bar.component.ts', 'blog/blog.component.html']) {
+        for (const source of ['home/home.component.html', 'exception/404.component.ts', 'blog/blog.component.html']) {
             const navigation = readFileSync(join(root, 'src/app/routes', source), 'utf8');
             const targets = [...navigation.matchAll(/['"](\/api\/[^'"]+)['"]/g)].map(match => match[1]);
             assert(targets.length > 0, `Missing API navigation in ${source}`);
@@ -188,4 +189,28 @@ test('downloadable Toolchain modules use the documented release runtime and comp
         if (module === 'models') expected.unshift(`com.kotlinorm:kronos-core:${version}`);
         assert.deepEqual(coordinates, expected, module);
     }
+});
+
+test('the reusable search index ranks API paths and keeps the correct locale across queries', () => {
+    const find = search.createDocumentationSearch([
+        index('投影', '/documentation/zh-CN/query/projection', 'İ🙂 名称'),
+        index('使用指南', '/documentation/zh-CN/help', 'Projection'),
+        index('Projection', '/documentation/en/query/projection', 'name')
+    ], 'zh-CN');
+    assert.deepEqual(find('PROJECTION').map(row => row.index.title), ['投影', '使用指南']);
+    const [match] = find('名称 名称');
+    assert.deepEqual(match.positions.content, [{start: 4, length: 2}]);
+    assert.equal(find('name').length, 0);
+    assert.equal(find(' ').length, 0);
+});
+
+test('NgDoc 22 paragraph indexes and canonical pages resolve to the same unique URL', () => {
+    const section = {title: 'Projection', route: 'documentation/en/query/projection', section: 'Aliases', fragment: 'aliases'};
+    const find = search.createDocumentationSearch([
+        {...section, content: 'Kotlin example'}, {...section, content: 'Alias fields'}
+    ], 'en');
+    const matches = find('Kotlin alias');
+    assert.deepEqual(matches.map(hit => hit.index.route), ['/documentation/en/query/projection']);
+    assert.equal(matches[0].index.fragment, undefined);
+    assert.equal(find('Projection').length, 1);
 });

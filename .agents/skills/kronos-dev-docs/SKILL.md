@@ -26,7 +26,7 @@ Read these before significant docs work:
 
 ## Repository Map
 
-- `kronos-docs/`: Angular 21 + ng-doc user documentation app.
+- `kronos-docs/`: Angular 22 + NgDoc 22 user documentation app. Use Node.js from `kronos-docs/.node-version` and the pnpm version declared in `package.json`.
 - `kronos-docs/src/app/docs/`: docs source pages.
 - `kronos-docs/src/app/docs/en/`: English documentation tree.
 - `kronos-docs/src/app/docs/zh-CN/`: Chinese documentation tree.
@@ -104,7 +104,7 @@ When adding, moving, or renaming pages:
 - Page link routes use the category route segment plus the page route, for example `query/select`, `mutation/insert`, `mutation/last-insert-id`, `database/dialect-support`, `configuration/global-config`, and `advanced/cascade-select`.
 - Check `route` and `order` for duplicates inside each category.
 - Keep `title` localized but technically equivalent.
-- Preserve required imports and demos when a page uses `NgDocActions.demo("AnimateLogoComponent", {container: false})`.
+- The Angular and static readers apply the article banner through `src/docs-reader.css`. Keep decorative artwork out of page Markdown and register only the interactive examples the page uses.
 - Update `$.keyword(...)` links after route changes.
 - Check category order. Existing English category order values are large (`1001`, `1002`, etc.) while Chinese category orders are smaller; preserve existing navigation intent unless the task is information architecture work.
 
@@ -116,7 +116,6 @@ Common page header:
 
 ```njk
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 ```
 
 For Chinese pages, import:

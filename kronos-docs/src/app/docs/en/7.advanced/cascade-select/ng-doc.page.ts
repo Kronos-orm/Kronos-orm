@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import AdvancedCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * This article will guide you on how to use the cascade query feature of Kronos.
@@ -11,9 +10,7 @@ const CascadeSelectPage: NgDocPage = {
     mdFile: './index.md',
     route: 'cascade-select',
     category: AdvancedCategory,
-    order: 6,
-    imports: [AnimateLogoComponent],
-    demos: {AnimateLogoComponent}
+    order: 6
 };
 
 export default CascadeSelectPage;

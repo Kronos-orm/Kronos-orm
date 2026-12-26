@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 `Kronos` 严格遵循 Semantic Versioning 2.0.0 语义化版本规范。
 
@@ -16,9 +15,7 @@ Kronos 0.5.0 使用 Kotlin 2.5.0。查询可以直接返回 DTO，把关联子�
 > **从 0.4.0 升级**
 > 现有的 `select`、`where`、`orderBy`、`toList`、`first` 和 `firstOrNull` 可以保留。重点检查 `limit`、以 `f` 调用的 SQL 函数、命名和转换配置、表结构操作及自定义事务实现。重新编译所有使用编译器插件的模块。
 
-<a id="upgrade-040-050"></a>
-
-#### 1. 统一构建版本和平台目标
+#### <span id="upgrade-040-050">1. 统一构建版本和平台目标</span>
 
 把 Kotlin 从 `2.4.21` 升到 `2.5.0`。Kronos 编译器插件、运行库、数据库适配模块和代码生成器使用同一版本。声明实体或编译 DSL 调用的模块都要启用插件。
 

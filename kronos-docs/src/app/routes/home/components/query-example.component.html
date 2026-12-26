@@ -1,0 +1,174 @@
+@let zh = isZh();
+@let tx = transaction();
+<div class="workbench">
+    <section class="database" [attr.aria-label]="zh ? '订单实验台' : 'Order playground'">
+        <div class="diagram-label">
+            <span><i aria-hidden="true"></i>{{ pending() ? (zh ? '提交或回滚' : 'Commit or roll back') : (zh ? '点选用户或订单' : 'Pick a user or order') }}</span>
+            <button type="button" class="reset" (click)="reset()">
+                <svg width="14" height="14" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5"
+                     fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 3v4h4M2 7a6 6 0 1 1 1 4.5"/>
+                </svg>
+                {{ zh ? '重置' : 'Reset' }}
+            </button>
+        </div>
+        <div class="relation">
+            <div class="entity users">
+                <button type="button" class="table-name" [disabled]="pending()" (click)="showTable('users')"
+                        [attr.aria-label]="zh ? '查看 users 建表定义' : 'Show users table definition'">
+                    users <span aria-hidden="true">{{ '{}' }}</span>
+                </button>
+                <div class="columns">
+                    <span [class.active]="field() === userKey()">id</span><span [class.active]="field() === 'name'">name</span>
+                </div>
+                @for (row of users; track row.id) {
+                    <button type="button" class="user" [attr.aria-pressed]="row.id === user().id"
+                            [disabled]="pending()" (click)="join(row)">
+                        <span>{{ row.id }}</span><span>{{ row.name }}</span>
+                    </button>
+                }
+            </div>
+            <div class="entity orders">
+                <button type="button" class="table-name" [disabled]="pending()" (click)="showTable('orders')"
+                        [attr.aria-label]="zh ? '查看 orders 建表定义' : 'Show orders table definition'">
+                    orders <span aria-hidden="true">{{ '{}' }}</span>
+                </button>
+                <div class="columns">
+                    <span [class.active]="field() === 'id' && userKey() !== 'id'">id</span>
+                    <span [class.active]="field() === 'uid'">user_id</span>
+                    <span [class.active]="field() === 'amount'">amount</span>
+                </div>
+                @for (row of orders(); track row.id) {
+                    <button class="order" type="button" [class.selected]="row.userId === user().id"
+                            [class.new]="pending() && tx?.order?.id === row.id" [disabled]="pending()"
+                            [attr.aria-label]="(zh ? '查询用户的订单 ' : 'Show orders for user ') + row.userId + ' · #' + row.id"
+                            (click)="selectOrders(row)">
+                        <span>{{ row.id }}</span><span>{{ row.userId }}</span><span>{{ row.amount }}</span>
+                    </button>
+                }
+            </div>
+            <svg aria-hidden="true" class="connector" preserveAspectRatio="none"
+                 [style.height.px]="orders().length * 29" [attr.viewBox]="'0 0 40 ' + orders().length * 29">
+                @for (order of orders(); track order.id; let i = $index) {
+                    @let from = 14.5 + (order.userId - 1) * 29;
+                    @let to = 14.5 + i * 29;
+                    <path [class.selected]="order.userId === user().id"
+                          [attr.d]="'M0 ' + from + ' C21 ' + from + ' 19 ' + to + ' 40 ' + to"/>
+                    <circle [class.selected]="order.userId === user().id" cx="39" [attr.cy]="to" r="2.5"/>
+                }
+            </svg>
+        </div>
+        <button type="button" class="relation-key" [disabled]="pending()" (click)="join()">
+            users.id <span aria-hidden="true">⋈</span> orders.user_id
+        </button>
+        <div #entry class="entry">
+            @if (tx && tx.status === 'pending') {
+                <span>{{ user().name }} <b>+{{ tx.order.amount }}</b></span>
+                <button class="rollback" type="button" (click)="finish('rolledBack')">{{ zh ? '回滚' : 'Roll back' }}</button>
+                <button class="commit" type="button" (click)="finish('committed')">{{ zh ? '提交' : 'Commit' }}</button>
+            } @else {
+                <label for="order-amount">{{ user().name }} · {{ zh ? '金额' : 'Amount' }}</label>
+                <input class="amount" #price id="order-amount" type="number" inputmode="numeric" min="1" max="9999" step="1"
+                       [value]="amountText()" [attr.aria-invalid]="!validAmount()" [attr.aria-describedby]="validAmount() ? null : 'amount-hint'"
+                       (input)="amount.set(price.valueAsNumber)" (keydown.enter)="addOrder()"/>
+                <button class="add-order" type="button" [disabled]="!validAmount()" (click)="addOrder()">
+                    <span aria-hidden="true">＋</span>{{ zh ? '添加订单' : 'Add order' }}
+                </button>
+            }
+        </div>
+        @if (!validAmount()) {
+            <span id="amount-hint" role="alert">{{ zh ? '请输入 1 到 9999 之间的整数' : 'Enter a whole number from 1 to 9999' }}</span>
+        }
+    </section>
+    <section class="source">
+        <kronos-home-code class="kotlin" filename="Kotlin" [code]="scene().kotlin" [isZh]="zh"
+                          [activeField]="field()" (fieldChange)="field.set($event)"/>
+        <div class="guide">
+            <a [routerLink]="'/documentation/' + (zh ? 'zh-CN' : 'en') + '/' + step().route">
+                {{ zh ? step().zh : step().en }} ↗
+            </a>
+            <p>
+                @switch (step().id) {
+                    @case ('model') {
+                        {{ zh ? '表名和列名由注解映射。点订单行，查看这个用户的订单。' : 'Annotations map tables and columns. Pick an order to query its owner’s orders.' }}
+                    }
+                    @case ('select') {
+                        {{ zh ? '按用户筛选订单。点用户名关联两张表，点总额查看聚合。' : 'Orders are filtered by owner. Pick a name to join both tables or the total to sum amounts.' }}
+                    }
+                    @case ('join') {
+                        {{ zh ? '点用户切换查询，点订单查单表。点表名查看定义，点字段追踪映射。' : 'Pick a user to join, an order to filter or a table name to see its schema. Select a field to trace it.' }}
+                    }
+                    @case ('group') {
+                        {{ zh ? '按用户分组，对订单金额求和。再点总额查看明细。' : 'Sum order amounts by user. Select the total again to see individual orders.' }}
+                    }
+                    @case ('write') {
+                        @switch (tx?.status) {
+                            @case ('pending') {
+                                {{ zh ? '这笔订单尚未提交。提交会保留订单，回滚会撤销本次写入。' : 'The total includes the pending order. Commit to keep it or roll back to discard it.' }}
+                            }
+                            @case ('committed') {
+                                {{ zh ? '订单已提交。切换用户后再回来，仍能看到这笔订单。' : 'Order committed. Switch users and come back to find the new order.' }}
+                            }
+                            @case ('rolledBack') {
+                                {{ zh ? '异常触发回滚，仅撤销本次写入。已提交的订单不受影响。' : 'An exception rolled back this insert. Earlier commits are intact.' }}
+                            }
+                        }
+                    }
+                }
+            </p>
+        </div>
+    </section>
+    <section class="output">
+        <kronos-home-code filename="MySQL" [code]="scene().sql" [isZh]="zh" [activeField]="field()" (fieldChange)="field.set($event)"/>
+        <div class="preview">
+            <div class="example-row" role="status">
+                <span>
+                    @switch (step().id) {
+                        @case ('model') { {{ zh ? '表内示例数据' : 'Sample rows' }} }
+                        @case ('write') {
+                            @switch (tx?.status) {
+                                @case ('pending') { {{ zh ? '待提交' : 'Pending' }} }
+                                @case ('committed') { {{ zh ? '已提交' : 'Committed' }} }
+                                @case ('rolledBack') { {{ zh ? '已回滚' : 'Rolled back' }} }
+                            }
+                        }
+                        @default { {{ scene().rows.length }} {{ zh ? '行' : (scene().rows.length === 1 ? 'row' : 'rows') }} }
+                    }
+                </span>
+                <button class="total" type="button" (click)="aggregate()" [disabled]="pending()"
+                        [attr.aria-pressed]="step().id === 'group'"
+                        [title]="step().id === 'group' ? (zh ? '查看明细' : 'Show details') : (zh ? '按用户聚合' : 'Group by user')">
+                    {{ user().name }} · {{ zh ? '总额' : 'Total' }} <strong>{{ total() }}</strong>
+                    <span aria-hidden="true">{{ step().id === 'group' ? '↩' : '∑' }}</span>
+                </button>
+            </div>
+            <div class="rows">
+                <table>
+                    <thead>
+                        <tr>
+                            @for (column of scene().columns; track column.key) {
+                                <th [class.active]="column.key === field()" scope="col">
+                                    <button type="button" (pointerenter)="field.set(column.key)" (focus)="field.set(column.key)"
+                                            (click)="field.set(column.key)" [attr.aria-pressed]="column.key === field()">{{ column.name }}
+                                        @if (step().id === 'join') {
+                                            <span>{{ column.key === 'name' ? 'String?' : 'Int?' }}</span>
+                                        }
+                                    </button>
+                                </th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (row of scene().rows; track $index) {
+                            <tr>
+                                @for (value of row; track $index; let j = $index) {
+                                    <td [class.active]="scene().columns[j].key === field()">{{ value }}</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</div>

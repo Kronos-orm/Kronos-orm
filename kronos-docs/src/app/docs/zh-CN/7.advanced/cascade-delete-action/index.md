@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 ## 级联删除策略
 

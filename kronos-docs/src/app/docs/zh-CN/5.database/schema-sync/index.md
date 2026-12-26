@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 `syncTable()` 会读取 KPojo 的表、列、索引和注释元数据，并按当前数据库方言执行需要的 DDL。
 

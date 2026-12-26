@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import AdvancedCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * This chapter will guide you on how to perform type conversion between Map and KPojo or between different KPojo instances.
@@ -11,9 +10,7 @@ const MapperToPage: NgDocPage = {
   mdFile: './index.md',
   route: "mapper-to",
   order: 9,
-  category: AdvancedCategory,
-  imports: [AnimateLogoComponent],
-  demos: {AnimateLogoComponent}
+  category: AdvancedCategory
 };
 
 export default MapperToPage;

@@ -1,272 +1,327 @@
+<kronos-site-header apiUrl="/api/kronos-core/index.html" active="home" />
+
 <main class="kronos-home">
-    <nav class="site-nav" aria-label="Primary navigation">
-        <a class="brand" routerLink="/home" aria-label="Kronos ORM home">
-            <img src="/assets/images/logo_circle.png" alt="Kronos ORM logo"/>
-            <span>Kronos ORM</span>
-        </a>
-
-        <div class="nav-links" aria-label="Documentation shortcuts">
-            <a [routerLink]="quickStartUrl">{{ isZh ? '快速开始' : 'Quick start' }}</a>
-            <a [routerLink]="databaseOperationUrl">CRUD</a>
-            <a [routerLink]="advancedUrl">{{ isZh ? '进阶' : 'Advanced' }}</a>
-            <a [routerLink]="pluginUrl">{{ isZh ? '插件' : 'Plugins' }}</a>
-            <a routerLink="/blog">{{ isZh ? '博客' : 'Blog' }}</a>
-            <a href="/api/kronos-core/index.html">API</a>
-            <a href="https://github.com/Kronos-orm/Kronos-orm/discussions" target="_blank" rel="noreferrer">
-                {{ isZh ? '交流' : 'Discussion' }}
+    <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+            <a class="version" [routerLink]="docRoute('resources/release-notes')">
+                <span>v0.5.0</span> Kotlin 2.5.0 <span aria-hidden="true">↗</span>
             </a>
+            <h1 id="hero-title">Kronos <span>ORM</span></h1>
+            <div class="pitch">
+                <h2>{{ isZh ? 'Kotlin 多平台 ORM' : 'Kotlin Multiplatform ORM' }}</h2>
+                <p>{{ isZh
+                    ? '用 Kotlin 原生 DSL 建模、查询和管理事务。编译器生成映射，运行时零反射，服务端和移动端共用一套 API。'
+                    : 'Model data, query tables and run transactions in a typed Kotlin DSL. Compile-time mapping brings zero runtime reflection to server and mobile apps.' }}</p>
+                <div class="hero-actions">
+                    <a class="primary" [routerLink]="docRoute('getting-started/quick-start')">{{ isZh ? '快速上手' : 'Get started' }} <span aria-hidden="true">→</span></a>
+                    <a routerLink="/home" fragment="install">{{ isZh ? '安装配置' : 'Installation' }}</a>
+                    <a [routerLink]="docRoute('resources/benchmark')">{{ isZh ? '性能对比' : 'Benchmarks' }}</a>
+                </div>
+            </div>
         </div>
+        <kronos-portrait class="engraving" [isZh]="isZh" [scene]="example.revision()" />
+        <svg class="query-routes" viewBox="0 0 1200 90" preserveAspectRatio="none" fill="none" aria-hidden="true">
+            <defs>
+                <path id="source-lane" pathLength="1" d="M832 0 C832 51 711 47 534 47 S160 36 160 90"/>
+                <path id="mapping-lane" pathLength="1" d="M852 0 C852 72 565 25 565 90"/>
+                <path id="output-lane" pathLength="1" d="M872 0 C872 59 973 24 973 90"/>
+            </defs>
+            <g stroke="#365146">
+                <use href="#source-lane"/><use href="#mapping-lane"/><use href="#output-lane"/>
+            </g>
+            <g class="packet" [kronosReplayStrokes]="example.revision()" stroke-width="2.5">
+                <use href="#source-lane" stroke="var(--mint)"/>
+                <use href="#mapping-lane" stroke="var(--lime)"/>
+                <use href="#output-lane" stroke="var(--mint)"/>
+            </g>
+        </svg>
+        <kronos-query-example #example [isZh]="isZh" />
+    </section>
 
-        <div class="nav-actions">
-            <kronos-language-switch/>
-            <a class="nav-cta" [routerLink]="docsUrl">{{ isZh ? '打开文档' : 'Open docs' }}</a>
-        </div>
+    <nav class="shortcuts" [attr.aria-label]="isZh ? '常用文档' : 'Common guides'">
+        <span class="tag">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>
+            </svg>
+            {{ isZh ? '常用文档' : 'Guides' }}
+        </span>
+        @for (item of shortcuts; track item.path) {
+            <a [routerLink]="docRoute(item.path)">{{ text(item) }}</a>
+        }
     </nav>
 
-    <section #heroSection class="hero-section" aria-labelledby="hero-title">
-        <div class="hero-background" aria-hidden="true">
-            <div class="trace trace-a"></div>
-            <div class="trace trace-b"></div>
-            <div class="trace trace-c"></div>
-        </div>
+    @defer (on viewport) {
+        <kronos-benchmark-overview [isZh]="isZh" />
+    } @placeholder {
+        <div class="benchmark-placeholder"></div>
+    }
 
-        <div class="hero-copy reveal">
-            <p class="section-label">Kronos ORM &#123; Kotlin &#125;</p>
-            <h1 id="hero-title">
-                @if (isZh) {
-                    为 <em>Kotlin</em> 设计的现代 ORM 框架
+    <section class="install" id="install" kronosReveal aria-labelledby="install-title">
+        <div class="setup">
+            <h2 id="install-title">{{ isZh ? '安装' : 'Installation' }}</h2>
+            <div class="build-tool">
+                <label for="build-tool">{{ isZh ? '构建工具' : 'Build tool' }}</label>
+                <select #buildTool id="build-tool" aria-controls="build-files" (change)="selectBuildTool(buildTool.value)">
+                    @for (tool of installTools; track tool.file) {
+                        <option [value]="tool.file" [selected]="activeInstall === tool">{{ tool.title }}</option>
+                    }
+                </select>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none">
+                    <path d="m4 7 5 5 5-5" stroke="currentColor" stroke-width="1.75"/>
+                </svg>
+            </div>
+            <p aria-live="polite">
+                @if (activeInstall.provider) {
+                    {{ isZh ? '在 module.yaml 中配置依赖和编译器插件，再创建服务注册文件。' : 'Configure the dependency and compiler plugin in module.yaml, then create the service registration file.' }}
                 } @else {
-                    A modern ORM framework designed for <em>Kotlin</em>
+                    {{ isZh ? '将依赖和编译器插件配置添加到 ' + activeInstall.file + '，然后重新加载项目。' : 'Add the dependency and compiler plugin to ' + activeInstall.file + ', then reload your project.' }}
                 }
-            </h1>
-            <p class="hero-lede">
-                {{ isZh
-                    ? 'Kronos 是基于编译器插件的 Kotlin ORM 框架。零反射、强类型、多数据库支持，适用于服务端和移动端应用。使用 Kotlin 原生 DSL 完成建模、CRUD、Join、事务、级联、表结构同步和代码生成。'
-                    : 'Kronos is a compiler-plugin-powered ORM framework for Kotlin. Zero reflection, strong typing and multi-database support for server-side and mobile applications. Use a Kotlin-native DSL for modeling, CRUD, joins, transactions, cascades, schema sync and code generation.' }}
             </p>
+            @for (tool of [activeInstall]; track tool.file) {
+                <svg class="build-route" viewBox="0 0 320 64" fill="none" aria-hidden="true">
+                    <defs>
+                        <path id="to-core" pathLength="1" d="M116 32h9c22 0 22-18 44-18h20"/>
+                        <path id="to-plugin" pathLength="1" d="M116 32h9c22 0 22 18 44 18h20"/>
+                    </defs>
+                    <g stroke="#486552"><use href="#to-core"/><use href="#to-plugin"/></g>
+                    <g class="build-pulses" stroke-width="3">
+                        <use href="#to-core" stroke="var(--lime)"/>
+                        <use href="#to-plugin" stroke="var(--mint)"/>
+                    </g>
+                    <circle cx="116" cy="32" r="3" fill="var(--lime)"/>
+                    <rect x="188" y="11" width="6" height="6" fill="var(--lime)"/>
+                    <rect x="188" y="47" width="6" height="6" fill="var(--mint)"/>
+                    <text x="0" y="36" fill="#f6f7ef">{{ tool.file }}</text>
+                    <text x="204" y="18" fill="var(--lime)">kronos-core</text>
+                    <text x="204" y="54" fill="var(--mint)">Compiler Plugin</text>
+                </svg>
+            }
+            <div class="install-links">
+                <a [routerLink]="docRoute('getting-started/installation')">{{ isZh ? '完整安装步骤' : 'Installation guide' }} ↗</a>
+                <a [routerLink]="docRoute('resources/release-notes')" fragment="upgrade-040-050">{{ isZh ? '0.5.0 迁移指南' : '0.5.0 migration guide' }} ↗</a>
+            </div>
+        </div>
+        <div class="install-code" id="build-files">
+            @for (tool of [activeInstall]; track tool.file) {
+                <kronos-home-code [filename]="tool.file" [code]="tool.code" [isZh]="isZh"/>
+            }
+            @if (activeInstall.provider; as provider) {
+                <kronos-home-code filename="resources/META-INF/services/com.kotlinorm.utils.GeneratedTypeProvider"
+                                  [code]="provider" [isZh]="isZh"/>
+            }
+        </div>
+    </section>
 
-            <div class="hero-actions" aria-label="Primary actions">
-                <a class="action action-primary" [routerLink]="quickStartUrl">
-                    <span>{{ isZh ? '快速上手' : 'Get started' }}</span>
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M5 12h13m-5-5 5 5-5 5"/>
+    <section class="index-section docs-index" aria-labelledby="docs-title">
+        <div class="index-intro" kronosReveal>
+            <h2 id="docs-title">{{ isZh ? '文档' : 'Documentation' }}</h2>
+            <a [routerLink]="docRoute('getting-started/introduce')">{{ isZh ? '全部文档' : 'All guides' }} →</a>
+            <svg class="schema-print" viewBox="0 0 280 270" fill="none" aria-hidden="true">
+                <defs>
+                    <pattern id="guide-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+                        <path d="M0 0v5" stroke="var(--lime)" stroke-width="2"/>
+                    </pattern>
+                    <pattern id="guide-dots" width="5" height="5" patternUnits="userSpaceOnUse">
+                        <circle cx="1" cy="1" r="1.3" fill="var(--mint)"/>
+                    </pattern>
+                </defs>
+                <path d="M25 76v126m110-71v126m120-186v126" stroke="#567764" stroke-dasharray="3 4"/>
+                @for (sheet of [3, 2, 1, 0]; track sheet) {
+                    @let selected = activeGuide === sheet * 2 || activeGuide === sheet * 2 + 1;
+                    <g class="guide-sheet" [class.selected]="selected"
+                       [style.--slide]="(selected ? (activeGuide % 2 ? 13 : -13) : 0) + 'px'"
+                       [style.--lift]="(sheet * 34 + (activeGuide >= sheet * 2 ? 0 : 24)) + 'px'">
+                        <g stroke="currentColor" stroke-width="1.35" stroke-linejoin="round">
+                            <path d="m25 76 120-60 110 55-120 60z" fill="#0b110e"/>
+                            <path d="m25 76 110 55 60-30-110-55z" [attr.fill]="activeGuide === sheet * 2 ? 'url(#guide-hatch)' : 'none'"/>
+                            <path d="m85 46 110 55 60-30-110-55z" [attr.fill]="activeGuide === sheet * 2 + 1 ? 'url(#guide-dots)' : 'none'"/>
+                            <path d="m45 86 120-60m-98 71 120-60m-98 71 120-60m-98 71 120-60m-176 2 110 55M115 31l110 55"/>
+                            <path d="m25 76v7l110 55 120-60v-7l-120 60Z" fill="#0b110e"/>
+                            @if (selected) {
+                                <path d="m25 76 110 55 120-60" stroke-width="4" stroke="var(--lime)"/>
+                                <circle [attr.cx]="activeGuide % 2 ? 255 : 25" [attr.cy]="activeGuide % 2 ? 71 : 76"
+                                        r="5" fill="var(--mint)"/>
+                            }
+                        </g>
+                    </g>
+                }
+            </svg>
+            <div class="guide-path" aria-hidden="true">{{ docsEntries[activeGuide].docPath }}</div>
+        </div>
+        <div class="guide-list">
+            @for (entry of docsEntries; track entry.docPath; let i = $index) {
+                @if (i % 2 === 0) {
+                    <h3 class="guide-group">
+                        @switch (i) {
+                            @case (0) { {{ isZh ? '开发入门' : 'Essentials' }} }
+                            @case (2) { {{ isZh ? '移动开发' : 'Mobile' }} }
+                            @case (4) { {{ isZh ? '扩展与协作' : 'Integrations' }} }
+                            @case (6) { {{ isZh ? '编辑器' : 'Editors' }} }
+                        }
+                    </h3>
+                }
+                <a class="guide" [routerLink]="docRoute(entry.docPath)" [class.selected]="activeGuide === i"
+                   (pointerenter)="activeGuide = i" (focus)="activeGuide = i">
+                    <h3>{{ text(entry.title) }} <span aria-hidden="true">↗</span></h3>
+                    <p>{{ text(entry.copy) }}</p>
+                </a>
+            }
+        </div>
+    </section>
+
+    <section class="index-section feature-section" aria-labelledby="features-title">
+        <h2 id="features-title">{{ isZh ? '特性' : 'Features' }}</h2>
+        <kronos-column-mapping [isZh]="isZh"/>
+        <div class="feature-index" kronosReveal>
+            @for (item of capabilities; track item.label) {
+                <a class="feature" [routerLink]="docRoute(item.docPath)">
+                    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                        @switch (item.label) {
+                            @case ('01') {
+                                <path d="M8 16 24 7l16 9-16 9zM8 24l16 9 16-9M8 32l16 9 16-9"/>
+                                <path d="M20 16h8m-4-4v8" stroke="var(--mint)"/>
+                            }
+                            @case ('02') {
+                                <path d="m15 10-11 14 11 14m18-28 11 14-11 14"/>
+                                <path d="m29 5-10 38" stroke="var(--mint)"/>
+                            }
+                            @case ('03') {
+                                <ellipse cx="24" cy="12" rx="16" ry="6"/>
+                                <path d="M8 12v23a16 6 0 0 0 32 0V12M8 24a16 6 0 0 0 32 0"/>
+                                <path d="M15 22v3m0 8v3" stroke="var(--mint)"/>
+                            }
+                            @case ('04') {
+                                <rect x="4" y="7" width="17" height="22"/><path d="M4 13h17M4 19h17M12 13v16"/>
+                                <rect x="27" y="21" width="17" height="20"/><path d="M27 27h17M27 34h17M35 27v14"/>
+                                <path d="M21 10h15v9m-5-5 5 5 5-5" stroke="var(--mint)"/>
+                            }
+                            @case ('05') {
+                                <path d="M6 11h36M6 24h36M6 37h36"/>
+                                <g fill="#050606" stroke="var(--mint)">
+                                    <circle cx="16" cy="11" r="4"/><circle cx="34" cy="24" r="4"/><circle cx="20" cy="37" r="4"/>
+                                </g>
+                            }
+                            @case ('06') {
+                                <path d="M23 33H6V8h34v7M16 33v7m-6 0h13"/>
+                                <rect x="27" y="18" width="15" height="24" rx="2"/>
+                                <path d="M32 38h5M12 15l5 5-5 5m7 0h4" stroke="var(--mint)"/>
+                            }
+                        }
                     </svg>
+                    <div><h3>{{ text(item.title) }}</h3><p>{{ text(item.copy) }}</p></div>
                 </a>
-                <a class="action action-secondary" routerLink="/blog">
-                    <span>{{ isZh ? '阅读博客' : 'Read blog' }}</span>
-                </a>
-                <a class="action action-secondary" href="https://github.com/Kronos-orm/Kronos-orm" target="_blank" rel="noreferrer">
-                    <span>GitHub</span>
-                </a>
+            }
+        </div>
+        <section class="dialects" kronosReveal aria-labelledby="dialect-title">
+            <div class="page-source">
+                <h3 id="dialect-title">
+                    <a [routerLink]="docRoute('database/dialect-support')">{{ isZh ? '内置方言' : 'SQL dialects' }} ↗</a>
+                </h3>
+                <code>{{ offset ? '.skip(' + offset + ')' : '' }}.take(10)</code>
+                <label class="page-picker">
+                    <span>{{ isZh ? '拖动翻页' : 'Slide to page' }}</span>
+                    <output for="dialect-page">{{ offset + 1 }}–{{ offset + 10 }}</output>
+                    <input type="range" min="0" max="90" step="10" id="dialect-page"
+                           [value]="offset" (input)="offset = page.valueAsNumber" #page
+                           [attr.aria-label]="isZh ? '分页范围' : 'Page range'"
+                           [attr.aria-valuetext]="isZh ? '第 ' + (offset + 1) + ' 至 ' + (offset + 10) + ' 行' : 'Rows ' + (offset + 1) + ' to ' + (offset + 10)">
+                </label>
             </div>
-
-            <div class="hero-scroll-hint" aria-hidden="true">
-                <span>{{ isZh ? '向下滚动，看看 Kotlin 如何变成查询结果' : 'Scroll to see Kotlin become a typed result' }}</span>
-                <i>↓</i>
-            </div>
-
-            <div class="metric-row" aria-label="Kronos highlights">
+            <svg class="branch" viewBox="0 0 136 174" preserveAspectRatio="none" fill="none" aria-hidden="true">
+                <defs>
+                    <path id="fork-up" pathLength="1" d="M0 87H30C68 87 66 29 106 29H132"/>
+                    <path id="fork-mid" pathLength="1" d="M0 87H132"/>
+                    <path id="fork-down" pathLength="1" d="M0 87H30C68 87 66 145 106 145H132"/>
+                </defs>
+                <g stroke="#446255" stroke-width="1.5">
+                    <use href="#fork-up"/><use href="#fork-mid"/><use href="#fork-down"/>
+                </g>
+                <g class="query-flow" [kronosReplayStrokes]="offset" stroke="var(--lime)" stroke-width="3">
+                    <use href="#fork-up"/><use href="#fork-mid"/><use href="#fork-down"/>
+                </g>
+                <path fill="var(--mint)" d="M129 26h6v6h-6zM129 84h6v6h-6zM129 142h6v6h-6z"/>
+            </svg>
+            <dl class="pagination-sql">
                 <div>
-                    <strong>0</strong>
-                    <span>{{ isZh ? '运行时反射' : 'runtime reflection' }}</span>
+                    <dt>MySQL · PostgreSQL · SQLite</dt>
+                    <dd><code>LIMIT <b>10</b>@if (offset) { OFFSET <b>{{ offset }}</b>}</code></dd>
                 </div>
                 <div>
-                    <strong>10+</strong>
-                    <span>{{ isZh ? '数据库支持' : 'databases' }}</span>
+                    <dt>Oracle · DM8 · H2</dt>
+                    <dd><code>@if (offset) {<span>OFFSET <b>{{ offset }}</b> ROWS </span>}FETCH NEXT <b>10</b> ROWS ONLY</code></dd>
                 </div>
                 <div>
-                    <strong>DSL</strong>
-                    <span>{{ isZh ? 'Kotlin 原生' : 'Kotlin native' }}</span>
+                    <dt>SQL Server</dt>
+                    <dd><code>@if (offset) {OFFSET <b>{{ offset }}</b> ROWS FETCH NEXT <b>10</b> ROWS ONLY} @else {SELECT TOP (<b>10</b>) …}</code></dd>
                 </div>
-            </div>
-        </div>
-
-        <div class="hero-visual reveal delay-1">
-            <div class="hero-flow" aria-hidden="true">
-                <span>01 / KOTLIN SOURCE</span>
-                <i></i>
-                <span>02 / COMPILE TIME</span>
-                <i></i>
-                <span>03 / SQL OUTPUT</span>
-            </div>
-
-        <div class="hero-console" aria-label="Kronos quick start sample">
-            <div class="console-top">
-                <span></span><span></span><span></span>
-                <p>kronos.quickstart</p>
-            </div>
-
-            <pre><code>@for (line of [
-                'data class User(',
-                '  @PrimaryKey(identity = true)',
-                '  val id: Long? = null,',
-                '  val username: String? = null,',
-                '  val age: Int? = null',
-                ') : KPojo',
-                '',
-                'dataSource.schema.createTable<User>()',
-                '',
-                'val users = User()',
-                '  .select { [it.id, it.username] }',
-                '  .where { it.age >= 18 }',
-                '  .toList()'
-            ]; track $index) {<span class="code-line">@for (token of highlight(line); track $index) {<span [class]="'code-' + token.kind">{{ token.text }}</span>}</span>}</code></pre>
-
-            <div class="console-status">
-                <span class="pulse-dot"></span>
-                <p>{{ isZh ? '建模、查询、更新和同步表结构使用同一套 Kotlin API。' : 'Model, query, update and sync schemas with one Kotlin API.' }}</p>
-            </div>
-        </div>
-        </div>
+            </dl>
+        </section>
     </section>
 
-    <section #storySection class="story-section" aria-label="Kronos compilation story">
-        <div class="story-sticky">
-            @defer (on viewport) {
-                <app-home-universe [isZh]="isZh" [scrollProgress]="storyProgress()" />
-            } @placeholder {
-                <div class="story-placeholder" aria-hidden="true">KOTLIN <span>→</span> SQL</div>
-            }
-        </div>
-    </section>
-
-    <section #scrollSection class="outcomes-section" aria-labelledby="outcomes-title">
-        <div class="section-heading compact">
-            <p class="section-label">{{ isZh ? '为什么选择 Kronos' : 'Why Kronos' }}</p>
-            <h2 id="outcomes-title">{{ isZh ? '为 Kotlin 项目准备的完整 ORM 能力' : 'Complete ORM capabilities for Kotlin projects' }}</h2>
-        </div>
-
-        <div class="outcome-grid">
-            @for (capability of capabilities; track capability.label) {
-                <a class="outcome-card" [routerLink]="capability.docPath ? docRoute(capability.docPath) : docsUrl"
-                   (pointermove)="moveCapability($event)" (pointerleave)="resetCapability($event)">
-                    <strong>{{ capability.label }}</strong>
-                    <h3>{{ text(capability.title) }}</h3>
-                    <p>{{ text(capability.copy) }}</p>
+    <section class="index-section resources" aria-labelledby="resources-title">
+        <div class="articles">
+            <h2 id="resources-title"><a routerLink="/blog">{{ isZh ? '博客与社区' : 'Blog and community' }} ↗</a></h2>
+            @for (blog of blogEntries; track blog.href; let i = $index) {
+                <a class="article" routerLink="/blog" [queryParams]="{blog: blog.href}">
+                    <span class="article-number" aria-hidden="true">0{{ i + 1 }}</span>
+                    <div><h3>{{ text(blog.title) }}</h3><p>{{ text(blog.copy) }}</p></div>
+                    <span class="read" aria-hidden="true">↗</span>
                 </a>
             }
-        </div>
-    </section>
-
-    <section #scrollSection class="architecture-section" aria-labelledby="entry-title">
-        <div class="architecture-copy">
-            <p class="section-label">{{ isZh ? '入口' : 'Entrypoints' }}</p>
-            <h2 id="entry-title">{{ isZh ? '按你的任务进入文档' : 'Enter docs by task' }}</h2>
-            <p>
-                {{ isZh
-                    ? '新手从快速上手开始；业务开发查看数据库操作；集成场景进入插件章节；需要 AI 辅助时查看协作指南。'
-                    : 'Start with quick start, use database operation for application code, open plugins for integration work, and read the AI guide when using coding assistants.' }}
-            </p>
-        </div>
-
-        <div class="pillar-list">
-            @for (entry of docsEntries; track entry.label) {
-                <a class="pillar-row" [routerLink]="entry.docPath ? docRoute(entry.docPath) : entry.route">
-                    <span>{{ entry.label }}</span>
-                    <div>
-                        <h3>{{ text(entry.title) }}</h3>
-                        <p>{{ text(entry.copy) }}</p>
-                        <b>{{ text(entry.action) }}</b>
-                    </div>
-                </a>
-            }
-        </div>
-    </section>
-
-    <section class="database-marquee" aria-label="Supported database targets">
-        <div class="marquee-track">
-            @for (db of dbLogos; track db) {
-                <span>{{ db }}</span>
-            }
-            @for (db of dbLogos; track db + '-copy') {
-                <span>{{ db }}</span>
-            }
-        </div>
-    </section>
-
-    <section #scrollSection class="resource-section" aria-labelledby="resource-title">
-        <div class="section-heading">
-            <div>
-                <p class="section-label">{{ isZh ? '资源' : 'Resources' }}</p>
-                <h2 id="resource-title">{{ isZh ? '博客、API 文档和社区入口' : 'Blog, API docs and community links' }}</h2>
-            </div>
-            <p class="section-summary">
-                {{ isZh
-                    ? '博客记录路线图和功能进展，API 文档提供模块级参考，GitHub Discussions 用于问题反馈和设计讨论。'
-                    : 'Blog posts cover roadmap and feature updates, API docs provide module-level references, and GitHub Discussions hosts questions and design topics.' }}
-            </p>
-        </div>
-
-        <div class="resource-grid">
-            @for (blog of blogEntries; track blog.href) {
-                <a class="resource-card" routerLink="/blog" [queryParams]="{blog: blog.href}">
-                    <span>{{ blog.label }}</span>
-                    <h3>{{ text(blog.title) }}</h3>
-                    <p>{{ text(blog.copy) }}</p>
-                    <b>{{ text(blog.action) }}</b>
-                </a>
-            }
-            @for (api of apiEntries; track api.href) {
-                <a class="resource-card" [href]="api.href">
-                    <span>{{ api.label }}</span>
-                    <h3>{{ text(api.title) }}</h3>
-                    <p>{{ text(api.copy) }}</p>
-                    <b>{{ text(api.action) }}</b>
-                </a>
-            }
-            <a class="resource-card resource-card-accent" href="https://github.com/Kronos-orm/Kronos-orm/discussions" target="_blank" rel="noreferrer">
-                <span>GitHub</span>
-                <h3>{{ isZh ? '交流与讨论' : 'Discussion' }}</h3>
-                <p>{{ isZh ? '反馈问题、讨论设计、跟进发布计划。' : 'Ask questions, discuss design decisions and follow release plans.' }}</p>
-                <b>{{ isZh ? '进入讨论区' : 'Open discussions' }}</b>
+            <a class="article discussions" href="https://github.com/Kronos-orm/Kronos-orm/discussions" target="_blank" rel="noreferrer">
+                <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 3h18v13H9l-5 4v-4H2Z M21 8h5v13h-2v4l-5-4h-8v-4M6 8h10M6 11h6"/>
+                </svg>
+                <div>
+                    <h3>GitHub Discussions</h3>
+                    <p>{{ isZh ? '反馈问题、讨论设计、跟进发布计划。' : 'Ask questions, discuss design decisions and follow release plans.' }}</p>
+                </div>
+                <span class="read" aria-hidden="true">↗</span>
             </a>
         </div>
-    </section>
-
-    <section #scrollSection class="install-section" aria-labelledby="install-title">
-        <div>
-            <p class="section-label">{{ isZh ? '安装' : 'Install' }}</p>
-            <h2 id="install-title">{{ isZh ? '添加依赖，然后开始写 Kotlin' : 'Add dependencies, then write Kotlin' }}</h2>
-            <p>
-                {{ isZh
-                    ? '使用 Kotlin Toolchain、Gradle 或 Maven 配置运行时和编译器插件。'
-                    : 'Configure the runtime and compiler plugin with Kotlin Toolchain, Gradle or Maven.' }}
-            </p>
-            <div class="install-links">
-                <a [routerLink]="installationUrl">{{ isZh ? '查看完整安装步骤' : 'Open the installation guide' }}</a>
-                <a [routerLink]="releaseNotesUrl" fragment="upgrade-040-050">{{ isZh ? '0.5.0 迁移指南' : '0.5.0 migration guide' }}</a>
-            </div>
-        </div>
-        <div class="install-example">
-            <div class="install-tools" role="group" [attr.aria-label]="isZh ? '构建工具' : 'Build tool'">
-                @for (tool of installTools; track tool; let index = $index) {
-                    <button type="button" [attr.aria-pressed]="activeInstall === index" (click)="activeInstall = index">{{ tool }}</button>
-                }
-            </div>
-            <p class="install-file">{{ installFileName }}</p>
-            <pre><code>@for (line of installCode; track $index) {<span class="code-line">@for (token of highlight(line); track $index) {<span [class]="'code-' + token.kind">{{ token.text }}</span>}</span>}</code></pre>
-            @if (activeInstall === 0) {
-                <p class="install-file">resources/META-INF/services/com.kotlinorm.utils.GeneratedTypeProvider</p>
-                <pre><code>com.kotlinorm.generated.factory.AppGeneratedTypeProvider</code></pre>
+        <div class="api-index" kronosReveal>
+            <h2>{{ isZh ? 'API 参考' : 'API reference' }}</h2>
+            @for (api of apiEntries; track api.href; let i = $index) {
+                <a class="api-link" [href]="api.href" [class.upstream]="i < activeApi" [class.selected]="i === activeApi"
+                   (pointerenter)="activeApi = i" (focus)="activeApi = i" [style.--delay]="i * 65 + 'ms'">
+                    <svg viewBox="0 0 36 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <path d="M6 0v4q0 8 8 8h10"/>
+                        <rect x="23" y="9" width="6" height="6"/>
+                    </svg>
+                    <h3>{{ text(api.title) }}</h3><p>{{ text(api.copy) }}</p><span aria-hidden="true">↗</span>
+                </a>
             }
         </div>
     </section>
 
-    <footer class="home-footer">
-        <div>
-            <strong>Kronos ORM</strong>
-            <span>{{ isZh ? '为 Kotlin 设计的现代 ORM 框架' : 'A modern ORM framework designed for Kotlin' }}</span>
+    <footer class="home-footer" kronosReveal>
+        <div class="return-line">
+            <a class="wordmark" routerLink="/home" aria-label="Kronos ORM"><strong>Kronos <em>ORM</em></strong></a>
+            <button class="to-top" type="button" (click)="backToTop()"
+                    [attr.aria-label]="isZh ? '回到顶部' : 'Back to top'" [title]="isZh ? '回到顶部' : 'Back to top'">
+                <svg viewBox="0 0 244 42" fill="none" aria-hidden="true">
+                    <defs>
+                        <pattern id="imprint" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(25)">
+                            <path d="M0 0v6" stroke="currentColor" stroke-width="3"/>
+                        </pattern>
+                    </defs>
+                    <g fill="url(#imprint)">
+                        <path d="M0 0h44l34 42H34z"/><path d="M54 0h44l34 42H88z"/>
+                        <path d="M108 0h44l34 42h-44z"/><path d="M162 0h44l34 42h-44z"/>
+                    </g>
+                </svg>
+            </button>
         </div>
-        <div>
-            <a [routerLink]="docsUrl">{{ isZh ? '文档' : 'Docs' }}</a>
-            <a [routerLink]="releaseNotesUrl">{{ isZh ? '版本记录与迁移指南' : 'Release notes and migration' }}</a>
+        <nav [attr.aria-label]="isZh ? '页脚导航' : 'Footer'">
+            <a [routerLink]="docRoute('getting-started/introduce')">{{ isZh ? '文档' : 'Docs' }}</a>
+            <a [routerLink]="docRoute('resources/release-notes')">{{ isZh ? '版本记录与迁移指南' : 'Release notes and migration' }}</a>
             <a routerLink="/blog">{{ isZh ? '博客' : 'Blog' }}</a>
             <a href="/api/kronos-core/index.html">API</a>
             <a href="https://github.com/Kronos-orm/Kronos-orm" target="_blank" rel="noreferrer">GitHub</a>
-            <a class="footer-stars" href="https://github.com/Kronos-orm/Kronos-orm/stargazers" target="_blank" rel="noreferrer">
-                <img src="https://img.shields.io/github/stars/kronos-orm/kronos-orm.svg?style=social" alt="GitHub stars"/>
+            <a href="https://github.com/Kronos-orm/Kronos-orm/stargazers" target="_blank" rel="noreferrer">
+                <img loading="lazy" src="https://img.shields.io/github/stars/kronos-orm/kronos-orm.svg?style=social" alt="GitHub stars" height="20"/>
             </a>
             <a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noreferrer">Apache 2.0</a>
-        </div>
+        </nav>
     </footer>
 </main>

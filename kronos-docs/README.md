@@ -1,10 +1,10 @@
 # kronos-docs
 
-Official Kronos ORM documentation at [kotlinorm.com](https://kotlinorm.com), built with Angular 21, NgDoc 21, Transloco, PrimeNG and Tailwind CSS.
+Official Kronos ORM documentation at [kotlinorm.com](https://kotlinorm.com), built with Angular 22, NgDoc 22, Transloco and Tailwind CSS.
 
 ## Development
 
-Use Node.js 22 LTS or 24 LTS and pnpm 10.30.2, as declared in `package.json`.
+Use Node.js 24.24.0 (see `.node-version`) and pnpm 10.30.2. The NgDoc builder supports Node.js 24 from 24.15.0 onwards, or Node.js 26. pnpm uses the project runtime pinned in `.npmrc` for scripts, including on hosts that bootstrap pnpm with an older Node.js. Update both pins together.
 
 ```bash
 corepack pnpm install --frozen-lockfile
@@ -15,7 +15,7 @@ The development server runs at `http://localhost:3307`. `corepack pnpm` selects 
 
 ## Performance report
 
-The start, watch and build scripts resolve the public `Kronos-orm/orm-benchmark-project` branch `benchmarkresult` once and fetch `benchmark.json` by its commit SHA. The documentation check and deployment workflows pin that SHA before building. Missing, partial or invalid results stop the build before the site can be deployed. The build uses no browser-side GitHub requests.
+The start, watch and build scripts resolve the public `Kronos-orm/orm-benchmark-project` branch `benchmarkresult` once and fetch `benchmark.json` by its commit SHA. The build compares the validated rolling report’s publication date with the [0.5.0 release measurement](https://github.com/Kronos-orm/orm-benchmark-project/blob/6c52e02fc9f486a7f883fae6c1ec20b511225252/reports/0.5.0/benchmark.json) and pins the newer report by SHA. The release measurement covers all 378 comparisons including Exposed and has no paired baseline. Rolling reports still require complete paired data. Missing, partial or invalid results stop the build before the site can be deployed. The build uses no browser-side GitHub requests.
 
 For a repeatable build, set `BENCHMARK_REVISION` to the full report commit SHA. For local development without network access, supply the validated JSON artifact directly.
 

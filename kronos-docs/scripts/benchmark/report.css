@@ -2,7 +2,8 @@
     display: block;
     container-type: inline-size;
     --fg: var(--kronos-doc-heading, #1d2230);
-    --muted: #565f72;
+    --muted: var(--kronos-doc-muted, #565f72);
+    --selected-ink: var(--kronos-doc-background, #fff);
     --line: var(--kronos-doc-rule, #dde1e9);
     --panel: var(--kronos-doc-base-3, #f5f7fa);
     --surface: var(--kronos-doc-surface, #fff);
@@ -14,10 +15,12 @@
     --jpa: #4193c8;
     --ktorm: #27a780;
     --mybatis: #df6b62;
+    --exposed: #b63f8a;
 }
 :host([dark]), :host([data-theme=dark]) {
     --fg: var(--kronos-doc-heading, #f0f2f9);
-    --muted: #a4aec3;
+    --muted: var(--kronos-doc-muted, #a4aec3);
+    --selected-ink: var(--kronos-doc-background, #080909);
     --surface: var(--kronos-doc-surface, #0e1119);
     --panel: var(--kronos-doc-base-3, #161b27);
     --line: var(--kronos-doc-rule, #2a3142);
@@ -29,6 +32,7 @@
     --jpa: #7ac3f3;
     --ktorm: #5bd3b0;
     --mybatis: #f79586;
+    --exposed: #f092cb;
 }
 .Jdbc { --ink:var(--jdbc) }
 .Kronos { --ink:var(--brand) }
@@ -36,6 +40,7 @@
 .Jimmer { --ink:var(--jimmer) }
 .Ktorm { --ink:var(--ktorm) }
 .Mybatis { --ink:var(--mybatis) }
+.Exposed { --ink:var(--exposed) }
 
 * { box-sizing:border-box }
 .paper {
@@ -73,7 +78,9 @@ button {
 .tabs { display:inline-flex; padding:3px; border-radius:10px; border:1px solid var(--line); background:var(--panel) }
 .tabs button, .filters button { color:var(--muted); font-size:13px; font-weight:550; border-radius:7px; padding:7px 14px }
 button:hover { color:var(--brand) }
-.tabs [aria-pressed=true] { color:var(--fg); background:var(--surface); box-shadow:0 1px 4px #0002 }
+.tabs button:not([aria-pressed=true]):hover { color:var(--fg) }
+.tabs button:focus-visible { outline-color:currentColor }
+.tabs [aria-pressed=true] { color:var(--selected-ink); background:var(--brand); font-weight:650 }
 .leaders { padding-top:35px }
 .segments { display:flex; border-radius:3px; overflow:hidden; height:14px; margin:15px 0 11px }
 .segments span { background:var(--ink) }
@@ -119,13 +126,17 @@ th,td { padding:10px 12px; border-bottom:1px solid var(--line); font-weight:420 
 th:first-child { text-align:left }
 thead th { color:var(--muted); font-weight:550; font-size:12px }
 thead th:first-child, .case th { width:25%; position:sticky; left:0; background:var(--surface); z-index:1 }
-.division th { background:var(--panel); font-size:13px; font-weight:610 }
+.division th { color:var(--fg); background:var(--panel); font-size:13px; font-weight:610 }
 .case { cursor:pointer }
 .case td { position:relative; border-left:1px solid var(--line) }
 [data-speed=faster] { --tone:var(--faster); --arrow:"↓" }
 [data-speed=slower] { --tone:var(--slower); --arrow:"↑" }
 [data-speed] { background:color-mix(in srgb,var(--tone) var(--tint),transparent) }
 [data-speed]::after { content:var(--arrow); position:absolute; left:6%; top:50%; transform:translateY(-50%); font-size:12px }
+@container (min-width:696px) and (max-width:1050px) {
+    .matrix[data-adapters="7"] th:first-child { width:21% }
+    .matrix[data-adapters="7"] :is(th,td):not(:first-child) { padding-inline:5px; font-size:12px }
+}
 @container (min-width:696px) and (max-width:910px) {
     .case td { padding-right:4px; font-size:12px }
     [data-speed]::after { left:3%; font-size:10px }
@@ -174,6 +185,13 @@ thead th:first-child, .case th { width:25%; position:sticky; left:0; background:
     .case button { padding:10px; font-weight:550; color:var(--fg) }
     .case td { padding:7px 10px; text-align:right; font-size:13px }
     .case td::before { content:attr(data-adapter); display:block; font-size:11px; color:var(--muted) }
+    /* Keep the six measured ORMs in balanced rows below the JDBC reference. */
+    .matrix[data-adapters="7"] td[data-adapter="JDBC"] {
+        grid-column:1 / -1;
+        display:flex;
+        align-items:center;
+        justify-content:space-between;
+    }
     .detail { padding:12px; text-align:left }
 }
 @container (max-width:355px) {

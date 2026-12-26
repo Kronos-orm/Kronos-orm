@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import ResourcesCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * 本章介绍如何在 AI 编程助手中安装和使用 Kronos ORM 技能。
@@ -11,9 +10,7 @@ const UsingKronosWithAiPage: NgDocPage = {
     mdFile: './index.md',
     route: 'using-kronos-with-ai',
     category: ResourcesCategory,
-    order: 5,
-    imports: [AnimateLogoComponent],
-    demos: {AnimateLogoComponent}
+    order: 5
 };
 
 export default UsingKronosWithAiPage;

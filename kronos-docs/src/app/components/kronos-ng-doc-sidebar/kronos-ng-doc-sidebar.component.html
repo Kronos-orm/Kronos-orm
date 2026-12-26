@@ -1,0 +1,53 @@
+<nav [attr.aria-label]="chinese() ? '文档目录' : 'Documentation'">
+    <div class="filter-row">
+        <label>
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+                 stroke-linecap="round" aria-hidden="true">
+                <path d="M2 3h12M4 8h8M6 13h4"/>
+            </svg>
+            <input #filter type="search" autocomplete="off" [value]="query()" (input)="query.set(filter.value)"
+                   (keydown.escape)="query.set('')"
+                   [attr.aria-label]="chinese() ? '筛选章节' : 'Filter pages'"
+                   [placeholder]="chinese() ? '筛选章节' : 'Filter pages'"/>
+        </label>
+        @if (!filtering()) {
+            @let toggleLabel = chinese() ? (expanded() ? '全部折叠' : '全部展开') : (expanded() ? 'Collapse all' : 'Expand all');
+            <button type="button" class="toggle-all" (click)="toggleAll()" [title]="toggleLabel" [attr.aria-label]="toggleLabel">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path [attr.d]="expanded() ? 'M4 2l4 4 4-4M4 14l4-4 4 4' : 'M4 6l4-4 4 4M4 10l4 4 4-4'"/>
+                </svg>
+            </button>
+        }
+    </div>
+    <div class="chapter-list" #list>
+        @for (chapter of results(); track chapter.route) {
+            <section>
+                <button type="button" class="chapter" [disabled]="filtering()" (click)="toggle(chapter.route)"
+                        [attr.aria-expanded]="isOpen(chapter.route)" [attr.aria-controls]="'chapter-' + chapter.number">
+                    <span class="number">{{ chapter.number }}</span>
+                    <span>{{ chapter.title }}</span>
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                         stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M6 4l4 4-4 4"/>
+                    </svg>
+                </button>
+                <ul [id]="'chapter-' + chapter.number" [hidden]="!isOpen(chapter.route)">
+                    @for (page of chapter.pages; track page.route) {
+                        <li>
+                            <a [routerLink]="page.route" [attr.aria-current]="path() === page.route ? 'page' : null"
+                               (click)="query.set('')">
+                                <span>{{ page.title }}</span>
+                                @for (badge of page.badges; track $index) {
+                                    <span class="badge">{{ badge }}</span>
+                                }
+                            </a>
+                        </li>
+                    }
+                </ul>
+            </section>
+        } @empty {
+            <p role="status">{{ chinese() ? '没有匹配的章节' : 'No matching pages' }}</p>
+        }
+    </div>
+</nav>

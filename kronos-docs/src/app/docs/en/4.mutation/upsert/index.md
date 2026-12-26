@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 In Kronos, we can use the `KPojo.upsert().execute()` method to upsert a record into the database.
 

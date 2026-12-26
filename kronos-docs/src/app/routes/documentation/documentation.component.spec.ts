@@ -1,3 +1,4 @@
+import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {NgDocSidebarService} from '@ng-doc/app/services/sidebar';
 import {AppService} from '../../app.service';
@@ -5,7 +6,7 @@ import {DocumentationComponent} from './documentation.component';
 
 describe('DocumentationComponent layout', () => {
     async function create(isMobile: boolean, language = 'en') {
-        const sidebar = {isMobile, toggle: jasmine.createSpy()};
+        const sidebar = {isMobile, expandedState: signal(false), toggle: jasmine.createSpy()};
         TestBed.configureTestingModule({imports: [DocumentationComponent], providers: [
             {provide: NgDocSidebarService, useValue: sidebar}, {provide: AppService, useValue: {language}}
         ]});
@@ -24,8 +25,11 @@ describe('DocumentationComponent layout', () => {
     });
     it('delegates the mobile drawer to NgDoc without changing desktop layout state', async () => {
         const {fixture, sidebar} = await create(true);
+        expect(fixture.componentInstance.sidebarToggleTooltip).toBe('Open sidebar');
         fixture.componentInstance.toggleSidebar();
         expect(sidebar.toggle).toHaveBeenCalledTimes(1);
+        sidebar.expandedState.set(true);
+        expect(fixture.componentInstance.sidebarToggleTooltip).toBe('Close sidebar');
         expect(fixture.componentInstance.sidebarCollapsed).toBeFalse(); fixture.destroy();
     });
 });

@@ -135,7 +135,7 @@ class ProjectionSessionLifetimeTest {
         }
     }
 
-    /** A narrower lexical scope wins when an explicit receiver and a captured JOIN share a name. */
+    /** A missing source location during resolution still admits the nearest receiver. */
     @Test
     fun `receiver scope accepts an exact source and an unresolved location`() = withSource { source ->
         val type = session().builtinTypes.stringType.coneType
@@ -145,6 +145,17 @@ class ProjectionSessionLifetimeTest {
         assertTrue(local.contains(null))
         assertTrue(captured.contains(source))
         assertTrue(local.scopeSize < captured.scopeSize)
+    }
+
+    /** A same-named receiver from either adjacent declaration lies outside the local row scope. */
+    @Test
+    fun `receiver scope excludes both preceding and following declarations`() = withDeclarations { declarations ->
+        val (before, current, after) = declarations
+        val type = session().builtinTypes.stringType.coneType
+        val binding = ProjectionReceiverBinding(Name.identifier("row"), null, type, current, 0)
+        assertFalse(binding.contains(before))
+        assertTrue(binding.contains(current))
+        assertFalse(binding.contains(after))
     }
 
     /**
@@ -278,8 +289,12 @@ class ProjectionSessionLifetimeTest {
         WeakReference(session)
     }
 
+    private fun <T> withSource(block: (KtSourceElement) -> T): T =
+        withDeclarations { declarations -> block(declarations[1]) }
+
+    /** Keep the PSI and its source offsets alive only for the duration of the assertion block. */
     @OptIn(CompilerConfiguration.Internals::class, ExperimentalCompilerApi::class)
-    private fun <T> withSource(block: (KtSourceElement) -> T): T {
+    private fun <T> withDeclarations(block: (List<KtSourceElement>) -> T): T {
         KronosCompilerTestEnvironment.prepare()
         val create = KotlinCoreEnvironment::class.java.methods.single {
             it.name == "createForTests" && it.parameterTypes.firstOrNull()?.simpleName == "Disposable"
@@ -297,8 +312,8 @@ class ProjectionSessionLifetimeTest {
                 it.parameterCount == 1 && it.parameterTypes.single().simpleName == "Project"
             }.newInstance(project) as KtPsiFactory
             val source = KtRealPsiSourceElement::class.java.constructors.single { it.parameterCount == 1 }
-                .newInstance(factory.createClass("class Source")) as KtSourceElement
-            return block(source)
+            val file = factory.createFile("class Before\nclass Source\nclass After")
+            return block(file.declarations.map { source.newInstance(it) as KtSourceElement })
         } finally {
             val manager = Class.forName(disposableType.packageName + ".application.ApplicationManager")
             val application = manager.getMethod("getApplication").invoke(null)

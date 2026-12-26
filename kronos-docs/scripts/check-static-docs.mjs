@@ -1,3 +1,4 @@
+/* eslint-disable es-x/no-arrow-functions, es-x/no-spread-elements, lodash/prefer-lodash-method -- Node 24 ESM, native platform APIs. */
 import assert from 'node:assert/strict';
 import {readFileSync, existsSync} from 'node:fs';
 import {join} from 'node:path';
@@ -6,6 +7,7 @@ import {documentationPages, literal, root} from './docs-model.mjs';
 const pages = documentationPages();
 const output = join(root, 'docs');
 const routes = new Set(pages.map(page => page.route));
+assert(existsSync(new URL('../docs/assets/images/kronos-panel.webp', import.meta.url)), 'Missing documentation banner');
 const ids = new Map();
 const links = [];
 for (const page of pages) {
@@ -23,11 +25,18 @@ for (const page of pages) {
         }
     }
     const generated = literal(readFileSync(page.generated, 'utf8'), 'pageContent');
+    assert.equal(document.querySelectorAll(`article a.noun[href^="/documentation/${page.locale}/"]`).length,
+        [...generated.matchAll(/\bdata-wiki-page=/g)].length, `Missing localized Wiki links ${page.route}`);
     assert.equal(document.querySelectorAll('.code-variant').length, [...generated.matchAll(/<ng-doc-tab\b/g)].length,
         `Missing code alternatives ${page.route}`);
     assert.equal(document.querySelectorAll('article table').length, [...generated.matchAll(/<table\b/g)].length,
         `Missing tables ${page.route}`);
-    assert(document.querySelector('article h1'), `Missing title ${page.route}`);
+    assert(document.querySelector('#doc-main > article > h1:first-child'), `Missing article headline ${page.route}`);
+    if (page.slug === 'release-notes') {
+        // NgDoc replaces <a> elements and drops their id. Attach the fragment to the visible step.
+        const step = document.getElementById('upgrade-040-050');
+        assert(step && !step.matches('a') && step.textContent.trim(), `Missing migration step ${page.route}`);
+    }
     assert(document.querySelector('article').textContent.length > 100, `Empty body ${page.route}`);
     assert(document.querySelector('link[rel="canonical"]').href.endsWith(`${page.route}/`));
     assert.equal(document.querySelectorAll('link[hreflang]').length, 2);
@@ -35,6 +44,16 @@ for (const page of pages) {
     assert(document.querySelector(`link[hreflang="${page.locale}"]`).href.endsWith(`${page.route}/`));
     assert(document.querySelector(`link[hreflang="${counterpart}"]`).href.endsWith(`${page.route.replace(`/documentation/${page.locale}/`, `/documentation/${counterpart}/`)}/`));
     assert(document.querySelector(`a[href="/#${page.route}"]`), `Missing legacy hash route ${page.route}`);
+    const active = document.querySelectorAll('.sidebar a[aria-current="page"]');
+    assert.equal(active.length, 1, `Invalid active section ${page.route}`);
+    assert.equal(active[0].getAttribute('href'), page.route + '/');
+    assert(active[0].closest('details').open, `Hidden current chapter ${page.route}`);
+    assert.equal(document.querySelectorAll('.sidebar a').length, pages.filter(item => item.locale === page.locale).length);
+    assert(document.querySelector('.search[aria-keyshortcuts="/"]'));
+    const headings = [...document.querySelectorAll('article h2[id], article h3[id]')].filter(node => node.id);
+    assert.deepEqual([...document.querySelectorAll('.toc a')].map(link => decodeURIComponent(link.hash.slice(1))),
+        headings.map(node => node.id), `Missing on-page links ${page.route}`);
+    assert(readFileSync(join(output, page.route, 'index.md'), 'utf8').trim(), `No Markdown for ${page.route}`);
     ids.set(page.route, new Set([...document.querySelectorAll('[id]')].map(node => node.id)));
     for (const link of document.querySelectorAll('a[href]')) {
         const href = link.getAttribute('href');
@@ -67,6 +86,8 @@ assert.equal(indexes.length, pages.length);
 assert.equal(new Set(indexes.map(index => index.route)).size, pages.length);
 const sitemap = readFileSync(join(output, 'sitemap.xml'), 'utf8');
 for (const page of pages) assert(sitemap.includes(`${page.route}/</loc>`));
-assert(existsSync(join(output, 'assets/static-docs.css')));
+for (const file of ['static-docs.css', 'static-docs.js', 'static-search.js']) {
+    assert(existsSync(join(output, 'assets', file)), `Missing ${file}`);
+}
 assert(readFileSync(join(output, '_redirects'), 'utf8').includes('/documentation/en/getting-started/kmp /documentation/en/getting-started/kmp/index.html 200'));
 console.log(`Verified ${pages.length} HTML documents, all local routes/anchors, canonical/alternate metadata, legacy hash links, search index and sitemap.`);

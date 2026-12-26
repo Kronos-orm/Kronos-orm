@@ -11,7 +11,7 @@ description: >
 
 Kronos 是一个基于 Kotlin 编译器插件的现代 ORM 框架，零反射、强类型、支持多数据库（MySQL、PostgreSQL、SQLite、H2、SQL Server、Oracle、DM8/达梦）。
 
-KEFS editor setup is documented at `/documentation/en/resources/kefs` and `/documentation/zh-CN/resources/kefs`. Gradle consumers apply `com.kotlinorm.kronos-gradle-plugin`, enable `-Xcollection-literals`, install Kotlin External FIR Support, and configure `com.kotlinorm:kronos-compiler-plugin` with Exact matching and its artifact repository. Confirm `Successfully Loaded` in KEFS Diagnostics. Kotlin Toolchain IDE import is only needed for projects using `project.yaml`.
+IntelliJ IDEA setup with KEFS is documented at `/documentation/en/resources/kefs` and `/documentation/zh-CN/resources/kefs`. Gradle consumers apply `com.kotlinorm.kronos-gradle-plugin`, enable `-Xcollection-literals`, install Kotlin External FIR Support, and configure `com.kotlinorm:kronos-compiler-plugin` with Exact matching and its artifact repository. Confirm `Successfully Loaded` in KEFS Diagnostics. Kotlin Toolchain IDE import is only needed for projects using `project.yaml`.
 
 ## 本地失败记录
 
@@ -52,7 +52,7 @@ KEFS editor setup is documented at `/documentation/en/resources/kefs` and `/docu
 - 配置：`configuration/global-config`、`configuration/common-strategy`、`configuration/logging`、`configuration/compiler-plugins`。
 - 修改操作：`mutation/insert`、`mutation/update`、`mutation/delete`、`mutation/upsert`、`mutation/logic-delete`、`mutation/optimistic-lock`、`mutation/last-insert-id`。
 - 版本升级问题指向 [Kronos 0.5.0 迁移指南](https://kotlinorm.com/#/documentation/zh-CN/resources/release-notes#upgrade-040-050) 或 [English migration guide](https://kotlinorm.com/#/documentation/en/resources/release-notes#upgrade-040-050)。普通用法直接给出当前 API，版本差异只在双语版本记录中维护。
-- 工具入口：`resources/database-first`、`resources/codegen`、`resources/kefs`、`resources/troubleshooting`。
+- 工具入口：`resources/database-first`、`resources/codegen`、`resources/kefs`、`resources/openidea`、`resources/troubleshooting`。
 
 ---
 
@@ -165,6 +165,10 @@ dependencies {
 按 [Kronos ORM / KEFS / IDEA 版本兼容表](https://kotlinorm.com/#/documentation/zh-CN/resources/kefs) 选择版本组合，再安装由 [Mr3zee](https://github.com/Mr3zee) 开发的 [Kotlin External FIR Support（KEFS）](https://plugins.jetbrains.com/plugin/26480-kotlin-external-fir-support)。在 `Tools -> Kotlin External FIR Support -> Artifacts` 添加 Kronos 插件组：Coordinates 为 `com.kotlinorm:kronos-compiler-plugin`（不带版本），Version matching 选择 Exact，关联 Maven Central 并启用。项目构建配置 Kronos 编译器依赖，KEFS 负责加载对应编辑器制品。项目中的 `.idea/kotlin-plugins.xml` 可提交并共享。
 
 在构建中启用 `-Xcollection-literals`，重新加载项目以同步 Kotlin 编辑器语法。Kotlin Toolchain 项目另安装其[官方 Kotlin Toolchain 插件](https://kotlin-toolchain.org/latest/getting-started/ide-setup/)，并打开包含 `project.yaml` 的目录。IDE 接入说明位于 `resources/kefs`；实体生成使用 `resources/codegen` 中的脚本方式。
+
+### OpenIDEA 编辑器支持
+
+[OpenIDEA 插件](https://kotlinorm.com/documentation/zh-CN/resources/openidea/)介绍 Kotlin/JVM 模块的安装、投影补全和声明导航。下载入口使用[插件 Releases](https://github.com/Kronos-orm/Kronos-openidea-plugin/releases)，按实际列出的发布包选择版本。对本地开发包，先确认项目中的 `kronos-openidea` 服务是否运行，保留全局 Kotlin 配置。
 
 ### 最小 JDBC 连接
 

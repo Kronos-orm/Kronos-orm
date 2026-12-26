@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import ResourcesCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * This chapter introduces the KEFS setup, Kotlin editor completion and compiler diagnostics.
@@ -11,9 +10,7 @@ const KefsPage: NgDocPage = {
     mdFile: './index.md',
     route: 'kefs',
     order: 2,
-    category: ResourcesCategory,
-    imports: [AnimateLogoComponent],
-    demos: {AnimateLogoComponent}
+    category: ResourcesCategory
 };
 
 export default KefsPage;

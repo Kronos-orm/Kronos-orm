@@ -1,0 +1,49 @@
+<div class="mapping" kronosReveal>
+    <div class="rule">
+        <code>Kronos.naming.column = <b>Naming.LINE_HUMP</b></code>
+        <span id="mapping-instruction">{{ isZh() ? '编辑属性名，查看生成的列名' : 'Edit a property to see its column name' }}</span>
+    </div>
+    <div class="table">
+        <div class="column-header">{{ isZh() ? 'Kotlin 属性' : 'Kotlin property' }}</div>
+        <div class="column-header output">{{ isZh() ? 'SQL 列' : 'SQL column' }}</div>
+        <svg class="loom" viewBox="0 0 400 168" preserveAspectRatio="none" fill="none" aria-hidden="true">
+            <defs>
+                <pattern id="mapping-dots" width="6" height="6" patternUnits="userSpaceOnUse">
+                    <circle cx="3" cy="3" r="1" fill="#51654c"/>
+                </pattern>
+                <pattern id="mapping-bars" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(26)">
+                    <rect width="3" height="5" fill="var(--lime)"/>
+                </pattern>
+            </defs>
+            <rect x="45" width="310" height="168" fill="url(#mapping-dots)"/>
+            @for (route of routes; track route; let i = $index) {
+                <g [class.selected]="selected === i">
+                    <path [attr.d]="route" stroke="currentColor" stroke-width="1.5"/>
+                    <path class="flow" [attr.d]="route" pathLength="1" stroke="currentColor" stroke-width="4"/>
+                    <circle cx="5" [attr.cy]="28 + i * 56" r="4" fill="currentColor"/>
+                    <rect x="391" [attr.y]="24 + i * 56" width="8" height="8" fill="currentColor"/>
+                </g>
+            }
+            <g class="stamp" stroke="var(--lime)">
+                <path d="M160 39h80v90h-80z" fill="#080c08" stroke-width="1.5"/>
+                <path d="M170 50h19v68h-19z" fill="var(--lime)"/>
+                <path d="M190 83 213 50h20l-23 33 23 35h-20Z" fill="url(#mapping-bars)"/>
+                <path d="M160 28v-7m10 7v-7m10 7v-7m10 7v-7m10 7v-7m10 7v-7m10 7v-7m10 7v-7m10 7v-7M160 140v7m10-7v7m10-7v7m10-7v7m10-7v7m10-7v7m10-7v7m10-7v7m10-7v7"/>
+            </g>
+        </svg>
+        @for (name of fields; track $index; let i = $index) {
+            <div class="row" [class.selected]="selected === i" (pointerenter)="selected = i">
+                <label class="input">
+                    <input [id]="'property-' + i" type="text" [value]="name" (input)="fields[i] = property.value" #property
+                           [attr.aria-label]="(isZh() ? 'Kotlin 属性 ' : 'Kotlin property ') + (i + 1)"
+                           aria-describedby="mapping-instruction" (focus)="selected = i" maxlength="28"
+                           spellcheck="false" autocomplete="off" autocapitalize="off">
+                    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor">
+                        <path d="m2 14 1-4 8-8 3 3-8 8zM9 4l3 3"/>
+                    </svg>
+                </label>
+                <output [attr.for]="'property-' + i" [title]="columnName(name)">{{ columnName(name) || '—' }}</output>
+            </div>
+        }
+    </div>
+</div>

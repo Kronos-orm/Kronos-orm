@@ -1,48 +1,23 @@
-import {CommonModule} from '@angular/common';
-import {Component, Input} from '@angular/core';
-import {Popover} from 'primeng/popover';
+/* eslint-disable es-x/no-accessor-properties, es-x/no-class-fields -- Angular 22 targets ES2022. */
+import {Component, inject} from '@angular/core';
 import {AppService} from '../../app.service';
+import {isLocale} from '../../locale/locale-policy';
 
-type LanguageCode = 'zh-CN' | 'en';
-
-type LanguageOption = {
-    lang: LanguageCode;
-    label: string;
-};
-
+/** The native picker owns focus, keyboard selection and dismissal, including in mobile toolbars. */
 @Component({
     selector: 'kronos-language-switch',
     standalone: true,
-    imports: [
-        CommonModule,
-        Popover
-    ],
     templateUrl: './language-switch.component.html',
     styleUrl: './language-switch.component.css'
 })
 export class LanguageSwitchComponent {
-    @Input() appendTo: HTMLElement | string | null = null;
+    private readonly app = inject(AppService);
 
-    readonly languages: LanguageOption[] = [
-        {lang: 'zh-CN', label: '简体中文'},
-        {lang: 'en', label: 'English'}
-    ];
-
-    constructor(private appService: AppService) {}
-
-    get language(): LanguageCode {
-        return this.appService.language === 'zh-CN' ? 'zh-CN' : 'en';
+    protected get language(): string {
+        return this.app.language;
     }
 
-    get label(): string {
-        return this.languages.find(item => item.lang === this.language)?.label ?? 'English';
-    }
-
-    setLanguage(language: LanguageCode): void {
-        if (this.language === language) {
-            return;
-        }
-
-        this.appService.language = language;
+    protected setLanguage(value: string): void {
+        if (isLocale(value) && value !== this.language) this.app.language = value;
     }
 }

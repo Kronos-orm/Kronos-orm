@@ -27,7 +27,8 @@ export function documentationPages() {
         const slug = literal(source, 'route');
         if (!category || !slug) throw new Error(`Page/category requires a literal route: ${file}`);
         return {file, locale, route: `/documentation/${category}/${slug}`, slug,
-            order: literal(source, 'order'), categoryOrder: literal(categorySource, 'order'), category, title: literal(source, 'title'),
+            order: literal(source, 'order'), title: literal(source, 'title'), category,
+            categoryOrder: literal(categorySource, 'order'), categoryTitle: literal(categorySource, 'title'),
             markdown: join(dirname(file), literal(source, 'mdFile') ?? 'index.md'),
             generated: join(root, 'ng-doc/kronos-orm-pro/guides', dirname(file).slice(join(root, 'src/').length), 'index/page.ts')};
     }));

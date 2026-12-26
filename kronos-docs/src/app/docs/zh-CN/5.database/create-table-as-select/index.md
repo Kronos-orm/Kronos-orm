@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 Create Table As Select，简称 CTAS，用于根据 Kronos 查询创建数据库表。
 

@@ -24,7 +24,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 internal actual abstract class ColumnPublication<S : Any> actual constructor() {
     private val state = AtomicReference<S?>(null)
 
-    protected actual fun publishedState(): S? = state
+    protected actual fun publishedState(): S? = state.load()
     protected actual fun publishState(expected: S?, candidate: S): Boolean =
         state.compareAndSet(expected, candidate)
 }

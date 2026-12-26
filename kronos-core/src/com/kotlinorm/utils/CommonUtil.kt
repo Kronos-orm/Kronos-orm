@@ -417,7 +417,7 @@ private inline fun Field.tryDirectParameter(
     accept: (Any?) -> Unit
 ) {
     if (value == null) {
-        if (this::class == Field::class && target.isRuntimeType() && target.isMarkedNullable) accept(null)
+        if (acceptsNullParameter(target)) accept(null)
         return
     }
     if (!mode.useBuiltIns || KronosValueCodecs.hasUserCodecs()) return
@@ -428,6 +428,10 @@ private inline fun Field.tryDirectParameter(
     }
     directDatabaseParameter(value, physical)?.let { accept(it) }
 }
+
+/** A custom field or a symbolic type still needs the registered conversion policy for nulls. */
+private fun Field.acceptsNullParameter(target: KType): Boolean =
+    this::class == Field::class && target.isRuntimeType() && target.isMarkedNullable
 
 /** Untyped null parameters need no conversion. Temporal strategies can infer a target from the SQL column. */
 private fun Field.logicalParameterType(

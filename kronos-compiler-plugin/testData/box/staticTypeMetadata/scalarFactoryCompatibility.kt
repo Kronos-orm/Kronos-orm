@@ -22,14 +22,14 @@ import com.kotlinorm.utils.StaticTypeRef
 import com.kotlinorm.utils.StaticTypeVariance
 
 // Each alternative changes one part of the Core factory contract. An accidental call must fail.
-private fun factoryArity(key: String, optional: Boolean): StaticTypeInfo = error("old arity")
-private fun String.factoryReceiver(optional: Boolean, marker: Boolean): StaticTypeInfo = error("receiver")
-private fun <T> factoryGeneric(key: String, optional: Boolean, marker: Boolean): StaticTypeInfo = error("generic")
-private suspend fun factorySuspend(key: String, optional: Boolean, marker: Boolean): StaticTypeInfo = error("suspend")
-private fun factoryResult(key: String, optional: Boolean, marker: Boolean): StaticTypeInfo? = error("wrong result")
-private fun factoryKey(key: Int, optional: Boolean, marker: Boolean): StaticTypeInfo = error("wrong key")
-private fun factoryNullable(key: String, optional: Boolean?, marker: Boolean): StaticTypeInfo = error("nullable flag")
-private fun factoryMarker(key: String, optional: Boolean, marker: Int): StaticTypeInfo = error("wrong marker")
+internal fun factoryArity(key: String, optional: Boolean): StaticTypeInfo = error("old arity")
+internal fun String.factoryReceiver(optional: Boolean, marker: Boolean): StaticTypeInfo = error("receiver")
+internal fun <T> factoryGeneric(key: String, optional: Boolean, marker: Boolean): StaticTypeInfo = error("generic")
+internal suspend fun factorySuspend(key: String, optional: Boolean, marker: Boolean): StaticTypeInfo = error("suspend")
+internal fun factoryResult(key: String, optional: Boolean, marker: Boolean): StaticTypeInfo? = error("wrong result")
+internal fun factoryKey(key: Int, optional: Boolean, marker: Boolean): StaticTypeInfo = error("wrong key")
+internal fun factoryNullable(key: String, optional: Boolean?, marker: Boolean): StaticTypeInfo = error("nullable flag")
+internal fun factoryMarker(key: String, optional: Boolean, marker: Int): StaticTypeInfo = error("wrong marker")
 
 // The fixture replaces these bodies using each method's actual IR parameter type.
 private fun readDescriptorCurrent(value: Long?): StaticTypeInfo = error("current")

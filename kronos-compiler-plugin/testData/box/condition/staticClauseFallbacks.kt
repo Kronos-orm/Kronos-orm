@@ -17,7 +17,7 @@ import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.table.SqlTable
 
 @Table("ledger")
-data class Ledger(@Column("entry_key") var id: Int = 0, var score: Int = 0) : KPojo
+data class Ledger(@Column("entry_key") var id: Int = 0) : KPojo
 
 @Table("ledger_detail")
 data class Detail(var owner: Int = 0, @Column("item_rank") var rank: Int = 0) : KPojo
@@ -28,8 +28,8 @@ private val db = CompilerTestDataSourceWrapper
 private object Closed {
     fun query(row: Ledger, floor: Int) = row.select()
         .where { it.id > floor }
-        .groupBy { it.score }
-        .orderByDesc { it.score.asc() }
+        .groupBy { it.id }
+        .orderByDesc { it.id.asc() }
         .build(db).atomicTask
 }
 
@@ -39,14 +39,14 @@ private object Dynamic {
     // The row is concrete but the result type is unknown, so an extension cannot be specialized.
     fun wildcard(query: SelectClause<Ledger, *, Ledger>, floor: Int) = query
         .where { it.id > floor }
-        .groupBy { it.score }
-        .orderByDesc { it.score.asc() }
+        .groupBy { it.id }
+        .orderByDesc { it.id.asc() }
         .build(db).atomicTask
 
     fun <R : KPojo> generic(query: SelectClause<Ledger, R, Ledger>, floor: Int) = query
         .where { it.id > floor }
-        .groupBy { it.score }
-        .orderByDesc { it.score.asc() }
+        .groupBy { it.id }
+        .orderByDesc { it.id.asc() }
         .build(db).atomicTask
 
     fun effects(row: Ledger, floor: Int) = row.select()
@@ -56,11 +56,11 @@ private object Dynamic {
         }
         .groupBy {
             visits += "group"
-            it.score
+            it.id
         }
         .orderByDesc {
             visits += "order"
-            it.score.asc()
+            it.id.asc()
         }
         .build(db).atomicTask
 
@@ -99,7 +99,7 @@ private fun verifyClauses() {
         val condition = query.where as SqlExpr.Binary
         check((condition.left as SqlExpr.Column).columnName == "entry_key")
         val group = query.groupBy!!.items.single() as SqlGroupingItem.Expr
-        check((group.item as SqlExpr.Column).columnName == "score")
+        check((group.item as SqlExpr.Column).columnName == "entry_key")
         check(query.orderBy.single().ordering == SqlOrdering.Asc)
         check(task.parsed().jdbcParamList.toList() == listOf(11 + index))
     }

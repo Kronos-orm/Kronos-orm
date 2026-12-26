@@ -17,8 +17,6 @@ import com.kotlinorm.wrappers.KronosResultMappers.RowReadState
 import java.sql.ResultSet
 import kotlin.reflect.KType
 
-private typealias JdbcRowMapper<T> = (KronosRow) -> T
-
 /**
  * Cursor for constructor projections and explicit row callbacks. For example,
  * `select { Card(it.id, it.name) }` reads the same two positions on every row.
@@ -333,3 +331,5 @@ internal class JdbcMapperCursor(
         }
     }
 }
+
+private typealias JdbcRowMapper<T> = (KronosRow) -> T

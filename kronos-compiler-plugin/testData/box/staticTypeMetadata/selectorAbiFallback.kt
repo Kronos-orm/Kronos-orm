@@ -40,12 +40,12 @@ inline fun allReadings(source: () -> Measurement, db: KronosDataSourceWrapper) =
     source().select().cascade(false).toList<Int>(db, generatedScalarTypeInfo("kotlin.Int", false, true))
 
 // Each candidate violates a distinct part of the optional selectWithType signature.
-private fun Measurement.alternativeNoType(a: KType, b: KType, f: (Any, Any) -> Any) = Unit
-private fun <T> T.alternativeArity(a: KType, f: (Any, Any) -> Any) = Unit
-private fun <T> alternativeReceiver(row: T, a: KType, b: KType, f: (Any, Any) -> Any) = Unit
-private fun <T> Measurement.alternativeConcrete(a: KType, b: KType, f: (Any, Any) -> Any) = Unit
-private fun <T> T.alternativeCallback(a: KType, b: KType, f: (Any) -> Any) = Unit
-private fun <T> T.alternativeNullable(a: KType, b: String, f: (Any, Any) -> Any) = Unit
+internal fun Measurement.alternativeNoType(a: KType, b: KType, f: (Any, Any) -> Any) = Unit
+internal fun <T> T.alternativeArity(a: KType, f: (Any, Any) -> Any) = Unit
+internal fun <T> alternativeReceiver(row: T, a: KType, b: KType, f: (Any, Any) -> Any) = Unit
+internal fun <T> Measurement.alternativeConcrete(a: KType, b: KType, f: (Any, Any) -> Any) = Unit
+internal fun <T> T.alternativeCallback(a: KType, b: KType, f: (Any) -> Any) = Unit
+internal fun <T> T.alternativeNullable(a: KType, b: String, f: (Any, Any) -> Any) = Unit
 
 private object Readings : KronosDataSourceWrapper by CompilerTestDataSourceWrapper {
     override fun first(task: KAtomicQueryTask): Any? {

@@ -17,9 +17,11 @@
 package com.kotlinorm.compiler
 
 import com.kotlinorm.compiler.backend.generators.createColumns
+import com.kotlinorm.compiler.backend.generators.createKronosSpecialField
 import com.kotlinorm.compiler.backend.generators.createTableIndexes
 import com.kotlinorm.compiler.backend.generators.createTableName
 import com.kotlinorm.compiler.backend.resolvers.staticClassifierKey
+import com.kotlinorm.compiler.utils.EntityStrategy
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
@@ -114,7 +116,14 @@ private object TableMetadataFixture : IrGenerationExtension {
      */
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
         val declarations = moduleFragment.files.flatMap { it.declarations }
-        val schema = declarations.filterIsInstance<IrClass>().single { it.name.asString() == "EventSchema" }
+        val schemas = declarations.filterIsInstance<IrClass>().associateBy { it.name.asString() }
+        val schema = schemas.getValue("EventSchema")
+        val deleteStrategies = mapOf(
+            "generatedDefaultDelete" to schema,
+            "generatedSoftDelete" to schemas.getValue("SoftDeleteSchema"),
+            "generatedDisabledField" to schemas.getValue("DisabledFieldSchema"),
+            "generatedDisabledTable" to schemas.getValue("DisabledTableSchema"),
+        )
         verifyParameterKeys(schema)
 
         // Bind each return to the stub that owns its body. Unrelated functions retain their source.
@@ -124,7 +133,10 @@ private object TableMetadataFixture : IrGenerationExtension {
                 "generatedColumns" -> with(pluginContext) { builder.createColumns(schema, schema, null, emptySet()) }
                 "generatedTable" -> with(pluginContext) { builder.createTableName(schema) }
                 "generatedIndexes" -> with(pluginContext) { builder.createTableIndexes(schema) }
-                else -> continue
+                else -> {
+                    val owner = deleteStrategies[function.name.asString()] ?: continue
+                    with(pluginContext) { builder.createKronosSpecialField(owner, EntityStrategy.LOGIC_DELETE) }
+                }
             }
             function.body = builder.irBlockBody { +irReturn(result.expression) }
         }

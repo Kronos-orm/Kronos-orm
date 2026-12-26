@@ -7,16 +7,17 @@
 
 package com.kotlinorm.compiler.fir.projection
 
+import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
 import com.kotlinorm.compiler.fir.generators.call
 import com.kotlinorm.compiler.fir.generators.intLiteral
 import com.kotlinorm.compiler.fir.utils.argumentValue
 import com.kotlinorm.compiler.fir.utils.isBottomOrErrorType
 import com.kotlinorm.compiler.fir.utils.rowBindings
 import com.kotlinorm.compiler.fir.utils.withoutCasts
+import com.kotlinorm.compiler.utils.CompiledHelper
 import com.kotlinorm.compiler.utils.KotlinStdlib
 import org.jetbrains.kotlin.KtFakeSourceElementKind
 import org.jetbrains.kotlin.fir.FirFunctionTarget
-import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
 import org.jetbrains.kotlin.fir.declarations.FirValueParameter
 import org.jetbrains.kotlin.fir.declarations.InlineStatus
@@ -37,16 +38,19 @@ import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpressio
 import org.jetbrains.kotlin.fir.expressions.builder.buildReturnExpression
 import org.jetbrains.kotlin.fir.expressions.impl.FirResolvedArgumentList
 import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
+import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirAnonymousFunctionSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
+import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.constructClassLikeType
 import org.jetbrains.kotlin.fir.types.typeContext
 import org.jetbrains.kotlin.fir.types.withNullability
+import org.jetbrains.kotlin.name.StandardClassIds
 
 /**
  * Generate a separate row mapper for the selected constructor.
@@ -56,10 +60,11 @@ import org.jetbrains.kotlin.fir.types.withNullability
  * selection, argument reordering and evaluation of any omitted default parameters.
  */
 internal class ConstructorRowMapper(
-    private val session: FirSession,
+    private val runtime: FirRuntimeCalls,
     private val selector: FirAnonymousFunction,
     private val reader: FirNamedFunctionSymbol
 ) {
+    private val session = runtime.session
     private val owner = FirAnonymousFunctionSymbol()
     private val rowType = buildResolvedTypeRef {
         coneType = reader.valueParameterSymbols.first().resolvedReturnType
@@ -158,6 +163,39 @@ internal class ConstructorRowMapper(
                 resolvedSymbol = row.symbol
             }
         }
-        return reader.call(type, listOf(access, intLiteral(position)), typeArgument = type)
+        val arguments = listOf(access, intLiteral(position))
+        return scalarReader(type)?.call(type, arguments) ?: reader.call(type, arguments, typeArgument = type)
+    }
+
+    /**
+     * For `Card(it.id, it.name)`, resolve the concrete readers once at compilation.
+     * Choose after outer-join null extension and alias expansion. A value class
+     * over Int, a platform type or a generic argument needs the full reified read.
+     * A separately installed plugin may also see Core without the new helpers.
+     */
+    private fun scalarReader(type: ConeKotlinType): FirNamedFunctionSymbol? {
+        val scalar = type.fullyExpandedType(session) as? ConeClassLikeType ?: return null
+        val helper = scalar.readerHelper() ?: return null
+        val symbol = runtime.resolve(helper) ?: return null
+        return symbol.takeIf { it.matchesReader(scalar) }
+    }
+
+    /** Null extension has already run, so choose the reader for the final SQL result type. */
+    private fun ConeClassLikeType.readerHelper(): CompiledHelper? = when (lookupTag.classId) {
+        StandardClassIds.Int ->
+            if (isMarkedNullable) CompiledHelper.CONSTRUCTOR_NULLABLE_INT else CompiledHelper.CONSTRUCTOR_INT
+        StandardClassIds.Long ->
+            if (isMarkedNullable) CompiledHelper.CONSTRUCTOR_NULLABLE_LONG else CompiledHelper.CONSTRUCTOR_LONG
+        StandardClassIds.String ->
+            if (isMarkedNullable) CompiledHelper.CONSTRUCTOR_NULLABLE_STRING else CompiledHelper.CONSTRUCTOR_STRING
+        else -> null
+    }
+
+    /** Reject incompatible helpers before emitting a non-reified read into the user's mapper. */
+    private fun FirNamedFunctionSymbol.matchesReader(scalar: ConeClassLikeType): Boolean {
+        val parameters = valueParameterSymbols
+        return typeParameterSymbols.isEmpty() && resolvedReturnType == scalar && parameters.size == 2 &&
+            parameters[0].resolvedReturnType == rowType.coneType &&
+            parameters[1].resolvedReturnType == reader.valueParameterSymbols[1].resolvedReturnType
     }
 }

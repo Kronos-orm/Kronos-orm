@@ -5,6 +5,7 @@ import com.kotlinorm.annotations.Ignore
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.enums.IgnoreAction
 import com.kotlinorm.enums.PrimaryKeyType
+import com.kotlinorm.functions.compiledProjectField
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.utils.buildRuntimeFieldMap
 import com.kotlinorm.utils.resolveRuntimeFields
@@ -32,6 +33,7 @@ class DynamicObjectTableSelectTest {
      */
     @Test
     fun `dynamic object table builds select from instance metadata without KClass cache`() {
+        var columnReads = 0
         val temp = object : KPojo {
             @Ignore([IgnoreAction.ALL])
             override var __kType = typeOf<KPojo>()
@@ -44,6 +46,10 @@ class DynamicObjectTableSelectTest {
                 Field("id", "id", primaryKey = PrimaryKeyType.DEFAULT, nullable = false),
                 Field("name", "name")
             )
+                get() {
+                    columnReads++
+                    return field
+                }
             @Ignore([IgnoreAction.ALL])
             override var __tableIndexes = mutableListOf<com.kotlinorm.beans.dsl.KTableIndex>()
             @Ignore([IgnoreAction.ALL])
@@ -70,6 +76,24 @@ class DynamicObjectTableSelectTest {
             task.sql
         )
         assertEquals(mapOf("id" to 6), task.paramMap)
+
+        // A routed source must resolve live columns just as often in both recorders.
+        // Replaying metadata after discovering that routing is needed would add a getter call.
+        val row: KPojo = temp
+        columnReads = 0
+        val direct = row.selectGeneratedProjection<KPojo, KPojo, KPojo>("name", physicalColumn("name", "name"))
+        val directReads = columnReads
+        columnReads = 0
+        val record: com.kotlinorm.beans.dsl.KTableForSelect<KPojo>.(KPojo) -> Any? = {
+            compiledProjectField(this, it, "name", "dynamic_read")
+        }
+        val callback = row.select(record)
+        assertEquals(directReads, columnReads)
+        columnReads = 0
+        val static = row.selectGeneratedProjection<KPojo, KPojo, KPojo>("name", physicalColumn("name", "old_name"))
+        assertEquals(directReads, columnReads)
+        assertEquals(callback.toSqlQuery(), direct.toSqlQuery())
+        assertEquals(callback.toSqlQuery(), static.toSqlQuery())
 
         // Reuse the same object so a stale cache entry cannot hide behind a new identity.
         val original = temp.resolveRuntimeMetadata()

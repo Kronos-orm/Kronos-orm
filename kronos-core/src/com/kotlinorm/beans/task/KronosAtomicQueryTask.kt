@@ -26,6 +26,7 @@ import com.kotlinorm.exceptions.ConflictingResultColumnLabels
 import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.utils.StaticTypeInfo
+import com.kotlinorm.wrappers.hasFixedResultLabels
 import kotlin.reflect.KType
 
 /**
@@ -67,7 +68,7 @@ data class KronosAtomicQueryTask(
         when {
             resultColumns.size <= 1 || resultColumns is CheckedResultColumns -> Unit
             resultColumns is ProjectionResultColumns -> resultColumns.checkLabels()
-            else -> checkResultLabels(resultColumns.keys)
+            else -> checkTaskLabels(resultColumns)
         }
     }
 
@@ -112,6 +113,23 @@ internal class ProjectionResultColumns(
             throw ConflictingResultColumnLabels(listOf(firstLabel, secondLabel))
         }
     }
+}
+
+/**
+ * A planner-owned immutable map has unique exact keys. If every label is
+ * lowercase ASCII already, folding cannot introduce any new equality. Keep
+ * custom maps on their original single traversal, including observable views.
+ */
+private fun checkTaskLabels(columns: Map<String, ResultColumnMetadata>) {
+    val labels = columns.keys
+    if (columns.hasFixedResultLabels() && labels.all { it.isFoldedAscii() }) return
+    checkResultLabels(labels)
+}
+
+/** Non-ASCII labels need full Unicode lowercasing, which can change the string length. */
+private fun String.isFoldedAscii(): Boolean {
+    for (character in this) if (character > '\u007f' || character in 'A'..'Z') return false
+    return true
 }
 
 /**

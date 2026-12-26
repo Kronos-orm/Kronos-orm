@@ -16,18 +16,45 @@
 
 package com.kotlinorm.utils
 
+import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.utils.codec.DatabaseScalarReader
+import com.kotlinorm.utils.codec.databaseScalarReader
 import com.kotlinorm.utils.codec.accepts
 import com.kotlinorm.utils.codec.isBindableScalar
 import com.kotlinorm.utils.codec.isConcreteEnumType
 import kotlin.reflect.typeOf
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 internal class CodecSupportEntity : KPojo
 
 class ValueCodecSupportTest {
+    /** Reused type information never grants another target the first column's conversions. */
+    @Test
+    fun sharedDeclarationStillChecksTargetAndDirection() {
+        val type = typeOf<Int?>()
+        val info = StaticTypeInfo(StaticTypeRef("kotlin.Int", true))
+        val field = Field("quantity", kType = type, typeInfo = info)
+        val binding = databaseScalarReader(type, field, info, false)
+        assertNull(binding.read(23L))
+        assertEquals(23, databaseScalarReader(type, field.copy(name = "items"), info, true).read(23L))
+        assertNull(databaseScalarReader(type, field, info, true).read(Long.MAX_VALUE))
+
+        // A descriptor alone cannot certify the Kotlin type or override an extension.
+        val other = databaseScalarReader(typeOf<String>(), null, info, true)
+        assertEquals("ok", other.read("ok"))
+        assertNull(other.read(23))
+        val custom = object : Field("custom", kType = type, typeInfo = info) {}
+        assertSame(DatabaseScalarReader.NONE, databaseScalarReader(type, custom, info, true))
+        assertSame(binding, databaseScalarReader(type, field, info, false))
+        assertNull(info.copy().scalarReaders)
+    }
+
     private enum class Status {
         READY
     }

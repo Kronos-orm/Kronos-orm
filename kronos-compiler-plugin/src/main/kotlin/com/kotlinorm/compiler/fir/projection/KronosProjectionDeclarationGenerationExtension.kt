@@ -169,6 +169,8 @@ data class ProjectionStorageProperty(
     val property: FirProperty,
     /** Original property for a direct alias whose local classifier has no global IR symbol. */
     val sourceName: Name?,
+    /** Only a base table's context can refer to columns outside the output labels. */
+    val sourceColumn: Boolean = false,
 ) {
     /** The same visibility gate applies to enumeration and individual member resolution. */
     internal val visibleProperty: FirProperty?

@@ -638,6 +638,9 @@ internal class ProjectionModelResolver(private val session: FirSession) {
                 sourceName = name,
                 sourceClassId = classSymbol.classId,
                 isSourceAlias = true,
+                // This signature already distinguishes source entries from explicit projections
+                // (property:owner:name). Keep that distinction when materializing the context.
+                sourceMember = true,
                 signature = "property:${name.asString()}"
             )
         }

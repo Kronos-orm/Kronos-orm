@@ -25,6 +25,9 @@ import com.kotlinorm.enums.PrimaryKeyType
 import com.kotlinorm.interfaces.ValueCodecField
 import com.kotlinorm.utils.StaticContainerKind
 import com.kotlinorm.utils.StaticTypeInfo
+import com.kotlinorm.utils.codec.DatabaseScalarReader
+import com.kotlinorm.utils.codec.databaseScalarReader
+import kotlin.concurrent.Volatile
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
@@ -102,6 +105,24 @@ open class Field(
         StaticContainerKind.MAP -> false
 
         null -> kType?.isCollectionOrArrayType() == true
+    }
+
+    @Volatile
+    private var parameterReader: DatabaseScalarReader? = null
+
+    /**
+     * Only an ordinary declaration has a stable type and serialization flag.
+     * Share its stateless exact-class test across bindings. The caller must still
+     * resolve the physical target, dialect and current codec policy for every value.
+     * Custom fields can compute metadata on access and never publish a reader.
+     */
+    internal fun parameterIdentityReader(): DatabaseScalarReader {
+        parameterReader?.let { return it }
+        if (this::class != Field::class || serializable) return DatabaseScalarReader.NONE
+        val type = kType ?: return DatabaseScalarReader.NONE
+        val reader = databaseScalarReader(type, this, typeInfo, normalizeIntegerWidth = false)
+        parameterReader = reader
+        return reader
     }
 
     // Returns the name of the field as a string

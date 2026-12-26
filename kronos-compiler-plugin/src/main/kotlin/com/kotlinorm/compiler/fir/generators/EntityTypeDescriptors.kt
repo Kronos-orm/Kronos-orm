@@ -65,6 +65,7 @@ import org.jetbrains.kotlin.name.Name
 internal class EntityTypeDescriptors(private val owner: FirRegularClass, private val session: FirSession) {
     private val descriptors = linkedMapOf<ConeKotlinType, FirProperty>()
     private val runtimeTypes = linkedMapOf<ConeKotlinType, FirProperty>()
+    private var relationFactories: FirProperty? = null
     private var columns: FirProperty? = null
     private val generator = session.extensionService.declarationGenerators
         .filterIsInstance<KronosEntityDeclarationGenerationExtension>().single()
@@ -107,6 +108,13 @@ internal class EntityTypeDescriptors(private val owner: FirRegularClass, private
             holderProperty("$prefix${slots.size}", initializer) ?: return null
         }
         return access(property, insideHolder)
+    }
+
+    /** Store factories once in the private holder. Their reflective results stay on the entity. */
+    fun relationFactories(initializer: FirExpression): FirExpression? {
+        val property = holderProperty("relationTypes", initializer) ?: return null
+        relationFactories = property
+        return access(property, insideHolder = false)
     }
 
     /** The template is initialized after every KType and descriptor it references. */
@@ -197,7 +205,7 @@ internal class EntityTypeDescriptors(private val owner: FirRegularClass, private
      */
     fun publish() {
         if (descriptors.isEmpty() && runtimeTypes.isEmpty() && columns == null) return
-        holder.replaceDeclarations(runtimeTypes.values + descriptors.values + listOfNotNull(columns))
+        holder.replaceDeclarations(runtimeTypes.values + descriptors.values + listOfNotNull(relationFactories, columns))
         owner.replaceDeclarations(owner.declarations + holder)
     }
 }

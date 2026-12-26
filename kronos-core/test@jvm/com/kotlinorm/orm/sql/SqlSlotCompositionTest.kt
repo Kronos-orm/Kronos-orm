@@ -250,6 +250,27 @@ class SqlSlotCompositionTest {
     }
 
     /**
+     * Importing a repeated subtree into a SET clause must reserve a distinct
+     * key. The renderer may then consume the two keys in either order.
+     */
+    @Test
+    fun reversedDistinctSlotsKeepNullAndRejectDuplicateLayoutKeys() {
+        val slot = SqlParameter.SlotRef("bound", 0)
+        val bindings = SqlSlotBindings()
+        val first = bindings.bindDistinct(slot, SqlSlotBinding(null, null))
+        val second = bindings.bindDistinct(slot.copy(), SqlSlotBinding(42, null))
+        val a = RenderedSqlSlotOccurrence("a", first.copy(), 0)
+        val b = RenderedSqlSlotOccurrence("b", second.copy(), 0)
+
+        bindings.validateOccurrences(listOf(b, a), uniqueLayout = true)
+        assertEquals(42, bindings.binding(b.slotRef, 0).value)
+        assertEquals(null, bindings.binding(a.slotRef, 0).value)
+        assertFailsWith<IllegalStateException> {
+            bindings.validateOccurrences(listOf(a, a.copy(parameterName = "b")), uniqueLayout = true)
+        }
+    }
+
+    /**
      * A cached layout can have the right length and still refer to a different query.
      * Reject a missing id, an unexpected id and an invalid ordinal before binding.
      */

@@ -6,9 +6,9 @@ import {setTimeout as delay} from 'node:timers/promises';
 const repo = 'Kronos-orm/orm-benchmark-project';
 // This public seven-adapter measurement has no paired regression run.
 const release = {
-    revision: '6c52e02fc9f486a7f883fae6c1ec20b511225252',
-    publishedAt: '2026-12-25T10:35:28+00:00',
-    path: 'reports/0.5.0/benchmark.json'
+    revision: '2e6ba75796f8e7a29996cad379283696eaa5cf21',
+    publishedAt: '2026-12-26T11:42:11+00:00',
+    path: 'reports/query-050/benchmark.json'
 };
 const sha = /^[0-9a-f]{40}$/;
 const originalAdapters = ['Jdbc', 'Kronos', 'Jpa', 'Jimmer', 'Ktorm', 'Mybatis'];
@@ -62,6 +62,9 @@ function validateMetadata(report) {
     assert.match(report.publishedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|\+00:00)$/);
     assert(Number.isFinite(Date.parse(report.publishedAt)));
     for (const key of ['benchmark', 'candidate']) assert.match(report[key], sha);
+    if (report.schemaVersion === 2 && Object.hasOwn(report.versions, 'mybatisDynamicSql')) {
+        versions.push('mybatisDynamicSql');
+    }
     keys(report.versions, versions);
     for (const v of Object.values(report.versions)) assert.match(v, /^[\dA-Za-z.-]{1,48}$/);
     keys(report.databases, ['mysql', 'postgres']);
@@ -92,11 +95,15 @@ export function validate(report) {
 }
 
 export function validateRelease(report) {
-    keys(report, ['schemaVersion', 'unit', 'publishedAt', 'run', 'runtimeSha256', 'benchmark', 'candidate', 'versions', 'databases']);
+    keys(report, ['schemaVersion', 'unit', 'publishedAt', 'run', 'runtimeSha256', 'benchmark', 'candidate',
+        'versions', 'databases', 'readWarmups', 'readIterations']);
+    assert.equal(report.readWarmups, 8);
+    assert.equal(report.readIterations, 3);
+    assert.equal(report.versions.mybatisDynamicSql, '2.0.0');
     assert.equal(report.schemaVersion, 2);
     assert.equal(report.versions.kronos, '0.5.0');
     assert.equal(report.publishedAt, release.publishedAt);
-    assert.equal(report.run, 'local-20261225103528');
+    assert.equal(report.run, 'local-20261226114211');
     assert.match(report.runtimeSha256, /^[0-9a-f]{64}$/);
     return validateMatrix(report, false);
 }

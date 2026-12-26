@@ -12,6 +12,8 @@ import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.beans.dsl.KTableForCondition
 import com.kotlinorm.beans.dsl.KronosFunctionExpr
 import com.kotlinorm.beans.dsl.QuantifiedSubqueryValue
+import com.kotlinorm.beans.dsl.SourceBinding
+import com.kotlinorm.beans.dsl.isEmptyArrayOrCollection
 import com.kotlinorm.orm.sql.CompiledSqlAstCache
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -43,7 +45,7 @@ fun compiledFieldComparison(
 ): SqlExpr {
     require(operator !is SqlBinaryOperator.UnsafeCustom)
     val name = scope.recordComparisonParameter(field, value, operator)
-    return scope.fieldPredicate(site, field, name, operator, false)
+    return scope.sourceBinding.fieldPredicate(site, field, name, operator, false)
 }
 
 /**
@@ -65,18 +67,17 @@ private fun KTableForCondition<*>.fieldMembership(
 ): SqlExpr? {
     if (values.isEmptyArrayOrCollection()) return inConditionExpr(field, null, negated, values)
     val name = recordListParameter(field, values)
-    return fieldPredicate(site, field, name, null, negated)
+    return sourceBinding.fieldPredicate(site, field, name, null, negated)
 }
 
 /** Resolve identifiers against the actual source, including JOIN aliases and derived columns. */
-private fun KTableForCondition<*>.fieldPredicate(
+internal fun SourceBinding?.fieldPredicate(
     site: String, field: Field, name: String, operator: SqlBinaryOperator?, negated: Boolean
 ): SqlExpr {
-    val binding = sourceBinding
-    val table = if (binding != null) binding.columnTableName(field) else field.tableName.takeIf { it.isNotBlank() }
+    val table = if (this != null) columnTableName(field) else field.tableName.takeIf { it.isNotBlank() }
     // columnTableName already resolves table routing. bindField changes only the
     // table, so deriving a column label does not require a second Field copy.
-    val column = binding?.columnName(field) ?: field.columnName
+    val column = this?.columnName(field) ?: field.columnName
     return CompiledSqlAstCache.fieldPredicate(site, table, column, name, operator, negated)
 }
 
@@ -133,10 +134,10 @@ private fun KTableForCondition<*>.predicateOperand(value: Any?, site: String, co
     }
 
 /** A one-shot Iterable cannot be probed for emptiness and then traversed again by JDBC. */
-private fun Any.membershipValues(): Any = if (this is Iterable<*> && this !is Collection<*>) toList() else this
+internal fun Any.membershipValues(): Any = if (this is Iterable<*> && this !is Collection<*>) toList() else this
 
 /** The SQL has a single expanding parameter irrespective of cardinality or primitive array type. */
-private fun Any.isListInput(): Boolean =
+internal fun Any.isListInput(): Boolean =
     this is Iterable<*> || this is Array<*> || this is BooleanArray || this is ByteArray ||
         this is CharArray || this is ShortArray || this is IntArray || this is LongArray ||
         this is FloatArray || this is DoubleArray

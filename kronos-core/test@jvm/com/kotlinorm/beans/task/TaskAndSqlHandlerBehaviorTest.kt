@@ -24,6 +24,8 @@ import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper
 import com.kotlinorm.interfaces.valueCodec
+import com.kotlinorm.utils.StaticTypeInfo
+import com.kotlinorm.utils.StaticTypeRef
 import com.kotlinorm.utils.decodeDatabaseValue
 import com.kotlinorm.utils.execute
 import com.kotlinorm.utils.handleLogResult
@@ -227,6 +229,44 @@ class TaskAndSqlExecutorBehaviorTest {
         }
 
         assertEquals(listOf("Name", "name"), failure.labels)
+    }
+
+    /**
+     * One prepared task can be executed with different types and tenants. The
+     * SQL copy is private to the execution, while planned labels and stash
+     * remain shared. Explicit metadata takes priority over a matching plan.
+     */
+    @Test
+    fun typedTerminalsKeepOnlyMatchingDescriptors() {
+        val planned = StaticTypeInfo(StaticTypeRef("kotlin.String", false))
+        val explicit = planned.copy()
+        val source = KronosAtomicQueryTask(
+            sql = "SELECT value",
+            targetType = typeOf<String>(),
+            targetTypeInfo = planned,
+            resultColumns = mapOf("value" to ResultColumnMetadata(typeOf<String>()))
+        )
+        val task = KronosQueryTask(source)
+        val text = RecordingWrapper(typedListResult = listOf("value"))
+        val number = RecordingWrapper(objectResult = 42L)
+
+        // Supplying null prevents the compiler from filling the omitted descriptor.
+        assertEquals(listOf("value"), task.toList<String>(text, targetTypeInfo = null))
+        val first = text.queries.single() as KronosAtomicQueryTask
+        assertSame(planned, first.targetTypeInfo)
+        assertSame(source.resultColumns, first.resultColumns)
+        assertSame(source.stash, first.stash)
+        first.sql = "SELECT rewritten"
+
+        assertEquals(42L, with(number) { task.first<Long>(targetTypeInfo = null) })
+        assertEquals("SELECT value", number.queries.single().sql)
+        assertEquals(null, number.queries.single().targetTypeInfo)
+        assertEquals(listOf("value"), task.toList<String>(text, explicit))
+        assertSame(explicit, text.queries.last().targetTypeInfo)
+        assertEquals("SELECT value", source.sql)
+        assertEquals(null, task.firstOrNull<String>(text, targetTypeInfo = null))
+        assertEquals(typeOf<String?>(), text.queries.last().targetType)
+        assertEquals(null, text.queries.last().targetTypeInfo)
     }
 
     @Test
@@ -452,6 +492,53 @@ class TaskAndSqlExecutorBehaviorTest {
                 task.toList(RecordingWrapper()) { it.get<String>("name") }
             }.message
         )
+    }
+
+    /**
+     * Existing row connectors can reduce through their mapper. Observe the final value, including
+     * a legitimate null, exactly once. A rejected or failed reduction never runs success hooks.
+     */
+    @Test
+    fun foldRowsPreservesHooksAndMapperOnlyWrappers() {
+        val wrapper = RowMappingWrapper(
+            listOf(TestKronosRow(0, listOf("v" to 4)), TestKronosRow(1, listOf("v" to 6)))
+        )
+        val events = mutableListOf<String>()
+        val task = KronosQueryTask(KronosAtomicQueryTask("SELECT v FROM t", targetType = typeOf<Int>()))
+            .doBeforeQuery { events.add("before") }
+            .doAfterQuery { type, _ -> events.add("after $type $this") }
+        val log = handleLogResult
+        try {
+            handleLogResult = { _, result, type -> events.add("log $type $result") }
+            // Context selection must choose this mapper-only wrapper over any global default.
+            val value = with(wrapper) {
+                task.foldRows(1) { result, row ->
+                    events.add("row ${row.rowNumber}")
+                    result * 10 + row.get<Int>(1)
+                }
+            }
+            assertEquals(146, value)
+            assertEquals(listOf("before", "row 0", "row 1", "log Fold 146", "after Fold 146"), events)
+            events.clear()
+            assertEquals(null, task.foldRows<Int?>(3, wrapper) { _, _ -> null })
+            assertEquals(listOf("before", "log Fold null", "after Fold null"), events)
+
+            events.clear()
+            assertFailsWith<IllegalStateException> { task.foldRows(0, wrapper) { _, _ -> error("stop") } }
+            assertEquals(listOf("before"), events)
+            assertEquals(3, wrapper.rowMappingTasks.size)
+            assertFailsWith<UnsupportedOperationException> {
+                task.foldRows(0, RecordingWrapper()) { _, _ -> error("no row support") }
+            }
+            // Cascades need complete entities. Reject this combination before entering hooks.
+            events.clear()
+            task.supportsKronosRowMapping = false
+            assertFailsWith<UnsupportedOperationException> { task.foldRows(0, wrapper) { _, _ -> 0 } }
+            assertEquals(emptyList(), events)
+            assertEquals(3, wrapper.rowMappingTasks.size)
+        } finally {
+            handleLogResult = log
+        }
     }
 
     @Test

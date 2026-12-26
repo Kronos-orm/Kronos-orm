@@ -195,6 +195,31 @@ val pageRecords = page.records
 
 Cursor and derived-page contracts are covered in {{ $.keyword("query/sorting-pagination-aggregation", ["Sorting, Pagination, and Aggregation"]) }}.
 
+## Group rows as they arrive
+
+For an ordered JOIN, `foldRows` can group order statuses by user while JDBC reads each row. It returns the initial accumulator for an empty result. Read columns by their one-based positions inside the callback.
+
+```kotlin group="Join fold" name="foldRows" icon="kotlin"
+import com.kotlinorm.beans.task.foldRows
+
+val task = User().join(Order()) { user, order ->
+    innerJoin { user.id == order.userId }
+        .select { [user.id, order.status] }
+        .orderBy { [user.id, order.id] }
+        .cascade(false)
+}.build(wrapper)
+
+val statuses = task.foldRows(linkedMapOf<Int, MutableList<String?>>(), wrapper) { users, row ->
+    val userId = row.get<Int>(1)
+    users.getOrPut(userId) { mutableListOf() }.add(row.get<String?>(2))
+    users
+}
+```
+
+Keep the decoded values only. The row expires as soon as the callback returns or throws. Use a connector with row mapping, such as `KronosJdbcWrapper`. Queries that require cascade loading must materialize their entities first.
+
+Query hooks receive `QueryType.Fold` and the final accumulator. Add a `Fold` branch to exhaustive `when` expressions over `QueryType`.
+
 ## Choose result and database
 
 Joined queries support generated projection rows, DTOs, map results, single-row methods, and an explicit `KronosDataSourceWrapper` exactly like normal selects.

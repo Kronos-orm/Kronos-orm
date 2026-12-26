@@ -16,17 +16,20 @@
 
 package metadatatest
 
+import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.Cascade
 import com.kotlinorm.annotations.Column
 import com.kotlinorm.annotations.ColumnType
 import com.kotlinorm.annotations.DateTimeFormat
 import com.kotlinorm.annotations.Default
 import com.kotlinorm.annotations.Ignore
+import com.kotlinorm.annotations.LogicDelete
 import com.kotlinorm.annotations.NonNull
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Serialize
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.annotations.TableIndex
+import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KTableIndex
@@ -75,6 +78,36 @@ class EventSchema<A, B> {
 
     fun <A> mirror(value: A): A = value
     fun key(value: B): B = value
+}
+
+class SoftDeleteSchema {
+    @LogicDelete @Column("is_removed") var removed: Boolean = false
+}
+
+class DisabledFieldSchema {
+    @LogicDelete(false) @Column("was_removed") var removed: Boolean = false
+}
+
+@LogicDelete(false)
+class DisabledTableSchema {
+    @LogicDelete var removed: Boolean = false
+}
+
+private fun generatedDefaultDelete(): KronosCommonStrategy = error("Missing default strategy")
+private fun generatedSoftDelete(): KronosCommonStrategy = error("Missing property strategy")
+private fun generatedDisabledField(): KronosCommonStrategy = error("Missing disabled property strategy")
+private fun generatedDisabledTable(): KronosCommonStrategy = error("Missing table override")
+
+/** A disabled property keeps its mapping. Disabling the whole table must discard even an enabled property. */
+private fun verifyDeleteStrategies() {
+    check(generatedDefaultDelete() === Kronos.logicDeleteStrategy)
+    val active = generatedSoftDelete()
+    check(active.enabled && active.field.name == "removed" && active.field.columnName == "is_removed")
+    check(active.field.kType == typeOf<Boolean>())
+    val disabled = generatedDisabledField()
+    check(!disabled.enabled && disabled.field.name == "removed" && disabled.field.columnName == "was_removed")
+    val overridden = generatedDisabledTable()
+    check(!overridden.enabled && overridden.field.name.isEmpty() && overridden.field.columnName.isEmpty())
 }
 
 private fun generatedColumns(): MutableList<Field> = error("Missing IR column initializer")
@@ -136,6 +169,13 @@ private fun verifyCascades(fields: Map<String, Field>) {
 fun box(): String {
     val fields = generatedColumns().associateBy { it.name }
     verifyColumns(fields)
+    // Independent IR initializers must read a common scalar graph, even for nullable columns.
+    val next = generatedColumns().associateBy { it.name }
+    for (name in listOf("eventId", "tenant", "amount")) {
+        val info = checkNotNull(fields.getValue(name).typeInfo)
+        check(info === next.getValue(name).typeInfo) { "Repeated metadata for $name was $info" }
+    }
+    verifyDeleteStrategies()
     verifyStorage(fields)
     verifyCascades(fields)
     check(generatedTable() == "event_history")

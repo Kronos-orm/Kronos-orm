@@ -32,6 +32,7 @@ import com.kotlinorm.wrappers.SampleSqliteJdbcWrapper
 import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -39,6 +40,68 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SelectFromSourceIdentityTest : MysqlTestBase() {
+    /**
+     * Correlating a nested row may introduce an alias after earlier JOIN fields
+     * have already been read. Keep that alias when control returns to the JOIN,
+     * but never apply it to an equal-valued object outside the query.
+     */
+    @Test
+    fun joinedSourceKeepsItsAliasAfterNestedFailure() {
+        val customer = SourceIdentityCustomer(id = 7)
+        val invoice = SourceIdentityInvoice()
+        val child = customer.copy()
+        val parent = SourceIdentityScope.frame(listOf(customer, invoice))
+        val inner = SourceIdentityScope.frame(listOf(child, SourceIdentityInvoice()))
+        SourceIdentityScope.withFrame(parent) {
+            assertEquals(customer.__tableName, SourceIdentityScope.resolveTableName(customer, "fallback"))
+            assertFailsWith<IllegalStateException> {
+                SourceIdentityScope.withFrame(inner) {
+                    assertEquals("source_identity_customer__k1", SourceIdentityScope.resolveTableName(customer, "fallback"))
+                    assertEquals("source_identity_customer__k2", SourceIdentityScope.resolveTableName(child, "fallback"))
+                    error("abort inner query")
+                }
+            }
+            // The inner frame is gone, but the alias it assigned to its parent remains.
+            assertEquals("source_identity_customer__k1", SourceIdentityScope.resolveTableName(customer, "fallback"))
+            assertEquals("fallback", SourceIdentityScope.resolveTableName(child, "fallback"))
+            assertEquals(invoice.__tableName, SourceIdentityScope.resolveTableName(invoice, "fallback"))
+        }
+        assertEquals("fallback", SourceIdentityScope.resolveTableName(customer, "fallback"))
+    }
+
+    /** Repeating the same reference uses the first source index, including in nested scopes. */
+    @Test
+    fun repeatedSourceInTwoFramesUsesInnermostIndex() {
+        val source = SourceIdentityCustomer()
+        val parent = SourceIdentityScope.frame(listOf(source, source))
+        val child = SourceIdentityScope.frame(listOf(source.copy(), source))
+        SourceIdentityScope.withFrame(parent) {
+            assertEquals("source_identity_customer__k1", SourceIdentityScope.resolveTableName(source, "fallback"))
+            SourceIdentityScope.withFrame(child) {
+                assertEquals("source_identity_customer__k2", SourceIdentityScope.resolveTableName(source, "fallback"))
+            }
+            assertEquals("source_identity_customer__k1", SourceIdentityScope.resolveTableName(source, "fallback"))
+        }
+    }
+
+    /** Independent ON and SELECT exports must observe current values and retain last-write order. */
+    @Test
+    fun joinedSourceValuesDetachBeforeMergingEvenWhenLaterValuesAreNull() {
+        val first = SourceIdentityCustomer(id = 1, name = "before")
+        val second = SourceIdentityCustomer(id = 2)
+        val state = tableJoinState(first, second)
+        val on = state.captureSourceValues()
+        assertEquals(mapOf<String, Any?>("id" to 2, "name" to null), on)
+        second.name = "after"
+        on["id"] = 3
+        val selection = state.captureSourceValues()
+        assertEquals(mapOf<String, Any?>("id" to 2, "name" to "after"), selection)
+        selection["name"] = "edited"
+        assertNull(on["name"])
+        assertEquals("before", first.name)
+        assertEquals("after", second.name)
+    }
+
     @Test
     fun compiledColumnsPreserveSelfJoinAliasesWithoutChangingMetadata() {
         val first = SourceIdentityCustomer()

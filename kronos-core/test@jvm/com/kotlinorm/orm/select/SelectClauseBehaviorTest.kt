@@ -33,6 +33,7 @@ import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.group.SqlGroupingItem
 import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlLock
@@ -312,7 +313,8 @@ class SelectClauseBehaviorTest : MysqlTestBase() {
         val page = clause.page(2, 10)
 
         assertEquals(setOf("id", "username"), clause.context.selectedFields.map { it.name }.toSet())
-        assertEquals(listOf("gender"), clause.context.groupByItems.map { it.toString().substringAfter("columnName=").substringBefore(",") })
+        val group = clause.context.grouping!!.items.single() as SqlGroupingItem.Expr
+        assertEquals("gender", (group.item as SqlExpr.Column).columnName)
         assertEquals("Binary", clause.context.where!!::class.simpleName)
         assertEquals("Binary", clause.context.having!!::class.simpleName)
         assertEquals(listOf("FieldItem", "FieldItem"), clause.context.orderByItems.map { it::class.simpleName })

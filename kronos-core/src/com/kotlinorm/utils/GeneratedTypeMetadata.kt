@@ -174,13 +174,34 @@ internal class GeneratedTypeMetadataSnapshot internal constructor(
         staticTypeInfos[type.withoutTopLevelNullability()]?.copyForGeneratedRegistry()
 }
 
-private data class ProviderContribution(
-    val providerId: String,
+/** The provider callback has returned. All maps and nested descriptor lists have been detached. */
+private class ProviderContribution(
+    override val id: String,
     val kPojoFactories: Map<KTypeKey, GeneratedFactoryEntry>,
     val enums: Map<KTypeKey, GeneratedEnumMetadata>,
     val staticTypeInfos: Map<StaticTypeRef, StaticTypeInfo>
-) {
-    val summary: List<String> = buildList {
+) : GeneratedTypeProvider {
+    // The factories themselves stay live. Only immutable registration keys can be reused.
+    val reusable = kPojoFactories.values.all { canReuseGeneratedRegistration(it.type) } &&
+        enums.values.all { canReuseGeneratedRegistration(it.type) }
+
+    /** Preserve platform registration and validation of forwarding or mutable types at every freeze attempt. */
+    override fun contributeTo(registrar: GeneratedTypeRegistrar) {
+        kPojoFactories.values.forEach {
+            registrar.registerKPojo(it.type, it.ownerId, it.constructorSignature, it.factory)
+        }
+        enums.values.forEach { registrar.registerEnum(it.type, it.entryNames, it.factory) }
+        staticTypeInfos.values.forEach(registrar::registerTypeInfo)
+    }
+
+    // Only repeated provider IDs need a sorted diagnostic signature. Keep the original
+    // observation point for foreign classifiers whose naming accessors may have effects.
+    // The merge owns the contribution or runs under the registry's freeze lock.
+    private var cachedSummary: List<String>? = if (reusable) null else buildSummary()
+    val summary: List<String>
+        get() = cachedSummary ?: buildSummary().also { cachedSummary = it }
+
+    private fun buildSummary(): List<String> = buildList {
         kPojoFactories.entries
             .sortedBy { it.key.stableSignature() }
             .forEach { (type, entry) ->
@@ -203,7 +224,7 @@ private data class ProviderContribution(
 @InternalKronosApi
 class GeneratedTypeMetadataRegistry {
     private val lock = StaticTypeMetadataLock()
-    private val providers = mutableListOf<GeneratedTypeProvider>()
+    private val providers = mutableListOf<ProviderContribution>()
     @Volatile
     private var frozen: GeneratedTypeMetadataSnapshot? = null
     private var freezing = false
@@ -215,19 +236,9 @@ class GeneratedTypeMetadataRegistry {
         val id = provider.id
         require(id.isNotBlank()) { "Generated type provider id must not be blank" }
         val contribution = provider.collectContribution(id)
-        val captured = object : GeneratedTypeProvider {
-            override val id = contribution.providerId
-            override fun contributeTo(registrar: GeneratedTypeRegistrar) {
-                contribution.kPojoFactories.values.forEach {
-                    registrar.registerKPojo(it.type, it.ownerId, it.constructorSignature, it.factory)
-                }
-                contribution.enums.values.forEach { registrar.registerEnum(it.type, it.entryNames, it.factory) }
-                contribution.staticTypeInfos.values.forEach(registrar::registerTypeInfo)
-            }
-        }
         lock.withLock {
             requireOpen()
-            providers += captured
+            providers += contribution
         }
     }
 
@@ -278,6 +289,9 @@ internal expect fun initializePlatformGeneratedMetadata()
 
 internal expect fun discoverGeneratedTypeProviders(): Iterable<GeneratedTypeProvider>
 
+/** Whether validation of this exact type and any platform registration can safely be reused. */
+internal expect fun canReuseGeneratedRegistration(type: KType): Boolean
+
 private val platformGeneratedMetadata by lazy {
     discoverGeneratedTypeProviders().forEach(generatedTypeMetadataRegistry::register)
     generatedTypeMetadataRegistry
@@ -306,7 +320,11 @@ internal fun loadGeneratedTypeMetadata(
     providers.forEach { provider ->
         val providerId = provider.id
         require(providerId.isNotBlank()) { "Generated type provider id must not be blank" }
-        val contribution = provider.collectContribution(providerId)
+        val contribution = if (provider is ProviderContribution && provider.reusable) {
+            provider
+        } else {
+            provider.collectContribution(providerId)
+        }
         val existing = contributionsByProvider[providerId]
         when {
             existing == null -> contributionsByProvider[providerId] = contribution
@@ -314,10 +332,14 @@ internal fun loadGeneratedTypeMetadata(
         }
     }
 
+    // After checking duplicate IDs there is nothing to merge in a single-provider graph.
+    contributionsByProvider.values.singleOrNull()?.takeIf { it.reusable }?.let {
+        return GeneratedTypeMetadataSnapshot(it.kPojoFactories, it.enums, it.staticTypeInfos)
+    }
     val kPojoFactories = linkedMapOf<KTypeKey, GeneratedFactoryEntry>()
     val enums = linkedMapOf<KTypeKey, GeneratedEnumMetadata>()
     val staticTypeInfos = linkedMapOf<StaticTypeRef, StaticTypeInfo>()
-    contributionsByProvider.values.sortedBy { it.providerId }.forEach { contribution ->
+    contributionsByProvider.values.sortedBy { it.id }.forEach { contribution ->
         contribution.kPojoFactories.forEach { (type, entry) ->
             val existing = kPojoFactories[type]
             when {

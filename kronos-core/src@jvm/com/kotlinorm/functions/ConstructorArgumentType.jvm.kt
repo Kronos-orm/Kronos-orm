@@ -29,15 +29,15 @@ internal actual inline fun <reified T> constructorArgumentType(): KType {
     }
 }
 
-/** These descriptors have no type arguments and can never retain a user class loader. */
+/** Existing inlined JVM calls reference these getters. Share their descriptors with concrete FIR reads. */
 @PublishedApi
 internal object ConstructorTypes {
     val boxedInt: Class<*> = Int::class.javaObjectType
     val boxedLong: Class<*> = Long::class.javaObjectType
-    val int = typeOf<Int>()
-    val nullableInt = typeOf<Int?>()
-    val string = typeOf<String>()
-    val nullableString = typeOf<String?>()
-    val long = typeOf<Long>()
-    val nullableLong = typeOf<Long?>()
+    val int = SqlValueTypes.int
+    val nullableInt = SqlValueTypes.nullableInt
+    val string = SqlValueTypes.string
+    val nullableString = SqlValueTypes.nullableString
+    val long = SqlValueTypes.long
+    val nullableLong = SqlValueTypes.nullableLong
 }

@@ -13,6 +13,28 @@ data class MapUser(
 
 class EmptyExport(@Ignore([IgnoreAction.TO_MAP]) val ignored: String? = null) : KPojo
 
+class ManualExport(val id: Int) : KPojo {
+    var calls = 0
+    override fun toDataMap(): MutableMap<String, Any?> {
+        calls++
+        return mutableMapOf("id" to id + 10)
+    }
+}
+
+class CustomReader(val id: Int) : KPojo {
+    override fun get(name: String): Any? = -1
+}
+
+/** The first packed size includes an array, a custom getter, a null, and ignored storage. */
+class MixedExport(val bytes: ByteArray, val id: Int = 1) : KPojo {
+    @Ignore([IgnoreAction.TO_MAP])
+    val hidden = "internal"
+    var stored: String = "original"
+        get() = field.uppercase()
+    val active = true
+    var note: String? = null
+}
+
 /** Thirteen exports cross the default JVM table's first resize threshold. */
 class WideExport : KPojo {
     val a = 1
@@ -40,7 +62,15 @@ class WideExport : KPojo {
 fun box(): String {
     val row = MapUser(1, "Ada", 36, "hidden")
     val first = row.toDataMap()
+    // Cascade lookups follow map export policy even if get(name) has different semantics.
+    val manual = ManualExport(3)
+    if (manual.__kExportValue("id") != 13 || manual.calls != 1) return "Fail: exporter bypassed"
+    if (CustomReader(4).__kExportValue("id") != 4) return "Fail: used dynamic reader"
+    for (key in listOf("id", "internalNote", "name", "active", "absent")) {
+        if (row.__kExportValue(key) != first[key]) return "Fail: single export $key"
+    }
     row.name = null
+    if (row.__kExportValue("name") != null) return "Fail: stale name"
     val second = row.toDataMap()
 
     if (first.keys.toList() != listOf("id", "name", "age", "active")) return "Fail: export order $first"
@@ -57,7 +87,29 @@ fun box(): String {
     val patched = empty.toDataMap()
     patched["extra"] = 42
     if (patched.size != 1 || empty.toDataMap().isNotEmpty()) return "Fail: empty export"
-    return verifyWideExport()
+    return verifyMixedExport() ?: verifyWideExport()
+}
+
+/**
+ * A packed row owns its container but retains the source object references. A
+ * patch can change types and a live view can outlast later exports of the entity.
+ */
+private fun verifyMixedExport(): String? {
+    val bytes = byteArrayOf(1, 2)
+    val row = MixedExport(bytes)
+    val first = row.toDataMap()
+    row.stored = "changed"
+    row.note = "visible"
+    val next = row.toDataMap()
+    if (first["bytes"] !== bytes || next["bytes"] !== bytes) return "Fail: array was copied or spread"
+    if (first["stored"] != "original" || next["stored"] != "changed") return "Fail: storage or order"
+    if ("note" !in first || first["note"] != null || next["note"] != "visible") return "Fail: null snapshot"
+    first["stored"] = 17
+    val live = first.keys
+    first["extra"] = 20
+    if (live.toList() != listOf("bytes", "id", "stored", "active", "note", "extra")) return "Fail: live keys"
+    if (first["stored"] != 17 || next["stored"] != "changed" || "extra" in next) return "Fail: shared array"
+    return null
 }
 
 /**

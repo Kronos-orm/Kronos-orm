@@ -12,7 +12,7 @@ package com.kotlinorm.orm.join
 import kotlin.jvm.JvmName
 
 import com.kotlinorm.beans.dsl.KSelectable
-import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
+import com.kotlinorm.beans.dsl.KTableForCondition
 import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
 import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.beans.dsl.KTableForSort
@@ -34,6 +34,7 @@ import com.kotlinorm.orm.pagination.CursorSpec
 import com.kotlinorm.orm.pagination.OffsetPageQuery
 import com.kotlinorm.orm.pagination.checkedCursorFetchSize
 import com.kotlinorm.orm.pagination.checkedPageOffset
+import com.kotlinorm.orm.select.replayLiteral
 import com.kotlinorm.orm.select.skipping
 import com.kotlinorm.orm.select.taking
 import com.kotlinorm.orm.sql.SqlQueryPlan
@@ -41,6 +42,7 @@ import com.kotlinorm.orm.sql.toSqlParameterEq
 import com.kotlinorm.orm.select.pageLimit
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.statement.SqlLock
 import com.kotlinorm.types.ToFilter
 import com.kotlinorm.types.ToReference
@@ -134,6 +136,13 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
     fun skip(count: Int): JoinedSelectQuery<Source, Selected, Context> {
         context.limit = context.limit.skipping(count)
         return this
+    }
+
+    /** Reuse the literal SQL page only when no earlier call has changed this query's bounds. */
+    @PublishedApi
+    internal fun bindLiteralLimit(page: SqlLimit, skipFirst: Boolean) = apply {
+        if (context.limit == null) context.limit = page
+        else page.replayLiteral(skipFirst, { skip(it) }, { take(it) })
     }
 
     fun db(vararg databaseOfSources: Pair<KPojo, String>): JoinedSelectQuery<Source, Selected, Context> {
@@ -269,28 +278,32 @@ class JoinedSelectQuery<Source : KPojo, Selected : KPojo, Context : KPojo> @Publ
 
     fun where(condition: ToFilter<Source, Boolean?>? = null): JoinedSelectQuery<Source, Selected, Context> {
         if (condition == null) return this
-        context.withSourceScope {
-            pojo.afterFilter {
-                sourceValues = context.sourceValues
-                operationType = context.operationType
-                withQualifiedFieldArgs { condition.invoke(this@afterFilter, pojo) }
-                context.andWhere(sqlExpr, parameterValues, parameterFields, compiledSqlSlots)
-            }
-        }
+        applyCondition(condition, forHaving = false)
         return this
     }
 
     fun having(condition: ToFilter<Source, Boolean?>? = null): JoinedSelectQuery<Source, Selected, Context> {
-        condition ?: throw EmptyFieldsException()
-        context.withSourceScope {
-            pojo.afterFilter {
-                sourceValues = context.sourceValues
-                operationType = context.operationType
-                withQualifiedFieldArgs { condition.invoke(this@afterFilter, pojo) }
-                context.andHaving(sqlExpr, parameterValues, parameterFields, compiledSqlSlots)
-            }
-        }
+        applyCondition(condition ?: throw EmptyFieldsException(), forHaving = true)
         return this
+    }
+
+    /**
+     * Give each predicate its own receiver and capture its parameters before leaving
+     * the frame. WHERE and HAVING read the same source values, but each appends its
+     * expression to a different clause and keeps its own slot identities.
+     */
+    private fun applyCondition(condition: ToFilter<Source, Boolean?>, forHaving: Boolean) {
+        context.withSourceScope {
+            val receiver = KTableForCondition<Source>()
+            receiver.sourceValues = context.sourceValues
+            receiver.operationType = context.operationType
+            withQualifiedFieldArgs { condition.invoke(receiver, pojo) }
+            val expression = receiver.sqlExpr ?: return@withSourceScope
+            val values = receiver.capturedValues
+            val fields = receiver.capturedFields
+            if (forHaving) context.andHaving(expression, values, fields, receiver.compiledSqlSlots)
+            else context.andWhere(expression, values, fields, receiver.compiledSqlSlots)
+        }
     }
 
     fun patch(vararg pairs: Pair<String, Any?>): JoinedSelectQuery<Source, Selected, Context> {

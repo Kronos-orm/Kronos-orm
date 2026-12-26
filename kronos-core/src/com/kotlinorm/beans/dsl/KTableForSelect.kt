@@ -17,7 +17,6 @@
 package com.kotlinorm.beans.dsl
 
 import com.kotlinorm.orm.select.ScalarSubqueryTerminal
-import com.kotlinorm.orm.select.projectedColumn
 import com.kotlinorm.orm.sql.CompiledSqlAstCache
 import com.kotlinorm.orm.sql.importExpression
 import com.kotlinorm.functions.SqlWindowScope
@@ -31,6 +30,7 @@ import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
 import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
 import com.kotlinorm.functions.compiledColumn
+import com.kotlinorm.functions.resolveColumn
 
 /**
  * KTable
@@ -233,29 +233,28 @@ open class KTableForSelect<T : KPojo>(
 
     /**
      * Add a compiler-resolved source field while reusing its immutable SQL column node.
-     * Field metadata and output aliases remain query-local because result mapping depends
-     * on the current source binding and selected field list.
+     * A literal DTO label may already have a complete SQL item. Resolve the current
+     * field anyway, once per argument and in source order. Group keys and derived
+     * sources can reuse the frozen column if its qualifier and physical name still match.
      */
+    @PublishedApi
     internal fun addCompiledColumn(
         owner: KPojo,
         name: String,
         outputName: String,
         callSiteId: String,
-        shapeCode: Long
+        shapeCode: Long,
+        candidate: SqlSelectItem.Expr? = null
     ) {
         val sourceField = compiledColumn(owner, name)
         val selected = if (outputName.isEmpty()) sourceField else sourceField.copy(name = outputName)
         // Finalize common columns once. A late duplicate or mixed projection rebuilds
         // query-local field records from the previous SQL nodes before appending this one.
-        val direct = physicalSelection
-        if (direct != null && selected.isColumn && selected.name.isNotBlank()) {
-            val item = projectedColumn(selected.columnName, selected.name.takeUnless { it == selected.columnName })
-            if (direct.append(item, selected)) return
-        }
+        if (physicalSelection?.appendColumn(selected, candidate) == true) return
         exposedFields?.add(selected)
         projectionItems += ProjectionItem.FieldItem(
             field = selected,
-            expr = compiledProjectionColumn(sourceField, callSiteId, shapeCode),
+            expr = compiledProjectionColumn(sourceField, callSiteId, shapeCode, candidate?.expr),
             outputName = outputName.ifEmpty { null }
         )
     }
@@ -265,7 +264,9 @@ open class KTableForSelect<T : KPojo>(
      * have no single source binding, so the field carries its owner's current alias. A
      * derived query instead exports labels, while a plain table projects physical names.
      */
-    internal fun compiledProjectionColumn(field: Field, site: String, shape: Long): SqlExpr.Column {
+    internal fun compiledProjectionColumn(
+        field: Field, site: String, shape: Long, candidate: SqlExpr? = null
+    ): SqlExpr.Column {
         val binding = sourceBinding
         val bound = binding?.bindField(field) ?: field
         val qualifier = when {
@@ -273,7 +274,8 @@ open class KTableForSelect<T : KPojo>(
             binding.derived -> binding.alias
             else -> null
         }
-        return CompiledSqlAstCache.column(site, shape, qualifier, binding?.columnName(bound) ?: bound.columnName)
+        val name = binding?.columnName(bound) ?: bound.columnName
+        return candidate?.resolveColumn(qualifier, name) ?: CompiledSqlAstCache.column(site, shape, qualifier, name)
     }
 
     /**

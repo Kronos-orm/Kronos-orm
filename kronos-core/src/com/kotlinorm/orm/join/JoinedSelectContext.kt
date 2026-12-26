@@ -7,6 +7,7 @@
 
 package com.kotlinorm.orm.join
 
+import com.kotlinorm.orm.sql.SelectBindings
 import com.kotlinorm.orm.sql.importExpression
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.SqlSlotBindings
@@ -48,11 +49,13 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
 ) {
     val root: Source = state.root
     private val rootMetadata = root.resolveRuntimeMetadata()
-    // A secondary source may require constructor arguments, so resolve its live row.
-    private val metadataBySource = JoinSourceSnapshot(state.sources) { source ->
+    private val metadataBySource = captureMetadata()
+    private val derivedAliases = assignDerivedAliases()
+
+    /** Secondary rows can have required constructors or custom getters. Always read the live row. */
+    private fun captureMetadata() = JoinSourceSnapshot.capture(state.sources) { source ->
         if (source === root) rootMetadata else source.resolveInstanceMetadata()
     }
-    private val derivedAliases = assignDerivedAliases()
 
     /**
      * Only derived tables use generated q, q_2, ... aliases. Number them by
@@ -77,7 +80,9 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
      * qualifier in an already captured projection/condition/order expression
      * must remain available as the replacement key.
      */
-    private var capturedQualifiers = JoinSourceSnapshot(state.sources, state::qualifierFor)
+    private var capturedQualifiers = captureQualifiers()
+
+    private fun captureQualifiers() = JoinSourceSnapshot.capture(state.sources, state::qualifierFor)
 
     val tableName: String = rootMetadata.tableName
 
@@ -109,28 +114,36 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         state.current.rootLeaf().query == null
     }
 
-    val sourceValues: MutableMap<String, Any?> = captureSourceValues()
+    val sourceValues: MutableMap<String, Any?> = state.captureSourceValues()
 
-    /** Capture each source in FROM order. Later values replace earlier ones under the same property name. */
-    private fun captureSourceValues(): MutableMap<String, Any?> {
-        val values = linkedMapOf<String, Any?>()
-        for (source in state.sources) values.putAll(source.toDataMap())
-        return values
-    }
-    val patchValues: MutableMap<String, Any?> = linkedMapOf()
-    val parameterValues: MutableMap<String, Any?> = linkedMapOf()
-    val parameterFields: MutableMap<String, Field> = linkedMapOf()
+    // FIR commonly supplies only positional slots. Keep the named namespace absent
+    // until the first patch, explicit binding or nested query actually needs it.
+    private var patches: MutableMap<String, Any?>? = null
+    private var namedValues: MutableMap<String, Any?>? = null
+    private var namedFields: MutableMap<String, Field>? = null
+    private var parameterNameCounter: MutableMap<String, Int>? = null
+    val patchValues: MutableMap<String, Any?>
+        get() = patches ?: linkedMapOf<String, Any?>().also { patches = it }
+    val parameterValues: MutableMap<String, Any?>
+        get() = namedValues ?: linkedMapOf<String, Any?>().also { namedValues = it }
+    val parameterFields: MutableMap<String, Field>
+        get() = namedFields ?: linkedMapOf<String, Field>().also { namedFields = it }
+
+    /** Isolate this render's inputs before a nested query can change the builder. */
+    fun snapshotBindings() = SelectBindings(
+        compiledSqlSlots, namedValues.orEmpty(), namedFields.orEmpty(), patches.orEmpty()
+    )
+
     /** Runtime bindings for compiled parameter slots in joined clauses and derived sources. */
     val compiledSqlSlots = SqlSlotBindings()
-    private val parameterNameCounter = mutableMapOf<String, Int>()
 
     var where: SqlExpr? = null
     var having: SqlExpr? = null
-    var selectedFields: LinkedHashSet<Field> = []
+    var selectedFields: Set<Field> = emptySet()
     var selectAll: Boolean = true
     var selectedFieldsByOutputName: Map<String, Field> = emptyMap()
     var projectionItems: List<KTableForSelect.ProjectionItem> = emptyList()
-    var groupByFields: LinkedHashSet<Field> = []
+    var groupByFields: Set<Field> = emptySet()
     var orderByItems: List<KTableForSort.SortItem> = emptyList()
     var distinct: Boolean = false
     var limit: SqlLimit? = null
@@ -147,7 +160,7 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
     // every time a projection or predicate asks for an unconfigured override.
     private var databaseBySource: IdentityHashMap<KPojo, String>? = null
 
-    fun <T> withSourceScope(block: () -> T): T = state.withSourceScope(block)
+    internal inline fun <T> withSourceScope(block: () -> T): T = state.withSourceScope(block)
 
     fun setDatabase(source: KPojo, databaseName: String) {
         val databases = databaseBySource ?: IdentityHashMap<KPojo, String>().also { databaseBySource = it }
@@ -214,11 +227,12 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
 
     /** An ON condition was captured at join time, before subsequent source aliases were available. */
     fun conditionExpression(snapshot: JoinConditionSnapshot): SqlExpr {
-        val changes = QualifierChanges()
-        for (captured in snapshot.qualifiers) {
-            changes.record(captured.qualifier, qualifierFor(captured.source))
+        var changes: QualifierChanges? = null
+        snapshot.qualifiers.forEachOccurrence { source, captured ->
+            changes = changes.recordChange(captured, qualifierFor(source))
         }
-        return snapshot.expression.rewriteJoinQualifiers(changes.resolved(), ::qualifierIdentifierFor)
+        val replacements = changes?.resolved() ?: return snapshot.expression
+        return snapshot.expression.rewriteJoinQualifiers(replacements, ::qualifierIdentifierFor)
     }
 
     /**
@@ -228,20 +242,32 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
      * access order without building pair lists, groups or per-source sequences.
      */
     fun runtimeQualifierReplacements(): Map<String, String> {
-        val changes = QualifierChanges()
-        for (leaf in state.leaves) {
-            val captured = capturedQualifiers[leaf.pojo] ?: continue
-            changes.record(captured, qualifierFor(leaf.pojo))
+        var changes: QualifierChanges? = null
+        val leaves = state.leaves
+        for (index in leaves.indices) {
+            val source = leaves[index].pojo
+            val captured = capturedQualifiers[source] ?: continue
+            changes = changes.recordChange(captured, qualifierFor(source))
         }
         // A self-join can have two destinations for the same physical table name.
-        for (source in state.sources) {
+        val sources = state.sources
+        for (index in sources.indices) {
+            val source = sources[index]
             val resolved = qualifierFor(source)
             for (field in metadataFor(source).allFields) {
                 val name = field.tableName
-                if (name != resolved && name.isNotBlank()) changes.record(name, resolved)
+                if (name != resolved && name.isNotBlank()) changes = changes.recordChange(name, resolved)
             }
         }
-        return changes.resolved()
+        return changes?.resolved().orEmpty()
+    }
+
+    /** A physical JOIN normally uses its declared names throughout. Allocate only on a real change. */
+    private fun QualifierChanges?.recordChange(captured: String, resolved: String): QualifierChanges? {
+        if (captured == resolved) return this
+        val result = this ?: QualifierChanges()
+        result.record(captured, resolved)
+        return result
     }
 
     /**
@@ -250,23 +276,22 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
      * Most queries keep their original qualifiers and allocate neither collection.
      */
     private class QualifierChanges {
-        private var names: MutableMap<String, String>? = null
+        private val names = linkedMapOf<String, String>()
         private var ambiguous: MutableSet<String>? = null
 
         /** Unchanged qualifiers are not candidates. Repeated identical replacements are harmless. */
         fun record(captured: String, resolved: String) {
-            if (captured == resolved || ambiguous?.contains(captured) == true) return
-            val replacements = names ?: linkedMapOf<String, String>().also { names = it }
-            val previous = replacements[captured]
-            if (previous == null) replacements[captured] = resolved
+            if (ambiguous?.contains(captured) == true) return
+            val previous = names[captured]
+            if (previous == null) names[captured] = resolved
             else if (previous != resolved) {
-                replacements.remove(captured)
+                names.remove(captured)
                 val conflicts = ambiguous ?: mutableSetOf<String>().also { ambiguous = it }
                 conflicts.add(captured)
             }
         }
 
-        fun resolved(): Map<String, String> = names.orEmpty()
+        fun resolved(): Map<String, String> = names
     }
 
     private fun sourcesMatchingQualifier(tableNameOrAlias: String): List<KPojo> =
@@ -291,7 +316,8 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         }
         val locals = missingCascadeKeys(projectedFields)
         // Delay merging until all relations have inspected the original projection.
-        selectedFields = if (locals.isEmpty()) projectedFields else (projectedFields + locals).toLinkedSet()
+        if (locals.isNotEmpty()) projectedFields.addAll(locals)
+        selectedFields = projectedFields
         val combined = if (locals.isEmpty()) items else items + locals.map {
             KTableForSelect.ProjectionItem.FieldItem(it)
         }
@@ -487,24 +513,24 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         capturedQualifiers = source.capturedQualifiers
         sourceValues.clear()
         sourceValues.putAll(source.sourceValues)
-        patchValues.clear()
-        patchValues.putAll(source.patchValues)
-        parameterValues.clear()
-        parameterValues.putAll(source.parameterValues)
-        parameterFields.clear()
-        parameterFields.putAll(source.parameterFields)
+        // Keep destination views live without allocating missing maps for a slot-only filter.
+        patches?.clear()
+        source.patches?.let { patchValues.putAll(it) }
+        namedValues?.clear()
+        source.namedValues?.let { parameterValues.putAll(it) }
+        namedFields?.clear()
+        source.namedFields?.let { parameterFields.putAll(it) }
         compiledSqlSlots.clear()
         compiledSqlSlots.merge(source.compiledSqlSlots)
-        parameterNameCounter.clear()
-        parameterNameCounter.putAll(source.parameterNameCounter)
+        parameterNameCounter = source.parameterNameCounter?.toMutableMap()
         source.databaseBySource?.forEach { (key, value) -> setDatabase(key, value) }
         where = source.where
         having = source.having
-        selectedFields = source.selectedFields.toLinkedSet()
+        selectedFields = if (source.selectedFields.isEmpty()) emptySet() else source.selectedFields.toLinkedSet()
         selectAll = source.selectAll
         selectedFieldsByOutputName = source.selectedFieldsByOutputName.toMap(linkedMapOf())
         projectionItems = source.projectionItems.toList()
-        groupByFields = source.groupByFields.toLinkedSet()
+        groupByFields = if (source.groupByFields.isEmpty()) emptySet() else source.groupByFields.toLinkedSet()
         orderByItems = source.orderByItems.toList()
         distinct = source.distinct
         limit = source.limit
@@ -589,18 +615,25 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
 
     private fun Field.resolvedCursorKey(): String = "${qualifierFor(tableName)}.$columnName"
 
+    /**
+     * Copy the callback namespace in encounter order, including explicit nulls.
+     * A name collision is the only reason to allocate a replacement table and
+     * rewrite the predicate. Unchanged names keep the original expression.
+     */
     internal fun mergeParameters(
         expr: SqlExpr?,
         parameters: Map<String, Any?>,
         fields: Map<String, Field>
     ): SqlExpr? {
         if (expr == null || parameters.isEmpty()) return expr
-        val renames = linkedMapOf<String, String>()
-        parameters.forEach { (name, value) ->
+        var renames: MutableMap<String, String>? = null
+        for ((name, value) in parameters) {
             val uniqueName = bindParameter(name, value, fields[name])
-            if (uniqueName != name) renames[name] = uniqueName
+            if (uniqueName == name) continue
+            if (renames == null) renames = linkedMapOf()
+            renames[name] = uniqueName
         }
-        return expr.renameNamedParameters(renames)
+        return if (renames == null) expr else expr.renameNamedParameters(renames)
     }
 
     /**
@@ -609,20 +642,12 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
      * skip any already bound suffix in the same namespace.
      */
     private fun uniqueParameterName(name: String): String {
+        if ('@' !in name && name !in parameterValues) return name
+        val counters = parameterNameCounter ?: mutableMapOf<String, Int>().also { parameterNameCounter = it }
         val match = if ('@' in name) parameterSuffixRegex.matchEntire(name) else null
         val baseName = match?.groupValues?.get(1) ?: name
         val existingSuffix = match?.groupValues?.get(2)?.toIntOrNull()
-        if (name !in parameterValues) {
-            parameterNameCounter[baseName] = maxOf((parameterNameCounter[baseName] ?: 0), existingSuffix ?: 0)
-            return name
-        }
-        var count = maxOf((parameterNameCounter[baseName] ?: 0), existingSuffix ?: 0)
-        var candidate: String
-        do {
-            candidate = "$baseName@${++count}"
-        } while (candidate in parameterValues)
-        parameterNameCounter[baseName] = count
-        return candidate
+        return parameterValues.reserveParameterName(name, baseName, existingSuffix, counters)
     }
 
     private companion object {
@@ -670,4 +695,22 @@ private fun KTableForSelect.ProjectionItem.isAggregateProjection(): Boolean =
 private fun MutableSet<String>.reserveIgnoreCase(name: String): Boolean {
     if (any { existing -> existing.equals(name, ignoreCase = true) }) return false
     return add(name)
+}
+
+/** Explicit suffixes advance the counter even when the original name is available. */
+private fun Map<String, Any?>.reserveParameterName(
+    name: String, baseName: String, existingSuffix: Int?, counters: MutableMap<String, Int>
+): String {
+    val occupied = name in this
+    var count = maxOf(counters[baseName] ?: 0, existingSuffix ?: 0)
+    if (!occupied) {
+        counters[baseName] = count
+        return name
+    }
+    var candidate: String
+    do {
+        candidate = "$baseName@${++count}"
+    } while (candidate in this)
+    counters[baseName] = count
+    return candidate
 }

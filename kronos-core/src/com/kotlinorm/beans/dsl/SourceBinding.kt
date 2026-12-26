@@ -27,12 +27,15 @@ data class SourceBinding(
     /** Only aliases and redirected table names can change an existing SQL column. */
     internal val requiresRebinding: Boolean get() = alias != null || dynamicTableNames.isNotEmpty()
 
-    fun bindField(field: Field): Field =
-        if (field.tableName in dynamicTableNames && field.columnName in sourceColumnNames) {
-            field.copy(tableName = tableName ?: field.tableName)
-        } else {
-            field
-        }
+    /**
+     * An ordinary source has no redirections. Identity keeps custom routing
+     * sets observable, even if they currently report zero entries.
+     */
+    fun bindField(field: Field): Field {
+        if (dynamicTableNames === emptySet<String>()) return field
+        if (field.tableName !in dynamicTableNames || field.columnName !in sourceColumnNames) return field
+        return field.copy(tableName = tableName ?: field.tableName)
+    }
 
     fun columnName(field: Field): String =
         if (derived && alias != null) {

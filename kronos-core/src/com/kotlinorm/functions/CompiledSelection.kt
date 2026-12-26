@@ -8,7 +8,10 @@
 package com.kotlinorm.functions
 
 import com.kotlinorm.beans.dsl.KTableForSelect
+import com.kotlinorm.database.snapshotIdentifier
 import com.kotlinorm.orm.sql.CompiledSqlAstCache
+import com.kotlinorm.syntax.expr.SqlBuiltinFunction
+import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
 import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
@@ -25,20 +28,34 @@ fun compiledProjectNullaryFunction(
     callSiteId: String
 ): Any? {
     val item = CompiledSqlAstCache.getOrBuild(callSiteId, NULLARY_PROJECTION_SHAPE, alias, name) {
-        val output = alias.ifEmpty { name.lowercase() }
-        val expression = KronosFunctionExpressions.call(name).expr
-        SqlSelectItem.Expr(
-            expr = expression,
-            alias = output,
-            metadata = SqlSelectItemAliasMetadata(
-                outputName = output,
-                expression = expression,
-                scope = SqlSelectItemSourceScope.Aggregate
-            )
-        )
+        compiledNullaryProjection(name, alias)
     }
     scope.recordSelectItem(item)
     return null
 }
 
 private const val NULLARY_PROJECTION_SHAPE = 0x0001_0008L
+
+/**
+ * Build only the immutable syntax of a call such as count().alias("total"). A JVM
+ * file initializer may run before Kronos starts, so do not read a row, naming policy
+ * or active session here. Even rand() still executes in the database on every query.
+ */
+@PublishedApi
+internal fun compiledNullaryProjection(name: String, alias: String): SqlSelectItem.Expr {
+    val output = alias.ifEmpty { name.lowercase() }
+    // Use a detached identifier at the origin. A mutable identifier would
+    // force the planner to copy the function and invalidate identity matches.
+    val builtin = SqlBuiltinFunction.fromDslName(name)
+    val expression = if (builtin == null) namedFunctionExpression(name, emptyList())
+    else SqlExpr.Function(builtin.standardSqlName.snapshotIdentifier(), builtinFunction = builtin)
+    return SqlSelectItem.Expr(
+        expr = expression,
+        alias = output,
+        metadata = SqlSelectItemAliasMetadata(
+            outputName = output,
+            expression = expression,
+            scope = SqlSelectItemSourceScope.Aggregate
+        )
+    )
+}

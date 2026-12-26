@@ -114,3 +114,18 @@ fun localCalls() {
     Sale().select { count().filter { <!KRONOS_NESTED_AGGREGATE!>count()<!> == 1L }.alias("n") }
     Sale().select { count().over { orderBy(<!KRONOS_NESTED_WINDOW!>rowNumber().over { }<!>) }.alias("n") }
 }
+
+// The terminal must see each SELECT, WHERE and ORDER BY callback before IR specialization.
+fun directClauseDiagnostics(low: Int, high: Int) {
+    Metric().select { <!KRONOS_UNGROUPED_COLUMN!>it.tiny<!> }.groupBy { it.key }.build()
+    Metric().select { it.tiny }.where { it.key >= low && it.key < high }
+        .orderByDesc { <!KRONOS_DISTINCT_ORDER!>it.key<!> }.distinct().build()
+    Metric().select { [<!KRONOS_UNGROUPED_COLUMN!>it.tiny<!>, count().alias("n")] }
+        .where { it.key == low }.orderBy { it.key }.build()
+    Metric().select { [<!KRONOS_UNGROUPED_COLUMN!>it.tiny<!>] }
+        .where { it.key > low }.groupBy { it.key }.build()
+    Metric().select { it.key }.where { it.key >= low && it.key < high }
+        .distinct().orderBy { it.key }.build()
+    Metric().select { [it.key, rowNumber().over { orderBy(it.key) }.alias("rn")] }
+        .where { it.key == low }.orderBy { it.key }.build()
+}

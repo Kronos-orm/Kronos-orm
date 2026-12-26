@@ -19,10 +19,13 @@ package com.kotlinorm.orm.select
 import kotlin.jvm.JvmName
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.annotations.InternalKronosApi
 import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.interfaces.KPojo
+import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.types.ToFilter
 import com.kotlinorm.types.ToSelect
+import com.kotlinorm.utils.KPojoConstructionPlan
 import com.kotlinorm.utils.KTypeKey
 import com.kotlinorm.utils.createKPojo
 import kotlin.reflect.KType
@@ -128,6 +131,46 @@ internal inline fun <T : KPojo, reified R : KPojo, reified C : KPojo> T.selectGe
     }
     return SelectClause(this, fields, projectionType, typeOf<R?>(), contextPojo)
 }
+
+/**
+ * The JVM plugin has already materialized the projection and context classes.
+ * Only their type literals are shared. The receiver check, current factory and
+ * result cast must run on every invocation, including after an override closes.
+ */
+@PublishedApi
+internal inline fun <T : KPojo, R : KPojo, reified C : KPojo> T.selectGeneratedProjection(
+    noinline fields: ToSelect<T, Any?>,
+    projectionType: KType,
+    nullableProjectionType: KType,
+    contextType: KType
+): SelectClause<T, R, C> {
+    val contextPojo: C = if (this is C) this else Kronos.createKPojo(contextType) as C
+    return SelectClause(this, fields, projectionType, nullableProjectionType, contextPojo)
+}
+
+/**
+ * A generated sort context is mutable, so only its construction plan can be shared.
+ * Keep the Kronos receiver initialization and the live factory lookup at the same
+ * point as in the KType overload, before the clause snapshots the source entity.
+ */
+@OptIn(InternalKronosApi::class)
+@PublishedApi
+internal inline fun <T : KPojo, R : KPojo, reified C : KPojo> T.selectGeneratedProjection(
+    noinline fields: ToSelect<T, Any?>,
+    projectionType: KType,
+    nullableProjectionType: KType,
+    contextPlan: KPojoConstructionPlan
+): SelectClause<T, R, C> {
+    val contextPojo: C = if (this is C) this else Kronos.run { contextPlan.create() as C }
+    return SelectClause(this, fields, projectionType, nullableProjectionType, contextPojo)
+}
+
+/** The IR emitter already owns this immutable physical column. Preserve the row factory and result type. */
+@PublishedApi
+internal inline fun <T : KPojo, reified R : KPojo, reified C : KPojo> T.selectGeneratedProjection(
+    name: String,
+    item: SqlSelectItem.Expr
+): SelectClause<T, R, C> = selectGeneratedProjection<T, R, C>().apply { captureColumn(name, item) }
 
 /**
  * Bind fields against the inner query's output. The next result and sorting context

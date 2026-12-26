@@ -22,9 +22,15 @@ import org.junit.jupiter.api.Test
 class ConstructorProjectionBoxTest : AbstractKronosJvmBoxSuite("constructorProjection") {
     @Test
     fun constructorArguments() = box("constructorArguments")
+
+    @Test
+    fun projectionTypeFallbacks() = box("projectionTypeFallbacks")
 }
 
 class ConstructorProjectionPsiBoxTest : AbstractKronosJvmBoxSuite("constructorProjection", FirParser.Psi) {
     @Test
     fun constructorArguments() = box("constructorArguments")
+
+    @Test
+    fun projectionTypeFallbacks() = box("projectionTypeFallbacks")
 }

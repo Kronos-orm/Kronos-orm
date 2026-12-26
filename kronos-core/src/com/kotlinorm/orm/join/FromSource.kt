@@ -16,21 +16,24 @@ import com.kotlinorm.syntax.table.SqlJoinType
 import com.kotlinorm.utils.IdentityHashMap
 
 internal sealed interface FromSourceNode {
-    val leaves: List<FromSourceLeaf>
-
-    data class Leaf(
-        val source: FromSourceLeaf
-    ) : FromSourceNode {
-        override val leaves: List<FromSourceLeaf> = listOf(source)
-    }
+    data class Leaf(val source: FromSourceLeaf) : FromSourceNode
 
     data class Join(
         val left: FromSourceNode,
         val joinType: SqlJoinType,
         val right: FromSourceNode,
         val condition: JoinConditionSnapshot?
-    ) : FromSourceNode {
-        override val leaves: List<FromSourceLeaf> = left.leaves + right.leaves
+    ) : FromSourceNode
+}
+
+/** Flatten a nested operand into the new builder only once, without copying every prefix. */
+internal fun FromSourceNode.appendLeavesTo(destination: MutableList<FromSourceLeaf>) {
+    when (this) {
+        is FromSourceNode.Leaf -> destination.add(source)
+        is FromSourceNode.Join -> {
+            left.appendLeavesTo(destination)
+            right.appendLeavesTo(destination)
+        }
     }
 }
 
@@ -39,17 +42,12 @@ internal data class FromSourceLeaf(
     val query: KSelectable<*>? = null
 )
 
-internal data class SourceQualifierSnapshot(
-    val source: KPojo,
-    val qualifier: String
-)
-
 internal data class JoinConditionSnapshot(
     val expression: SqlExpr,
     val parameters: Map<String, Any?>,
     val parameterFields: Map<String, Field>,
-    val compiledSqlSlots: SqlSlotBindings,
-    val qualifiers: List<SourceQualifierSnapshot>
+    val compiledSqlSlots: SqlSlotBindings?,
+    val qualifiers: JoinSourceSnapshot<String>
 )
 
 internal fun FromSourceNode.rootLeaf(): FromSourceLeaf =
@@ -65,25 +63,62 @@ internal fun FromSourceNode.rootLeaf(): FromSourceLeaf =
  * Equal data classes can denote different tables, and repeated use of the exact
  * same instance must return its last captured value in both representations.
  */
-internal class JoinSourceSnapshot<V : Any>(private val sources: List<KPojo>, capture: (KPojo) -> V) {
-    private val values = sources.map(capture)
-    private val positions = if (sources.size <= LINEAR_SCAN_LIMIT) null else {
-        IdentityHashMap<KPojo, Int>().also { index ->
-            for (position in sources.indices) index[sources[position]] = position
-        }
+internal class JoinSourceSnapshot<V : Any>(
+    private val sources: List<KPojo>,
+    private val first: V?,
+    private val second: V?,
+    private val remaining: List<V>?
+) {
+    private val positions = if (sources.size > LINEAR_SCAN_LIMIT) indexSources() else null
+
+    /**
+     * When rewriting an ON expression, each occurrence must keep the exact name it
+     * exported. A later occurrence of the same row cannot replace that earlier name.
+     */
+    inline fun forEachOccurrence(action: (KPojo, V) -> Unit) {
+        if (first != null) action(sources[0], first)
+        if (second != null) action(sources[1], second)
+        val tail = remaining ?: return
+        for (index in tail.indices) action(sources[index + 2], tail[index])
     }
 
-    /** Resolve by reference identity without calling the entity's equals or hashCode. */
+    /** Resolve the last occurrence by identity and keep small joins allocation-free on lookup. */
     operator fun get(source: KPojo): V? {
-        val index = positions
-        if (index != null) return index[source]?.let(values::get)
-        for (position in sources.indices.reversed()) {
-            if (sources[position] === source) return values[position]
+        val tail = remaining
+        if (tail != null) {
+            val index = positions
+            if (index != null) return index[source]?.let(tail::get) ?: directValue(source)
+            for (offset in tail.indices.reversed()) {
+                if (sources[offset + 2] === source) return tail[offset]
+            }
         }
-        return null
+        return directValue(source)
     }
 
-    private companion object {
-        const val LINEAR_SCAN_LIMIT = 8
+    private fun directValue(source: KPojo): V? = when {
+        second != null && sources[1] === source -> second
+        first != null && sources[0] === source -> first
+        else -> null
+    }
+
+    /** Only the tail needs indexing. Repeated identities there take priority over the first pair. */
+    private fun indexSources() = IdentityHashMap<KPojo, Int>().also { index ->
+        for (position in 2 until sources.size) index[sources[position]] = position - 2
+    }
+
+    companion object {
+        private const val LINEAR_SCAN_LIMIT = 8
+
+        /**
+         * Capture in FROM order, including repeated instances. Inline the two independent
+         * readers so metadata resolution and qualifier lookup have separate call sites.
+         * The snapshot constructor receives only values and cannot retain the callback.
+         */
+        inline fun <V : Any> capture(sources: List<KPojo>, read: (KPojo) -> V): JoinSourceSnapshot<V> {
+            val first = sources.getOrNull(0)?.let(read)
+            val second = sources.getOrNull(1)?.let(read)
+            val tail = if (sources.size > 2) List(sources.size - 2) { read(sources[it + 2]) } else null
+            return JoinSourceSnapshot(sources, first, second, tail)
+        }
     }
 }

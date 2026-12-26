@@ -303,16 +303,18 @@ abstract class ComplexQueryProjectionIntegrationSuite(
      * apply the non-null schema type to the absent right side of a left join.
      */
     private fun checkJoinedConstructorProjection() {
-        val cards = ComplexCustomer().join(OuterPayment()) { customer, payment ->
+        val query = ComplexCustomer().join(OuterPayment()) { customer, payment ->
             leftJoin { customer.id == payment.id }
                 .select { CustomerPayment(customer.id, payment.id) }
                 .where { customer.id <= 3 }
                 .orderByDesc { customer.id }
-        }.toList()
+        }
         assertEquals(
             listOf(CustomerPayment(3, null), CustomerPayment(2, null), CustomerPayment(1, 1)),
-            cards
+            query.toList()
         )
+        // The first row exists even though its right-hand key is SQL NULL.
+        assertEquals(CustomerPayment(3, null), query.first())
     }
 
     /**

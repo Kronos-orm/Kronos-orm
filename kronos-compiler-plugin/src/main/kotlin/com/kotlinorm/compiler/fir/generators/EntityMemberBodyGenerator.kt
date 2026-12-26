@@ -79,6 +79,9 @@ internal fun ResolvedEntity.entityMethodBody(method: FirNamedFunction): FirBlock
     return when (method.name) {
         KPojoMembers.get -> body.readByName(dynamicFields ?: return null)
         KPojoMembers.set -> body.writeByName(writableFields ?: return null)
+        KPojoMembers.setAt -> generateIndexedWrite(body)
+        // For child.__kExportValue("parentId"), use the exact export allowlist, including TO_MAP.
+        KPojoMembers.exportValue -> body.readByName(exportFields ?: return null)
         KPojoMembers.toDataMap -> generateEntityMapExport(session, body, exportFields ?: return null)
         // Both methods write the same fields. Only the safe reader invokes codecs.
         KPojoMembers.fromMapData, KPojoMembers.safeFromMapData -> generateEntityHydration(
@@ -155,14 +158,14 @@ internal class EntityBodyBuilder(
     fun safeCastType(property: FirProperty) = property.storageType.withNullability(true, session.typeContext)
 
     /** Match KPojo.set by casting to the storage type without invoking a custom setter. */
-    private fun assignConvertedValue(property: FirProperty) = buildVariableAssignment {
+    fun assignConvertedValue(property: FirProperty, valueIndex: Int = 1) = buildVariableAssignment {
         lValue = access(property)
         val castType = safeCastType(property)
         rValue = buildTypeOperatorCall {
             operation = FirOperation.SAFE_AS
             coneTypeOrNull = castType
             conversionTypeRef = buildResolvedTypeRef { coneType = castType }
-            argumentList = intrinsicOperands(parameter(1))
+            argumentList = intrinsicOperands(parameter(valueIndex))
         }
     }
 

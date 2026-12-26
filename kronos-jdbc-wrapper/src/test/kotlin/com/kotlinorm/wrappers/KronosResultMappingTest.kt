@@ -119,6 +119,12 @@ class KronosResultMappingTest {
         try {
             val cursor = singleColumnResultSet(listOf(1, 2, 3), "id")
             val driver = cursor.metaData
+            var metadataReads = 0
+            every { cursor.metaData } answers {
+                // Binding the second row must reuse the first row's label metadata.
+                metadataReads++
+                driver
+            }
             every { driver.getColumnType(1) } returns Types.INTEGER
             var index = 1
             every { cursor.getInt(1) } answers {
@@ -134,11 +140,45 @@ class KronosResultMappingTest {
             }
             val entities = KronosResultMappers.toList(cursor, type, context)
             assertEquals(listOf<Int?>(1, 22, 3), entities.map { (it as JdbcMappedPojo).id })
+            assertEquals(1, metadataReads)
             verify(exactly = 1) { driver.getColumnType(1) }
             verify(exactly = 1) { cursor.getObject(1) }
             verify(exactly = 2) { cursor.getInt(1) }
         } finally {
             codec?.close()
+            factory.close()
+        }
+    }
+
+    /**
+     * A reader installed during a physical getter applies to the next cell.
+     * The setter must still observe a handled null and each row must own its instance.
+     */
+    @Test
+    fun mysqlEntityHonorsPhysicalReaderInstalledAfterBinding() {
+        val context = genericContext(KronosJdbcConfig(
+            DBType.Mysql, "MySQL", "jdbc:mysql:test", "MySQL Connector/J"
+        ))
+        val type = typeOf<JdbcMappedPojo>()
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory { JdbcMappedPojo() })
+        try {
+            val cursor = singleColumnResultSet(listOf(1, 2, 3), "id")
+            val metadata = cursor.metaData
+            every { metadata.getColumnTypeName(1) } returns "INT"
+            every { cursor.getInt(1) } answers {
+                context.config.columnMappers.register(KronosPhysicalValueReader { _, _, _ ->
+                    KronosPhysicalReadResult.Handled(null)
+                })
+                2
+            }
+
+            // The first row calls getObject, the second getInt, the third only the new reader.
+            val entities = KronosResultMappers.toList(cursor, type, context)
+            assertEquals(listOf<Int?>(1, 2, null), entities.map { (it as JdbcMappedPojo).id })
+            verify(exactly = 1) { metadata.getColumnTypeName(1) }
+            verify(exactly = 1) { cursor.getObject(1) }
+            verify(exactly = 1) { cursor.getInt(1) }
+        } finally {
             factory.close()
         }
     }
@@ -1087,6 +1127,51 @@ class KronosResultMappingTest {
         verify(exactly = 0) { empty.metaData }
     }
 
+    /** A missing projection still needs a live codec and the actual label in conversion failures. */
+    @Test
+    fun firstScalarWithoutDeclarationsUsesTheCurrentDriverLabel() {
+        val task = KronosAtomicQueryTask("SELECT payload", targetType = typeOf<DatabaseMarker>())
+        var conversions = 0
+        val registration = markerCodec { conversions++ }
+        try {
+            val result = singleColumnResultSet(listOf("raw", "unused"), "payload_text")
+            assertEquals(DatabaseMarker("raw"), KronosResultMappers.first(result, task, genericContext()))
+            verify(exactly = 1) { result.next() }
+            verify(exactly = 1) { result.metaData }
+            verify(exactly = 1) { result.getObject(1) }
+
+            val missing = singleColumnResultSet(listOf(null), "other_label")
+            val failure = assertFailsWith<ValueMappingException> {
+                KronosResultMappers.first(missing, task, genericContext())
+            }
+            assertEquals("other_label", failure.valueName)
+            assertEquals(1, conversions)
+        } finally {
+            registration.close()
+        }
+    }
+
+    /** A prefetched SQL NULL must never trigger a second driver read in first(). */
+    @Test
+    fun firstScalarRetainsOracleLongPrefetchBeforeLabelResolution() {
+        val result = singleColumnResultSet(listOf(null, "unused"), "body")
+        val metadata = result.metaData
+        every { metadata.getColumnTypeName(1) } returns "LONG"
+        every { metadata.getColumnType(1) } returns Types.LONGVARCHAR
+        val context = oracleContext()
+        context.config.oracleLongColumnStrategy = KronosOracleLongColumnStrategy.READ_FIRST
+        val task = KronosAtomicQueryTask("SELECT body", targetType = typeOf<String?>())
+        assertEquals(null, KronosResultMappers.first(result, task, context))
+        assertEquals(1, context.returnedRows)
+        verifyOrder {
+            result.next()
+            result.getObject(1)
+            metadata.getColumnLabel(1)
+        }
+        verify(exactly = 1) { result.next() }
+        verify(exactly = 1) { result.getObject(1) }
+    }
+
     /** The single-row path must invoke exactly one override and leave subsequent rows untouched. */
     @Test
     fun firstEntityUsesRegisteredFactoryWithoutReadAhead() {
@@ -1349,6 +1434,44 @@ class KronosResultMappingTest {
             // The rejected row cannot overwrite the first instance.
             assertEquals(1, first.id)
             verify(exactly = 300) { result.getObject(1) }
+        } finally {
+            factory.close()
+        }
+    }
+
+    /**
+     * Force two distinct objects to share a probe slot, then reuse the second
+     * one during growth. A collision must neither reject a fresh instance nor
+     * hide a duplicate after the table is rebuilt from the ordered prefix.
+     */
+    @Test
+    fun entityIdentityCollisionSurvivesPromotionAndGrowth() {
+        val type = typeOf<JdbcMappedPojo>()
+        // 129 instances guarantee at least one collision in the low seven bits.
+        val pair = List(129) { JdbcMappedPojo() }.groupBy { System.identityHashCode(it) and 127 }
+            .values.first { it.size >= 2 }
+        var index = 0
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory {
+            when (index++) {
+                0 -> pair[0]
+                16, 32 -> pair[1]
+                else -> JdbcMappedPojo()
+            }
+        })
+        try {
+            val result = singleColumnResultSet((1..33).toList(), "id")
+            val context = genericContext()
+            KronosResultMappers.toKPojoList(result, type, context, maxRows = 0)
+            index = 0
+            // A stale limit must influence allocation only. Row 33 is the first
+            // one after resizing and must fail before the next physical read.
+            val statement = SqlQuery.Select(limit = SqlLimit.limit(17))
+            assertFailsWith<InvalidKPojoFactoryResult> {
+                KronosResultMappers.toKPojoList(result, type, context, statement = statement)
+            }
+            assertEquals(1, pair[0].id)
+            assertEquals(17, pair[1].id)
+            verify(exactly = 32) { result.getObject(1) }
         } finally {
             factory.close()
         }
@@ -2184,6 +2307,30 @@ class KronosResultMappingTest {
         val values = KronosResultMappers.toList(result, typeOf<String>(), context)
         assertEquals(listOf("first", "second", "custom:third"), values)
         assertEquals("original", config.columnMappers.readJdbcValue(singleRowResultSet("name" to "original"), 1, context))
+    }
+
+    /**
+     * A manually implemented entity never gives up its setter to the dense position
+     * hint. The first row and the subsequent physical reads must agree on SQL NULL
+     * and still return distinct instances from the registered factory.
+     */
+    @Test
+    fun denseDriverRowsKeepManualSetters() {
+        val type = typeOf<JdbcMappedPojo>()
+        val factory = Kronos.registerKPojoFactory(type, KPojoFactory { JdbcMappedPojo() })
+        try {
+            val cursor = singleColumnResultSet(listOf(1, 2, null), "id")
+            val metadata = cursor.metaData
+            every { metadata.getColumnType(1) } returns java.sql.Types.INTEGER
+            every { cursor.getInt(1) } returnsMany listOf(2, 0)
+            every { cursor.wasNull() } returns true
+            val db = KronosJdbcConfig(DBType.Postgres, "PostgreSQL", "jdbc:test", "PostgreSQL JDBC Driver")
+            val rows = KronosResultMappers.toKPojoList(cursor, type, genericContext(db))
+            assertEquals(listOf(1, 2, null), rows.map { (it as JdbcMappedPojo).id })
+            verify(exactly = 2) { cursor.getInt(1) }
+        } finally {
+            factory.close()
+        }
     }
 
     /** A distinct JDBC string only affects the setter label, not the physical position. */

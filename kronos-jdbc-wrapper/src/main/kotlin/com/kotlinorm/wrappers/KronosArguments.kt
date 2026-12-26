@@ -145,6 +145,9 @@ class KronosArgumentRegistry private constructor(
      */
     fun copy(): KronosArgumentRegistry = KronosArgumentRegistry(useTypedSetters, factories)
 
+    /** Custom binders receive a mutable context and therefore require their own settings. */
+    internal fun usesBuiltInBinders(): Boolean = useTypedSetters && factories.isEmpty()
+
     companion object {
         private val NO_FACTORIES = emptyArray<KronosArgumentFactory>()
 

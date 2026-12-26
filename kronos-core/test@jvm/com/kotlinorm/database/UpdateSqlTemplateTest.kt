@@ -122,7 +122,7 @@ class UpdateSqlTemplateTest {
             slotOccurrences = listOf(slot),
             parameterLayoutComplete = true
         )
-        assertIs<WriteParameterOrder>(sql.snapshotWriteOrder())
+        assertIs<UniqueParameterOrder>(sql.snapshotUniqueParameterOrder())
         val layouts = listOf(
             sql.copy(parameterLayoutComplete = false),
             sql.copy(parameters = mapOf("item" to null)),
@@ -137,8 +137,8 @@ class UpdateSqlTemplateTest {
             sql.copy(slotOccurrences = listOf(slot.copy(occurrenceIndex = 1)))
         )
         for (layout in layouts) {
-            val frozen = layout.snapshotWriteOrder()
-            assertFalse(frozen is WriteParameterOrder)
+            val frozen = layout.snapshotUniqueParameterOrder()
+            assertFalse(frozen is UniqueParameterOrder)
             assertEquals(layout.parameterNames, frozen)
         }
     }

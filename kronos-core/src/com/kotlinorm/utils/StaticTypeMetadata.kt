@@ -16,6 +16,10 @@
 
 package com.kotlinorm.utils
 
+import com.kotlinorm.utils.codec.DatabaseScalarReader
+import kotlin.concurrent.Volatile
+import kotlin.reflect.KType
+
 /**
  * Variance attached to a generated type argument or declared type parameter.
  */
@@ -94,6 +98,19 @@ data class StaticTypeInfo(
     val enumKey: String? = null,
     val declarationVariances: List<StaticTypeVariance> = emptyList()
 ) {
+    // Generated fields and their aliases share this immutable declaration.
+    // Keep one validated scalar classification outside equality and copy().
+    // The same descriptor can accompany other runtime types, so require identity.
+    @Volatile
+    internal var scalarReaders: ScalarReaders? = null
+
+    /** Only built-in readers are eligible. Registration and storage policies remain per value. */
+    internal class ScalarReaders(
+        val type: KType,
+        val parameter: DatabaseScalarReader,
+        val result: DatabaseScalarReader
+    )
+
     init {
         require(containerKind != StaticContainerKind.NONE || elementType == null) {
             "A non-container type must not declare an element type."

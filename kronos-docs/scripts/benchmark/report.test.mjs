@@ -245,17 +245,22 @@ test('Exposed participates in ORM wins, even medians and every comparison while 
     window.close();
 });
 
-test('only the complete unpaired 0.5.0 release matrix can replace an older paired run', () => {
+test('only the complete pinned matrix can replace an older paired run', () => {
     const data = fixture(27, 2);
     delete data.baseline;
     for (const db of Object.values(data.databases)) delete db.paired;
     data.versions.kronos = '0.5.0';
-    data.publishedAt = '2026-12-25T10:35:28+00:00';
-    data.run = 'local-20261225103528';
+    data.publishedAt = '2026-12-26T11:42:11+00:00';
+    data.run = 'local-20261226114211';
+    data.readWarmups = 8;
+    data.readIterations = 3;
+    data.versions.mybatisDynamicSql = '2.0.0';
     data.runtimeSha256 = 'f'.repeat(64);
     validateRelease(data);
     assert.throws(() => validate(data));
     assert.throws(() => validateRelease({...data, run: 'local-20261225042930'}));
+    assert.throws(() => validateRelease({...data, readWarmups: 2}));
+    assert.throws(() => validateRelease({...data, readIterations: 1}));
     assert.throws(() => validateRelease({...data, runtimeSha256: 'bad'}));
     assert.throws(() => validateRelease({...data, baseline: 'b'.repeat(40)}));
     data.databases.postgres.matrix.grouped.Exposed.pop();
@@ -264,8 +269,8 @@ test('only the complete unpaired 0.5.0 release matrix can replace an older paire
 
 test('new rolling measurements supersede the release by publication time', () => {
     const tip = 'a'.repeat(40);
-    assert.notEqual(selectRevision(tip, '2026-12-25T10:35:27Z'), tip);
-    assert.equal(selectRevision(tip, '2026-12-25T10:35:28Z'), tip);
-    assert.equal(selectRevision(tip, '2026-12-26T00:00:00Z'), tip);
+    assert.notEqual(selectRevision(tip, '2026-12-26T11:42:10Z'), tip);
+    assert.equal(selectRevision(tip, '2026-12-26T11:42:11Z'), tip);
+    assert.equal(selectRevision(tip, '2026-12-27T00:00:00Z'), tip);
     assert.throws(() => selectRevision(tip, 'invalid'));
 });

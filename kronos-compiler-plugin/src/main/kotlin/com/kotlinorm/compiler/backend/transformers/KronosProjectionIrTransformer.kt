@@ -22,12 +22,15 @@ import com.kotlinorm.compiler.fir.projection.KronosProjectionGeneratedMembers
 import com.kotlinorm.compiler.fir.projection.KronosProjectionRegistry
 import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
 import com.kotlinorm.compiler.fir.projection.ProjectionSymbols
+import com.kotlinorm.compiler.utils.SelectConstructorProjectionCallableId
 import com.kotlinorm.compiler.utils.SelectGeneratedProjectionFunctionName
 import org.jetbrains.kotlin.backend.common.IrElementTransformerVoidWithContext
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
+import org.jetbrains.kotlin.ir.IrStatement
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrFile
+import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.expressions.IrCall
@@ -40,6 +43,7 @@ import org.jetbrains.kotlin.ir.util.kotlinFqName
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.ClassIdBasedLocality
 import org.jetbrains.kotlin.name.FqName
+import org.jetbrains.kotlin.platform.jvm.isJvm
 
 /**
  * Input: a refined select call or a getter referring to a lazy FIR projection.
@@ -61,6 +65,20 @@ class KronosProjectionIrTransformer(
 
     private val files = ProjectionOutputFiles(nativeProjectionAnchorName)
     private var currentSourceFile: IrFile? = null
+    private val staticQueries = if (pluginContext.platform?.isJvm() == true) StaticQueryLowering(pluginContext) else null
+    private val queryTypes = staticQueries?.let { StaticQueryTypeLowering(pluginContext, it.immediate) }
+    private var inlineDepth = 0
+
+    /** A public inline body, including any nested lambda, must not access a file-private holder. */
+    override fun visitFunctionNew(declaration: IrFunction): IrStatement {
+        if (!declaration.isInline || staticQueries == null) return super.visitFunctionNew(declaration)
+        inlineDepth++
+        return try {
+            super.visitFunctionNew(declaration)
+        } finally {
+            inlineDepth--
+        }
+    }
 
     override fun visitModuleFragment(declaration: IrModuleFragment): IrModuleFragment {
         files.attach(declaration)
@@ -77,7 +95,10 @@ class KronosProjectionIrTransformer(
             currentSourceFile = declaration
         }
         return try {
-            super.visitFileNew(declaration)
+            super.visitFileNew(declaration).also {
+                staticQueries?.finish(declaration)
+                queryTypes?.finish(declaration)
+            }
         } finally {
             currentSourceFile = previousSourceFile
         }
@@ -88,10 +109,30 @@ class KronosProjectionIrTransformer(
      */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     override fun visitCall(expression: IrCall): IrExpression {
-        val call = super.visitCall(expression) as IrCall
-        return bindProjectionTypes(call)
-            ?: redirectProjectionAccessorCall(call)
-            ?: call
+        val file = currentSourceFile
+        val queries = if (inlineDepth == 0) staticQueries else null
+        val prepared = prepareQuery(file, queries, expression)
+        val call = super.visitCall(prepared ?: expression) as IrCall
+        val resolved = bindProjectionTypes(call) ?: redirectProjectionAccessorCall(call) ?: call
+        if (file == null || queries == null) return resolved
+        return lowerResolvedQuery(file, queries, resolved)
+    }
+
+    /** Constructors and skip/take chains need their complete shape before child calls change. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun prepareQuery(file: IrFile?, queries: StaticQueryLowering?, expression: IrCall): IrCall? {
+        if (file == null || queries == null) return null
+        return if (expression.symbol.owner.name == SelectConstructorProjectionCallableId.callableName) {
+            queryTypes?.lowerConstructor(file, expression, queries.emitter, currentScope?.scope?.scopeOwnerSymbol)
+        } else queries.lowerLiteralLimit(file, expression)
+    }
+
+    /** The generated result and context classes must exist before publishing their type literals. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun lowerResolvedQuery(file: IrFile, queries: StaticQueryLowering, resolved: IrCall): IrExpression {
+        val lowered = queries.lower(file, resolved) ?: resolved
+        if (lowered !is IrCall) return lowered
+        return queryTypes?.lower(file, lowered, currentScope?.scope?.scopeOwnerSymbol) ?: lowered
     }
 
     /**
@@ -175,12 +216,7 @@ class KronosProjectionIrTransformer(
         val useSite = currentSourceFile ?: (generatedClass.parent as? IrFile)
             ?.takeUnless { it.packageFqName == GeneratedProjectionPackageFqName }
             ?: error("Kronos projection materializer could not determine the source file for $fqName")
-        val classId = ClassId.topLevel(fqName)
-        val owner = (generatedClass.metadata as? FirMetadataSource.Class)?.fir?.moduleData
-        val caller = (useSite.metadata as? FirMetadataSource.File)?.fir?.moduleData
-        val members = owner?.let { KronosProjectionRegistry.generatedMembers(it.session, classId) }
-            ?: caller?.let { KronosProjectionRegistry.generatedMembers(it.session, classId) }
-            ?: return null
+        val members = projectionMembers(generatedClass, useSite, ClassId.topLevel(fqName)) ?: return null
         // A cross-file getter must record dependencies against the query, not its consumer.
         // Some target compilations omit common source files from the physical module.
         val sourceFile = files.sourceOf(members.queryFile) ?: useSite
@@ -192,6 +228,19 @@ class KronosProjectionIrTransformer(
         return generator.generate(generatedClass, output, members, table).also {
             materializedProjectionClasses[fqName] = it
         }
+    }
+
+    /** Consult the declaration's FIR session first, then the calling file's session. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun projectionMembers(
+        generatedClass: IrClass,
+        useSite: IrFile,
+        classId: ClassId
+    ): KronosProjectionGeneratedMembers? {
+        val owner = (generatedClass.metadata as? FirMetadataSource.Class)?.fir?.moduleData
+        val caller = (useSite.metadata as? FirMetadataSource.File)?.fir?.moduleData
+        return owner?.let { KronosProjectionRegistry.generatedMembers(it.session, classId) }
+            ?: caller?.let { KronosProjectionRegistry.generatedMembers(it.session, classId) }
     }
 
     /** A reselect can reference a local table only by its original IR symbol. */

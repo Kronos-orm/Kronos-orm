@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 ## Execute one SQL statement with many parameter sets
 

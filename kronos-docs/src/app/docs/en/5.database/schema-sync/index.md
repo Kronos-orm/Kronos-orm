@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 `syncTable()` reads KPojo table, column, index, and comment metadata, then applies the required DDL for the active database dialect.
 

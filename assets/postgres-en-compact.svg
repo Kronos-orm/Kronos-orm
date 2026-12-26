@@ -1,0 +1,344 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="580" height="1066" viewBox="0 0 580 1066" role="img" aria-labelledby="title desc">
+<title id="title">PostgreSQL 17.12 benchmarks</title>
+<desc id="desc">27 workloads comparing Kronos, Ktorm, Jimmer and Exposed. Mean latency divided by the JDBC mean for each workload. The lowest of the four values is bold. Bars share a linear scale.</desc>
+<rect width="580" height="1066" rx="10" fill="#0d1417"/>
+<g font-family="Arial,Helvetica,sans-serif" fill="#d2dde0" font-size="16">
+<text x="13" y="30" font-size="22" font-weight="700" fill="#f3f7f8">PostgreSQL 17.12</text>
+<text x="567" y="29" text-anchor="end" font-size="16" fill="#aabdc4" xml:space="preserve">JDBC = 1×     Lower is faster</text>
+<path d="M13 42H567" stroke="#233035"/>
+<text x="13" y="65" font-size="16" fill="#aabdc4">Workload</text>
+<text x="225" y="65" font-weight="700" font-size="16" text-anchor="middle" fill="#d9fc72">Kronos</text>
+<text x="320" y="65" font-weight="700" font-size="16" text-anchor="middle" fill="#6fe0bf">Ktorm</text>
+<text x="415" y="65" font-weight="700" font-size="16" text-anchor="middle" fill="#b9a7ff">Jimmer</text>
+<text x="510" y="65" font-weight="700" font-size="16" text-anchor="middle" fill="#ffa47b">Exposed</text>
+<rect x="0" y="76" width="580" height="28" fill="#172328"/>
+<text x="13" y="95.5" font-size="16" fill="#f3f7f8" font-weight="700">Writes</text>
+<g id="insert1" transform="translate(0 104)">
+<text x="13" y="20" >Insert (1 row)</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.34×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="20.30" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.24×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="33.83" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.27×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="34.34" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.98×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="29.97" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 134H567" stroke="#233035"/>
+<g id="insert100" transform="translate(0 134)">
+<text x="13" y="20" >Insert × 100</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.38×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="20.89" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.44×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="21.75" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.99×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="45.23" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.74×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="41.38" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 164H567" stroke="#233035"/>
+<g id="batch1" transform="translate(0 164)">
+<text x="13" y="20" >Batch insert (100)</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.76×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="26.62" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.06×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="31.08" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.00×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="30.25" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.56×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="38.75" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 194H567" stroke="#233035"/>
+<g id="update1" transform="translate(0 194)">
+<text x="13" y="20" >Update (100)</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.39×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="21.02" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.82×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="27.48" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.43×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="21.67" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.51×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="22.84" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 224H567" stroke="#233035"/>
+<g id="delete1" transform="translate(0 224)">
+<text x="13" y="20" >Delete (100)</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.27×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="19.23" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.89×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="28.62" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.41×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="21.36" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.88×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="28.42" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<rect x="0" y="254" width="580" height="28" fill="#172328"/>
+<text x="13" y="273.5" font-size="16" fill="#f3f7f8" font-weight="700">Result mapping</text>
+<g id="entity1" transform="translate(0 282)">
+<text x="13" y="20" >Entity (1 row)</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.08×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="16.38" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.65×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="40.08" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.24×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="18.80" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.16×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="32.57" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 312H567" stroke="#233035"/>
+<g id="entity100" transform="translate(0 312)">
+<text x="13" y="20" >Entity (100 rows)</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.31×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="34.92" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">4.34×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="65.63" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#b9a7ff" font-weight="700">2.17×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="32.73" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">3.29×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="49.69" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 342H567" stroke="#233035"/>
+<g id="map1" transform="translate(0 342)">
+<text x="13" y="20" >Map (1 row)</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.11×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="16.72" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.28×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="34.49" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.32×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="19.98" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.22×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="33.62" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 372H567" stroke="#233035"/>
+<g id="map100" transform="translate(0 372)">
+<text x="13" y="20" >Map (100 rows)</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.59×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="24.09" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.78×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="26.86" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.72×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="25.95" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.95×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="29.50" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 402H567" stroke="#233035"/>
+<g id="scalar1" transform="translate(0 402)">
+<text x="13" y="20" >Column (1 row)</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.09×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="16.44" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.65×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="24.87" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.14×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="17.19" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.27×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="19.20" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 432H567" stroke="#233035"/>
+<g id="scalar100" transform="translate(0 432)">
+<text x="13" y="20" >Column (100 rows)</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.03×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="15.52" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.25×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="18.84" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.12×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="16.94" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.22×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="18.41" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<rect x="0" y="462" width="580" height="28" fill="#172328"/>
+<text x="13" y="481.5" font-size="16" fill="#f3f7f8" font-weight="700">Lookups and filters</text>
+<g id="lookupHit" transform="translate(0 490)">
+<text x="13" y="20" >Primary key hit</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.25×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="18.87" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.15×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="32.49" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.36×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="20.61" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.03×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="30.66" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 520H567" stroke="#233035"/>
+<g id="lookupMiss" transform="translate(0 520)">
+<text x="13" y="20" >Primary key miss</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.26×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="19.06" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.12×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="32.05" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.35×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="20.39" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.94×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="29.39" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 550H567" stroke="#233035"/>
+<g id="in10" transform="translate(0 550)">
+<text x="13" y="20" >IN (10 values)</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.15×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="17.32" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.73×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="41.25" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#b9a7ff" font-weight="700">1.14×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="17.19" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.93×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="29.20" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 580H567" stroke="#233035"/>
+<g id="in100" transform="translate(0 580)">
+<text x="13" y="20" >IN (100 values)</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.04×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="15.77" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.80×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="27.27" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#b9a7ff" font-weight="700">1.03×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="15.52" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.85×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="27.90" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 610H567" stroke="#233035"/>
+<g id="firstFiltered" transform="translate(0 610)">
+<text x="13" y="20" >First match</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.11×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="16.79" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.32×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="34.99" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.26×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="19.01" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.00×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="30.15" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 640H567" stroke="#233035"/>
+<g id="filteredPage" transform="translate(0 640)">
+<text x="13" y="20" >Filtered page</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.37×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="20.66" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.82×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="27.53" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#b9a7ff" font-weight="700">1.31×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="19.73" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.20×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="33.31" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<rect x="0" y="670" width="580" height="28" fill="#172328"/>
+<text x="13" y="689.5" font-size="16" fill="#f3f7f8" font-weight="700">Pagination and joins (1 thread)</text>
+<g id="page1" transform="translate(0 698)">
+<text x="13" y="20" >Offset pagination</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.02×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="15.42" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.04×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="15.68" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.04×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="15.71" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.06×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="15.98" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 728H567" stroke="#233035"/>
+<g id="seek1" transform="translate(0 728)">
+<text x="13" y="20" >Keyset pagination</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.23×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="18.66" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.63×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="24.59" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.27×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="19.13" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.79×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="26.98" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 758H567" stroke="#233035"/>
+<g id="join1" transform="translate(0 758)">
+<text x="13" y="20" >JOIN</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.18×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="17.85" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.49×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="22.50" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.28×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="19.31" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.12×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="32.07" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 788H567" stroke="#233035"/>
+<g id="load1" transform="translate(0 788)">
+<text x="13" y="20" >Relation loading</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.51×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="22.85" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.90×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="28.70" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.21×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="33.44" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.10×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="31.74" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<rect x="0" y="818" width="580" height="28" fill="#172328"/>
+<text x="13" y="837.5" font-size="16" fill="#f3f7f8" font-weight="700">Pagination and joins (4 threads)</text>
+<g id="page4" transform="translate(0 846)">
+<text x="13" y="20" >Offset pagination</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.01×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="15.21" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.02×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="15.38" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#b9a7ff" font-weight="700">1.00×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="15.14" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.05×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="15.80" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 876H567" stroke="#233035"/>
+<g id="seek4" transform="translate(0 876)">
+<text x="13" y="20" >Keyset pagination</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">0.99×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="14.91" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.61×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="24.32" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.07×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="16.23" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.08×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="31.43" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 906H567" stroke="#233035"/>
+<g id="join4" transform="translate(0 906)">
+<text x="13" y="20" >JOIN</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.11×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="16.82" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.25×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="18.85" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.16×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="17.49" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.88×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="28.39" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 936H567" stroke="#233035"/>
+<g id="load4" transform="translate(0 936)">
+<text x="13" y="20" >Relation loading</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">1.43×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="21.64" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.26×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="34.18" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.95×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="29.46" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">2.21×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="33.35" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<rect x="0" y="966" width="580" height="28" fill="#172328"/>
+<text x="13" y="985.5" font-size="16" fill="#f3f7f8" font-weight="700">Aggregates</text>
+<g id="countChildren" transform="translate(0 994)">
+<text x="13" y="20" >COUNT</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">0.74×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="11.12" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">0.85×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="12.87" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.13×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="17.12" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.09×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="16.42" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+<path d="M13 1024H567" stroke="#233035"/>
+<g id="grouped" transform="translate(0 1024)">
+<text x="13" y="20" >Grouped count</text>
+<text x="225" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d9fc72" font-weight="700">0.86×</text>
+<rect x="191" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="191" y="22" width="12.98" height="3" rx="1.5" fill="#d9fc72"/>
+<text x="320" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.20×</text>
+<rect x="286" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="286" y="22" width="18.12" height="3" rx="1.5" fill="#6fe0bf"/>
+<text x="415" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.05×</text>
+<rect x="381" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="381" y="22" width="15.93" height="3" rx="1.5" fill="#b9a7ff"/>
+<text x="510" y="17" text-anchor="middle" font-family="Menlo,Consolas,monospace" font-size="16" fill="#d2dde0" font-weight="400">1.35×</text>
+<rect x="476" y="22" width="68" height="3" rx="1.5" fill="#28373c"/><rect x="476" y="22" width="20.46" height="3" rx="1.5" fill="#ffa47b"/>
+</g>
+</g></svg>

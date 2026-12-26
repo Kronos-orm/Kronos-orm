@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 ## 查询多个数据源
 
@@ -195,6 +194,31 @@ val pageRecords = page.records
 ```
 
 游标和派生分页契约见 {{ $.keyword("query/sorting-pagination-aggregation", ["排序、分页与聚合"]) }}。
+
+## 逐行归并 JOIN 结果
+
+用 `foldRows` 可以在 JDBC 读取每行时，按用户汇总订单状态，省去中间结果列表。列序号从 1 开始，空结果直接返回初始值。
+
+```kotlin group="Join fold" name="foldRows" icon="kotlin"
+import com.kotlinorm.beans.task.foldRows
+
+val task = User().join(Order()) { user, order ->
+    innerJoin { user.id == order.userId }
+        .select { [user.id, order.status] }
+        .orderBy { [user.id, order.id] }
+        .cascade(false)
+}.build(wrapper)
+
+val statuses = task.foldRows(linkedMapOf<Int, MutableList<String?>>(), wrapper) { users, row ->
+    val userId = row.get<Int>(1)
+    users.getOrPut(userId) { mutableListOf() }.add(row.get<String?>(2))
+    users
+}
+```
+
+请在回调内取出需要的值。回调结束或抛出异常后，当前行就会失效。数据源须支持行映射，例如 `KronosJdbcWrapper`。需要级联加载的查询请先读取完整实体。
+
+查询钩子会收到 `QueryType.Fold`，结果是最终累加值。穷举 `QueryType` 的 `when` 表达式需要增加这个分支。
 
 ## 选择结果形态和数据库
 

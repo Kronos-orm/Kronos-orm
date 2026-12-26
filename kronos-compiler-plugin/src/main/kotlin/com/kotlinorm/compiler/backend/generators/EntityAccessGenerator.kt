@@ -18,13 +18,18 @@
 
 package com.kotlinorm.compiler.backend.generators
 
+import com.kotlinorm.compiler.backend.symbols.kPojoClassSymbol
 import com.kotlinorm.compiler.backend.utils.dispatchReceiver
 import com.kotlinorm.compiler.backend.utils.entityProperties
+import com.kotlinorm.compiler.backend.utils.isIgnoredForAll
+import com.kotlinorm.compiler.backend.utils.isIgnoredForToMap
 import com.kotlinorm.compiler.backend.utils.valueParameters
+import com.kotlinorm.compiler.utils.KPojoMembers
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
 import org.jetbrains.kotlin.ir.builders.irBlockBody
 import org.jetbrains.kotlin.ir.builders.irBranch
+import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.builders.irElseBranch
 import org.jetbrains.kotlin.ir.builders.irEquals
 import org.jetbrains.kotlin.ir.builders.irGet
@@ -43,6 +48,7 @@ import org.jetbrains.kotlin.ir.expressions.impl.IrConstImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrTypeOperatorCallImpl
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.makeNullable
+import org.jetbrains.kotlin.ir.util.functions
 import org.jetbrains.kotlin.ir.util.isNullable
 
 /**
@@ -52,12 +58,18 @@ import org.jetbrains.kotlin.ir.util.isNullable
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 context(context: IrPluginContext)
-fun DeclarationIrBuilder.createPropertyGetter(irClass: IrClass, irFunction: IrFunction): IrBlockBody =
+fun DeclarationIrBuilder.createPropertyGetter(
+    irClass: IrClass,
+    irFunction: IrFunction,
+    exportedOnly: Boolean = false,
+): IrBlockBody =
     irBlockBody {
         fun dispatcher() = irGet(irFunction.parameters.dispatchReceiver!!)
         fun nameParam() = irGet(irFunction.parameters.valueParameters.first())
         val branches = irClass.entityProperties
             .filter { it.backingField != null && !it.isDelegated }
+            // Unresolved generic storage still follows createToDataMap's export policy.
+            .filter { !exportedOnly || (!it.isIgnoredForAll() && !it.isIgnoredForToMap()) }
             .map { prop ->
                 irBranch(
                     irEquals(nameParam(), irString(prop.name.asString())),
@@ -71,6 +83,20 @@ fun DeclarationIrBuilder.createPropertyGetter(irClass: IrClass, irFunction: IrFu
                 branches
             )
         )
+    }
+
+/** An incomplete FIR layout can only delegate to the virtual KPojo writer. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+context(context: IrPluginContext)
+internal fun DeclarationIrBuilder.createIndexedSetterFallback(method: IrFunction): IrBlockBody =
+    irBlockBody {
+        val setter = kPojoClassSymbol.owner.functions.single { it.name == KPojoMembers.set }
+        val parameters = method.parameters.valueParameters
+        +irCall(setter.symbol).apply {
+            arguments[0] = irGet(method.parameters.dispatchReceiver!!)
+            arguments[1] = irGet(parameters[1])
+            arguments[2] = irGet(parameters[2])
+        }
     }
 
 /**

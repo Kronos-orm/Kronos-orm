@@ -19,6 +19,7 @@
 package com.kotlinorm.orm.select
 
 import kotlin.jvm.JvmName
+import kotlin.jvm.JvmSynthetic
 
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KSelectable
@@ -30,13 +31,13 @@ import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.beans.dsl.KTableForSort
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.beans.task.KronosQueryTask
-import com.kotlinorm.beans.task.KronosQueryTask.Companion.toKronosQueryTask
-import com.kotlinorm.database.SqlManager.renderStatement
+import com.kotlinorm.database.renderForCore
 import com.kotlinorm.enums.KOperationType
+import com.kotlinorm.enums.QueryType
 import com.kotlinorm.exceptions.EmptyFieldsException
+import com.kotlinorm.functions.compiledColumn
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
-import com.kotlinorm.orm.cascade.CascadeSelectClause
 import com.kotlinorm.orm.pagination.Cursor
 import com.kotlinorm.orm.pagination.CursorPageField
 import com.kotlinorm.orm.pagination.CursorPageQuery
@@ -47,6 +48,9 @@ import com.kotlinorm.orm.pagination.checkedPageOffset
 import com.kotlinorm.orm.sql.SqlQueryPlan
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.group.SqlGroup
+import com.kotlinorm.syntax.group.SqlGroupingItem
+import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.statement.SqlLock
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.types.ToFilter
@@ -58,8 +62,20 @@ import com.kotlinorm.utils.StaticTypeInfo
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
+/**
+ * The JVM compiler can prove that an immediate terminal cannot observe the source
+ * value snapshot. Reuse the otherwise null callback slot so the public constructor
+ * and previously compiled callers keep exactly the same contract. This token has
+ * no per-query state. Only its identity is inspected, never a user lambda's equals.
+ */
+@PublishedApi
+internal object ImmediateSelection : (KTableForSelect<*>, KPojo) -> Nothing {
+    override fun invoke(table: KTableForSelect<*>, entity: KPojo): Nothing =
+        error("An immediate selection is not a projection callback")
+}
+
 class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
-    override val pojo: Source,
+    pojo: Source,
     setSelectFields: ToSelect<Source, Any?> = null,
     projectionType: KType,
     nullableProjectionType: KType,
@@ -67,11 +83,13 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
     sourceQuery: KSelectable<*>? = null,
     sourceAlias: String? = null
 ) : KSelectable<Selected>(pojo) {
-    override val selectedType: KType = projectionType
+    internal val context = SelectContext<Source, Selected, Context>(
+        pojo, contextPojo, projectionType, snapshotSource = setSelectFields !== ImmediateSelection
+    )
+    override val pojo: Source get() = context.pojo
+    override val selectedType: KType get() = context.projectionType
     override val nullableSelectedType: KType = nullableProjectionType
-    internal val context = SelectContext<Source, Selected, Context>(pojo, contextPojo, projectionType)
-    private val planner = SelectPlanner(context)
-    private var aggregateFilterBinder: ((SqlExpr?, Map<String, Any?>, Map<String, Field>) -> SqlExpr?)? = null
+    private val planner get() = SelectPlanner(context)
 
     init {
         if (sourceQuery != null && sourceAlias != null) {
@@ -82,7 +100,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
                 qualifySource(sourceAlias)
             }
         }
-        if (setSelectFields != null) captureProjection(setSelectFields)
+        if (setSelectFields != null && setSelectFields !== ImmediateSelection) captureProjection(setSelectFields)
     }
 
     /**
@@ -91,8 +109,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
      * only within this clause. A fresh query or page snapshot owns a new one.
      */
     private fun bindProjectionScope(table: KTableForSelect<*>) {
-        val binder = aggregateFilterBinder ?: (context::mergeParameters).also { aggregateFilterBinder = it }
-        table.bindAggregateFilter = binder
+        table.bindAggregateFilter = context
         table.projectionSlots = context.compiledSqlSlots
     }
 
@@ -110,39 +127,69 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
             select.invoke(table, pojo)
             if (!table.hasProjection) throw EmptyFieldsException()
             val physical = table.physicalSelection
-            // A nested callback may have assigned an alias since we entered this scope.
-            if (physical != null && !context.sourceBinding.requiresRebinding && physical.matchesFields()) {
-                context.adoptPhysicalSelection(physical)
-            } else {
+            if (physical == null || !adoptProjection(physical)) {
                 context.setProjectionItems(table.projectionItems, table.fieldOverrides)
             }
+        }
+    }
+
+    /** A nested getter may allocate an alias or edit a previously captured descriptor. */
+    internal fun adoptProjection(physical: PhysicalSelection): Boolean {
+        if (context.sourceBinding.requiresRebinding || !physical.matchesFields()) return false
+        context.adoptPhysicalSelection(physical)
+        return true
+    }
+
+    /**
+     * Capture one FIR column in the original source frame without creating a callback receiver.
+     * Resolve the live descriptor exactly once. Its getter can introduce a correlated alias,
+     * so publish the physical SQL only after the same post-capture checks used by the DSL.
+     * Routed tables and relations retain the ordinary partitioning and binding rules.
+     */
+    @PublishedApi
+    internal fun captureColumn(name: String, item: SqlSelectItem.Expr) {
+        context.withSourceScope {
+            val binding = context.sourceBinding
+            val field = compiledColumn(pojo, name)
+            if (!binding.requiresRebinding && !binding.derived) {
+                val physical = PhysicalSelection()
+                if (physical.appendColumn(field, item)) {
+                    if (!adoptProjection(physical)) context.setProjectionItems(physical.records(), null)
+                    return@withSourceScope
+                }
+            }
+            // Never replay a stateful __columns getter on the routed or non-column path.
+            val expr = binding.projectionColumn(field)
+            context.setProjectionItems(listOf(KTableForSelect.ProjectionItem.FieldItem(field, expr)), null)
         }
     }
 
     override fun toSqlQueryPlan(wrapper: KronosDataSourceWrapper?): SqlQueryPlan =
         planner.plan(wrapper.orDefault())
 
+    /**
+     * Pagination wraps the count statement in another SELECT. Preserve its prepared
+     * values independently of the builder, including edits made by later callbacks.
+     */
     internal override fun buildTotalCountTask(wrapper: KronosDataSourceWrapper?): KronosQueryTask {
         val dataSource = wrapper.orDefault()
-        val plan = planner.planTotalCount(dataSource)
-        val renderedSql = renderStatement(
-            dataSource,
-            plan.query,
-            plan.parameters,
-            plan.bindingFields(),
-            plan.compiledSqlSlots
+        val bindings = context.snapshotBindings(forRender = true)
+        val query = planner.planStatement(dataSource, bindings, totalCount = true)
+        val slots = bindings.boundSlots
+        val renderedSql = query.renderForCore(
+            dataSource, bindings.values, bindingFields(bindings.fields), slots, parametersArePrepared = false
         )
         return KronosQueryTask(
             KronosAtomicQueryTask(
                 sql = renderedSql.sql,
                 paramMap = renderedSql.parameters,
                 operationType = KOperationType.SELECT,
-                statement = plan.query,
+                statement = query,
                 targetType = typeOf<Int>(),
                 listParameterOccurrences = renderedSql.listParameterOccurrences
             )
         ).also { task ->
-            task.preparedSqlSlots = plan.compiledSqlSlots?.preparedFor(renderedSql)
+            task.preparedSqlSlots = slots?.preparedFor(renderedSql)
         }
     }
 
@@ -169,6 +216,13 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
     fun skip(count: Int): SelectClause<Source, Selected, Context> {
         context.limit = context.limit.skipping(count)
         return this
+    }
+
+    /** Reuse the literal SQL page only when no earlier call has changed this query's bounds. */
+    @PublishedApi
+    internal fun bindLiteralLimit(page: SqlLimit, skipFirst: Boolean) = apply {
+        if (context.limit == null) context.limit = page
+        else page.replayLiteral(skipFirst, { skip(it) }, { take(it) })
     }
 
     fun db(databaseName: String): SelectClause<Source, Selected, Context> {
@@ -249,12 +303,18 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
                 someFields(it)
                 val keys = projectionItems
                 val items = if (keys.size == 1) {
-                    listOf(groupExpression(keys[0]) ?: throw EmptyFieldsException())
+                    listOf(SqlGroupingItem.Expr(groupExpression(keys[0]) ?: throw EmptyFieldsException()))
                 } else {
-                    keys.mapNotNull { key -> groupExpression(key) }
+                    buildList<SqlGroupingItem.Expr>(keys.size) {
+                        for (key in keys) {
+                            val expression = groupExpression(key) ?: continue
+                            add(SqlGroupingItem.Expr(expression))
+                        }
+                    }
                 }
+                // Validate before replacing a previous successful grouping.
                 if (items.isEmpty()) throw EmptyFieldsException()
-                context.groupByItems = items
+                context.grouping = SqlGroup(items = items)
             }
         }
         return this
@@ -266,10 +326,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
      * Scalar subqueries and stars do not contribute grouping expressions.
      */
     private fun groupExpression(key: KTableForSelect.ProjectionItem): SqlExpr? = when (key) {
-        is KTableForSelect.ProjectionItem.FieldItem -> key.expr?.takeIf { column ->
-            column.tableName == context.effectiveSourceAlias() &&
-                column.columnName == context.sourceColumnName(key.field)
-        } ?: context.selectExpr(key.field)
+        is KTableForSelect.ProjectionItem.FieldItem -> context.groupColumn(key.expr, key.field)
         is KTableForSelect.ProjectionItem.SelectItemValue -> (key.item as? SqlSelectItem.Expr)?.let {
             context.bindExpr(it.expr.qualifySourceAliasIfPresent(context.sourceTableAlias))
         }
@@ -279,15 +336,6 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
     fun distinct(): SelectClause<Source, Selected, Context> {
         context.distinct = true
         return this
-    }
-
-    private fun applyOffsetPage(offset: Int, pageSize: Int) {
-        context.limit = pageLimit(pageSize, offset)
-    }
-
-    private fun prepareCursorPage(fetchSize: Int) {
-        context.prepareCursorOrder()
-        context.limit = pageLimit(fetchSize)
     }
 
     fun cascade(enabled: Boolean): SelectClause<Source, Selected, Context> {
@@ -350,10 +398,8 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
             table.operationType = context.operationType
             condition.invoke(table, pojo)
 
-            // Only qualify after the callback has finished resolving nested references.
-            val expression = table.sqlExpr?.qualifySourceAliasIfPresent(context.sourceTableAlias)
-            if (having) context.andHaving(expression, table.capturedValues, table.capturedFields, table.compiledSqlSlots)
-            else context.andWhere(expression, table.capturedValues, table.capturedFields, table.compiledSqlSlots)
+            // Qualification and imports must observe aliases established inside the callback.
+            context.capturePredicate(table, having)
         }
     }
 
@@ -362,7 +408,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         require(pageSize > 0) { "Page size must be greater than zero." }
         val offset = checkedPageOffset(pageIndex, pageSize)
         val query = paginationSnapshot()
-        query.applyOffsetPage(offset, pageSize)
+        query.context.limit = pageLimit(pageSize, offset)
         return OffsetPageQuery(query, pageIndex, pageSize)
     }
 
@@ -371,7 +417,8 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         val fetchSize = checkedCursorFetchSize(pageSize)
         val query = paginationSnapshot()
         query.context.cursorSpec = CursorSpec(after, pageSize)
-        query.prepareCursorPage(fetchSize)
+        query.context.prepareCursorOrder()
+        query.context.limit = pageLimit(fetchSize)
         val fields = query.context.orderByItems.map { item ->
             require(item is SelectOrderItem.FieldItem) { "Cursor pagination requires field-based orderBy items." }
             val resultLabel = query.context.cursorValueLabel(item.field)
@@ -403,13 +450,6 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         return this
     }
 
-    /** Explicit parameters take precedence, including aliases contributed by a nested query. */
-    private fun SqlQueryPlan.bindingFields(): Map<String, Field> = when {
-        parameterFields.isEmpty() -> context.fieldMap
-        context.fieldMap.isEmpty() -> parameterFields
-        else -> BindingFields(context.fieldMap, parameterFields)
-    }
-
     /** Ordinary selects expose their selected type to task hooks and result mappers. */
     override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask =
         buildForResult(wrapper, context.projectionType)
@@ -421,37 +461,8 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
      * A query with cascading disabled must never inspect the relation graph or build its sets.
      * The SQL and mapping metadata remain identical for both execution paths.
      */
-    internal fun buildForResult(wrapper: KronosDataSourceWrapper?, resultType: KType): KronosQueryTask {
-        val dataSource = wrapper.orDefault()
-        val plan = toSqlQueryPlan(dataSource)
-        val rendered = renderStatement(
-            dataSource, plan.query, plan.parameters, plan.bindingFields(), plan.compiledSqlSlots
-        )
-        val root = KronosAtomicQueryTask(
-            sql = rendered.sql,
-            paramMap = rendered.parameters,
-            operationType = KOperationType.SELECT,
-            statement = plan.query,
-            targetType = resultType,
-            resultColumns = if (context.selectAll) {
-                resultColumns(defaultColumns = context.defaultSelectColumns)
-            } else {
-                resultColumns(context.selectedFieldsByOutputName)
-            },
-            listParameterOccurrences = rendered.listParameterOccurrences
-        )
-        // Keep the normal task wrapper and event hooks even without a relation loader.
-        if (!context.cascadeEnabled) return root.toKronosQueryTask()
-        return CascadeSelectClause.buildForSelection(
-            context.cascadeAllowed,
-            pojo,
-            root,
-            if (context.selectAll) context.defaultSelectFields else context.selectedFields,
-            context.cascadeFields,
-            context.operationType,
-            context.cascadeSelectedProps.orEmpty()
-        )
-    }
+    internal fun buildForResult(wrapper: KronosDataSourceWrapper?, resultType: KType): KronosQueryTask =
+        newQueryTask(wrapper.orDefault(), resultType, null)
 
     context(wrapper: KronosDataSourceWrapper)
     @JvmName("toMapListInContext")
@@ -469,14 +480,38 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
     inline fun <reified T> toList(targetTypeInfo: StaticTypeInfo? = null): List<T> =
         toList<T>(wrapper, targetTypeInfo)
 
-    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER", "UNCHECKED_CAST")
     @kotlin.internal.LowPriorityInOverloadResolution
     inline fun <reified T> toList(
         wrapper: KronosDataSourceWrapper? = null,
         targetTypeInfo: StaticTypeInfo? = null
-    ): List<T> {
+    ): List<T> = listAs(wrapper, typeOf<T>(), targetTypeInfo) as List<T>
+
+    /** Only the immediate, non-cascading call owns a task that cannot be reused by its caller. */
+    @PublishedApi
+    @JvmSynthetic
+    internal fun listAs(
+        wrapper: KronosDataSourceWrapper?,
+        type: KType,
+        info: StaticTypeInfo?
+    ): List<Any?> {
         val dataSource = wrapper.orDefault()
-        return build(dataSource).toList<T>(dataSource, targetTypeInfo)
+        if (context.cascadeEnabled) return build(dataSource).toList(dataSource, type, QueryType.ToList, info)
+        val task = newQueryTask(dataSource, type, info)
+        return task.executeList(dataSource, QueryType.ToList, task.atomicTask)
+    }
+
+    /** The first-row limit and tenant have already been resolved by KSelectable. */
+    @JvmSynthetic
+    internal override fun firstResult(
+        dataSource: KronosDataSourceWrapper,
+        targetType: KType,
+        required: Boolean,
+        targetTypeInfo: StaticTypeInfo?
+    ): Any? {
+        if (context.cascadeEnabled) return super.firstResult(dataSource, targetType, required, targetTypeInfo)
+        val task = newQueryTask(dataSource, targetType, targetTypeInfo)
+        return task.executeFirst(dataSource, QueryType.First, required, task.atomicTask)
     }
 
     context(wrapper: KronosDataSourceWrapper)
@@ -485,10 +520,8 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
 
     @JvmName("toProjectionList")
     @Suppress("UNCHECKED_CAST")
-    fun toList(wrapper: KronosDataSourceWrapper? = null): List<Selected> {
-        val dataSource = wrapper.orDefault()
-        return build(dataSource).toList(dataSource, selectedType) as List<Selected>
-    }
+    fun toList(wrapper: KronosDataSourceWrapper? = null): List<Selected> =
+        listAs(wrapper, selectedType, null) as List<Selected>
 
     context(wrapper: KronosDataSourceWrapper)
     @JvmName("toMapInContext")
@@ -510,17 +543,4 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         return build(dataSource).toMapOrNull(dataSource)
     }
 
-}
-
-/**
- * A range predicate can bind two parameters against a model with dozens of aliases.
- * Resolve each spelling against both maps before fieldForParameter tries the next
- * suffix. The renderer only calls get, so it never needs to copy the alias table.
- */
-private class BindingFields(
-    private val source: Map<String, Field>,
-    private val parameters: Map<String, Field>
-) : AbstractMap<String, Field>() {
-    override fun get(key: String): Field? = parameters[key] ?: source[key]
-    override val entries get() = (source + parameters).entries
 }

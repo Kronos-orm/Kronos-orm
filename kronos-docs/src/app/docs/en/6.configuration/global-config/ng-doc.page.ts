@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import ConfigurationCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * This chapter will guide you on how to set up Kronos globally.
@@ -11,9 +10,7 @@ const GlobalConfigPage: NgDocPage = {
 	mdFile: './index.md',
 	route: "global-config",
 	category: ConfigurationCategory,
-	order: 1,
-	imports: [AnimateLogoComponent],
-	demos: {AnimateLogoComponent}
+	order: 1
 };
 
 export default GlobalConfigPage;

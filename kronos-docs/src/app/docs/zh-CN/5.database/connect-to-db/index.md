@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 Kronos通过{{ $.keyword("database/datasource-wrapper", ["数据源包装器"]) }}执行数据库操作。默认连接直接使用`Kronos.connect(...)`配置。
 

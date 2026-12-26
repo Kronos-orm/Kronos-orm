@@ -17,9 +17,11 @@
 package com.kotlinorm.compiler
 
 import com.kotlinorm.compiler.backend.generators.createColumns
+import com.kotlinorm.compiler.backend.generators.createKronosSpecialField
 import com.kotlinorm.compiler.backend.generators.createTableIndexes
 import com.kotlinorm.compiler.backend.generators.createTableName
 import com.kotlinorm.compiler.backend.resolvers.staticClassifierKey
+import com.kotlinorm.compiler.utils.EntityStrategy
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
@@ -64,10 +66,22 @@ class StaticTypeMetadataBoxTest : AbstractKronosJvmBoxSuite("staticTypeMetadata"
     fun typedTerminalCalls() = box("typedTerminalCalls")
 
     @Test
+    fun explicitScalarTerminalFallback() = box("explicitScalarTerminalFallback")
+
+    @Test
+    fun scalarFactoryCompatibility() = box("scalarFactoryCompatibility")
+
+    @Test
+    fun metadataPhaseAgreement() = box("metadataPhaseAgreement")
+
+    @Test
+    fun selectorAbiFallback() = box("selectorAbiFallback")
+
+    @Test
     fun dynamicAndExplicitTargetMetadata() = box("dynamicAndExplicitTargetMetadata")
 }
 
-/** Only the plain-schema fixture needs backend entry points normally called on generated classes. */
+/** Register the metadata probes only for boxes that supply their corresponding source stubs. */
 @OptIn(ExperimentalCompilerApi::class)
 private class TableMetadataConfigurator(services: TestServices) : EnvironmentConfigurator(services) {
     override fun CompilerPluginRegistrar.ExtensionStorage.registerCompilerExtensions(
@@ -79,6 +93,16 @@ private class TableMetadataConfigurator(services: TestServices) : EnvironmentCon
         }
         if (module.files.any { it.name == "irTableMetadata.kt" }) {
             IrGenerationExtension.registerExtension(TableMetadataFixture)
+        }
+        if (module.files.any { it.name == "scalarFactoryCompatibility.kt" }) {
+            IrGenerationExtension.registerExtension(ScalarFactoryCompatibilityFixture)
+        }
+        if (module.files.any { it.name == "metadataPhaseAgreement.kt" }) {
+            FirExtensionRegistrar.registerExtension(BoundedMetadataRegistrar())
+            IrGenerationExtension.registerExtension(ScalarFactoryCompatibilityFixture)
+        }
+        if (module.files.any { it.name == "selectorAbiFallback.kt" }) {
+            IrGenerationExtension.registerExtension(SelectorAbiFixture)
         }
     }
 }
@@ -92,17 +116,27 @@ private object TableMetadataFixture : IrGenerationExtension {
      */
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
         val declarations = moduleFragment.files.flatMap { it.declarations }
-        val schema = declarations.filterIsInstance<IrClass>().single { it.name.asString() == "EventSchema" }
+        val schemas = declarations.filterIsInstance<IrClass>().associateBy { it.name.asString() }
+        val schema = schemas.getValue("EventSchema")
+        val deleteStrategies = mapOf(
+            "generatedDefaultDelete" to schema,
+            "generatedSoftDelete" to schemas.getValue("SoftDeleteSchema"),
+            "generatedDisabledField" to schemas.getValue("DisabledFieldSchema"),
+            "generatedDisabledTable" to schemas.getValue("DisabledTableSchema"),
+        )
         verifyParameterKeys(schema)
 
         // Bind each return to the stub that owns its body. Unrelated functions retain their source.
         for (function in declarations.filterIsInstance<IrSimpleFunction>()) {
             val builder = DeclarationIrBuilder(pluginContext, function.symbol)
             val result = when (function.name.asString()) {
-                "generatedColumns" -> with(pluginContext) { builder.createColumns(schema, schema, null) }
+                "generatedColumns" -> with(pluginContext) { builder.createColumns(schema, schema, null, emptySet()) }
                 "generatedTable" -> with(pluginContext) { builder.createTableName(schema) }
                 "generatedIndexes" -> with(pluginContext) { builder.createTableIndexes(schema) }
-                else -> continue
+                else -> {
+                    val owner = deleteStrategies[function.name.asString()] ?: continue
+                    with(pluginContext) { builder.createKronosSpecialField(owner, EntityStrategy.LOGIC_DELETE) }
+                }
             }
             function.body = builder.irBlockBody { +irReturn(result.expression) }
         }

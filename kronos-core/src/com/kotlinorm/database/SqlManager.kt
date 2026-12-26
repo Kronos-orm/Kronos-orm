@@ -86,5 +86,7 @@ object SqlManager {
         parameterValues: Map<String, Any?> = emptyMap(),
         fieldsMap: Map<String, Field> = emptyMap(),
         slotBindings: SqlSlotBindings? = null
-    ): RenderedSql = statement.renderForCore(dataSource, parameterValues, fieldsMap, slotBindings)
+    ): RenderedSql = statement.renderForCore(
+        dataSource, parameterValues, fieldsMap, slotBindings, parametersArePrepared = false
+    )
 }

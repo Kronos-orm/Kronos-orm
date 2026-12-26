@@ -46,12 +46,7 @@ object KronosFunctionExpressions {
     /** Build SQL directly for nested operands that have no output label. */
     internal fun callExpression(functionName: String, args: List<SqlExpr>): SqlExpr {
         operatorExpr(functionName, args)?.let { return it }
-        val builtinFunction = SqlBuiltinFunction.fromDslName(functionName)
-        return SqlExpr.Function(
-            name = SqlIdentifier.of(builtinFunction?.standardSqlName ?: functionName),
-            args = args,
-            builtinFunction = builtinFunction
-        )
+        return namedFunctionExpression(functionName, args)
     }
 
     fun callArgs(functionName: String, args: List<Any?> = emptyList()): KronosFunctionExpr =
@@ -136,4 +131,17 @@ object KronosFunctionExpressions {
         return args.drop(1).fold(args.first()) { left, right -> SqlExpr.Binary(left, operator, right) }
     }
 
+}
+
+/**
+ * Resolve the dialect-independent identity without initializing the thread-local field
+ * qualifier. Static projection initializers and ordinary calls must use the same spelling.
+ */
+internal fun namedFunctionExpression(functionName: String, args: List<SqlExpr>): SqlExpr.Function {
+    val builtinFunction = SqlBuiltinFunction.fromDslName(functionName)
+    return SqlExpr.Function(
+        name = SqlIdentifier.of(builtinFunction?.standardSqlName ?: functionName),
+        args = args,
+        builtinFunction = builtinFunction
+    )
 }

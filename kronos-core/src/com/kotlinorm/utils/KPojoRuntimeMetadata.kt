@@ -189,7 +189,7 @@ internal fun KPojo.resolveInstanceMetadata(): KPojoRuntimeMetadata =
  * Every field belongs to this snapshot, even when the row supplies an explicit table.
  * Never retain these copies or a row's strategies in the static type caches.
  */
-private fun KPojo.resolveInstanceMetadata(resolvedType: KType, tableName: String): KPojoRuntimeMetadata {
+internal fun KPojo.resolveInstanceMetadata(resolvedType: KType, tableName: String): KPojoRuntimeMetadata {
     val allFields = LinkedHashSet<Field>()
     val allColumns = mutableListOf<Field>()
     for (field in runtimeColumns()) {

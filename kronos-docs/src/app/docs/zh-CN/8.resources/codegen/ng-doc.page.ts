@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import ResourcesCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * 本章将介绍 Kronos 代码生成器的使用方法，可根据数据库表结构自动生成实体类。
@@ -11,9 +10,7 @@ const CodeGeneratorPage: NgDocPage = {
     mdFile: './index.md',
     route: 'codegen',
     order: 1,
-    category: ResourcesCategory,
-    imports: [AnimateLogoComponent],
-    demos: {AnimateLogoComponent}
+    category: ResourcesCategory
 };
 
 export default CodeGeneratorPage;

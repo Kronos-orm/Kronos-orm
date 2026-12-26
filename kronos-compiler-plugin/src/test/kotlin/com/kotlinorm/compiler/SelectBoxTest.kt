@@ -26,6 +26,49 @@ import org.junit.jupiter.api.Test
  * generation.
  */
 class SelectBoxTest : AbstractKronosJvmBoxSuite("select") {
+    /** Literal limits use static SQL while dynamic calls keep their original side effects. */
+    @Test
+    fun staticLiteralLimit() = box("staticLiteralLimit")
+
+    /** Verify grouping, encounter order, and selective rebinding of static Boolean trees. */
+    @Test
+    fun staticLogicalTree() = box("staticLogicalTree")
+
+    /** Exercise variable-width collection bindings at repeated static IN and NOT IN sites. */
+    @Test
+    fun staticMembership() = box("staticMembership")
+
+    /** A generated sort receiver distinguishes source-only columns from SQL result labels. */
+    @Test
+    fun mappedOrderContext() = box("mappedOrderContext")
+
+    /** Only a pure generated exporter and an unescaped, immediate terminal may omit a snapshot. */
+    @Test
+    fun immediateSelections() = box("immediateSelections")
+
+    /** Repeated calls reuse closed type tokens while each query still sees the current factory. */
+    @Test
+    fun staticQueryTypes() = box("staticQueryTypes")
+
+    /** Verify one immutable syntax tree per static site and execution-local parameter values. */
+    @Test
+    fun staticQueryAst() = box("staticQueryAst")
+
+    /** Physical grouping is static while derived, renamed and mixed keys still bind per query. */
+    @Test
+    fun staticGroup() = box("staticGroup")
+
+    /** Direct constructor capture shares only static items and honors live field names. */
+    @Test
+    fun staticConstructorColumns() = box("staticConstructorColumns")
+
+    /** Check direct clause lowering and fallback to ordinary effectful callbacks. */
+    @Test
+    fun directSelectClauses() = box("directSelectClauses")
+
+    @Test
+    fun physicalSelectionUsesCurrentFields() = box("physicalSelectionUsesCurrentFields")
+
     /**
      * Verifies selected property lists are transformed into ordered Kronos field projections.
      */

@@ -25,6 +25,9 @@ import com.kotlinorm.compiler.fir.resolvers.containsLocalEntityClassifier
 import com.kotlinorm.compiler.fir.utils.isConcreteRuntimeType
 import com.kotlinorm.compiler.utils.FieldClassId
 import com.kotlinorm.compiler.utils.GeneratedColumnTemplateId
+import com.kotlinorm.compiler.utils.GeneratedRelationTypeId
+import com.kotlinorm.compiler.utils.GeneratedRelationTypesId
+import com.kotlinorm.compiler.utils.NewColumnsFromRelationsName
 import com.kotlinorm.compiler.utils.NewColumnsName
 import com.kotlinorm.compiler.utils.NewColumnsWithRelationsName
 import org.jetbrains.kotlin.fir.FirSession
@@ -50,11 +53,24 @@ internal fun ResolvedEntity.generatedColumnList(
     val names = templateNames(fields) ?: return null
     val templateClass = session.symbolProvider.getClassLikeSymbolByClassId(GeneratedColumnTemplateId)
         as? FirRegularClassSymbol ?: return null
-    val args = relationArguments(fields) ?: return null
-    val factoryName = if (args.isEmpty()) NewColumnsName else NewColumnsWithRelationsName
-    val factory = templateClass.fir.declarations.filterIsInstance<FirNamedFunction>().singleOrNull {
-        it.name == factoryName && it.valueParameters.size == args.size
-    } ?: return null
+    val relations = fields.filterNot { it.isColumn }
+    val methods = templateClass.fir.declarations.filterIsInstance<FirNamedFunction>()
+    val deferred = if (relations.isEmpty()) null else methods.singleOrNull {
+        it.name == NewColumnsFromRelationsName && it.valueParameters.size == 1
+    }
+    // A separately installed compiler may target an older runtime. Only emit
+    // a holder property when both the reader and the factory API are present.
+    val factories = deferred?.let { relationFactories(relations) }
+    val factory: FirNamedFunction
+    val args: List<FirExpression>
+    if (deferred != null && factories != null) {
+        factory = deferred
+        args = listOf(descriptors.relationFactories(factories) ?: return null)
+    } else {
+        args = relationArguments(relations) ?: return null
+        val name = if (args.isEmpty()) NewColumnsName else NewColumnsWithRelationsName
+        factory = methods.singleOrNull { it.name == name && it.valueParameters.size == args.size } ?: return null
+    }
     // Resolve the runtime API before building any property references inside the singleton.
     val initializer = templateInitializer(fields, descriptors, names) ?: return null
     val receiver = descriptors.columnTemplate(initializer) ?: return null
@@ -62,13 +78,25 @@ internal fun ResolvedEntity.generatedColumnList(
 }
 
 /**
- * For a row with children: List<Child?>?, pass typeOf<List<Child?>?>() when
- * the row is constructed. Each relation retains its own reflective arguments.
- * The type list follows field declaration order, skipping physical columns.
+ * Emit `GeneratedRelationTypes(generatedRelationType<List<Child?>?>(), ...)`
+ * once in the holder. Only concrete, non-local classifiers reach this point.
+ * A factory has no row receiver and produces a fresh type on each field read.
  */
+private fun ResolvedEntity.relationFactories(relations: List<EntityFieldMetadata>): FirExpression? {
+    val factory = session.topLevelFunctions(GeneratedRelationTypeId).singleOrNull {
+        it.fir.valueParameters.isEmpty() && it.fir.typeParameters.size == 1
+    } ?: return null
+    val factories = relations.map { relation ->
+        factory.call(factory.resolvedReturnType, emptyList(), typeArgument = relation.valueType)
+    }
+    val arguments = metadataVararg(factory.resolvedReturnType, factories)
+    return construct(session, GeneratedRelationTypesId, mapOf("factories" to arguments))
+}
+
+/** Runtimes without lazy factories expect a row-owned vararg in declaration order. */
 @OptIn(UnresolvedExpressionTypeAccess::class)
-private fun ResolvedEntity.relationArguments(fields: List<EntityFieldMetadata>): List<FirExpression>? {
-    val types = fields.filterNot { it.isColumn }.map { typeOfExpression(session, it.valueType) ?: return null }
+private fun ResolvedEntity.relationArguments(relations: List<EntityFieldMetadata>): List<FirExpression>? {
+    val types = relations.map { typeOfExpression(session, it.valueType) ?: return null }
     if (types.isEmpty()) return emptyList()
     val elementType = types.first().coneTypeOrNull ?: return null
     return listOf(metadataVararg(elementType, types))

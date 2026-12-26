@@ -1,12 +1,10 @@
 /* You can add global styles to this file, and also import other style files */
-@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&display=swap");
-@import url("primeicons/primeicons.css");
 @import url('@ng-doc/app/styles/themes/dark.css');
 
 @import "tailwindcss";
+@import "./docs-reader.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
-@plugin "tailwindcss-primeui";
 
 html, body {
     margin: 0;
@@ -20,11 +18,7 @@ h1, h2, h3, h4, h5, h6 {
     font-family: inherit;
     font-weight: 600;
     line-height: 1.2;
-    color: var(--color-surface-900);
-}
-
-.p-megamenu-panel {
-    z-index: 3;
+    color: inherit;
 }
 
 :root {
@@ -35,11 +29,6 @@ h1, h2, h3, h4, h5, h6 {
     --ng-doc-mermaid-viewer-background: aliceblue;
     --ng-doc-app-horizontal-padding: 3rem !important;
     --scrollbar-width: 10px !important;
-    --p-megamenu-item-focus-background: rgba(0, 0, 0, 0.3) !important;
-    --p-menu-border-color: var(--ng-doc-base-3) !important;
-    --p-menu-background: var(--ng-doc-sidebar-background) !important;
-    --p-menu-item-color: var(--ng-doc-text) !important;
-    --p-megamenu-item-active-background: rgba(127, 82, 255, 0.15) !important;
     --kronos-language-bg: rgba(255, 255, 255, 0.72);
     --kronos-language-border: rgba(15, 23, 42, 0.14);
     --kronos-language-text: #0f172a;
@@ -82,97 +71,14 @@ img {
     -webkit-user-drag: none;
 }
 
-.kronos-language-popover.p-popover,
-.kronos-language-popover {
-    --p-popover-background: var(--kronos-language-surface);
-    --p-popover-border-color: var(--kronos-language-border);
-    --p-popover-color: var(--kronos-language-text);
-    --p-popover-shadow: var(--kronos-language-shadow);
-    border: 1px solid var(--kronos-language-border) !important;
-    border-radius: 8px !important;
-    background: var(--kronos-language-surface) !important;
-    color: var(--kronos-language-text) !important;
-    box-shadow: var(--kronos-language-shadow) !important;
-}
-
-.kronos-language-popover .p-popover-content {
-    border-radius: 8px;
-    background: transparent !important;
-    color: inherit;
-    padding: 0 !important;
-}
-
-.kronos-language-popover .kronos-language-list {
-    width: 12rem;
-    margin: 0;
-    padding: 0.35rem;
-    list-style: none;
-}
-
-.kronos-language-popover .kronos-language-list li {
-    margin: 0;
-    padding: 0;
-}
-
-.kronos-language-popover .kronos-language-option {
-    position: relative;
-    box-sizing: border-box;
-    appearance: none;
-    -webkit-appearance: none;
-    display: flex;
-    width: 100%;
-    min-height: 2.5rem;
-    align-items: center;
-    padding: 0 0.75rem 0 0.9rem;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--kronos-language-text);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition: background 160ms ease, color 160ms ease;
-}
-
-.kronos-language-popover .kronos-language-option::before {
-    content: "";
-    position: absolute;
-    left: 0.35rem;
-    top: 0.55rem;
-    bottom: 0.55rem;
-    width: 0.14rem;
-    border-radius: 999px;
-    background: transparent;
-}
-
-.kronos-language-popover .kronos-language-option:hover {
-    background: var(--kronos-language-hover-bg);
-    color: var(--kronos-language-hover-text);
-}
-
-.kronos-language-popover .kronos-language-option.active {
-    background: var(--kronos-language-active-bg);
-    color: var(--kronos-language-active-text);
-}
-
-.kronos-language-popover .kronos-language-option.active::before,
-.kronos-language-popover .kronos-language-option:hover::before {
-    background: var(--kronos-language-accent);
-}
-
-.kronos-language-popover .kronos-language-label {
-    color: currentColor;
-    font-weight: 600;
-}
-
 ::-webkit-scrollbar {
-    background: var(--ng-doc-base-2);
+    background: var(--reader-track, var(--ng-doc-base-2));
     width: 10px;
     height: 10px;
 }
 
 ::-webkit-scrollbar-thumb {
-    background: var(--ng-doc-base-10);
+    background: var(--reader-thumb, var(--ng-doc-base-10));
     width: 10px;
     border-radius: 5px;
 }
@@ -238,3 +144,22 @@ article *:not(pre) > code.ngde:not(.title) {
 .ng-doc-code-body pre code .line.highlighted span {
     background: transparent !important;
 }
+
+/* The site must render without a third-party font request. */
+@font-face {
+    font-family: "JetBrains Mono";
+    src: url("/assets/fonts/JetBrainsMonoNL-Regular.ttf") format("truetype");
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+}
+
+body {
+    font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+:focus-visible {
+    outline: 2px solid var(--kronos-language-accent, #2563eb);
+    outline-offset: 3px;
+}
+html:has(dialog[open].site-search) { overflow: hidden; }

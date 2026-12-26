@@ -18,6 +18,24 @@
 
 package com.kotlinorm.utils
 
+import java.util.Collections
+import kotlin.reflect.KClassifier
+import kotlin.reflect.KType
+import kotlin.reflect.KTypeProjection
+
 internal actual fun discoverGeneratedTypeProviders(): Iterable<GeneratedTypeProvider> = java.util.ServiceLoader.load(GeneratedTypeProvider::class.java)
 
 internal actual fun initializePlatformGeneratedMetadata() { generatedTypeMetadata() }
+
+/**
+ * JVM platform registration has no side effects. A compiler literal is reusable only
+ * with the runtime classifier implementation and a known immutable argument list.
+ * A hand-built TypeReference can retain its caller's mutable, initially empty list.
+ */
+internal actual fun canReuseGeneratedRegistration(type: KType): Boolean {
+    if (!type.isRuntimeType()) return false
+    val arguments = type.arguments
+    if (arguments !== Collections.emptyList<KTypeProjection>() && arguments !== emptyList<KTypeProjection>()) return false
+    val runtimeClass: KClassifier = Any::class
+    return type.classifier?.javaClass === runtimeClass.javaClass
+}

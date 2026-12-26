@@ -138,7 +138,9 @@ private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppChecker
             expression.checkJoinedConstructorArguments()
             return
         }
-        if (expression.isKronosSelectCall()) checkSelectProjection(expression)
+        if (expression.isKronosSelectCall()) {
+            checkSelectProjection(expression)
+        }
     }
 
     /** Check operand shape and ordering before checking the names produced by a SELECT. */

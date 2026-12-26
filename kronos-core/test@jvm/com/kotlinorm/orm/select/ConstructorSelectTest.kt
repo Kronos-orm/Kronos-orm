@@ -8,6 +8,7 @@
 
 package com.kotlinorm.orm.select
 
+import com.kotlinorm.functions.SqlValueTypes
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.functions.constructorArgumentType
 import com.kotlinorm.interfaces.KAtomicQueryTask
@@ -40,8 +41,13 @@ class ConstructorSelectTest : MysqlTestBase() {
     /** Exact scalar descriptors can be reused. Nullable, wrapped and generic results remain distinct. */
     @Test
     fun constructorArgumentTypesKeepLogicalIdentity() {
-        assertSame(constructorArgumentType<Int>(), constructorArgumentType<Int>())
-        assertSame(constructorArgumentType<String?>(), constructorArgumentType<String?>())
+        // Previously compiled mappers and new concrete reads must share descriptors.
+        assertSame(SqlValueTypes.int, constructorArgumentType<Int>())
+        assertSame(SqlValueTypes.nullableInt, constructorArgumentType<Int?>())
+        assertSame(SqlValueTypes.string, constructorArgumentType<String>())
+        assertSame(SqlValueTypes.nullableString, constructorArgumentType<String?>())
+        assertSame(SqlValueTypes.long, constructorArgumentType<Long>())
+        assertSame(SqlValueTypes.nullableLong, constructorArgumentType<Long?>())
         assertEquals(typeOf<Int?>(), constructorArgumentType<Int?>())
         assertEquals(typeOf<String>(), constructorArgumentType<String>())
         assertEquals(typeOf<Long>(), constructorArgumentType<Long>())

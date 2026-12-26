@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 ## 设置 Kotlin 项目基线
 
@@ -350,4 +349,4 @@ val query = User().select { [it.id, length(it.name).alias("name")] }
 val query = User().select { [it - it.name, length(it.name).alias("name")] }
 ```
 
-构建配置从 {{ $.keyword("getting-started/quick-start", ["Quick Start"]) }} 开始。数据库执行和 SQL 日志请参考 {{ $.keyword("database/connect-to-db", ["连接到数据库"]) }} 和 {{ $.keyword("configuration/logging", ["日志"]) }}。IDE 检查行为请参考 {{ $.keyword("resources/kefs", ["KEFS 编辑器支持"]) }}。
+构建配置从 {{ $.keyword("getting-started/quick-start", ["Quick Start"]) }} 开始。数据库执行和 SQL 日志请参考 {{ $.keyword("database/connect-to-db", ["连接到数据库"]) }} 和 {{ $.keyword("configuration/logging", ["日志"]) }}。IntelliJ IDEA 的检查和补全见 {{ $.keyword("resources/kefs", ["KEFS 编辑器支持"]) }}，OpenIDEA 用户请看 {{ $.keyword("resources/openidea", ["OpenIDEA 插件"]) }}。

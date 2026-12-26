@@ -1,0 +1,31 @@
+<nav class="site-nav" [attr.aria-label]="isZh ? '主导航' : 'Primary'" (keydown.escape)="closeMenu(toggle)">
+    <a class="brand" aria-label="Kronos ORM" routerLink="/home" [attr.aria-current]="active() === 'home' ? 'page' : null" (click)="closeMenu()">
+        <img src="/assets/images/logo_circle.png" width="34" height="34" alt=""/>
+        <span>Kronos <em>ORM</em></span>
+    </a>
+
+    <button #toggle type="button" class="menu-toggle" (click)="menuOpen.set(!menuOpen())"
+            aria-controls="site-links" [attr.aria-expanded]="menuOpen()"
+            [attr.aria-label]="isZh ? '导航菜单' : 'Navigation menu'">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path [attr.d]="menuOpen() ? 'M5 5l14 14M19 5L5 19' : 'M3 5h18M3 12h18M3 19h18'"/>
+        </svg>
+    </button>
+
+    <div class="nav-links" id="site-links" [class.expanded]="menuOpen()" (click)="closeMenu()">
+        <a class="menu-docs" [routerLink]="docRoute('getting-started/introduce')">{{ isZh ? '打开文档' : 'Open docs' }}</a>
+        <a [routerLink]="docRoute('getting-started/quick-start')">{{ isZh ? '快速开始' : 'Quick start' }}</a>
+        <a [routerLink]="docRoute('resources/benchmark')">{{ isZh ? '性能' : 'Performance' }}</a>
+        <a routerLink="/blog" [attr.aria-current]="active() === 'blog' ? 'page' : null">{{ isZh ? '博客' : 'Blog' }}</a>
+        <a [href]="apiUrl()">API</a>
+        <a href="https://github.com/Kronos-orm/Kronos-orm" target="_blank" rel="noreferrer">
+            GitHub <span aria-hidden="true">↗</span>
+        </a>
+    </div>
+
+    <div class="nav-actions" (click)="closeMenu()">
+        <kronos-site-search dark />
+        <kronos-language-switch dark />
+        <a class="nav-cta" [routerLink]="docRoute('getting-started/introduce')">{{ isZh ? '打开文档' : 'Open docs' }}</a>
+    </div>
+</nav>

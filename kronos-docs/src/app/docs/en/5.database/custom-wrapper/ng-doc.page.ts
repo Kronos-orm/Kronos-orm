@@ -1,6 +1,5 @@
 import {NgDocPage} from '@ng-doc/core';
 import DatabaseCategory from "../ng-doc.category";
-import {AnimateLogoComponent} from "../../../../components/animate-logo.component";
 
 /**
  * Kronos can be easily used with third-party frameworks by customizing the creation of wrapper classes that inherit the `KronosDataSourceWrapper` interface.
@@ -11,9 +10,7 @@ const DatasourceWrapperAndThirdPartFrameworkPage: NgDocPage = {
     mdFile: './index.md',
     category: DatabaseCategory,
     order: 8,
-    route: 'custom-wrapper',
-    imports: [AnimateLogoComponent],
-    demos: {AnimateLogoComponent}
+    route: 'custom-wrapper'
 };
 
 export default DatasourceWrapperAndThirdPartFrameworkPage;

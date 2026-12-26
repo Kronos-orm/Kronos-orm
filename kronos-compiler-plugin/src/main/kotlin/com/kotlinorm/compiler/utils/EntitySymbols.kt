@@ -28,7 +28,9 @@ internal val KTableIndexClassId = ClassId.topLevel(FqName("com.kotlinorm.beans.d
 internal object KPojoMembers {
     val get = OperatorNameConventions.GET
     val set = OperatorNameConventions.SET
+    val setAt = Name.identifier("__kSetAt")
     val toDataMap = Name.identifier("toDataMap")
+    val exportValue = Name.identifier("__kExportValue")
     val fromMapData = Name.identifier("fromMapData")
     val safeFromMapData = Name.identifier("safeFromMapData")
     // Classifiers distinguish KPojo.get(String) from unrelated get(Int) operators.
@@ -36,7 +38,9 @@ internal object KPojoMembers {
     val parameterClassIds = mapOf(
         get to listOf(StandardClassIds.String),
         set to listOf(StandardClassIds.String, StandardClassIds.Any),
+        setAt to listOf(StandardClassIds.Int, StandardClassIds.String, StandardClassIds.Any),
         toDataMap to emptyList(),
+        exportValue to listOf(StandardClassIds.String),
         fromMapData to listOf(StandardClassIds.Map),
         safeFromMapData to listOf(StandardClassIds.Map),
     )

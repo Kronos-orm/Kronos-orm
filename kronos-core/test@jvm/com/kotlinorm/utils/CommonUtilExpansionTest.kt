@@ -1,7 +1,12 @@
 package com.kotlinorm.utils
 
+import com.kotlinorm.Kronos
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.enums.ValueCodecDirection
+import com.kotlinorm.exceptions.ValueMappingException
+import com.kotlinorm.interfaces.valueCodec
 import com.kotlinorm.wrappers.SampleMysqlJdbcWrapper
+import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -41,6 +46,50 @@ class CommonUtilExpansionTest {
         assertSame(payload, toDatabaseParameterValue(wrapper, emptyMap(), "data", payload))
         assertFailsWith<IllegalStateException> {
             toDatabaseParameterValue(wrapper, emptyMap(), "ids", "1,2", expandAsList = true)
+        }
+    }
+
+    /** A scalar shortcut applies only to exact matches, including in a mixed batch row. */
+    @Test
+    fun expandedFieldsKeepConversionsAndFailureCoordinates() {
+        val fields = mapOf("id" to Field("id", kType = typeOf<Int?>()))
+        val values = listOf(1, "42", null, 1)
+        val converted = toDatabaseParameterValue(wrapper, fields, "id", values, expandAsList = true)
+        assertEquals<Any?>(listOf(1, 42, null, 1), converted)
+        val failure = assertFailsWith<ValueMappingException> {
+            toDatabaseParameterValue(
+                wrapper, fields, "id", values + "invalid",
+                expandAsList = true, batchIndex = 9
+            )
+        }
+        assertEquals("id[4]", failure.valueName)
+        assertEquals(9, failure.batchIndex)
+    }
+
+    /**
+     * Exact Int inputs still reach user codecs. Clearing the source from the first callback
+     * cannot alter the pending elements, including duplicates and nullable positions.
+     */
+    @Test
+    fun expandedFieldsKeepTheSnapshotAndCustomCodec() {
+        val id = Field("id", kType = typeOf<Int?>())
+        val input = mutableListOf(2, null, 1, 2)
+        val seen = mutableListOf<Int>()
+        val registration = Kronos.registerValueCodec(valueCodec(
+            supports = { _, context -> context.field === id && context.direction == ValueCodecDirection.ENCODE },
+            convert = { value, _ ->
+                input.clear()
+                val number = value as Int
+                seen.add(number)
+                number + 10
+            }
+        ))
+        try {
+            val result = toDatabaseParameterValue(wrapper, mapOf("id" to id), "id", input, expandAsList = true)
+            assertEquals<Any?>(listOf(12, null, 11, 12), result)
+            assertEquals(listOf(2, 1, 2), seen)
+        } finally {
+            registration.close()
         }
     }
 

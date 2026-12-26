@@ -32,6 +32,7 @@ import org.jetbrains.kotlin.fir.declarations.FirDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
 import org.jetbrains.kotlin.fir.declarations.FirProperty
+import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.extensions.FirDeclarationGenerationExtension
 import org.jetbrains.kotlin.fir.extensions.MemberGenerationContext
 import org.jetbrains.kotlin.fir.plugin.createDefaultPrivateConstructor
@@ -121,7 +122,22 @@ class KronosEntityDeclarationGenerationExtension(session: FirSession) : FirDecla
     private fun FirClass.missingMemberNames(): Set<Name> {
         val names = (KPojoMembers.methods + entityMetadataNames).toMutableSet()
         for (member in declarations) member.entityOverrideName()?.let(names::remove)
+        // Only specialize the same export we generate. An inherited or application
+        // exporter can transform the key or omit it, even if get(name) returns a value.
+        val direct = isFinalDirectEntity()
+        if (KPojoMembers.toDataMap !in names || !direct) names.remove(KPojoMembers.exportValue)
+        // Only use positional hints when this plugin owns the writer and column layout.
+        if (!direct || KPojoMembers.set !in names || KPojoMembers.columns !in names ||
+            this !is FirRegularClass || typeParameters.isNotEmpty()
+        ) names.remove(KPojoMembers.setAt)
         return names
+    }
+
+    /** A direct, final KPojo cannot inherit a custom exporter or writer through another base. */
+    private fun FirClass.isFinalDirectEntity(): Boolean {
+        if (status.modality != Modality.FINAL) return false
+        val base = superTypeRefs.singleOrNull() as? FirResolvedTypeRef ?: return false
+        return (base.coneType as? ConeClassLikeType)?.lookupTag?.classId == KPojoClassId
     }
 
     /** Member extensions and unrelated operators do not implement a KPojo contract member. */

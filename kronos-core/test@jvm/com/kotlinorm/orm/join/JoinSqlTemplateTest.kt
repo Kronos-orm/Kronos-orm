@@ -6,11 +6,13 @@
 
 package com.kotlinorm.orm.join
 
+import com.kotlinorm.beans.dsl.SqlSlotBinding
 import com.kotlinorm.database.SelectSqlTemplates
 import com.kotlinorm.syntax.SqlIdentifier
 import com.kotlinorm.syntax.expr.SqlBinaryOperator
 import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlParameter
+import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.render.SqlDialect
 import com.kotlinorm.syntax.render.SqlRenderContext
 import com.kotlinorm.syntax.render.toRenderedSql
@@ -90,6 +92,78 @@ class JoinSqlTemplateTest : MysqlTestBase() {
     }
 
     /**
+     * A physical JOIN can share its columns while changing its relation and sort order.
+     * Rebuild each side independently so a warm snapshot cannot supply an old ON or ORDER.
+     */
+    @Test
+    fun identicalProjectionKeepsCurrentJoinAndOrdering() {
+        val first = SourceIdentityCustomer().join(SourceIdentityInvoice()) { customer, invoice ->
+            innerJoin { customer.id == invoice.customerId }
+                .select { [customer.name, invoice.amount] }
+                .orderBy { [customer.id, invoice.id] }
+        }.toSqlQueryPlan().query as SqlQuery.Select
+        val second = SourceIdentityCustomer().join(SourceIdentityInvoice()) { customer, invoice ->
+            leftJoin { customer.id == invoice.id }
+                .select { [customer.name, invoice.amount] }
+                .orderByDesc { [invoice.id, customer.id] }
+        }.toSqlQueryPlan().query as SqlQuery.Select
+        val left = first.from.single() as SqlTable.Join
+        val right = second.from.single() as SqlTable.Join
+        assertEquals(SqlJoinType.Inner, left.joinType)
+        assertEquals(SqlJoinType.Left, right.joinType)
+        assertNotEquals(left.condition, right.condition)
+        assertEquals(first.orderBy.map { it.expr }.reversed(), second.orderBy.map { it.expr })
+        assertEquals(listOf(SqlOrdering.Asc, SqlOrdering.Asc), first.orderBy.map { it.ordering })
+        assertEquals(listOf(SqlOrdering.Desc, SqlOrdering.Desc), second.orderBy.map { it.ordering })
+    }
+
+    /**
+     * Late names and slots must belong only to this render. Null patches override old
+     * values without removing the key, and a repeated slot preserves both occurrences.
+     */
+    @Test
+    fun joinBindingsSeparateRepeatedSlotsAndNullablePatches() {
+        val context = SourceIdentityCustomer().join(SourceIdentityInvoice()) { customer, invoice ->
+            innerJoin { customer.id == invoice.customerId }.select { [customer.name, invoice.amount] }
+        }.context
+        val empty = context.snapshotBindings()
+        val slot = SqlParameter.SlotRef("join", 1)
+        context.compiledSqlSlots.bind(slot, SqlSlotBinding(1, null))
+        context.compiledSqlSlots.bind(slot, SqlSlotBinding(2, null))
+        context.parameterValues.putAll(mapOf("a" to 1, "b" to 2))
+        context.patchValues["a"] = null
+        val snapshot = context.snapshotBindings()
+        context.compiledSqlSlots.clear()
+        context.parameterValues["a"] = 3
+        context.patchValues.clear()
+
+        assertNull(empty.boundSlots)
+        assertEquals(emptyMap(), empty.values)
+        assertEquals(mapOf<String, Any?>("a" to null, "b" to 2), snapshot.values)
+        assertEquals(1, snapshot.slots.binding(slot, 0).value)
+        assertEquals(2, snapshot.slots.binding(slot, 1).value)
+        empty.slots.bind(slot, SqlSlotBinding(42, null))
+        assertEquals(42, empty.boundSlots?.binding(slot, 0)?.value)
+        assertNull(context.snapshotBindings().boundSlots)
+    }
+
+    /** Two references that compare equal must keep their own snapshots in the direct pair. */
+    @Test
+    fun twoSourceSnapshotsResolveTheLastIdenticalReference() {
+        val a = SourceIdentityCustomer()
+        val b = SourceIdentityCustomer()
+        var capture = 0
+        val distinct = JoinSourceSnapshot.capture(listOf(a, b)) { capture++ }
+        assertEquals(0, distinct[a])
+        assertEquals(1, distinct[b])
+        assertNull(distinct[SourceIdentityCustomer()])
+        val repeated = JoinSourceSnapshot.capture(listOf(a, a)) { capture++ }
+        assertEquals(3, repeated[a])
+        assertNull(repeated[b])
+        assertEquals(4, capture)
+    }
+
+    /**
      * Equal entities can have separate aliases. Repeating the same reference,
      * however, resolves its last occurrence for both small and wide JOIN trees.
      */
@@ -99,11 +173,19 @@ class JoinSqlTemplateTest : MysqlTestBase() {
             val first = SourceIdentityCustomer()
             val sources = List(size) { SourceIdentityCustomer() } + first + first
             var captures = 0
-            val snapshot = JoinSourceSnapshot(sources) { captures++ }
+            val snapshot = JoinSourceSnapshot.capture(sources) { captures++ }
             // Reads must never recapture state or merge structurally equal rows.
             assertEquals(size + 1, snapshot[first])
             assertEquals(0, snapshot[sources.first()])
             assertNull(snapshot[SourceIdentityCustomer()])
+            // The identity lookup above sees the last occurrence. ON rewrites
+            // instead need each value, even when the same row was exported twice.
+            val occurrences = mutableListOf<Int>()
+            snapshot.forEachOccurrence { row, value ->
+                assertSame(sources[value], row)
+                occurrences.add(value)
+            }
+            assertEquals(sources.indices.toList(), occurrences)
             assertEquals(sources.size, captures)
         }
     }

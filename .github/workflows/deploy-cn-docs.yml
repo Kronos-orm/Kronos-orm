@@ -28,9 +28,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          sparse-checkout: kronos-docs/scripts/benchmark
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+          sparse-checkout: |
+            .github/scripts
+            kronos-docs/scripts/benchmark
+      - name: Check whether this push affects the website or API docs
+        id: scope
+        if: github.event_name == 'push'
+        run: node .github/scripts/ci-scope.mjs
       - name: Resolve the public report once and check the last deployment receipt
         id: pin
+        if: github.event_name != 'push' || steps.scope.outputs.deploy == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

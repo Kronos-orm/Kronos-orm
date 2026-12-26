@@ -88,6 +88,8 @@ data class KronosProjectionField(
     val serialized: Boolean = false,
     /** Identifies the exact alias expression within its containing projection lambda. */
     val aliasOccurrence: ProjectionAliasOccurrence? = null,
+    /** A root property enumerated for the source scope, before explicit outputs replace it. */
+    val sourceMember: Boolean = false,
 )
 
 data class ProjectionAliasOccurrence(

@@ -99,13 +99,18 @@ context(context: IrPluginContext, builder: IrBuilderWithScope)
 internal fun buildFieldFromProperty(
     irProperty: IrProperty,
     metadataClass: IrClass,
-    projection: ProjectionColumns? = null
+    projection: ProjectionColumns? = null,
+    sourceColumn: IrExpression? = null
 ): IrExpression {
     val propertyName = irProperty.name.asString()
     val propertyType = irProperty.backingField?.type ?: context.irBuiltIns.anyNType
     val key = irProperty.findAnnotation(PrimaryKeyAnnotationFqName)
-    // SQL already aliases a mapped column to its Kotlin name or to the requested output label.
-    val column = if (projection != null) builder.irString(propertyName) else builder.getColumnNameExpr(metadataClass, irProperty)
+    // Result fields and aliases have SQL labels. A context-only source field has no such label.
+    val column = when {
+        projection == null -> builder.getColumnNameExpr(metadataClass, irProperty)
+        sourceColumn != null -> sourceColumn
+        else -> builder.irString(propertyName)
+    }
     return builder.irCall(fieldConstructorSymbol).apply {
         arguments[FieldParameter.COLUMN_NAME] = column
         arguments[FieldParameter.NAME] = builder.irString(propertyName)

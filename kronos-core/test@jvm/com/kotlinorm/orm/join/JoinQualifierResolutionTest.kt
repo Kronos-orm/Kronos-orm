@@ -32,21 +32,20 @@ class JoinQualifierResolutionTest : MysqlTestBase() {
         val context = first.join(second) { a, b ->
             innerJoin { a.id == b.id }.select { [a.name, b.id] }
         }.context
-        val left = SourceQualifierSnapshot(first, "old")
-        val right = SourceQualifierSnapshot(second, "old")
         val expr = SqlExpr.Column("old", "id")
         val snapshot = JoinConditionSnapshot(
             expr,
             emptyMap(),
             emptyMap(),
             com.kotlinorm.beans.dsl.SqlSlotBindings(),
-            listOf(left, right, left)
+            JoinSourceSnapshot.capture(listOf(first, second, first)) { "old" }
         )
 
         // The data-class values are equal, yet their identity aliases must differ.
         assertNotEquals(context.qualifierFor(first), context.qualifierFor(second))
         assertSame(expr, context.conditionExpression(snapshot))
-        val repeated = context.conditionExpression(snapshot.copy(qualifiers = listOf(left, left)))
+        val twice = JoinSourceSnapshot.capture(listOf(first, first)) { "old" }
+        val repeated = context.conditionExpression(snapshot.copy(qualifiers = twice))
         assertEquals(context.qualifierFor(first), (repeated as SqlExpr.Column).tableName)
     }
 

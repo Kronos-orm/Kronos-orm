@@ -24,6 +24,7 @@ import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.NamingStrategy
 import com.kotlinorm.utils.GeneratedColumnTemplate
+import com.kotlinorm.utils.GeneratedRelationTypes
 import kotlin.reflect.typeOf
 
 class ConstructionRow(@Version var revision: Int = 1) : KPojo
@@ -58,7 +59,8 @@ private fun verifyRelationTemplate() {
     val first = TreeRow()
     val second = TreeRow()
     check(TreeRow::class.java.declaredClasses.any { holder ->
-        holder.declaredFields.any { it.type == GeneratedColumnTemplate::class.java }
+        holder.declaredFields.any { it.type == GeneratedColumnTemplate::class.java } &&
+            holder.declaredFields.count { it.type == GeneratedRelationTypes::class.java } == 1
     })
     // Do not instantiate a second TreeRow to discover the recursive element type.
     val children = first.__columns.single { it.name == "children" }

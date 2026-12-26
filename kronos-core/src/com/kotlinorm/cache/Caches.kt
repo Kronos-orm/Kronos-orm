@@ -110,3 +110,16 @@ val kPojoOptimisticLockCache = kPojoMetadataCache<KronosCommonStrategy?> { type 
         kPojo.runtimeOptimisticLockStrategy().runtimeBind(kPojo.__tableName, kPojoAllColumnsCache[type]!!)
     }
 }
+
+/**
+ * SELECT needs only the logical-delete field. The public strategy caches can load
+ * custom getters, throw, or evict an older type. Visit them in the same order as
+ * full metadata resolution, but never retain write strategies in a query.
+ */
+internal fun selectLogicDeleteStrategy(type: KType, key: Any): KronosCommonStrategy? {
+    kPojoCreateTimeCache.getByCacheKey(type, key)
+    kPojoUpdateTimeCache.getByCacheKey(type, key)
+    val delete = kPojoLogicDeleteCache.getByCacheKey(type, key)
+    kPojoOptimisticLockCache.getByCacheKey(type, key)
+    return delete
+}

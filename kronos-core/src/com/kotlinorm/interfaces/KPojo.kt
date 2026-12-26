@@ -61,6 +61,14 @@ interface KPojo {
     fun toDataMap() = mutableMapOf<String, Any?>()
 
     /**
+     * Read one exported key for a scalar cascade. The default deliberately calls the
+     * virtual exporter, including its omissions, transformations and side effects.
+     * The compiler may emit a direct storage read when it also owns the full export.
+     */
+    @Suppress("FunctionName")
+    fun __kExportValue(name: String): Any? = toDataMap()[name]
+
+    /**
      * Applies a result map with safe generated conversion semantics.
      *
      * This variant is used at boundaries where a failed assignment should be
@@ -99,6 +107,16 @@ interface KPojo {
      * @param value value to assign; `null` is accepted only by nullable fields
      */
     operator fun set(name: String, value: Any?){}
+
+    /**
+     * Assign a decoded result by its logical field name. The zero-based SELECT
+     * position is only a hint. A reordered projection, inherited implementation
+     * or custom writer must retain the ordinary [set] contract.
+     */
+    @Suppress("FunctionName")
+    fun __kSetAt(index: Int, name: String, value: Any?) {
+        set(name, value)
+    }
 
     /**
      * Physical table name used by SQL rendering and runtime metadata lookup.

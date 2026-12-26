@@ -1,0 +1,40 @@
+<ng-template #glass>
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+        <circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>
+    </svg>
+</ng-template>
+<button class="trigger" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k /"
+        [attr.aria-label]="zh ? '搜索文档' : 'Search docs'" (click)="open()">
+    <ng-container [ngTemplateOutlet]="glass"/>
+    <span>{{zh ? '搜索文档' : 'Search docs'}}</span><kbd>/</kbd>
+</button>
+<dialog #sheet class="site-search" [attr.aria-label]="zh ? '搜索文档' : 'Search docs'"
+        (close)="cancel()" (click)="$event.target === sheet && sheet.close()">
+    <section>
+        <header>
+            <ng-container [ngTemplateOutlet]="glass"/>
+            <input #field type="text" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="site-matches"
+                [attr.aria-label]="zh ? '搜索文档' : 'Search docs'"
+                [attr.aria-activedescendant]="matches().length ? 'match-' + selected() : null"
+                [placeholder]="zh ? '搜索文档、API 或示例' : 'Search docs, APIs or examples'"
+                (input)="search(field.value)" (keydown)="move($event)">
+            <button class="close" type="button" (click)="sheet.close()">Esc</button>
+        </header>
+        <div class="caption" role="status">
+            @if (!query()) { {{zh ? '快速访问' : 'Quick links'}} }
+            @else if (pending()) { {{zh ? '正在搜索…' : 'Searching…'}} }
+            @else if (failed()) { {{zh ? '无法加载索引，请重试' : 'Could not load the index. Try again.'}} }
+            @else if (!matches().length) { {{zh ? '没有匹配的页面，试试其他关键词' : 'No pages found. Try another keyword.'}} }
+            @else { {{zh ? '搜索结果' : 'Results'}} }
+        </div>
+        <div role="listbox" id="site-matches">
+            @for (item of matches(); track item.route; let i = $index) {
+                <button type="button" role="option" tabindex="-1" [id]="'match-' + i"
+                        [attr.aria-selected]="selected() === i" (pointermove)="selected.set(i)" (click)="visit(item)">
+                    <div><strong>{{item.title}}</strong><small>{{item.detail}}</small></div><span aria-hidden="true">↵</span>
+                </button>
+            }
+        </div>
+        <footer>↑ ↓ &nbsp; {{zh ? '选择' : 'Navigate'}} &nbsp;&nbsp; ↵ &nbsp; {{zh ? '打开' : 'Open'}}</footer>
+    </section>
+</dialog>

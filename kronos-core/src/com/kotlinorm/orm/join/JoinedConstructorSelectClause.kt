@@ -12,6 +12,7 @@ import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.orm.select.ConstructorQuery
 import com.kotlinorm.orm.select.compilerConstructorMapper
+import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.statement.SqlLock
 import com.kotlinorm.types.ToFilter
 import com.kotlinorm.types.ToSelect
@@ -49,6 +50,12 @@ class JoinedConstructorSelectClause<T : KPojo, R : Any> @PublishedApi internal c
     fun distinct() = apply { query.distinct() }
     fun take(count: Int) = apply { query.take(count) }
     fun skip(count: Int) = apply { query.skip(count) }
+
+    /** Keep the DTO mapper on this receiver while the underlying query owns the bounds. */
+    @PublishedApi
+    internal fun bindLiteralLimit(page: SqlLimit, skipFirst: Boolean) =
+        apply { query.bindLiteralLimit(page, skipFirst) }
+
     fun db(vararg databaseOfSources: Pair<KPojo, String>) = apply { query.db(*databaseOfSources) }
     fun patch(vararg pairs: Pair<String, Any?>) = apply { query.patch(*pairs) }
     fun lock(lock: SqlLock? = SqlLock.Update()) = apply { query.lock(lock) }

@@ -18,6 +18,7 @@ package com.kotlinorm.compiler
 
 import com.kotlinorm.compiler.utils.AppendGeneratedEntityFieldId
 import com.kotlinorm.compiler.utils.GeneratedEntityMapId
+import com.kotlinorm.compiler.utils.GeneratedEntitySnapshotId
 import com.kotlinorm.compiler.utils.KPojoFqName
 import com.kotlinorm.compiler.utils.KPojoMembers
 import com.kotlinorm.compiler.utils.NamingStrategyMembers
@@ -33,6 +34,9 @@ import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
+import org.jetbrains.kotlin.ir.expressions.IrExpression
+import org.jetbrains.kotlin.ir.expressions.IrSetField
+import org.jetbrains.kotlin.ir.expressions.IrVararg
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
@@ -46,11 +50,13 @@ internal class EntityImplementationVerifier private constructor(
 ) : IrGenerationExtension {
     companion object {
         private const val ANONYMOUS_ROW = "<anonymous KPojo>"
+        private const val INDEXED_ROW = "IndexedWriteRow"
         private val namingRows = setOf("ExactName", "CustomRow", "PinnedRow", "DynamicRow", "UserURLLog", "MixedRow", "FixedColumn")
         // Counts after TO_MAP filtering: 4, 0, and 13, including explicitly null values.
         private val snapshotCapacities = mapOf("MapUser" to 6, "EmptyExport" to 0, "WideExport" to 18)
         private val fixtures = mapOf(
             "kpojoGeneratedBodies/toDataMap.kt" to snapshotCapacities.keys,
+            "kpojoGeneratedBodies/indexedWritesRespectNames.kt" to setOf(INDEXED_ROW),
             "kpojoFieldMetadata/entityNaming.kt" to namingRows,
             "kpojoFieldMetadata/deferredColumns.kt" to setOf("DeferredRow"),
             "staticTypeMetadata/projectedContainerMetadata.kt" to setOf("ProjectedFields"),
@@ -95,6 +101,7 @@ internal class EntityImplementationVerifier private constructor(
                     // Check every matching object even when several share the anonymous name.
                     remaining.remove(element.fixtureName())
                     verifyContract(element)
+                    if (element.fixtureName() == INDEXED_ROW) verifyIndexedWrites(element)
                     if (targets == namingRows) verifyNaming(element)
                     if (targets == snapshotCapacities.keys) {
                         verifySnapshotCapacity(element, snapshotCapacities.getValue(element.fixtureName()))
@@ -122,11 +129,44 @@ internal class EntityImplementationVerifier private constructor(
             .filter { it.backingField?.initializer != null }.map { it.name }
 
         // The fixture intentionally exercises both kinds of generated declaration.
-        val missingMethods = KPojoMembers.methods - implemented.toSet()
+        // Only direct final entities qualify for scalar export. Require complete FIR
+        // implementations in the export fixtures, including the all-ignored case.
+        val required = when (row.name.asString()) {
+            INDEXED_ROW -> KPojoMembers.methods - KPojoMembers.exportValue
+            in snapshotCapacities -> KPojoMembers.methods - KPojoMembers.setAt
+            else -> KPojoMembers.methods - KPojoMembers.exportValue - KPojoMembers.setAt
+        }
+        val missingMethods = required - implemented.toSet()
         val missingProperties = entityMetadataNames - initialized.toSet()
         check(missingMethods.isEmpty() && missingProperties.isEmpty()) {
             "Missing on ${row.name} before Kronos IR: methods=$missingMethods, properties=$missingProperties"
         }
+    }
+}
+
+/** A fallback-only implementation would pass the semantic checks but miss all indexed writes. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun verifyIndexedWrites(row: IrClass) {
+    val writer = row.declarations.filterIsInstance<IrSimpleFunction>().single { it.name == KPojoMembers.setAt }
+    val positions = mutableListOf<Int>()
+    val names = mutableListOf<String>()
+    val writes = mutableListOf<String>()
+    var fallbacks = 0
+    checkNotNull(writer.body).acceptChildrenVoid(object : IrVisitorVoid() {
+        override fun visitElement(element: IrElement) {
+            if (element is IrConst) when (val value = element.value) {
+                is Int -> positions += value
+                is String -> names += value
+            }
+            if (element is IrSetField) writes += element.symbol.owner.name.asString()
+            if (element is IrCall && element.symbol.owner.name == KPojoMembers.set) fallbacks++
+            element.acceptChildrenVoid(this)
+        }
+    })
+    // A computed column occupies position one. Both ignored fields are absent from this layout.
+    check(positions == listOf(0, 2, 3)) { "Unexpected indexed positions $positions" }
+    check(names == listOf("id", "text", "active") && writes == names && fallbacks == 1) {
+        "Indexed writes were $writes with guards $names and $fallbacks fallback calls"
     }
 }
 
@@ -166,9 +206,9 @@ private fun verifyNaming(row: IrClass) {
 }
 
 /**
- * Ordered map behavior alone cannot expose an accidental return to the unsized
- * factory. Inspect the generated method before inlining and require one literal
- * capacity computed from exported fields, excluding ignored storage.
+ * Inspect the generated method before JVM lowering. The small and empty
+ * exports need one capacity literal. A packed export must have exactly one
+ * fresh array of the corresponding size and no per-property writes.
  */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 private fun verifySnapshotCapacity(row: IrClass, expected: Int) {
@@ -177,19 +217,40 @@ private fun verifySnapshotCapacity(row: IrClass, expected: Int) {
     }
     val capacities = mutableListOf<Any?>()
     val appendedNames = mutableListOf<Any?>()
+    val snapshots = mutableListOf<IrVararg>()
     export.acceptChildrenVoid(object : IrVisitorVoid() {
         override fun visitElement(element: IrElement) {
             if (element is IrCall && element.symbol.owner.name == GeneratedEntityMapId.callableName) {
                 capacities += (element.arguments.singleOrNull() as? IrConst)?.value
             }
-            // Only the compact fixture uses distinct appends. Check the filtered declaration order.
+            if (element is IrCall && element.symbol.owner.name == GeneratedEntitySnapshotId.callableName) {
+                snapshots += element.arguments.singleOrNull() as? IrVararg
+                    ?: error("Packed snapshot must use a fresh vararg in ${row.name}")
+            }
+            // Short exports still use the direct appender, including ignored-field gaps.
             if (element is IrCall && element.symbol.owner.name == AppendGeneratedEntityFieldId.callableName) {
                 appendedNames += (element.arguments[1] as? IrConst)?.value
             }
             element.acceptChildrenVoid(this)
         }
     })
-    val names = if (row.name.asString() == "MapUser") listOf("id", "name", "age", "active") else emptyList()
-    check(appendedNames == names) { "Unexpected direct snapshot writes for ${row.name}: $appendedNames" }
-    check(capacities == listOf(expected)) { "Expected capacity $expected for ${row.name}, got $capacities" }
+    val names = when (row.name.asString()) {
+        "MapUser" -> listOf("id", "name", "age", "active")
+        "WideExport" -> ('a'..'m').map { it.toString() }
+        else -> emptyList()
+    }
+    if (row.name.asString() == "WideExport") {
+        check(capacities.isEmpty() && appendedNames.isEmpty()) { "Wide export also populated a second map" }
+        val slots = snapshots.single().elements
+        // The old hint was ceil(field count / 0.75). Allocate precisely two slots per actual field.
+        check(slots.size == expected * 3 / 4 * 2 && slots.all { it is IrExpression }) {
+            "Expected an unspread array of ${names.size} name/value pairs for ${row.name}"
+        }
+        val keys = slots.indices.step(2).map { (slots[it] as? IrConst)?.value }
+        check(keys == names) { "Unexpected packed snapshot keys for ${row.name}: $keys" }
+    } else {
+        check(snapshots.isEmpty()) { "Small export must keep its spare capacity" }
+        check(appendedNames == names) { "Unexpected direct snapshot writes for ${row.name}: $appendedNames" }
+        check(capacities == listOf(expected)) { "Expected capacity $expected for ${row.name}, got $capacities" }
+    }
 }

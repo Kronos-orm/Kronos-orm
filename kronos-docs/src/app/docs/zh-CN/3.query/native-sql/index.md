@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 原生 SQL 方法是 `SqlExecutor` 提供的扩展函数。按需导入对应方法，例如：
 

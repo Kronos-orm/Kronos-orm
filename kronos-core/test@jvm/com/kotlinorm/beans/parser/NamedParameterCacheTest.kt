@@ -10,8 +10,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+@OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
 class NamedParameterCacheTest {
     /**
      * Reuse of an IN layout must not retain live values, share arrays or leak the previous width.
@@ -32,13 +34,31 @@ class NamedParameterCacheTest {
         assertEquals(9, second.jdbcParamList[0])
         assertEquals(List(3) { "ids" }, second.jdbcParameterNames)
         assertFailsWith<IndexOutOfBoundsException> { second.jdbcParameterNames[3] }
-        for (size in listOf(1, 100, 100, 256, 257, 2)) {
+        for (size in listOf(1, 10, 100, 10, 100, 100, 256, 257, 2)) {
             val row = bind(List(size) { it })
             assertEquals(size, row.jdbcSql.count { it == '?' })
             assertEquals(size, row.jdbcParameterNames.size)
             assertEquals(List(size) { it }, row.jdbcParamList.toList())
         }
         assertFailsWith<InvalidDataAccessApiUsageException> { bind(emptyList()) }
+    }
+
+    /** Detached names and later width changes must bypass the cached typed-null hints. */
+    @Test
+    fun expandedNamesFollowTheBoundRow() {
+        val sql = "select id from hint_cache where id in (:ids)"
+        val input = mutableMapOf<String, Any?>("ids" to arrayOf("a", "b"), "other" to listOf(1, 2))
+        val changed = parseSqlStatement(sql, input, setOf(0))
+        changed.parameterNames[0] = "other"
+        assertEquals(listOf("other", "other"), changed.jdbcParameterNames)
+        assertEquals(listOf(1, 2), changed.jdbcParamList.toList())
+
+        val row = parseSqlStatement(sql, input, setOf(0))
+        val array = row.jdbcParamList
+        array[0] = 3 // A JDBC array may contain values outside the input array's component type.
+        assertEquals(listOf("a", "b"), (input["ids"] as Array<*>).toList())
+        input["ids"] = intArrayOf(1, 2, 3)
+        assertEquals(listOf("ids", "ids", "ids"), row.jdbcParameterNames)
     }
 
     /** SQL generation and null hints should obtain width without iterating the input. */
@@ -91,6 +111,136 @@ class NamedParameterCacheTest {
         assertEquals(100, first.jdbcParameterNames.size)
         assertEquals(listOf(7L, 9L), second.jdbcParamList.toList())
         assertEquals(2, second.jdbcSql.count { it == '?' })
+    }
+
+    /**
+     * Alternating two list widths keeps the total constant. The middle parameter must
+     * still move with the first list, and a ByteArray can be both scalar and expanded.
+     */
+    @Test
+    fun mixedWidthsKeepEveryPositionAndNullHint() {
+        val sql = "select :bytes where id in (:scope.ids) and flag = :flag and code in (:bytes)"
+        for (width in listOf(10, 100, 10, 100)) {
+            val ids = Array<Int?>(width) { if (it % 3 == 0) null else it }
+            val bytes = ByteArray(110 - width) { it.toByte() }
+            val values = mapOf("bytes" to bytes, "scope" to mapOf("ids" to ids), "flag" to null)
+            val parsed = parseSqlStatement(sql, values, setOf(1, 3))
+            val first = List(width) { "?" }.joinToString()
+            val last = List(bytes.size) { "?" }.joinToString()
+            assertEquals("select ? where id in ($first) and flag = ? and code in ($last)", parsed.jdbcSql)
+            val names = listOf("bytes") + List(width) { "scope.ids" } + "flag" + List(bytes.size) { "bytes" }
+            assertEquals(names, parsed.jdbcParameterNames)
+            assertSame(bytes, parsed.jdbcParamList[0])
+            val expected = listOf<Any?>(bytes) + ids.asList() + listOf(null) + bytes.asList()
+            assertEquals(expected, parsed.jdbcParamList.toList())
+        }
+    }
+
+    /** The capacity computed at render time cannot freeze or truncate later map values. */
+    @Test
+    fun lazyMixedValuesCanGrowShrinkOrBecomeEmpty() {
+        val sql = "select :first where id in (:ids) and name = :last"
+        val input = mutableMapOf<String, Any?>("first" to 1, "last" to "end", "ids" to intArrayOf(1))
+        fun parse() = parseSqlStatement(sql, input, setOf(1))
+        val grown = parse()
+        input["ids"] = linkedSetOf(9, 3, 5)
+        assertEquals(listOf<Any?>(1, 9, 3, 5, "end"), grown.jdbcParamList.toList())
+        assertEquals(listOf("first", "ids", "ids", "ids", "last"), grown.jdbcParameterNames)
+
+        val shrunk = parse()
+        input["ids"] = null
+        assertEquals(listOf("first", "ids", "last"), shrunk.jdbcParameterNames)
+        assertEquals(listOf<Any?>(1, null, "end"), shrunk.jdbcParamList.toList())
+        val emptied = parse()
+        input["ids"] = emptySet<Int>()
+        assertFailsWith<InvalidDataAccessApiUsageException> { emptied.jdbcParamList }
+        assertFailsWith<InvalidDataAccessApiUsageException> { emptied.jdbcParameterNames }
+    }
+
+    /**
+     * A computed map can change a previously returned list as another name is read.
+     * Copy its elements immediately, without pre-reading later entries to calculate size.
+     */
+    @Test
+    fun eachOccurrenceIsReadAndCopiedInSqlOrder() {
+        val ids = mutableListOf(4, 8)
+        val calls = mutableListOf<String>()
+        val input = object : Map<String, Any?> by emptyMap<String, Any?>() {
+            override fun get(key: String): Any {
+                calls.add(key)
+                if (key == "ids") return ids
+                ids[0] = 6
+                return "tag"
+            }
+        }
+        val sql = "select :ids, :tag, :ids"
+        val row = parseSqlStatement(sql, input, setOf(0, 2))
+        assertEquals(listOf("ids", "ids"), calls)
+        calls.clear()
+        assertEquals(listOf<Any?>(4, 8, "tag", 6, 8), row.jdbcParamList.toList())
+        assertEquals(listOf("ids", "tag", "ids"), calls)
+        calls.clear()
+        assertEquals(listOf("ids", "ids", "tag", "ids", "ids"), row.jdbcParameterNames)
+        assertEquals(listOf("ids", "ids"), calls)
+    }
+
+    /** Equal totals do not allow a tenant key to move into an ID predicate. */
+    @Test
+    fun executionRejectsRedistributedListWidths() {
+        val sql = "select id where id in (:ids) and tenant in (:tenants)"
+        val input = mutableMapOf("ids" to listOf(1, 2), "tenants" to listOf(3))
+        val row = parseSqlStatement(sql, input, setOf(0, 1))
+        assertEquals("select id where id in (?, ?) and tenant in (?)", row.jdbcSql)
+        input["ids"] = listOf(1)
+        input["tenants"] = listOf(2, 3)
+        // The public lazy views still reflect edits, but the original SQL cannot execute them.
+        assertEquals(listOf("ids", "tenants", "tenants"), row.jdbcParameterNames)
+        assertEquals(listOf("ids", "ids", "tenants"), row.jdbcNamesForExecution())
+        assertEquals(listOf(1, 2, 3), row.jdbcParamList.toList())
+        assertFailsWith<InvalidDataAccessApiUsageException> { row.jdbcValuesForExecution() }
+
+        val single = parseSqlStatement("select :ids", input, setOf(0))
+        input["ids"] = listOf(6, 7)
+        assertFailsWith<InvalidDataAccessApiUsageException> { single.jdbcValuesForExecution() }
+    }
+
+    /** A computed map can return different widths for two occurrences of the same key. */
+    @Test
+    fun repeatedNamesAreCheckedByOccurrenceWithoutLookingUpHints() {
+        val sql = "select :ids, :ids"
+        var reads = 0
+        val source = object : Map<String, Any?> by emptyMap<String, Any?>() {
+            override fun get(key: String): List<Int> = when (++reads) {
+                1, 4 -> listOf(1, 2)
+                2, 3 -> listOf(3)
+                else -> error("unexpected lookup of $key")
+            }
+        }
+        val row = parseSqlStatement(sql, source, setOf(0, 1))
+        assertEquals(List(3) { "ids" }, row.jdbcNamesForExecution())
+        assertEquals(2, reads)
+        assertFailsWith<InvalidDataAccessApiUsageException> { row.jdbcValuesForExecution() }
+        assertEquals(4, reads)
+        // Batch validation must fail before producing a driver plan for the same input.
+        reads = 0
+        val task = KronosAtomicBatchTask(sql, arrayOf(source), listParameterOccurrences = setOf(0, 1))
+        assertFailsWith<InvalidDataAccessApiUsageException> { task.planBatch() }
+        assertEquals(4, reads)
+    }
+
+    /** Valid edited values bind once. Null hints are aligned with the validated widths. */
+    @Test
+    fun executionUsesTheObservedValuesAndOriginalNames() {
+        val sql = "select :ids, :kind, :tenants"
+        val values = mutableMapOf<String, Any?>("ids" to listOf(0, 1), "kind" to null, "tenants" to listOf(2))
+        val row = parseSqlStatement(sql, values, setOf(0, 2))
+        values["ids"] = listOf(null, 5)
+        values["tenants"] = listOf(8)
+        val bound = row.jdbcValuesForExecution()
+        values.clear()
+        assertSame(bound, row.jdbcValuesForExecution())
+        assertEquals(listOf<Any?>(null, 5, null, 8), bound.toList())
+        assertEquals(listOf("ids", "ids", "kind", "tenants"), row.jdbcNamesForExecution())
     }
 
     /** Bind each map on first access, even when the initial parse populated the shared cache. */

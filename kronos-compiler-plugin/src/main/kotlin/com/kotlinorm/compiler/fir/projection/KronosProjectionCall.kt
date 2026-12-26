@@ -45,7 +45,7 @@ import org.jetbrains.kotlin.types.Variance
 /**
  * Bind the Core projection helper to the source, selected row and context inferred by FIR.
  * Keep the receiver of the selected overload so reselecting a query cannot switch to the
- * entity extension. The backend only replaces references to the two generated class symbols.
+ * entity extension. Keep the selector visible to diagnostics until the backend materializes both classes.
  */
 internal fun FirSession.generatedProjectionCall(
     call: FirFunctionCall,
@@ -60,7 +60,8 @@ internal fun FirSession.generatedProjectionCall(
     val join = result.lookupTag.classId == JoinedSelectQueryClassId
     val id = if (join) JoinSelectGeneratedProjectionCallableId else SelectGeneratedProjectionCallableId
     val receiverId = if (join) JoinSourceClassId else original.projectionReceiverId()
-    val target = symbolProvider.getTopLevelFunctionSymbols(id.packageName, id.callableName).singleOrNull {
+    val helpers = symbolProvider.getTopLevelFunctionSymbols(id.packageName, id.callableName)
+    val target = helpers.singleOrNull {
         it.fir.typeParameters.size == ProjectionSymbols.typeCount && it.fir.valueParameters.size == 1 && it.projectionReceiverId() == receiverId
     } ?: return null
     val receiver = call.extensionReceiver ?: call.dispatchReceiver ?: return null

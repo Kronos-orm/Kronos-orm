@@ -21,6 +21,8 @@ import com.kotlinorm.exceptions.EmptyFieldsException
 import com.kotlinorm.functions.compiledProjectValue
 import com.kotlinorm.syntax.expr.SqlCaseBranch
 import com.kotlinorm.syntax.expr.SqlExpr
+import com.kotlinorm.syntax.group.SqlGroup
+import com.kotlinorm.syntax.group.SqlGroupingItem
 import com.kotlinorm.syntax.expr.SqlInRightOperand
 import com.kotlinorm.syntax.order.SqlOrdering
 import com.kotlinorm.syntax.statement.SqlQuery
@@ -95,6 +97,29 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
             assertEquals(SqlExpr.Column(alias, "id"), context.bindExpr(id))
         }
         assertEquals(null, original.alias)
+    }
+
+    /**
+     * Only the physical table name is common to two ordinary bindings. A late alias
+     * or derived output index must never appear on another query over the same source.
+     */
+    @Test
+    fun ordinaryBindingsStayImmutableAcrossAliasesAndDerivedOutputs() {
+        val left = ReuseParent().select().context
+        val right = ReuseParent().select().context
+        val original = left.sourceBinding
+        assertSame(original, right.sourceBinding)
+        left.sourceTableAlias = "outer_row"
+        assertEquals("outer_row", left.sourceBinding.alias)
+        assertNull(right.sourceBinding.alias)
+
+        left.sourceQuery = ReuseParent().select()
+        val derived = left.sourceBinding
+        assertTrue(derived.derived)
+        assertEquals("name", derived.derivedOutputNamesByColumn["name"])
+        assertTrue(original.derivedOutputNamesByColumn.isEmpty())
+        assertFalse(right.sourceBinding.derived)
+        assertSame(original, ReuseParent().select().context.sourceBinding)
     }
 
     /** An unused name after a nested suffix must not reset subsequent duplicate numbering. */
@@ -322,12 +347,12 @@ class ProjectionBindingRegressionTest : MysqlTestBase() {
     @Test
     fun `grouping accepts expression items but rejects a scalar subquery as the sole key`() {
         val query = SubqueryUser().select().groupBy { addRawSql("1") }
-        val previous = query.context.groupByItems
-        assertEquals(listOf(SqlExpr.NumberLiteral("1")), previous)
+        val previous = query.context.grouping
+        assertEquals(SqlGroup(items = listOf(SqlGroupingItem.Expr(SqlExpr.NumberLiteral("1")))), previous)
         val nested = SubqueryOrder().select { it.userId }.take(1)
         assertFailsWith<EmptyFieldsException> {
             query.groupBy { addScalarSubquery(nested, "owner") }
         }
-        assertEquals(previous, query.context.groupByItems)
+        assertEquals(previous, query.context.grouping)
     }
 }

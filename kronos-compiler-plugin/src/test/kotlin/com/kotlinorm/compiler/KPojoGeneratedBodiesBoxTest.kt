@@ -16,6 +16,7 @@
 
 package com.kotlinorm.compiler
 
+import org.jetbrains.kotlin.test.builders.TestConfigurationBuilder
 import org.junit.jupiter.api.Test
 
 /**
@@ -26,6 +27,19 @@ import org.junit.jupiter.api.Test
  * verifier catches invalid generated IR such as reused expression nodes.
  */
 class KPojoGeneratedBodiesBoxTest : AbstractKronosJvmBoxSuite("kpojoGeneratedBodies") {
+    override fun configure(builder: TestConfigurationBuilder) {
+        super.configure(builder)
+        builder.useConfigurators(::SnapshotPolicyConfigurator)
+    }
+
+    /** Reject observable changes to a generated export and publish only complete static initializers. */
+    @Test
+    fun snapshotPolicy() = box("snapshotPolicy")
+
+    /** Top-level query helpers must retain parameter bindings when no safe holder name exists. */
+    @Test
+    fun snapshotFacades() = box("snapshotFacades")
+
     /**
      * Verifies that generated `toDataMap()` returns property values under Kronos field names.
      */
@@ -56,6 +70,9 @@ class KPojoGeneratedBodiesBoxTest : AbstractKronosJvmBoxSuite("kpojoGeneratedBod
      */
     @Test
     fun dynamicAccessors() = box("dynamicAccessors")
+
+    @Test
+    fun indexedWritesRespectNames() = box("indexedWritesRespectNames")
 
     /**
      * Verifies that source `val` KPojo properties are still writable by generated mapping bodies.

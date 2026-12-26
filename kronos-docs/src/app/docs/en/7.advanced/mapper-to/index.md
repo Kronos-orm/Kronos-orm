@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-en.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 Move values between a {{ $.code("KPojo") }} model and `Map<String, Any?>` when an application receives map-shaped input, prepares an API response, or copies data between models.
 

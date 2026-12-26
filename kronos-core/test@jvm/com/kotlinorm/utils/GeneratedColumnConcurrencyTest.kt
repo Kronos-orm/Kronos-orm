@@ -20,29 +20,79 @@ import com.kotlinorm.beans.dsl.Field
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.reflect.typeOf
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
 
 class GeneratedColumnConcurrencyTest {
     /**
+     * Access a column out of order, then rename an earlier one to shadow it.
+     * The initial descriptor must survive both indexed promotion and a full
+     * list view without sharing the mutation with a different entity.
+     */
+    @Test
+    fun firstDescriptorSurvivesPromotionAndNameChanges() {
+        val template = GeneratedColumnTemplate(
+            listOf(Field("a", "a"), Field("b", "b"), Field("c", "c")), emptyArray(), false
+        )
+        val fields = template.newColumns()
+        val last = fields.firstColumnNamed("c")
+        assertSame(last, fields.firstColumnNamed("c"))
+        val first = fields[0]
+        first.name = "c"
+        assertSame(first, fields.firstColumnNamed("c"))
+        val middleBeforeView = fields[1]
+        assertSame(middleBeforeView, fields.firstColumnNamed("b"))
+        assertSame(last, fields.toList().last())
+        assertSame(first, fields[0])
+        val separate = template.newColumns()
+        val middle = separate[1]
+        assertSame(middle, separate.listIterator(1).next())
+        assertEquals("a", separate[0].name)
+    }
+
+    /** A scalar-only row needs no relation factories. */
+    @Test
+    fun concurrentReadersAgreeOnFieldIdentity() {
+        val template = GeneratedColumnTemplate(listOf(Field("value", "value"), Field("id", "id")), emptyArray(), false)
+        raceReaders("id") { template.newColumns() }
+    }
+
+    /** Even a losing relation candidate must be resolved outside the publication monitor. */
+    @Test
+    fun relationReadersAgreeOnTypeAndIdentity() {
+        val template = GeneratedColumnTemplate(
+            listOf(Field("value", "value"), Field("items", "items", isColumn = false)), emptyArray(), false
+        )
+        raceReaders("items") {
+            lateinit var columns: MutableList<Field>
+            columns = template.newColumnsFromRelations(GeneratedRelationTypes({
+                assertFalse(Thread.holdsLock(columns))
+                typeOf<List<Long?>>()
+            }))
+            columns
+        }
+    }
+
+    /**
      * Readers racing on the first access must receive the same Field object.
      * Synchronize before each round so readers contend on a fresh, untouched row.
      */
-    @Test
-    fun concurrentReadersAgreeOnFieldIdentity() {
+    private fun raceReaders(name: String, row: () -> MutableList<Field>) {
         val readers = 4
         val executor = Executors.newFixedThreadPool(readers)
-        val template = GeneratedColumnTemplate(listOf(Field("value", "value"), Field("id", "id")), emptyArray(), false)
         try {
             repeat(20) {
-                val columns = template.newColumns()
+                val columns = row()
                 val barrier = CyclicBarrier(readers)
                 val tasks = List(readers) { reader ->
                     executor.submit<Field> {
                         barrier.await(10, TimeUnit.SECONDS)
                         // Race slot publication against both kinds of full-list reads.
                         when (reader) {
-                            0 -> columns.firstColumnNamed("id")
+                            0 -> columns.firstColumnNamed(name)
                             1 -> columns[1]
                             2 -> columns.listIterator(1).next()
                             else -> columns.iterator().asSequence().last()
@@ -51,6 +101,7 @@ class GeneratedColumnConcurrencyTest {
                 }
                 // Join all workers before reading the published list on the main thread.
                 val fields = tasks.map { it.get(15, TimeUnit.SECONDS) }
+                assertEquals(name, columns.last().name)
                 for (field in fields) assertSame(columns.last(), field)
             }
         } finally {

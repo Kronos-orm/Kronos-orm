@@ -28,6 +28,7 @@ import com.kotlinorm.compiler.fir.generators.typeOfExpression
 import com.kotlinorm.compiler.fir.resolvers.FirPredicateOperandResolver
 import com.kotlinorm.compiler.fir.resolvers.Scalar
 import com.kotlinorm.compiler.fir.resolvers.unwrapNamedExpression
+import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.isQuantifiedQuery
 import com.kotlinorm.compiler.fir.utils.isQuery
 import com.kotlinorm.compiler.utils.CompiledHelper
@@ -89,13 +90,56 @@ internal class FirPredicateEmitter(
     ): FirExpression? {
         val shapeCode = 0x0001_0001L
         val callSiteId = expr.compiledCallSiteId() ?: return null
-        val sourceKType = typeOfExpression(calls.session, value.resolvedType) ?: return null
+        val sourceKType = sourceType(value) ?: return null
         val operator = calls.predicateOperator(kind) ?: return null
+        if (operand.functionName == null) {
+            calls.emit(
+                expr, CompiledHelper.COLUMN_COMPARISON, scope(), calls.text(callSiteId), operator,
+                operand.column.owner, calls.text(operand.column.name), value, sourceKType
+            )?.let { return it }
+        }
         return calls.emit(
             expr, CompiledHelper.SCALAR_COMPARISON, scope(), calls.text(callSiteId),
             calls.long(shapeCode), operator, operand.column.owner, calls.text(operand.column.name), value, sourceKType,
             nullArgument(), operand.functionName?.let(calls::text) ?: nullArgument()
         )
+    }
+
+    /** Only exact built-ins share a descriptor. In particular Int? must stay nullable for Codec dispatch. */
+    private fun sourceType(value: FirExpression): FirExpression? {
+        val type = value.resolvedType
+        val helper = if (type.isMarkedNullable) null else when ((type as? ConeClassLikeType)?.lookupTag?.classId) {
+            StandardClassIds.Int -> CompiledHelper.INT_SOURCE
+            StandardClassIds.Long -> CompiledHelper.LONG_SOURCE
+            StandardClassIds.String -> CompiledHelper.STRING_SOURCE
+            StandardClassIds.Boolean -> CompiledHelper.BOOLEAN_SOURCE
+            else -> null
+        }
+        return helper?.let { calls.emit(value, it) } ?: typeOfExpression(calls.session, type)
+    }
+
+    /**
+     * Fuse only the final recording call. In a range the left child must finish
+     * binding before the upper bound is evaluated, including when a getter throws.
+     * A named comparison already has a Field argument before the captured value.
+     */
+    fun filter(origin: FirExpression, predicate: FirExpression): FirFunctionCall? {
+        val call = predicate as? FirFunctionCall
+        if (call != null) {
+            val args = call.argumentList.arguments
+            val direct = when (call.callable()?.callableId?.asSingleFqName()) {
+                CompiledHelper.COLUMN_COMPARISON.fqName ->
+                    calls.emit(origin, CompiledHelper.COLUMN_FILTER, *args.toTypedArray())
+                CompiledHelper.FIELD_COMPARISON.fqName ->
+                    calls.emit(origin, CompiledHelper.FIELD_FILTER, *args.toTypedArray())
+                CompiledHelper.LOGICAL_PREDICATE.fqName ->
+                    calls.columnPairFilter(origin, args)
+                        ?: calls.emit(origin, CompiledHelper.LOGICAL_FILTER, scope(), *args.toTypedArray())
+                else -> null
+            }
+            if (direct != null) return direct
+        }
+        return calls.emit(origin, CompiledHelper.FILTER, scope(), predicate)
     }
 
     private class ComparisonColumn(val column: CompiledColumn, val functionName: String?)

@@ -59,6 +59,36 @@ class ResultMappingPolicyTest {
         assertSame(name, planned["name"])
     }
 
+    /**
+     * Only immutable, already-folded labels can skip collision grouping. Unicode
+     * lowercasing can expand a key. Report the earliest group by declaration
+     * order, even if a different group reaches a duplicate first.
+     */
+    @Test
+    fun copiedTasksRecheckMixedAndUnicodeLabels() {
+        val column = ResultColumnMetadata(typeOf<Int>())
+        val planned = fixedResultColumns {
+            put("id", column)
+            put("name", column)
+            put("name_2", column)
+        }
+        val task = KronosAtomicQueryTask("SELECT id, name, name_2", targetType = typeOf<Any>(), resultColumns = planned)
+        assertSame(planned, task.resultColumns)
+        val mixed = fixedResultColumns {
+            put("\u0130", column)
+            put("id", column)
+            put("ID", column)
+            put("i\u0307", column)
+        }
+        val failure = assertFailsWith<ConflictingResultColumnLabels> { task.copy(resultColumns = mixed) }
+        assertEquals(listOf("\u0130", "i\u0307"), failure.labels)
+
+        val live = planned.toMutableMap()
+        val exposed = task.copy(resultColumns = live)
+        live["NAME"] = column
+        assertFailsWith<ConflictingResultColumnLabels> { exposed.copy() }
+    }
+
     /** A fixed map still needs normal validation when two aliases only differ in case. */
     @Test
     fun fixedLabelsNeverBypassCollisionChecks() {

@@ -13,6 +13,7 @@ import com.kotlinorm.beans.task.KronosQueryTask
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.interfaces.KronosRow
+import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.statement.SqlLock
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.types.ToFilter
@@ -112,6 +113,12 @@ class ConstructorSelectClause<T : KPojo, R : Any> @PublishedApi internal constru
     fun distinct() = apply { query.distinct() }
     fun take(count: Int) = apply { query.take(count) }
     fun skip(count: Int) = apply { query.skip(count) }
+
+    /** Keep the DTO mapper on this receiver while the underlying query owns the bounds. */
+    @PublishedApi
+    internal fun bindLiteralLimit(page: SqlLimit, skipFirst: Boolean) =
+        apply { query.bindLiteralLimit(page, skipFirst) }
+
     fun db(databaseName: String) = apply { query.db(databaseName) }
     fun patch(vararg pairs: Pair<String, Any?>) = apply { query.patch(*pairs) }
     fun lock(lock: SqlLock? = SqlLock.Update()) = apply { query.lock(lock) }
@@ -148,6 +155,20 @@ internal inline fun <reified T : KPojo, reified R : Any> T.selectConstructorProj
 ): ConstructorSelectClause<T, R> = ConstructorSelectClause(
     SelectClause<T, KPojo, T>(this, requireNotNull(fields), typeOf<KPojo>(), typeOf<KPojo?>()),
     typeOf<R>(),
+    compilerConstructorMapper(mapper)
+)
+
+/** Only the closed type literals are shared. Capture fields and wrap the live mapper per call. */
+@PublishedApi
+internal fun <T : KPojo, R : Any> T.selectConstructorProjection(
+    fields: ToSelect<T, Any?>,
+    mapper: (KronosRow) -> R,
+    markerType: KType,
+    nullableMarkerType: KType,
+    resultType: KType
+): ConstructorSelectClause<T, R> = ConstructorSelectClause(
+    SelectClause<T, KPojo, T>(this, requireNotNull(fields), markerType, nullableMarkerType),
+    resultType,
     compilerConstructorMapper(mapper)
 )
 

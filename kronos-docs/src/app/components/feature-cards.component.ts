@@ -1,31 +1,53 @@
-import {
-  Component,
-} from '@angular/core';
-import {SharedModule} from "../shared.module";
-import {AnimateOnScrollModule} from "primeng/animateonscroll";
-import {TranslocoPipe} from "@jsverse/transloco";
+/* eslint-disable es-x/no-class-fields -- Angular 22 targets ES2022. */
+import {ChangeDetectionStrategy, Component} from '@angular/core';
+import {TranslocoPipe} from '@jsverse/transloco';
 
 @Component({
-  selector: 'feature-cards',
-  imports: [
-    SharedModule,
-    AnimateOnScrollModule,
-    TranslocoPipe
-  ],
-  template: `
-    <div pAnimateOnScroll enterClass="animate-zoomin" class="card flex flex-row flex-wrap md:justify-between md:items-stretch gap-4 animate-duration-1000 animate-ease-in-out">
-      <p-card class="flex-1 flex items-center justify-center min-w-full md:min-w-0" pRipple [header]="'FEATURE_1' | transloco"/>
-      <p-card class="flex-1 flex items-center justify-center min-w-full md:min-w-0" pRipple [header]="'FEATURE_2' | transloco"/>
-      <p-card class="flex-1 flex items-center justify-center min-w-full md:min-w-0" pRipple [header]="'FEATURE_3' | transloco"/>
-    </div>
-  `,
-  standalone: true,
-  styles: [`
-    ::ng-deep .p-card {
-      width: 100%;
-      height: 100%;
-    }
-  `]
+    selector: 'feature-cards',
+    standalone: true,
+    imports: [TranslocoPipe],
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    template: `
+        <ul>
+            @for (key of features; track key) {
+                <li>{{ key | transloco }}</li>
+            }
+        </ul>
+    `,
+    styles: `
+        :host { display: block; }
+
+        ul {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+            gap: 12px 20px;
+            margin: 1.5rem 0;
+            padding: 16px 0;
+            list-style: none;
+            border-block: 1px solid var(--ng-doc-border-color);
+        }
+
+        li {
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+            margin: 0;
+            padding: 0;
+            color: var(--ng-doc-heading-color);
+            font-size: .94rem;
+            font-weight: 500;
+            line-height: 1.5;
+            text-wrap: pretty;
+        }
+
+        li::before {
+            content: "";
+            flex: 0 0 6px;
+            height: 6px;
+            background: var(--kronos-doc-primary, var(--ng-doc-primary));
+        }
+    `
 })
 export class FeatureCardsComponent {
+    protected readonly features = ['FEATURE_1', 'FEATURE_2', 'FEATURE_3'] as const;
 }

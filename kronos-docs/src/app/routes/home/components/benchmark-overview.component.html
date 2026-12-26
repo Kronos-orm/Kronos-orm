@@ -1,0 +1,41 @@
+@let zh = isZh();
+<section aria-labelledby="benchmark-heading">
+    <div class="intro">
+        <h2 id="benchmark-heading">{{ zh ? '性能' : 'Performance' }}</h2>
+        <div class="picker">
+            <button type="button" (click)="move(-1)" [attr.aria-label]="zh ? '上一项' : 'Previous workload'">←</button>
+            <select #workload [attr.aria-label]="zh ? '测试场景' : 'Workload'" (change)="index.set(workload.selectedIndex)">
+                @for (entry of workloads; track entry[0]; let i = $index) {
+                    <option [value]="entry[0]" [selected]="index() === i">{{ zh ? entry[1] : entry[2] }}</option>
+                }
+            </select>
+            <button type="button" (click)="move(1)" [attr.aria-label]="zh ? '下一项' : 'Next workload'">→</button>
+        </div>
+        <a [routerLink]="'/documentation/' + (zh ? 'zh-CN' : 'en') + '/resources/benchmark'">
+            {{ zh ? '完整报告' : 'Full report' }} ↗
+        </a>
+    </div>
+    <figure>
+        <figcaption>
+            <b>MySQL</b><span>{{ zh ? '平均耗时' : 'Mean latency' }} · μs/op ↓</span><b>PostgreSQL</b>
+        </figcaption>
+        @if (data.error() || (data.hasValue() && !rows().length)) {
+            <button type="button" (click)="data.reload()">{{ zh ? '重新加载数据' : 'Reload measurements' }}</button>
+        } @else {
+            <div class="plot" aria-live="polite" aria-atomic="true">
+                @for (row of rows(); track row.name) {
+                    <div class="series" [class.kronos]="row.name === 'Kronos'">
+                        <strong>{{ row.name }}</strong>
+                        @for (point of row.values; track $index; let first = $first) {
+                            <div class="sample" [class.mysql]="first" [class.fastest]="point.fastest">
+                                <span class="sr-only">{{ first ? 'MySQL' : 'PostgreSQL' }}</span>
+                                <div class="rail" aria-hidden="true"><i [style.width.%]="point.width"></i></div>
+                                <span>{{ point.time }}</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </figure>
+</section>

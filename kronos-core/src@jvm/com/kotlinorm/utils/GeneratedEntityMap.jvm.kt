@@ -27,11 +27,28 @@ internal actual fun newEntitySnapshot(capacity: Int): MutableMap<String, Any?> =
     in 1..SMALL_CAPACITY_LIMIT -> CompactEntitySnapshot()
     in (SMALL_CAPACITY_LIMIT + 1)..INDEXED_CAPACITY_LIMIT -> {
         val fields = capacity * LOAD_FACTOR_NUMERATOR / LOAD_FACTOR_DENOMINATOR
-        // At most half full, with a power-of-two mask and an empty sentinel.
-        val buckets = Integer.highestOneBit(fields * 2 - 1) shl 1
-        CompactEntitySnapshot(arrayOfNulls(fields * 2), positions = ByteArray(buckets))
+        CompactEntitySnapshot(arrayOfNulls(fields * 2))
     }
     else -> LinkedHashMap(capacity)
+}
+
+/**
+ * Adopt the fresh Object[] emitted by FIR for a wide, distinct property list.
+ * The caller supplies individual name/value arguments, never an existing array
+ * or a spread. No user code can retain the array or observe a partial snapshot.
+ * Values themselves keep their identity, just as with ordinary map insertion.
+ *
+ * Keep this ownership transfer internal to generated JVM code. Other platforms
+ * continue to populate their own map through the common export functions.
+ */
+@JvmSynthetic
+@PublishedApi
+@Suppress("UNCHECKED_CAST")
+internal fun generatedEntitySnapshot(vararg slots: Any?): MutableMap<String, Any?> {
+    require(slots.size in (SMALL_ROW_SLOTS + 2)..MAX_ROW_SLOTS && slots.size % 2 == 0)
+    // A narrower array would fail if a later patch changes a property's value type.
+    require(slots.javaClass.componentType == Any::class.java)
+    return CompactEntitySnapshot(slots as Array<Any?>, slots.size)
 }
 
 /** Only the compiler's private, fresh snapshot has a proven distinct field sequence. */
@@ -52,7 +69,7 @@ internal actual fun appendDistinctField(snapshot: MutableMap<String, Any?>, name
 private class CompactEntitySnapshot(
     @Volatile private var compact: Array<Any?>? = arrayOfNulls(SMALL_ROW_SLOTS),
     private var used: Int = 0,
-    private val positions: ByteArray? = null
+    @Volatile private var positions: ByteArray? = null
 ) : AbstractMutableMap<String, Any?>(), CopyableEntitySnapshot, OrderedEntitySnapshot, Serializable {
     @Volatile private var expanded: LinkedHashMap<String, Any?>? = null
 
@@ -79,12 +96,39 @@ private class CompactEntitySnapshot(
     }
 
     /**
+     * Generated SELECT predicates can use only their captured arguments. An in-order
+     * INSERT reads ordinals. Neither needs a hash index for the entity snapshot.
+     * Build one on the first unordered lookup of a wide row, using this reader's
+     * slots even if a concurrent view expansion has already detached the array.
+     */
+    private fun buildPositions(slots: Array<Any?>): ByteArray {
+        // Reserve two buckets per field, rounded to a power of two. Read-only callers
+        // may race to publish identical complete indexes. Mutations require exclusion.
+        val index = ByteArray(Integer.highestOneBit(slots.size - 1) shl 1)
+        var offset = 0
+        while (offset < used) {
+            index.record(slots[offset] as String, offset)
+            offset += 2
+        }
+        positions = index
+        return index
+    }
+
+    /** Store the offset plus one so a zero byte stays an unambiguous end marker. */
+    private fun ByteArray.record(key: String, offset: Int) {
+        val mask = size - 1
+        var bucket = key.hashCode() and mask
+        while (this[bucket].toInt() != 0) bucket = (bucket + 1) and mask
+        this[bucket] = (offset + 1).toByte()
+    }
+
+    /**
      * Bucket zero means absent, otherwise it stores the key offset plus one (1..63).
      * Compare the actual name on collisions. Compact rows only append or replace,
      * so probes terminate at the first unused bucket without deletion markers.
      */
     private fun Array<Any?>.indexOfKey(key: String): Int {
-        val index = positions
+        val index = positions ?: if (used > SMALL_ROW_SLOTS) buildPositions(this) else null
         if (index != null) {
             val mask = index.size - 1
             var bucket = key.hashCode() and mask
@@ -117,12 +161,7 @@ private class CompactEntitySnapshot(
 
     /** Both generated and ordinary insertions register the key before exposing its value. */
     private fun append(slots: Array<Any?>, name: String, value: Any?) {
-        positions?.let { index ->
-            val mask = index.size - 1
-            var bucket = name.hashCode() and mask
-            while (index[bucket].toInt() != 0) bucket = (bucket + 1) and mask
-            index[bucket] = (used + 1).toByte()
-        }
+        positions?.record(name, used)
         slots[used++] = name
         slots[used++] = value
     }
@@ -150,6 +189,25 @@ private class CompactEntitySnapshot(
         if (used == slots.size) return fullMap().put(key, value)
         append(slots, key, value)
         return null
+    }
+
+    /**
+     * A JOIN merges several current row exports. Reading the source's entry view
+     * would expand it solely for that copy. Instead walk its published prefix in
+     * declaration order, using ordinary put for duplicates and destination growth.
+     * An expanded source may have lost or reordered keys through a live view.
+     */
+    override fun putAll(from: Map<out String, Any?>) {
+        if (from === this) return
+        if (from !is CompactEntitySnapshot) return super.putAll(from)
+        val slots = from.compact ?: return super.putAll(from)
+        // Read only the populated prefix, even when capacity exceeds the export.
+        val end = from.used
+        var offset = 0
+        while (offset < end) {
+            put(slots[offset] as String, slots[offset + 1])
+            offset += 2
+        }
     }
 
     /**
@@ -183,3 +241,4 @@ private const val INDEXED_CAPACITY_LIMIT = 43
 private const val LOAD_FACTOR_NUMERATOR = 3
 private const val LOAD_FACTOR_DENOMINATOR = 4
 private const val SMALL_ROW_SLOTS = 8
+private const val MAX_ROW_SLOTS = 64

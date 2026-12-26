@@ -26,12 +26,11 @@ import kotlin.reflect.KClassifier
 import kotlin.reflect.KType
 import kotlin.reflect.KTypeParameter
 import kotlin.reflect.KVariance
-import kotlin.reflect.typeOf
-
-private val runtimeTypeClass by lazy { typeOf<Any>()::class }
 
 /** Only the runtime's typeOf implementation has stable metadata. Reinspect forwarding KTypes on every call. */
-internal fun KType.isRuntimeType(): Boolean = this::class == runtimeTypeClass
+internal fun KType.isRuntimeType(): Boolean = platformIsRuntimeType(this)
+
+internal expect fun platformIsRuntimeType(type: KType): Boolean
 
 /**
  * Immutable structural key for KType lookup without collapsing generic

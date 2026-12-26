@@ -34,6 +34,7 @@ import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.orm.sql.SqlQueryPlan
 import com.kotlinorm.orm.sql.materializeSqlQuery
+import com.kotlinorm.orm.select.replayLiteral
 import com.kotlinorm.orm.select.skipping
 import com.kotlinorm.orm.select.taking
 import com.kotlinorm.syntax.expr.SqlExpr
@@ -102,6 +103,13 @@ class UnionClause<Selected : KPojo> internal constructor(
     fun skip(count: Int): UnionClause<Selected> {
         limitClause = limitClause.skipping(count)
         return this
+    }
+
+    /** Reuse the literal SQL page only when no earlier call has changed this query's bounds. */
+    @PublishedApi
+    internal fun bindLiteralLimit(page: SqlLimit, skipFirst: Boolean) = apply {
+        if (limitClause == null) limitClause = page
+        else page.replayLiteral(skipFirst, { skip(it) }, { take(it) })
     }
 
     @PublishedApi

@@ -29,6 +29,7 @@ import com.kotlinorm.compiler.fir.projection.KronosProjectionRegistry
 import com.kotlinorm.compiler.fir.projection.ProjectionStorageProperty
 import com.kotlinorm.compiler.fir.projection.fieldsFor
 import com.kotlinorm.compiler.fir.projection.nameFor
+import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
 import com.kotlinorm.compiler.utils.KPojoClassId
 import com.kotlinorm.compiler.utils.SerializeAnnotationClassId
 import org.jetbrains.kotlin.KtSourceElement
@@ -132,6 +133,10 @@ internal object ProjectionDeclarationBuilder {
         val sourceId = (model.sourceType as? ConeClassLikeType)?.lookupTag?.classId
         val upstream = sourceId?.let { KronosProjectionRegistry.generatedMembers(session, it) }
         val tableId = upstream?.tableId ?: sourceId
+        // A derived table exposes upstream output labels, even when the original entity
+        // maps the corresponding Kotlin property to a different physical column.
+        val baseContext = classSymbol.classId == model.contextClassId && upstream == null &&
+            sourceId != null && sourceId.packageFqName != GeneratedProjectionPackageFqName
         // Cascade keys have real storage, but must never participate in source lookup,
         // constructor arguments, destructuring, or SQL projection arity.
         val storage = model.storageFields(classSymbol.classId).map { field ->
@@ -144,7 +149,7 @@ internal object ProjectionDeclarationBuilder {
                 upstream == null -> field.sourceName
                 else -> upstream.storageByName[field.sourceName]?.sourceName
             }
-            ProjectionStorageProperty(property, sourceName)
+            ProjectionStorageProperty(property, sourceName, sourceColumn = baseContext && field.sourceMember)
         }
         return KronosProjectionGeneratedMembers(primaryConstructor, storage, sourceId, tableId, model.queryFile)
     }

@@ -100,25 +100,38 @@ internal open class SqlAstCache {
      * Cache a compact compiler-known shape plus existing dynamic identifier strings without
      * concatenating a key on the query hot path. Equality still checks every key component.
      */
-    @Suppress("UNCHECKED_CAST")
-    fun <T : SqlNode> getOrBuild(
+    inline fun <T : SqlNode> getOrBuild(
         callSiteId: String,
         shapeCode: Long,
         tableName: String?,
         columnName: String,
-        factory: () -> T
+        crossinline factory: () -> T
+    ): T = getOrBuildNamed(callSiteId, shapeCode, tableName, columnName) { _, _ -> factory() }
+
+    /**
+     * Pass the actual names to a non-capturing builder only on a miss. This lets scalar
+     * projections reuse one function across executions without retaining a row or alias.
+     * A hit is necessarily for the same identifier validated when the node was published.
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : SqlNode> getOrBuildNamed(
+        callSiteId: String,
+        shapeCode: Long,
+        tableName: String?,
+        columnName: String,
+        factory: (String?, String) -> T
     ): T {
-        requireValidCallSiteId(callSiteId)
         val index = index(callSiteId, shapeCode, "generic", tableName, columnName)
         val current = entries.loadAt(index)
         if (current != null && current.matches(callSiteId, shapeCode, "generic", tableName, columnName)) return current.node as T
+        requireValidCallSiteId(callSiteId)
 
         return missLocks[index % missLocks.size].withLock {
             val afterLock = entries.loadAt(index)
             if (afterLock != null && afterLock.matches(callSiteId, shapeCode, "generic", tableName, columnName)) {
                 return@withLock afterLock.node as T
             }
-            val created = factory()
+            val created = factory(tableName, columnName)
             val replacement = Entry(callSiteId, shapeCode, "generic", tableName, columnName, null, null, null, created)
             check(entries.compareAndSetAt(index, afterLock, replacement)) {
                 "Compiled SQL AST cache entry changed while its miss lock was held."
@@ -195,6 +208,52 @@ internal open class SqlAstCache {
             check(entries.compareAndSetAt(index, previous, entry))
             node
         }
+    }
+
+    /**
+     * Probe once for the whole filter. The site and connective identify a candidate only.
+     * Each comparison must still validate its own operator, slot and current source names.
+     * This namespace contains only the direct, value-free comparisons published below.
+     */
+    fun scalarPairCandidate(site: String, operator: SqlBinaryOperator): SqlExpr.Binary? {
+        val index = index(site, 0L, "scalar-pair", null, null, operator)
+        val current = entries.loadAt(index) ?: return null
+        if (current.shapeText != "scalar-pair" || current.callSiteId != site || current.operator !== operator) return null
+        return current.node as SqlExpr.Binary
+    }
+
+    /** The pair will own both leaves. On a miss, avoid two independent entries and stripe locks. */
+    fun newPairOperand(
+        site: String, operator: SqlBinaryOperator, table: String?, column: String
+    ): SqlExpr.Binary {
+        requireValidCallSiteId(site)
+        val operand = snapshotColumn(table, column)
+        return SqlExpr.Binary(operand, operator, SqlExpr.Parameter(SqlParameter.SlotRef(site, 0)))
+    }
+
+    /** Publish only ordinary slot-zero bindings. Repeated sites have execution-local slot numbers. */
+    fun storeScalarPair(
+        site: String, operator: SqlBinaryOperator, left: SqlExpr.Binary, right: SqlExpr.Binary
+    ): SqlExpr.Binary {
+        requireValidCallSiteId(site)
+        val pair = SqlExpr.Binary(left, operator, right)
+        if (!left.isDirectSlot() || !right.isDirectSlot()) return pair
+        val index = index(site, 0L, "scalar-pair", null, null, operator)
+        val replacement = Entry(site, 0L, "scalar-pair", null, null, operator, null, null, pair)
+        return missLocks[index % missLocks.size].withLock {
+            val previous = entries.loadAt(index)
+            if (previous?.shapeText == "scalar-pair" && previous.callSiteId == site && previous.node == pair) {
+                return@withLock previous.node as SqlExpr.Binary
+            }
+            check(entries.compareAndSetAt(index, previous, replacement))
+            pair
+        }
+    }
+
+    private fun SqlExpr.Binary.isDirectSlot(): Boolean {
+        val parameter = right as? SqlExpr.Parameter ?: return false
+        return left is SqlExpr.Column && !parameter.expandAsList && operator !is SqlBinaryOperator.UnsafeCustom &&
+            (parameter.parameter as? SqlParameter.SlotRef)?.slotId == 0
     }
 
     /**
@@ -298,7 +357,7 @@ internal open class SqlAstCache {
             if (afterLock != null && afterLock.matches(callSiteId, shapeCode, null, tableName, columnName)) {
                 return@withLock afterLock.node as SqlExpr.Column
             }
-            val node = SqlExpr.Column(tableName = tableName, columnName = columnName)
+            val node = snapshotColumn(tableName, columnName)
             check(entries.compareAndSetAt(index, afterLock, Entry(callSiteId, shapeCode, null, tableName, columnName, null, null, null, node))) {
                 "Compiled SQL AST cache entry changed while its miss lock was held."
             }

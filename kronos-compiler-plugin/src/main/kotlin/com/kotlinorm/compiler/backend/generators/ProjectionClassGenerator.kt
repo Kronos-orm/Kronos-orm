@@ -106,7 +106,10 @@ internal class ProjectionClassGenerator(
         }
         irClass.addNoArgConstructor()
         irClass.addFakeOverrides(IrTypeSystemContextImpl(pluginContext.irBuiltIns))
-        EntityMemberGenerator(pluginContext, irClass, metadataClass).generateMissingMembers()
+        val sourceColumns = members.storage.mapNotNullTo(mutableSetOf()) {
+            if (it.sourceColumn) it.sourceName else null
+        }
+        EntityMemberGenerator(pluginContext, irClass, metadataClass, sourceColumns).generateMissingMembers()
         // A compiled library must expose the same result/context shape as source resolution.
         // The compiler serializes the complete IR shape, including the generated KPojo members.
         pluginContext.metadataDeclarationRegistrar.registerClassAsMetadataVisible(irClass)

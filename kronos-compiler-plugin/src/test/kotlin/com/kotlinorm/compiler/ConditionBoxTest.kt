@@ -26,6 +26,12 @@ import org.junit.jupiter.api.Test
  * structures after FIR resolution and IR rewriting.
  */
 class ConditionBoxTest : AbstractKronosJvmBoxSuite("condition") {
+    @Test
+    fun scalarFilterEvaluationOrder() = box("scalarFilterEvaluationOrder")
+
+    @Test
+    fun pairedColumnBindings() = box("pairedColumnBindings")
+
     /** Exercise safe let equality, nullable operands and Kotlin-only callbacks. */
     @Test
     fun safeLetFilterBoundaries() = box("safeLetFilterBoundaries")

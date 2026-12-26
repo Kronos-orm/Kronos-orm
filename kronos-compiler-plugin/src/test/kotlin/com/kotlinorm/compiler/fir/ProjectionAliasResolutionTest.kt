@@ -23,8 +23,12 @@ import com.kotlinorm.compiler.fir.projection.ProjectionReceiverBindings
 import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
 import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
 import org.jetbrains.kotlin.fir.references.builder.buildSimpleNamedReference
+import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirRegularPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
 import org.jetbrains.kotlin.fir.types.constructClassLikeType
+import org.jetbrains.kotlin.name.CallableId
+import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.name.StandardClassIds
 import kotlin.test.Test
@@ -84,7 +88,23 @@ class ProjectionAliasResolutionTest {
         assertNull(bindings.typeOf(resolved(FirValueParameterSymbol())))
     }
 
-    private fun resolved(symbol: FirValueParameterSymbol) = buildPropertyAccessExpression {
+    /**
+     * Only unresolved receiver names may use lexical lookup. Once FIR resolves a
+     * property with the same name, the projection parameter no longer owns the access.
+     */
+    @Test
+    fun `a property shadowing the row parameter does not inherit its projection`() {
+        val local = ProjectionReceiverBinding(row, FirValueParameterSymbol(), rank, null, 0)
+        val bindings = ProjectionReceiverBindings(listOf(local))
+        val unrelated = buildPropertyAccessExpression {
+            calleeReference = buildSimpleNamedReference { name = Name.identifier("other") }
+        }
+        assertNull(bindings.bindingOf(unrelated))
+        val property = FirRegularPropertySymbol(CallableId(FqName("example"), row))
+        assertNull(bindings.bindingOf(resolved(property)))
+    }
+
+    private fun resolved(symbol: FirBasedSymbol<*>) = buildPropertyAccessExpression {
         calleeReference = buildResolvedNamedReference {
             name = row
             resolvedSymbol = symbol

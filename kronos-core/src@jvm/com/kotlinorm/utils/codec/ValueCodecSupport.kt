@@ -31,7 +31,6 @@ import java.time.ZonedDateTime
 import kotlin.jvm.javaObjectType
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
-import kotlin.reflect.typeOf
 
 /**
  * Fixed built-in fallback order used only after all current user registrations.
@@ -188,26 +187,60 @@ internal actual fun databaseScalarReader(
     typeInfo: StaticTypeInfo?,
     normalizeIntegerWidth: Boolean
 ): DatabaseScalarReader {
-    val classifier = type.plainClassifier(field, typeInfo) ?: return DatabaseScalarReader.NONE
-    // Only the database-read variant may normalize driver-specific representations.
-    if (!normalizeIntegerWidth) return exactScalars[classifier] ?: DatabaseScalarReader.NONE
-    val exact = jdbcScalars[classifier] ?: return DatabaseScalarReader.NONE
-    // Width conversion uses a static scalar key. Other exact matches need no descriptor lookup.
-    if (exact !== exactInt && exact !== exactLong) return exact
-    if (typeInfo != null && typeInfo.type.key != classifier.qualifiedName) return exact
-    return if (exact === exactInt) jdbcInt else jdbcLong
+    // Field subclasses can override policy getters even for a previously
+    // classified declaration. Never let them consume a generated field's proof.
+    if (field != null && field.javaClass !== Field::class.java) return DatabaseScalarReader.NONE
+    val readers = typeInfo?.scalarReaders
+    if (readers != null && readers.type === type) {
+        return if (normalizeIntegerWidth) readers.result else readers.parameter
+    }
+    return resolveScalarReader(type, typeInfo, normalizeIntegerWidth)
 }
 
-/** Only ordinary fields and non-generic logical targets have stable scalar metadata. */
-private fun KType.plainClassifier(field: Field?, info: StaticTypeInfo?): KClass<*>? {
-    if (!isRuntimeType() || (field != null && field::class != Field::class)) return null
-    if (info?.enumKey != null || arguments.isNotEmpty()) return null
+/**
+ * Classify a declaration once across entity instances and projection aliases.
+ * Only cache closed, built-in scalar classes. A forwarding type, generic type,
+ * or custom application class must not escape into shared metadata. On a
+ * conflicting declaration, resolve normally without displacing the original.
+ */
+private fun resolveScalarReader(type: KType, info: StaticTypeInfo?, normalize: Boolean): DatabaseScalarReader {
+    val classifier = type.scalarClassifier(info) ?: return DatabaseScalarReader.NONE
+    val parameter = exactScalars[classifier] ?: DatabaseScalarReader.NONE
+    // A parameter-only lookup without cacheable metadata need not initialize JDBC readers.
+    if (!normalize && (info == null || parameter === DatabaseScalarReader.NONE)) return parameter
+    val result = classifier.jdbcResultReader(info) ?: return DatabaseScalarReader.NONE
+    info.cacheScalarReaders(type, parameter, result)
+    return if (normalize) result else parameter
+}
+
+/** Exclude forwarding types before accessing their potentially dynamic metadata. */
+private fun KType.scalarClassifier(info: StaticTypeInfo?): KClass<*>? {
+    if (!isRuntimeType() || info?.enumKey != null || arguments.isNotEmpty()) return null
     return classifier as? KClass<*>
+}
+
+/** A mismatching generated type key permits exact identity only, never integer width conversion. */
+private fun KClass<*>.jdbcResultReader(info: StaticTypeInfo?): DatabaseScalarReader? {
+    val exact = jdbcScalars[this] ?: return null
+    return when {
+        exact !== exactInt && exact !== exactLong -> exact
+        info != null && info.type.key != qualifiedName -> exact
+        exact === exactInt -> jdbcInt
+        else -> jdbcLong
+    }
+}
+
+/** A different declaration sharing the descriptor must not displace an existing pair. */
+private fun StaticTypeInfo?.cacheScalarReaders(
+    type: KType, parameter: DatabaseScalarReader, result: DatabaseScalarReader
+) {
+    if (this != null && scalarReaders == null) {
+        scalarReaders = StaticTypeInfo.ScalarReaders(type, parameter, result)
+    }
 }
 
 // JVM class identity avoids constructing reflection wrappers on every parameter. The accepted classes
 // are exactly the identity readers above, without any JDBC width or temporal normalization.
-private val runtimeTypeImplementation = typeOf<Any>().javaClass
 private val directParameterClasses: Map<Class<*>, KClass<*>> by lazy {
     jdbcScalars.keys.associateBy { it.javaObjectType }
 }
@@ -216,7 +249,7 @@ private val directParameterClasses: Map<Class<*>, KClass<*>> by lazy {
 private fun Field.acceptsDirectParameter(value: Any): Boolean {
     if (javaClass != Field::class.java || serializable || typeInfo?.enumKey != null) return false
     val declared = kType ?: return false
-    if (declared.javaClass != runtimeTypeImplementation || declared.arguments.isNotEmpty()) return false
+    if (!declared.isRuntimeType() || declared.arguments.isNotEmpty()) return false
     val expected = directParameterClasses[value.javaClass] ?: return false
     return declared.classifier == expected
 }

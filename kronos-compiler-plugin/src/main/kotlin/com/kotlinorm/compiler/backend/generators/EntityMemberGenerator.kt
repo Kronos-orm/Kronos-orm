@@ -36,6 +36,7 @@ import org.jetbrains.kotlin.ir.expressions.IrExpressionBody
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.util.parentAsClass
+import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.platform.jvm.isJvm
 
 /**
@@ -49,7 +50,8 @@ import org.jetbrains.kotlin.platform.jvm.isJvm
 internal class EntityMemberGenerator(
     private val pluginContext: IrPluginContext,
     private val irClass: IrClass,
-    private val metadataClass: IrClass = irClass
+    private val metadataClass: IrClass = irClass,
+    private val sourceColumns: Set<Name> = emptySet()
 ) {
     // Only generated result/context classes have a distinct metadata owner.
     private val projectionTypes = if (irClass !== metadataClass && pluginContext.platform?.isJvm() == true) {
@@ -91,6 +93,8 @@ internal class EntityMemberGenerator(
     private fun IrSimpleFunction.needsEntityBody(): Boolean {
         if (name !in KPojoMembers.methods || parent !== irClass || body != null) return false
         if (!isFakeOverride) return isEntityMember()
+        // Optional specializations inherit virtual toDataMap() and set() contracts.
+        if (name == KPojoMembers.exportValue || name == KPojoMembers.setAt) return false
 
         // Other inherited operators may also be named get/set. Check the KPojo parameter types
         // before replacing a fake override, or an unrelated overload could lose its implementation.
@@ -109,7 +113,9 @@ internal class EntityMemberGenerator(
         with(DeclarationIrBuilder(pluginContext, method.symbol)) {
             when (method.name) {
                 KPojoMembers.get -> createPropertyGetter(irClass, method)
+                KPojoMembers.exportValue -> createPropertyGetter(irClass, method, exportedOnly = true)
                 KPojoMembers.set -> createPropertySetter(irClass, method)
+                KPojoMembers.setAt -> createIndexedSetterFallback(method)
                 KPojoMembers.toDataMap -> createToDataMap(irClass, method)
                 KPojoMembers.fromMapData -> createFromMapData(irClass, method)
                 KPojoMembers.safeFromMapData -> createSafeFromMapData(irClass, method)
@@ -150,7 +156,7 @@ internal class EntityMemberGenerator(
         with(DeclarationIrBuilder(pluginContext, property.symbol)) {
             when (property.name) {
                 KPojoMembers.type -> createKTypeProperty(irClass, projectionTypes)
-                KPojoMembers.columns -> createColumns(irClass, metadataClass, projectionTypes)
+                KPojoMembers.columns -> createColumns(irClass, metadataClass, projectionTypes, sourceColumns)
                 KPojoMembers.tableName -> createTableName(metadataClass)
                 KPojoMembers.tableComment -> createTableComment(metadataClass)
                 KPojoMembers.tableIndexes -> createTableIndexes(irClass)

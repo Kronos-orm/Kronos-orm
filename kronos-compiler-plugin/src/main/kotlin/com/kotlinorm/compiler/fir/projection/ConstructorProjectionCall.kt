@@ -97,8 +97,10 @@ private fun FirSession.lowerConstructorProjection(
     val sourceType = projection.sourceType
     val resultType = projection.resultType
     val helper = constructorProjectionHelper(original, join) ?: return null
-    val reader = FirRuntimeCalls(this).resolve(CompiledHelper.CONSTRUCTOR_VALUE) ?: return null
-    val mapper = ConstructorRowMapper(this, lambda, reader).build(constructor, resultType) ?: return null
+    val runtime = FirRuntimeCalls(this)
+    val reader = runtime.resolve(CompiledHelper.CONSTRUCTOR_VALUE) ?: return null
+    if (reader.valueParameterSymbols.size != 2 || reader.typeParameterSymbols.size != 1) return null
+    val mapper = ConstructorRowMapper(runtime, lambda, reader).build(constructor, resultType) ?: return null
     val receiver = (if (join) call.dispatchReceiver else call.extensionReceiver) ?: return null
     val arguments = projection.arguments.mapping.keys.map { it.argumentValue() }
     if (!transformer.rewriteConstructor(lambda, constructor, arguments)) return null

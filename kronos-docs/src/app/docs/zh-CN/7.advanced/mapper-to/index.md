@@ -1,5 +1,4 @@
 {% import "../../../macros/macros-zh-CN.njk" as $ %}
-{{ NgDocActions.demo("AnimateLogoComponent", {container: false}) }}
 
 应用接收 Map 形式的输入、准备接口响应或在模型间复制数据时，可以在 {{ $.code("KPojo") }} 模型与 `Map<String, Any?>` 之间转换值。
 

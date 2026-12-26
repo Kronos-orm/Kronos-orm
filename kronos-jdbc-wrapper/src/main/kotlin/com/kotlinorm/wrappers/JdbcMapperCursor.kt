@@ -26,65 +26,132 @@ import kotlin.reflect.KType
 internal class JdbcMapperCursor(
     private val resultSet: ResultSet,
     private val context: KronosStatementContext,
-    private val singleRow: Boolean = false
+    private val singleRow: Boolean = false,
+    mapper: JdbcRowMapper<Any?>? = null
 ) {
     private val metadata = resultSet.metaData
-    private val columns = arrayOfNulls<Column>(metadata.columnCount)
+    private val width = metadata.columnCount
+    // A callback may revisit any column. FIR reads each argument exactly once.
+    // Allocate only the layout in use, and neither for a single generated row.
+    private var columns: Array<Column?>? = null
+    private var bindings: Array<Binding?>? = null
 
     // Share only the driver's exact plain-class checks across callback rows.
     // Values and logical target bindings remain private to the owning column.
-    private val plainTypes = if (singleRow) null else arrayOfNulls<Class<*>>(columns.size)
+    private var plainTypes: Array<Class<*>?>? = null
     private var resolvedLabels: MutableMap<String, Column>? = null
+
+    // A callback may retain the view, but it never owns the query descriptors or
+    // the Oracle prefetch buffer. Keep those on the active cursor, one per query.
+    private var number = -1
+    private lateinit var state: RowReadState
+    private var declared: Map<String, ResultColumnMetadata> = emptyMap()
+    // Only the exact mapper supplied by the compiler may reuse a positional
+    // view. A decorator, even around that mapper, is a public callback.
+    private val constructorMapper = mapper?.takeIf { it.isCompiledConstructorMapper() }
     private var arguments: Row? = null
 
     /**
-     * A retained row must remain invalid even while another callback uses this
-     * cursor. Disconnect the view on every exit, including mapper failures.
+     * All public callbacks receive distinct, detachable views. A retained view
+     * must stay invalid while the next callback runs. Nested queries use their
+     * own cursor and cannot overwrite this row's index, labels or prefetch.
      */
     fun <T> map(
         number: Int,
         state: RowReadState,
         declared: Map<String, ResultColumnMetadata>,
-        mapper: (KronosRow) -> T
+        mapper: JdbcRowMapper<T>
     ): T {
-        val row = if (!singleRow && mapper.isCompiledConstructorMapper()) {
-            constructorArguments(number, state, declared)
-        } else {
-            Row(this, number, state, declared)
-        }
+        check(this.number == -1) { "A JDBC row is already active on this cursor" }
+        val row = if (mapper === constructorMapper) constructorArguments(state, declared) else Row(this)
+        this.number = number
+        this.state = state
+        this.declared = declared
         return try {
             mapper(row)
         } finally {
             row.invalidate()
+            this.number = -1
         }
     }
 
     /**
-     * The generated mapper cannot retain its argument. Reuse its view only on
-     * this cursor and only after the previous invocation finished. A new Oracle
-     * prefetch or a custom task replacing the descriptor map gets a fresh view.
+     * Only the compiler's private mapper reads distinct positions without
+     * exposing the row. Keep a new prefetch or replacement map on a fresh view.
      */
-    private fun constructorArguments(
-        number: Int,
-        state: RowReadState,
-        declared: Map<String, ResultColumnMetadata>
-    ): Row {
+    private fun constructorArguments(state: RowReadState, declared: Map<String, ResultColumnMetadata>): Row {
         val previous = arguments
-        if (previous != null && previous.state === state && previous.declared === declared) {
-            previous.reopen(this, number)
+        if (previous != null && this.state === state && this.declared === declared) {
+            previous.reopen(this)
             return previous
         }
-        return Row(this, number, state, declared, constructorOnly = true).also { arguments = it }
+        return Row(this).also { arguments = it }
+    }
+
+    /** Every public positional read is one-based, including a rewritten projection. */
+    private fun checkPosition(position: Int) {
+        require(position in 1..width) { "JDBC result column position $position is outside 1..$width" }
     }
 
     /** Resolve labels lazily so a positional read never inspects unrelated columns. */
     private fun column(position: Int): Column {
-        require(position in 1..columns.size) {
-            "JDBC result column position $position is outside 1..${columns.size}"
+        checkPosition(position)
+        val layout = columns ?: arrayOfNulls<Column>(width).also { columns = it }
+        return layout[position - 1] ?: Column(position, metadata.getColumnLabel(position)).also {
+            layout[position - 1] = it
         }
-        return columns[position - 1] ?: Column(position, metadata.getColumnLabel(position)).also {
-            columns[position - 1] = it
+    }
+
+    /**
+     * FIR assigns distinct positions even to duplicate expressions in a JOIN.
+     * Reuse the bound physical getter and logical decoder, never the raw value.
+     * A single DTO has no subsequent read to justify even a slot array.
+     */
+    private fun readArgument(position: Int, target: KType): Any? {
+        checkPosition(position)
+        if (singleRow) {
+            val label = metadata.getColumnLabel(position)
+            val raw = state.readValue(resultSet, position, context)
+            return decodeOnce(target, label, raw)
         }
+        val layout = bindings ?: arrayOfNulls<Binding>(width).also { bindings = it }
+        val previous = layout[position - 1]
+        if (previous != null && previous.fixedLabels === declared && previous.matches(target)) {
+            val value = readPhysical(position, previous.getter)
+            return previous.decode(value, context)
+        }
+        return bindArgument(position, target, layout, previous)
+    }
+
+    /**
+     * Resolve a physical getter once per ordinal, independently of mutable
+     * storage declarations. A registered reader can change the descriptor
+     * during a read, so recheck the source only after obtaining the value.
+     */
+    private fun bindArgument(
+        position: Int,
+        target: KType,
+        layout: Array<Binding?>,
+        previous: Binding?
+    ): Any? {
+        val label = previous?.label ?: metadata.getColumnLabel(position)
+        val getter = if (previous == null) metadata.physicalGetter(context, position) else previous.getter
+        val value = readPhysical(position, getter)
+        val binding = bind(target, label, previous, getter)
+        layout[position - 1] = binding
+        return binding.decode(value, context)
+    }
+
+    /**
+     * A bound getter never needs the generic reader's class hints. Allocate
+     * those only for a repeated, unbound read. Oracle LONG prefetch and custom
+     * readers still take priority over generic physical classification.
+     */
+    private fun readPhysical(position: Int, getter: JdbcPhysicalGetter?): Any? {
+        if (getter != null) return context.config.columnMappers.readPhysicalValue(resultSet, position, context, getter)
+        if (singleRow) return state.readValue(resultSet, position, context)
+        val hints = plainTypes ?: arrayOfNulls<Class<*>>(width).also { plainTypes = it }
+        return state.readValue(resultSet, position, context, hints)
     }
 
     /**
@@ -97,7 +164,7 @@ internal class JdbcMapperCursor(
         var exact: Column? = null
         var fallback: Column? = null
         var ambiguous = false
-        for (position in 1..columns.size) {
+        for (position in 1..width) {
             val candidate = column(position)
             if (candidate.label == label) {
                 require(exact == null) { ambiguousLabel(label) }
@@ -125,48 +192,41 @@ internal class JdbcMapperCursor(
         index?.get(label)?.let { return it }
         val resolved = resolveLabel(label)
         val labels = index ?: HashMap<String, Column>().also { resolvedLabels = it }
-        if (labels.size < columns.size) labels[label] = resolved
+        if (labels.size < width) labels[label] = resolved
         return resolved
     }
 
     private fun ambiguousLabel(label: String) = "Ambiguous JDBC result column label '$label'; use an SQL alias"
 
-    /** Every callback has its own lifetime, independent of shared column state. */
-    private class Row(
-        private var cursor: JdbcMapperCursor?,
-        var number: Int,
-        val state: RowReadState,
-        val declared: Map<String, ResultColumnMetadata>,
-        private val constructorOnly: Boolean = false
-    ) : KronosRow() {
+    /**
+     * One nullable reference is enough to enforce the public lifetime. In
+     * particular, an escaped row retains no descriptor map or JDBC objects
+     * after its callback exits. Only the private constructor view can reopen.
+     */
+    private class Row(private var cursor: JdbcMapperCursor?) : KronosRow() {
         private fun active() = checkNotNull(cursor) { "KronosRow is only valid while its mapper is running" }
 
-        override val rowNumber: Int
-            get() {
-                active()
-                return number
-            }
+        override val rowNumber: Int get() = active().number
 
         override fun get(position: Int, targetType: KType): Any? {
-            val column = active().column(position)
-            return if (constructorOnly) column.readArgument(this, targetType) else column.read(this, targetType)
+            val owner = active()
+            if (owner.arguments === this) return owner.readArgument(position, targetType)
+            return owner.column(position).read(targetType)
         }
 
-        /** Reject recursive use of this same view. Nested queries own separate cursors. */
-        fun reopen(owner: JdbcMapperCursor, index: Int) {
-            check(cursor == null && constructorOnly) { "Constructor row is already active" }
-            number = index
+        override fun get(label: String, targetType: KType): Any? = active().column(label).read(targetType)
+
+        fun reopen(owner: JdbcMapperCursor) {
+            check(cursor == null && owner.arguments === this) { "Constructor row is already active" }
             cursor = owner
         }
-
-        override fun get(label: String, targetType: KType): Any? = active().column(label).read(this, targetType)
 
         fun invalidate() {
             cursor = null
         }
     }
 
-    /** The common path needs one physical value and one logical type per column. */
+    /** Only general callbacks need to memoize repeated reads of the same cell. */
     private inner class Column(val position: Int, val label: String) {
         private var currentRow = -1
         private var raw: Any? = null
@@ -174,101 +234,85 @@ internal class JdbcMapperCursor(
         private var decoded: Any? = null
         private var additional: MutableMap<KType, Any?>? = null
         private var binding: Binding? = null
-        private var postgresGetter: PostgresGetter? = null
-
-        /**
-         * FIR gives each explicit argument its own SQL position, even for repeated
-         * expressions. This read needs neither the callback's raw-value cache nor
-         * its per-target memoization. Physical readers and overrides still run.
-         */
-        fun readArgument(row: Row, target: KType): Any? {
-            // Bind only after FIR actually requests this position. PostgreSQL
-            // has no Oracle LONG prefetch and keeps its registered readers live.
-            if (binding == null) {
-                postgresGetter = resultSet.withPostgresMetadata(context) { it.postgresGetter(position) }
-            }
-            val getter = postgresGetter
-            val value = if (getter == null) row.state.readValue(resultSet, position, context, plainTypes)
-            else context.config.columnMappers.readPostgresValue(resultSet, position, context, getter)
-            return decodeCurrent(row, target, value)
-        }
+        private var getter: JdbcPhysicalGetter? = null
 
         /**
          * Advance lazily to this row. Commit the row number only after the
          * physical read succeeds, allowing a mapper to retry a failed read.
          * Multiple requested Kotlin types share the same raw SQL value.
          */
-        fun read(row: Row, target: KType): Any? {
-            if (currentRow == row.number) {
+        fun read(target: KType): Any? {
+            if (currentRow == number) {
                 // A failed conversion leaves a valid raw value for a retry.
                 val first = decodedType
                 if (first === target || first == target) return decoded
-                if (first != null) return readAdditional(row, target)
+                if (first != null) return readAdditional(target)
             } else {
-                raw = row.state.readValue(resultSet, position, context, plainTypes)
-                currentRow = row.number
+                // Resolving a label can visit unrelated columns. Bind only when a
+                // callback actually reads this one, independently of the target type.
+                if (currentRow < 0 && !singleRow) {
+                    getter = metadata.physicalGetter(context, position)
+                }
+                // Physical and vendor registrations can still change between rows.
+                raw = readPhysical(position, getter)
+                currentRow = number
                 decodedType = null
                 additional?.clear()
             }
             // Commit the decoded type only on success, including a decoded NULL.
-            val value = decodeCurrent(row, target, raw)
+            val value = decodeCurrent(target, raw)
             decoded = value
             decodedType = target
             return value
         }
 
-        /**
-         * Constructor expressions repeat a position and type against planner-owned
-         * labels. Keep this path independent of label lookup and binding construction.
-         * A mutable descriptor map or a different target must resolve again.
-         */
-        private fun decodeCurrent(row: Row, target: KType, value: Any?): Any? {
-            if (singleRow) return decodeOnce(row, target)
+        /** Only immutable labels and an identical logical type can reuse a bound decoder. */
+        private fun decodeCurrent(target: KType, value: Any?): Any? {
+            if (singleRow) return decodeOnce(target, label, value)
             val previous = binding
-            if (previous != null && previous.fixedLabels === row.declared && previous.matches(target)) {
+            if (previous != null && previous.fixedLabels === declared && previous.matches(target)) {
                 return previous.decode(value, context)
             }
-            return bind(row.declared, target, previous).decode(value, context)
-        }
-
-        /** Recheck mutable maps even if the previous row supplied no descriptor. */
-        private fun bind(
-            declared: Map<String, ResultColumnMetadata>,
-            target: KType,
-            previous: Binding?
-        ): Binding {
-            val source = declared.columnMetadata(label)
-            if (previous != null && previous.source === source && previous.matches(target)) return previous
-            val fixed = if (declared.hasFixedResultLabels()) declared else null
-            return Binding(target, source, label, fixed).also { binding = it }
-        }
-
-        /**
-         * firstOrNull and additional targets have no following row to
-         * amortize a Binding allocation. Still resolve the physical label,
-         * honor its current storage policy and validate the decoded type.
-         * The caller memoizes a successful result only within the live row.
-         */
-        private fun decodeOnce(row: Row, target: KType): Any? {
-            val source = row.declared.columnMetadata(label)
-            val descriptor = resultColumnForType(target, source, label)
-            return decodeResult(raw, descriptor, context, target.exactResultClass(), target, label)
+            val current = bind(target, label, previous, null)
+            binding = current
+            return current.decode(value, context)
         }
 
         /** Only callbacks asking for several types at one position need this extra cache. */
-        private fun readAdditional(row: Row, target: KType): Any? {
+        private fun readAdditional(target: KType): Any? {
             val cache = additional ?: HashMap<KType, Any?>().also { additional = it }
             if (cache.containsKey(target)) return cache[target]
-            return decodeOnce(row, target).also { cache[target] = it }
+            return decodeOnce(target, label, raw).also { cache[target] = it }
         }
+    }
+
+    /** Recheck mutable maps even if the previous row supplied no descriptor. */
+    private fun bind(
+        target: KType,
+        label: String,
+        previous: Binding?,
+        getter: JdbcPhysicalGetter?
+    ): Binding {
+        val source = declared.columnMetadata(label)
+        if (previous != null && previous.source === source && previous.matches(target)) return previous
+        val fixed = if (declared.hasFixedResultLabels()) declared else null
+        return Binding(target, source, label, fixed, getter)
+    }
+
+    /** First-row and additional target conversions do not need a reusable decoder. */
+    private fun decodeOnce(target: KType, label: String, raw: Any?): Any? {
+        val source = declared.columnMetadata(label)
+        val descriptor = resultColumnForType(target, source, label)
+        return decodeResult(raw, descriptor, context, target.exactResultClass(), target, label)
     }
 
     /** Never cache a mutable field policy or the classifier of a user-supplied KType. */
     private class Binding(
         private val target: KType,
         val source: ResultColumnMetadata?,
-        private val label: String,
-        val fixedLabels: Map<String, ResultColumnMetadata>?
+        val label: String,
+        val fixedLabels: Map<String, ResultColumnMetadata>?,
+        val getter: JdbcPhysicalGetter?
     ) {
         private val decoder = resultColumnForType(target, source, label)?.let(::JdbcColumnDecoder)
         private val exact = target.exactResultClass()
@@ -287,3 +331,5 @@ internal class JdbcMapperCursor(
         }
     }
 }
+
+private typealias JdbcRowMapper<T> = (KronosRow) -> T

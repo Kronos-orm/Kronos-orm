@@ -81,24 +81,25 @@ data class KronosAtomicBatchTask(
      * adapter's working set. A single oversized row stays intact. Scalar rows share the
      * lexical layout, while dialect-specific offsets and list widths need a per-row check.
      */
+    @OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
     fun planBatch(): BatchPlan? {
         val entries = paramMapArr?.takeIf { it.isNotEmpty() } ?: return null
         val first = parseSqlStatement(sql, entries.first(), listParameterOccurrences)
-        val names = first.jdbcParameterNames
+        val names = first.jdbcNamesForExecution()
         val ordinary = listParameterOccurrences.isEmpty() && entries.first() !is DialectBindings
         var snapshots: MutableMap<Int, Array<Any?>>? = null
 
         // Only retain rows whose input cannot be traversed again at driver binding time.
         fun valuesAt(index: Int): Array<Any?> {
-            if (index == 0) return first.jdbcParamList
+            if (index == 0) return first.jdbcValuesForExecution()
             // Only ordinary scalar rows share a layout without comparing their parsed offsets.
             if (ordinary && entries[index] !is DialectBindings) return buildValueArray(first, entries[index])
             snapshots?.get(index)?.let { return it }
             val parsed = parseSqlStatement(sql, entries[index], listParameterOccurrences)
-            require(parsed.jdbcSql == first.jdbcSql && parsed.jdbcParameterNames == names) {
+            require(parsed.jdbcSql == first.jdbcSql && parsed.jdbcNamesForExecution() == names) {
                 "Batch entry $index must have the same expanded SQL and binding shape as entry 0"
             }
-            val values = parsed.jdbcParamList
+            val values = parsed.jdbcValuesForExecution()
             if (parsed.hasIterableSnapshot) {
                 val saved = snapshots ?: mutableMapOf<Int, Array<Any?>>().also { snapshots = it }
                 saved[index] = values

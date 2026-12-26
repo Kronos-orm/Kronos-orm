@@ -19,6 +19,8 @@ import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -116,6 +118,65 @@ class SelectParameterSnapshotTest : MysqlTestBase() {
         } finally {
             workers.shutdownNow()
         }
+    }
+
+    /**
+     * An internally captured key batch can be reused by planning and pagination.
+     * Every edit, including an explicit patch, must detach before it becomes visible
+     * to the caller. No slot storage is needed for these named placeholders.
+     */
+    @Test
+    fun capturedMembershipIsStableUntilTheFirstMutation() {
+        val query = ReuseParent().select()
+        val context = query.context
+        val keys = arrayListOf(4, 8, 16)
+        context.andWhereIn("id", "id", keys)
+        keys.clear()
+        val first = query.toSqlQueryPlan()
+        assertNull(context.slotScope)
+        assertSame(context.capturedValues, first.parameters)
+        assertEquals(listOf<Any?>(4, 8, 16), first.parameters.values.toList())
+
+        // Patching a clause and editing a page copy must leave the original values intact.
+        val page = ReuseParent().select().context
+        page.copyStateFrom(context)
+        assertSame(first.parameters, page.capturedValues)
+        page.parameterValues["id"] = 5
+        query.patch("id@2" to 18)
+        val patched = query.toSqlQueryPlan()
+        assertNotSame(first.parameters, patched.parameters)
+        assertEquals(listOf<Any?>(4, 8, 18), patched.parameters.values.toList())
+        assertEquals(5, page.capturedValues["id"])
+        context.parameterValues.clear()
+        assertEquals(listOf<Any?>(4, 8, 16), first.parameters.values.toList())
+    }
+
+    /**
+     * A retained mutable view receives each generated parameter in order. If an
+     * iterator observes the partial state and then fails, keep the same view and
+     * the already bound entries without publishing a half-built SQL predicate.
+     */
+    @Test
+    fun liveMembershipKeepsAnEscapedMapAndIteratorSideEffects() {
+        val context = ReuseParent().select().context
+        val escaped = context.parameterValues
+        context.andWhereIn("id", "id", arrayListOf(4, 5))
+        assertSame(escaped, context.parameterValues)
+        assertEquals(listOf<Any?>(4, 5), escaped.values.toList())
+
+        val observed = ReuseParent().select().context
+        val keys = object : AbstractCollection<Any>() {
+            override val size = 2
+            override fun iterator() = iterator<Any> {
+                yield(7)
+                assertEquals(7, observed.parameterValues["id"])
+                error("failed key")
+            }
+        }
+        val error = assertFailsWith<IllegalStateException> { observed.andWhereIn("id", "id", keys) }
+        assertEquals("failed key", error.message)
+        assertEquals(7, observed.parameterValues["id"])
+        assertNull(observed.where)
     }
 
     /** A fresh cascade query must reserve the entire IN block before the next predicate. */

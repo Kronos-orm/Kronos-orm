@@ -29,6 +29,18 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class KTypeSupportTest {
+    /** Stable type tokens may reuse metadata. Neither type arguments nor nullability permit a forwarding token. */
+    @Test
+    fun runtimeTypeUsesExactImplementation() {
+        val original = typeOf<List<Int?>?>()
+        val forwarding = object : KType by original {
+            override val classifier: KClassifier? get() = error("classification read a forwarding property")
+        }
+        assertTrue(typeOf<Int>().isRuntimeType())
+        assertTrue(original.isRuntimeType())
+        assertFalse(forwarding.isRuntimeType())
+    }
+
     @Test
     fun `static relation preserves root nullability`() {
         val nonNull = typeInfo("example.String")

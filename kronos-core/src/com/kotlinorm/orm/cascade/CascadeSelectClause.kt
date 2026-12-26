@@ -304,7 +304,7 @@ object CascadeSelectClause {
                 val parents = ArrayList<KPojo>(expected)
                 while (iterator.hasNext()) {
                     val parent = iterator.next()
-                    val key = parent.toDataMap()[localName]
+                    val key = parent.__kExportValue(localName)
                     if (key is Int && (keys.isEmpty() || key.toLong() == keys.first().toLong() + keys.size)) {
                         keys.add(key)
                         parents.add(parent)
@@ -322,7 +322,7 @@ object CascadeSelectClause {
 
             val indexed = groups ?: scalarGroups(expected)
             for (parent in iterator) {
-                val key = parent.toDataMap()[localName] ?: continue
+                val key = parent.__kExportValue(localName) ?: continue
                 indexed.addParent(key, parent)
             }
             if (indexed.isEmpty()) return
@@ -364,7 +364,7 @@ object CascadeSelectClause {
             val capacity = (children.size / keys.size).coerceIn(1, MAX_INITIAL_CHILD_CAPACITY)
             val start = keys.first().toLong()
             for (row in children) {
-                val key = row.toDataMap()[remoteName] ?: continue
+                val key = row.__kExportValue(remoteName) ?: continue
                 // Widen before subtraction. Mixed or custom keys keep normal equality.
                 val offset = if (key is Int) key.toLong() - start else key.hashCode().toLong() - start
                 if (offset < 0 || offset >= keys.size) continue
@@ -385,7 +385,7 @@ object CascadeSelectClause {
         private fun groupChildren(groups: Map<Any, ScalarGroup>, children: List<KPojo>, remoteName: String) {
             val capacity = if (collection) (children.size / groups.size).coerceIn(1, MAX_INITIAL_CHILD_CAPACITY) else 0
             for (row in children) {
-                val key = row.toDataMap()[remoteName] ?: continue
+                val key = row.__kExportValue(remoteName) ?: continue
                 groups[key]?.addChild(row, capacity)
             }
         }

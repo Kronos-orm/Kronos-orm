@@ -159,6 +159,14 @@ class SelectSyntaxReuseTest : MysqlTestBase() {
         compiledProjectColumn(scope, source, "id", "key", "firstId", 1L)
         compiledProjectColumn(scope, source, "name", "alias", "secondName", 2L)
         val pair = selection.fields
+        // Both the original SQL name and its independent output alias must survive.
+        assertEquals(true, selection.matchesFields())
+        val renamed = pair.getValue("alias")
+        val original = renamed.columnName
+        renamed.columnName = "new_column"
+        assertEquals(false, selection.matchesFields())
+        renamed.columnName = original
+        assertEquals(true, selection.matchesFields())
         val selected = selection.selectedFields()
         assertEquals(listOf("key", "alias"), selected.map { it.name })
         assertEquals(true, selection.matchesFields(selected))

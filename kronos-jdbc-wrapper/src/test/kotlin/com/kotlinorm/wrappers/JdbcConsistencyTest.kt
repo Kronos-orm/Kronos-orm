@@ -8,8 +8,11 @@ import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
 import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
+import com.kotlinorm.beans.task.KronosQueryTask
+import com.kotlinorm.beans.task.foldRows
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.TransactionIsolation
+import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.valueCodec
 import org.h2.jdbcx.JdbcDataSource
 import java.lang.reflect.InvocationTargetException
@@ -26,6 +29,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class JdbcConsistencyTest {
@@ -45,6 +49,60 @@ class JdbcConsistencyTest {
         statement.executeQuery("SELECT v FROM t ORDER BY id").use { rows ->
             buildList { while (rows.next()) add(rows.getInt(1)) }
         }
+    }
+
+    /**
+     * The physical row number advances even when several children share one parent.
+     * Duplicate labels remain addressable by position, including a null outer column.
+     */
+    @Test
+    fun foldRowsGroupsInOrderWithoutReactivatingPreviousRows() = withTable { wrapper, _ ->
+        val query = KronosQueryTask(KronosAtomicQueryTask(
+            "SELECT p.id, c.id FROM t p LEFT JOIN t c ON p.v = c.v AND p.id < 3 ORDER BY p.id, c.id",
+            targetType = typeOf<Int>()
+        ))
+        val accumulator = linkedMapOf<Int, MutableList<Int?>>()
+        var previous: KronosRow? = null
+        var count = 0
+        val groups = query.foldRows(accumulator, wrapper) { parents, row ->
+            // Explicit callbacks must never observe a row view reused for another iteration.
+            previous?.let { expired -> assertFailsWith<IllegalStateException> { expired.rowNumber } }
+            assertEquals(count++, row.rowNumber)
+            previous = row
+            parents.getOrPut(row.get<Int>(1)) { mutableListOf() }.add(row.get<Int?>(2))
+            parents
+        }
+        assertSame(accumulator, groups)
+        assertEquals(5, count)
+        assertEquals(listOf(1, 2, 3), groups.keys.toList())
+        assertEquals(listOf<Int?>(1, 2), groups.getValue(1).toList())
+        assertEquals(listOf<Int?>(1, 2), groups.getValue(2).toList())
+        assertEquals(listOf<Int?>(null), groups.getValue(3).toList())
+        assertFailsWith<IllegalStateException> { checkNotNull(previous).get<Int>(1) }
+    }
+
+    /** A throwing reducer releases the row and cursor, leaving the transaction usable. */
+    @Test
+    fun foldRowsReleasesResourcesOnFailureAndKeepsEmptySeed() = withTable { wrapper, _ ->
+        val task = KronosQueryTask(KronosAtomicQueryTask("SELECT id FROM t ORDER BY id", targetType = typeOf<Int>()))
+        var escaped: KronosRow? = null
+        val failure = IllegalArgumentException("stop")
+        wrapper.transact {
+            // Stop before consuming the last row. No failed callback may keep the current row live.
+            val thrown = assertFailsWith<IllegalArgumentException> {
+                task.foldRows(0, wrapper) { sum, row ->
+                    escaped = row
+                    if (row.rowNumber == 1) throw failure
+                    sum + row.get<Int>(1)
+                }
+            }
+            assertSame(failure, thrown)
+            assertFailsWith<IllegalStateException> { checkNotNull(escaped).rowNumber }
+            assertEquals(6, task.foldRows(0, wrapper) { sum, row -> sum + row.get<Int>(1) })
+        }
+        val seed = Any()
+        val empty = KronosQueryTask(KronosAtomicQueryTask("SELECT id FROM t WHERE 1=0", targetType = typeOf<Int>()))
+        assertSame(seed, empty.foldRows(seed, wrapper) { _, _ -> error("empty cursor") })
     }
 
     @Test

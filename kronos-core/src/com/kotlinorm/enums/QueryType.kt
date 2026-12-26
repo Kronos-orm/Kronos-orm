@@ -20,5 +20,8 @@ enum class QueryType {
     ToMapList,
     ToList,
     ToMap,
-    First
+    First,
+
+    /** A row fold returns the final accumulator, which need not be a collection. */
+    Fold
 }

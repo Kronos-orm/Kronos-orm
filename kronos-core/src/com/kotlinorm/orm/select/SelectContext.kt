@@ -9,21 +9,32 @@ package com.kotlinorm.orm.select
 
 import com.kotlinorm.orm.sql.importExpression
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
+import com.kotlinorm.beans.dsl.KTableIndex
 import com.kotlinorm.beans.dsl.KSelectable
 import com.kotlinorm.beans.dsl.SourceBinding
 import com.kotlinorm.beans.dsl.SourceIdentityScope
 import com.kotlinorm.beans.dsl.SqlSlotBindings
+import com.kotlinorm.beans.dsl.KTableForCondition
 import com.kotlinorm.beans.dsl.KTableForSelect
 import com.kotlinorm.beans.dsl.PhysicalSelection
 import com.kotlinorm.beans.dsl.withUniqueOutputNames
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.IgnoreAction
+import com.kotlinorm.cache.fieldsMapCache
+import com.kotlinorm.cache.kPojoAllColumnsCache
+import com.kotlinorm.cache.kPojoAllFieldsCache
 import com.kotlinorm.cache.kPojoDefaultSelectColumnsCache
 import com.kotlinorm.cache.kPojoDefaultSelectFieldsCache
+import com.kotlinorm.cache.kPojoInstanceCache
 import com.kotlinorm.cache.metadataCacheKey
+import com.kotlinorm.cache.selectLogicDeleteStrategy
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.pagination.CursorSpec
+import com.kotlinorm.orm.sql.BatchBindings
+import com.kotlinorm.orm.sql.SelectBindings
+import com.kotlinorm.orm.sql.SmallBindings
 import com.kotlinorm.orm.sql.renameNamedParameters
 import com.kotlinorm.orm.sql.toSqlExpr
 import com.kotlinorm.syntax.SqlIdentifier
@@ -32,50 +43,91 @@ import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.expr.SqlInRightOperand
 import com.kotlinorm.syntax.expr.SqlParameter
 import com.kotlinorm.syntax.expr.SqlWindow
+import com.kotlinorm.syntax.group.SqlGroup
 import com.kotlinorm.syntax.limit.SqlLimit
 import com.kotlinorm.syntax.order.SqlOrdering
+import com.kotlinorm.syntax.order.SqlOrderingItem
 import com.kotlinorm.syntax.statement.SqlLock
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
 import com.kotlinorm.utils.LinkedHashSet
+import com.kotlinorm.utils.isDynamicKPojoMarker
 import com.kotlinorm.utils.isRuntimeType
-import com.kotlinorm.utils.resolveRuntimeMetadata
+import com.kotlinorm.utils.resolveInstanceMetadata
+import com.kotlinorm.utils.resolvePrimaryKeyOrNull
+import com.kotlinorm.utils.runtimeTableIndexes
 import com.kotlinorm.utils.toLinkedSet
+import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.atomicArrayOfNulls
+import kotlin.reflect.KClass
 import kotlin.reflect.KType
+
+/** Aggregate FILTER callbacks bind directly to the enclosing query's parameter namespace. */
+private typealias AggregateFilterBinder = (SqlExpr?, Map<String, Any?>, Map<String, Field>) -> SqlExpr?
 
 internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     val pojo: Source,
     val receiverPojo: Context,
-    val projectionType: KType
-) {
-    private val metadata = pojo.resolveRuntimeMetadata()
-    val kType = metadata.kType
-    val tableName = metadata.tableName
-    val allFields = metadata.allFields
-    val allColumns = metadata.allColumns
-    /** Include relations eligible for cascade loading, but only project physical columns into SQL. */
+    val projectionType: KType,
+    snapshotSource: Boolean
+) : AggregateFilterBinder {
+    constructor(pojo: Source, receiverPojo: Context, projectionType: KType) :
+        this(pojo, receiverPojo, projectionType, snapshotSource = true)
+
+    // Read both instance properties once, in the same order as resolveRuntimeMetadata.
+    val kType = pojo.__kType
+    val tableName = pojo.__tableName
+    val allFields: LinkedHashSet<Field>
+    val allColumns: List<Field>
+    val fieldMap: Map<String, Field>
+    val primaryKey: Field?
+    private val tableIndexes: List<KTableIndex>
+    var logicDeleteStrategy: KronosCommonStrategy?
     val defaultSelectFields: List<Field>
     val defaultSelectColumns: List<Field>
+    private var currentBinding: SourceBinding
 
+    /**
+     * Store the SELECT snapshot on the clause itself. A static query needs no
+     * intermediate metadata object or create/update/version references. Keep the
+     * observable order of cache loads and live instance getters, including failures.
+     */
     init {
-        when {
-            metadata.dynamic -> {
-                // A dynamic row owns its fields, even when another row shares its table name.
-                defaultSelectFields = dynamicFields()
-                defaultSelectColumns = dynamicColumns(defaultSelectFields)
-            }
-            kType.isRuntimeType() -> {
-                // Both caches use the same selector. Resolve the stable type only once.
-                val key = kType.metadataCacheKey()
-                defaultSelectFields = kPojoDefaultSelectFieldsCache.getByCacheKey(kType, key)!!
-                defaultSelectColumns = kPojoDefaultSelectColumnsCache.getByCacheKey(kType, key)!!
-            }
-            else -> {
-                // A forwarding KType may change its classifier or projections between reads.
+        val dynamic = kType.isDynamicKPojoMarker()
+        if (dynamic) {
+            // Instance-owned fields and strategies must never enter a type cache.
+            val instance = pojo.resolveInstanceMetadata(kType, tableName)
+            allFields = instance.allFields
+            allColumns = instance.allColumns
+            fieldMap = instance.fieldMap
+            primaryKey = instance.primaryKey
+            tableIndexes = instance.tableIndexes
+            logicDeleteStrategy = instance.logicDeleteStrategy
+            defaultSelectFields = dynamicFields()
+            defaultSelectColumns = dynamicColumns(defaultSelectFields)
+        } else {
+            val key = kType.metadataCacheKey()
+            allFields = kPojoAllFieldsCache.getByCacheKey(kType, key)!!
+            allColumns = kPojoAllColumnsCache.getByCacheKey(kType, key)!!
+            fieldMap = fieldsMapCache.getByCacheKey(kType, key)!!
+            // A global primary-key rule or cached instance can change between calls.
+            primaryKey = resolvePrimaryKeyOrNull(allColumns)
+            tableIndexes = kPojoInstanceCache.getByCacheKey(kType, key)!!.runtimeTableIndexes()
+            logicDeleteStrategy = selectLogicDeleteStrategy(kType, key)
+            if (kType.isRuntimeType()) {
+                // Only a bare runtime class has no nested user-supplied projections.
+                val selectionKey = if (key is KClass<*>) key else kType.metadataCacheKey()
+                defaultSelectFields = kPojoDefaultSelectFieldsCache.getByCacheKey(kType, selectionKey)!!
+                defaultSelectColumns = kPojoDefaultSelectColumnsCache.getByCacheKey(kType, selectionKey)!!
+            } else {
+                // A forwarding KType can change between these two lookups.
                 defaultSelectFields = kPojoDefaultSelectFieldsCache[kType]!!
                 defaultSelectColumns = kPojoDefaultSelectColumnsCache[kType]!!
             }
         }
+        // Capture routing before opening the source frame or exporting property values.
+        currentBinding = initialBinding(dynamic)
     }
 
     /** Read dynamic ignore rules before inspecting any column flags, preserving getter order. */
@@ -85,65 +137,59 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     /** Keep this second scan off the generated entity constructor path. */
     private fun dynamicColumns(fields: List<Field>): List<Field> = fields.filter(Field::isColumn)
 
-    val fieldMap = metadata.fieldMap
-    val primaryKey = metadata.primaryKey
-    private val tableIndexes = metadata.tableIndexes
-    /**
-     * Fields generated for a statically annotated KPojo keep the declared
-     * table name, while callers may override __tableName for tenant/shard
-     * routing. Keep every known declaration as an input alias so the same
-     * binding works for both dynamic objects and ordinary KPojo instances.
-     */
-    private val dynamicSourceTableNames = declaredTableAliases()
-    private val sourceColumnNames = if (dynamicSourceTableNames.isEmpty()) emptySet() else routedColumnNames()
-
-    /** Only routed sources need the column ownership index. Capture it before opening the source frame. */
-    private fun routedColumnNames(): Set<String> = allColumns.mapTo(hashSetOf()) { it.columnName }
-
     private val sourceIdentityFrame = SourceIdentityScope.frame(pojo)
-    private var currentBinding: SourceBinding? = null
 
     /**
-     * Keep a binding until a correlated subquery introduces an alias or a derived
-     * query changes the source shape. Physical columns require no output-name map.
-     * Recheck both attributes on every access because alias allocation can happen
-     * inside a nested predicate, after earlier fields have already been read.
+     * A nested query can introduce a correlation after the first field is read.
+     * Refresh only this clause's binding, keeping its original routing snapshot.
      */
     val sourceBinding: SourceBinding
         get() {
+            val previous = currentBinding
             val alias = effectiveSourceAlias()
             val derived = sourceQuery != null
-            val previous = currentBinding
-            if (previous != null && previous.alias == alias && previous.derived == derived) return previous
-
-            // Only derived tables expose projected names in place of physical column names.
-            val outputs = if (derived) allColumns.associate { field ->
-                field.columnName to field.name.ifBlank { field.columnName }
-            } else emptyMap()
-            return SourceBinding(tableName, alias, dynamicSourceTableNames, sourceColumnNames, derived, outputs)
-                .also { currentBinding = it }
+            if (previous.alias == alias && previous.derived == derived) return previous
+            return rebind(previous, alias, derived).also { currentBinding = it }
         }
 
+    /** Derived labels must be read from the live fields when the source changes. */
+    private fun rebind(previous: SourceBinding, alias: String?, derived: Boolean): SourceBinding {
+        val outputs = if (derived) allColumns.associate { field ->
+            field.columnName to field.name.ifBlank { field.columnName }
+        } else emptyMap()
+        return previous.copy(alias = alias, derived = derived, derivedOutputNamesByColumn = outputs)
+    }
+
     /**
-     * Ordinary static entities with one matching table need no routing lookup.
-     * For sharded entities preserve declared names. Dynamic rows also accept the
-     * compiler's anonymous and inferred table names, excluding empty and live names.
+     * A static unmapped table needs only its name. When a tenant overrides the
+     * table, preserve the complete declaration set, including any relation fields.
+     * Dynamic rows also accept the compiler's anonymous and inferred table names.
      */
-    private fun declaredTableAliases(): Set<String> {
-        if (!metadata.dynamic && allFields.all { it.tableName == tableName || it.tableName.isEmpty() }) return emptySet()
-        return buildSet {
-            if (metadata.dynamic) {
+    private fun initialBinding(dynamic: Boolean): SourceBinding {
+        val table = tableName
+        if (!dynamic && allFields.all { it.tableName == table || it.tableName.isEmpty() }) {
+            return PhysicalSources.binding(table)
+        }
+        val aliases = buildSet {
+            if (dynamic) {
                 pojo::class.simpleName?.let(Kronos.naming.table::k2db)?.let(::add)
                 add(Kronos.naming.table.k2db("<no name provided>"))
             }
             allFields.mapTo(this) { it.tableName }
-            remove(tableName)
+            remove(table)
             remove("")
         }
+        // Read column names only for a redirected source, in declaration order.
+        val columns = if (aliases.isEmpty()) emptySet() else allColumns.mapTo(hashSetOf()) { it.columnName }
+        return SourceBinding(table, dynamicTableNames = aliases, sourceColumnNames = columns)
     }
 
-    // Capture getters now. Conditions must still see the original values after callers mutate the entity.
-    val sourceValues: MutableMap<String, Any?> = pojo.toDataMap()
+    // Escaping builders and any source-dependent condition must observe the original
+    // values even after a mutation. A compiler-proven immediate query has no consumer.
+    // Never reconstruct a missing snapshot later from a potentially different entity.
+    private val sourceSnapshot = if (snapshotSource) pojo.toDataMap() else null
+    val sourceValues: MutableMap<String, Any?>
+        get() = checkNotNull(sourceSnapshot) { "An immediate selection cannot read source values" }
     private var patches: MutableMap<String, Any?>? = null
 
     /** The planner can inspect an unpatched query without creating a mutable map. */
@@ -155,32 +201,87 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
 
     // An ordinary scalar or range uses compiled slots, so planning it should not
     // materialize the independent named namespace needed by patches and subqueries.
-    private var namedValues: MutableMap<String, Any?>? = null
-    private var namedFields: MutableMap<String, Field>? = null
+    private var namedValues: Map<String, Any?>? = null
+    private var namedFields: Map<String, Field>? = null
     val parameterValues: MutableMap<String, Any?>
-        get() = namedValues ?: LinkedHashMap<String, Any?>(INITIAL_NAMED_PARAMETER_CAPACITY).also { namedValues = it }
+        get() = namedValues.editable().also { namedValues = it }
     val parameterFields: MutableMap<String, Field>
-        get() = namedFields ?: LinkedHashMap<String, Field>(INITIAL_NAMED_PARAMETER_CAPACITY).also { namedFields = it }
+        get() = namedFields.editable().also { namedFields = it }
     val capturedValues: Map<String, Any?> get() = namedValues.orEmpty()
     val capturedFields: Map<String, Field> get() = namedFields.orEmpty()
-    /** Compiled parameter values remain scoped to this query until final SQL binding. */
-    val compiledSqlSlots = SqlSlotBindings()
+
+    /** Keep an escaped mutable view alive. Promote a compact predicate only on the first edit. */
+    private fun <T> Map<String, T>?.editable(): MutableMap<String, T> = when (this) {
+        null -> LinkedHashMap(INITIAL_NAMED_PARAMETER_CAPACITY)
+        is LinkedHashMap -> this
+        else -> LinkedHashMap(this)
+    }
+
+    /** A page may share frozen references, but it must not inherit a mutable map from its source. */
+    private fun <T> Map<String, T>?.copyBindings(source: Map<String, T>?): Map<String, T>? {
+        if (this is LinkedHashMap) {
+            clear()
+            if (source != null) putAll(source)
+            return this
+        }
+        return when (source) {
+            null, is SmallBindings, is BatchBindings -> source
+            else -> LinkedHashMap(source)
+        }
+    }
+
+    private var capturedSlots: SqlSlotBindings? = null
+    private var ownsSlots = false
+
+    /**
+     * A callback can retain this mutable view indefinitely. Detach a compiler-owned
+     * scope on first exposure so even a reentrant edit cannot affect an active render.
+     * Subsequent callers must see the very same writable instance.
+     */
+    val slotScope: SqlSlotBindings?
+        get() {
+            val slots = capturedSlots ?: return null
+            if (!ownsSlots) return slots
+            val writable = slots.detachedCopy()
+            capturedSlots = writable
+            ownsSlots = false
+            return writable
+        }
+
+    val compiledSqlSlots: SqlSlotBindings
+        get() = slotScope ?: SqlSlotBindings().also { capturedSlots = it }
+
+    /** Exported plans own their slots. Only synchronous renders may read private slots in place. */
+    fun snapshotBindings(forRender: Boolean): SelectBindings = SelectBindings(
+        capturedSlots, capturedValues, capturedFields, appliedPatches,
+        borrowedSlots = forRender && ownsSlots
+    )
+
     private var parameterNameCounter: MutableMap<String, Int>? = null
 
     var databaseName: String? = null
     var sourceQuery: KSelectable<*>? = null
     var sourceTableAlias: String? = null
-    var logicDeleteStrategy = metadata.logicDeleteStrategy
     var cascadeEnabled = true
     var cascadeAllowed: Set<Field>? = null
     var cascadeSelectedProps: Set<Field>? = null
     var operationType = KOperationType.SELECT
 
-    // Builders replace the whole partition. An implicit projection has no explicit fields
-    // and should not allocate either ordered set before the projection callback runs.
-    var selectedFields: Set<Field> = emptySet()
-        private set
-    var selectedFieldsByOutputName: Map<String, Field> = emptyMap()
+    // Empty collections mean there is no explicit field. Null defers a single field
+    // to its closed capture until a cascade, page or mutable projection requests it.
+    private var selectedSet: Set<Field>? = emptySet()
+    private var outputIndex: Map<String, Field>? = emptyMap()
+    var selectedFields: Set<Field>
+        get() = selectedSet ?: checkNotNull(physicalSelection).selectedFields().also { selectedSet = it }
+        private set(value) { selectedSet = value }
+    var selectedFieldsByOutputName: Map<String, Field>
+        get() = outputIndex ?: checkNotNull(physicalSelection).fields.also { outputIndex = it }
+        set(value) { outputIndex = value }
+    val scalarOutput: PhysicalSelection? get() = if (outputIndex == null) physicalSelection else null
+
+    /** A deferred singleton contains exactly the original field. Page copies still recheck membership. */
+    fun matchesSelection(selection: PhysicalSelection): Boolean = selection.matchesFields(selectedSet)
+
     var cascadeFields: Set<Field> = emptySet()
         private set
     var physicalSelection: PhysicalSelection? = null
@@ -190,6 +291,9 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     var projectionItems: List<KTableForSelect.ProjectionItem> = emptyList()
         get() = physicalSelection?.records() ?: field
         set(value) {
+            // Qualification replaces the SQL items but retains the original result labels.
+            if (selectedSet == null) selectedSet = checkNotNull(physicalSelection).selectedFields()
+            if (outputIndex == null) outputIndex = checkNotNull(physicalSelection).fields
             physicalSelection = null
             field = value
         }
@@ -197,11 +301,16 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
     var distinct = false
     var where: SqlExpr? = null
     var having: SqlExpr? = null
-    var groupByItems: List<SqlExpr> = emptyList()
+    /** GROUP BY uses only immutable lists of expression keys, shared until a source is rebound. */
+    var grouping: SqlGroup? = null
     var orderByItems: List<SelectOrderItem> = emptyList()
     var limit: SqlLimit? = null
     var lock: SqlLock? = null
     var cursorSpec: CursorSpec? = null
+
+    /** A page copy owns a separate order snapshot and must never inherit a seek predicate. */
+    @Volatile
+    var cachedCursorCondition: CursorConditionTemplate? = null
 
     /** Keep the clause's own source active until all fields, aliases and parameters have been bound. */
     inline fun <T> withSourceScope(block: () -> T): T =
@@ -227,12 +336,10 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         // Preserve any existing mutable view on the destination without sharing the source map.
         patches?.clear()
         if (source.appliedPatches.isNotEmpty()) patchValues.putAll(source.appliedPatches)
-        namedValues?.clear()
-        if (source.capturedValues.isNotEmpty()) parameterValues.putAll(source.capturedValues)
-        namedFields?.clear()
-        if (source.capturedFields.isNotEmpty()) parameterFields.putAll(source.capturedFields)
-        compiledSqlSlots.clear()
-        compiledSqlSlots.merge(source.compiledSqlSlots)
+        namedValues = namedValues.copyBindings(source.namedValues)
+        namedFields = namedFields.copyBindings(source.namedFields)
+        slotScope?.clear()
+        source.capturedSlots?.let { compiledSqlSlots.merge(it) }
         parameterNameCounter = source.parameterNameCounter?.toMutableMap()
         databaseName = source.databaseName
         sourceQuery = source.sourceQuery
@@ -252,10 +359,11 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         distinct = source.distinct
         where = source.where
         having = source.having
-        groupByItems = source.groupByItems.toList()
+        grouping = source.grouping
         orderByItems = source.orderByItems.toList()
         limit = source.limit
         lock = source.lock
+        cachedCursorCondition = null
         cursorSpec = source.cursorSpec?.copy(values = source.cursorSpec?.values.orEmpty().toMap())
         cursorOnlySelectFields = source.cursorOnlySelectFields.toList()
     }
@@ -271,8 +379,15 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         selection.close()
         projectionItems = emptyList()
         physicalSelection = selection
-        selectedFieldsByOutputName = selection.fields
-        selectedFields = selection.selectedFields()
+        val scalar = selection.singleField
+        // A custom descriptor may override equality. Keep its original set semantics.
+        if (scalar != null && scalar::class == Field::class) {
+            outputIndex = null
+            selectedSet = null
+        } else {
+            selectedFieldsByOutputName = selection.fields
+            selectedFields = selection.selectedFields()
+        }
         cascadeFields = emptySet()
         selectAll = false
     }
@@ -362,6 +477,11 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
             SqlExpr.Column(tableName = effectiveSourceAlias(), columnName = sourceColumnName(field))
         }
 
+    /** A nested query may have assigned the source an alias since the field was recorded. */
+    fun groupColumn(column: SqlExpr.Column?, field: Field): SqlExpr =
+        column?.takeIf { it.tableName == effectiveSourceAlias() && it.columnName == sourceColumnName(field) }
+            ?: selectExpr(field)
+
     fun sourceColumnName(field: Field): String =
         if (sourceQuery == null) field.columnName else sourceBinding.columnName(field)
 
@@ -423,36 +543,105 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
                 ?.takeIf { labels -> labels.isNotEmpty() }
         }.distinct()
 
+    /** Build the same left-associated conjunction directly, including an explicitly selected null. */
     fun addFieldConditions(fields: Iterable<Field>, values: Map<String, Any?>) {
-        val expressions = fields.map { field ->
-            val parameterName = bindParameter(field.name, values[field.name], field)
-            SqlExpr.Binary(
-                selectExpr(field),
-                SqlBinaryOperator.Equal,
-                SqlExpr.Parameter(SqlParameter.Named(parameterName))
-            )
-        }.toList()
-        andWhere(expressions.drop(1).fold(expressions.firstOrNull() ?: return) { left, right ->
-            SqlExpr.Binary(left, SqlBinaryOperator.And, right)
-        })
+        var predicate: SqlExpr? = null
+        for (field in fields) {
+            val name = bindParameter(field.name, values[field.name], field)
+            predicate = and(predicate, fieldEqualsParameter(field, name))
+        }
+        if (predicate != null) andWhere(predicate)
     }
 
+    /**
+     * WHERE with no callback uses the entity snapshot taken at SELECT construction.
+     * Keep the caller's column order and omit null and soft-delete fields. Only combine
+     * the finished conjunction with an earlier WHERE so its grouping stays unchanged.
+     */
     fun addSourceValueConditions() {
         val logicDeleteFieldName = logicDeleteStrategy?.field?.name
-        val expressions = allColumns.mapNotNull { field ->
-            val value = sourceValues[field.name] ?: return@mapNotNull null
-            if (field.name == logicDeleteFieldName) return@mapNotNull null
-            val parameterName = bindParameter(field.name, value, field)
-            SqlExpr.Binary(
-                selectExpr(field),
-                SqlBinaryOperator.Equal,
-                SqlExpr.Parameter(SqlParameter.Named(parameterName))
-            )
+        var predicate: SqlExpr? = null
+        for (field in allColumns) {
+            val value = sourceValues[field.name] ?: continue
+            if (field.name == logicDeleteFieldName) continue
+            val name = bindParameter(field.name, value, field)
+            predicate = and(predicate, fieldEqualsParameter(field, name))
         }
-        andWhere(expressions.drop(1).fold(expressions.firstOrNull() ?: return) { left, right ->
-            SqlExpr.Binary(left, SqlBinaryOperator.And, right)
-        })
+        if (predicate != null) andWhere(predicate)
     }
+
+    /** The named argument has already reserved its suffix before we resolve the field alias. */
+    private fun fieldEqualsParameter(field: Field, name: String): SqlExpr =
+        SqlExpr.Binary(selectExpr(field), SqlBinaryOperator.Equal, SqlExpr.Parameter(SqlParameter.Named(name)))
+
+    /**
+     * FIR passes an unexposed slot scope for exactly one completed condition. Adopt it if the
+     * query has not already exposed or populated its own scope. Otherwise use the normal
+     * import to resolve collisions, including a reentrant query built by a field getter.
+     * Never adopt a callback's slots, since its receiver can escape and mutate them later.
+     */
+    fun captureSlotCondition(expression: SqlExpr, slots: SqlSlotBindings) {
+        val qualified = expression.qualifySourceAliasIfPresent(sourceTableAlias)
+        if (capturedSlots == null) {
+            capturedSlots = slots
+            ownsSlots = true
+            where = and(where, bindExpr(qualified))
+        } else {
+            andWhere(qualified, slots = slots)
+        }
+    }
+
+    /**
+     * Capture WHERE and HAVING only after nested queries have finalized the source alias.
+     * An omitted predicate contributes neither its local names nor its compiled slots.
+     * Preserve values and descriptors together if callbacks have edited either mutable map.
+     */
+    fun capturePredicate(table: KTableForCondition<*>, forHaving: Boolean) {
+        val expression = table.sqlExpr?.qualifySourceAliasIfPresent(sourceTableAlias) ?: return
+        val first = table.firstParameter
+        val second = table.secondParameter
+        // A fresh namespace needs no suffix allocation for distinct unsuffixed names.
+        // Exposed maps and numbered names keep the ordinary collision and counter rules.
+        if (first != null && namedValues == null && namedFields == null &&
+            '@' !in first.name && (second == null || '@' !in second.name)
+        ) {
+            val slots = table.compiledSqlSlots
+            val scoped = if (slots.isEmpty) expression else compiledSqlSlots.importExpression(expression, slots)
+            captureNamedPredicate(scoped, first.name, first.value, first.field, second, forHaving)
+            return
+        }
+        val values = table.capturedValues
+        val fields = table.capturedFields
+        if (forHaving) andHaving(expression, values, fields, table.compiledSqlSlots)
+        else andWhere(expression, values, fields, table.compiledSqlSlots)
+    }
+
+    /**
+     * Import a direct named comparison or the first two parameters of a normal callback.
+     * Source rebinding may expose a writable parameter map, so check ownership only after
+     * the expression has been bound. Numbered keys must always advance the suffix allocator.
+     */
+    fun captureNamedPredicate(
+        expression: SqlExpr, name: String, value: Any?, field: Field,
+        second: KTableForCondition.CapturedParameter? = null, forHaving: Boolean = false
+    ) {
+        val previous = if (forHaving) having else where
+        val bound = bindExpr(expression)
+        val values = SmallBindings(name, value, second?.name, second?.value)
+        val fields = SmallBindings(name, field, second?.name, second?.field ?: field)
+        val predicate = if (namedValues == null && namedFields == null &&
+            '@' !in name && (second == null || '@' !in second.name)
+        ) {
+            namedValues = values
+            namedFields = fields
+            bound
+        } else mergeParameters(bound, values, fields)
+        if (forHaving) having = and(previous, predicate) else where = and(previous, predicate)
+    }
+
+    /** Named parameters alone never need a new or writable SQL slot scope. */
+    private fun importPredicate(expr: SqlExpr?, slots: SqlSlotBindings?): SqlExpr? =
+        if (expr == null || slots == null || slots.isEmpty) expr else compiledSqlSlots.importExpression(expr, slots)
 
     fun andWhere(
         expr: SqlExpr?,
@@ -460,7 +649,7 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         fields: Map<String, Field> = emptyMap(),
         slots: SqlSlotBindings? = null
     ) {
-        val scoped = expr?.let { compiledSqlSlots.importExpression(it, slots) }
+        val scoped = importPredicate(expr, slots)
         where = and(where, mergeParameters(bindNullableExpr(scoped), parameters, fields))
     }
 
@@ -474,21 +663,42 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
      */
     internal fun andWhereIn(columnName: String, baseName: String, values: Collection<Any>) {
         val column = SqlExpr.Column(columnName = columnName)
-        val fresh = parameterValues.isEmpty() && parameterNameCounter == null &&
+        val fresh = capturedValues.isEmpty() && parameterNameCounter == null &&
             baseName.isNotEmpty() && baseName.all { it in ' '..'~' && it != '@' }
-        val shared = if (fresh) MembershipParameters.bind(baseName, values, parameterValues) else null
-        val items = shared ?: values.mapIndexed { index, value ->
+        val items = if (fresh) {
+            freshMembership(baseName, values)
+        } else values.mapIndexed { index, value ->
             val name = if (index == 0) baseName else "$baseName@$index"
-            // Existing or explicitly suffixed names must obey ordinary collision rules.
-            val bound = if (fresh) {
-                parameterValues[name] = value
-                name
-            } else bindParameter(name, value)
-            SqlExpr.Parameter(SqlParameter.Named(bound))
+            SqlExpr.Parameter(SqlParameter.Named(bindParameter(name, value)))
         }
         if (fresh && items.size > 1) parameterNameCounter = mutableMapOf(baseName to items.lastIndex)
         andWhere(SqlExpr.In(column, SqlInRightOperand.Values(items)))
     }
+
+    /**
+     * A fresh cascade query owns its generated ArrayList. Bind that batch directly
+     * into an immutable snapshot so planning never copies every name and key again.
+     * A custom iterator can inspect the query as it advances, and an escaped mutable
+     * map must still receive each write. Keep those cases on the live namespace.
+     */
+    private fun freshMembership(name: String, values: Collection<Any>): List<SqlExpr.Parameter> {
+        if (namedValues != null || values::class != ArrayList::class) {
+            return bindMembership(name, values, parameterValues)
+        }
+        lateinit var items: List<SqlExpr.Parameter>
+        namedValues = BatchBindings(values.size) { items = bindMembership(name, values, this) }
+        return items
+    }
+
+    /** Keep one placeholder per key for both reusable layouts and oversized batches. */
+    private fun bindMembership(
+        name: String, values: Collection<Any>, target: MutableMap<String, Any?>
+    ): List<SqlExpr.Parameter> =
+        MembershipParameters.bind(name, values, target) ?: values.mapIndexed { index, value ->
+            val key = if (index == 0) name else "$name@$index"
+            target[key] = value
+            SqlExpr.Parameter(SqlParameter.Named(key))
+        }
 
     fun andHaving(
         expr: SqlExpr?,
@@ -496,13 +706,13 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         fields: Map<String, Field> = emptyMap(),
         slots: SqlSlotBindings? = null
     ) {
-        val scoped = expr?.let { compiledSqlSlots.importExpression(it, slots) }
+        val scoped = importPredicate(expr, slots)
         having = and(having, mergeParameters(bindNullableExpr(scoped), parameters, fields))
     }
 
     fun qualifySource(alias: String) {
         projectionItems = projectionItems.qualifyProjectionItems(alias)
-        groupByItems = groupByItems.map { it.qualifySourceExpr(alias) }
+        grouping = grouping?.mapGroupKeys { it.qualifySourceExpr(alias) }
         orderByItems = orderByItems.map { it.qualifySource(alias) }
         where = where?.qualifySourceExpr(alias)
         having = having?.qualifySourceExpr(alias)
@@ -515,6 +725,13 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
             else -> SqlExpr.Binary(left, SqlBinaryOperator.And, right)
         }
 
+    /** Both projection and ordering receivers call this query directly for aggregate FILTER values. */
+    override fun invoke(
+        expression: SqlExpr?,
+        parameters: Map<String, Any?>,
+        fields: Map<String, Field>
+    ): SqlExpr? = mergeParameters(expression, parameters, fields)
+
     /**
      * Bind a local predicate into this query's namespace. Preserve its expression
      * tree when all names are available, allocating a rename table only on collision.
@@ -525,8 +742,16 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
         parameters: Map<String, Any?>,
         fields: Map<String, Field>
     ): SqlExpr? {
-        if (expr == null) return null
-        if (parameters.isEmpty()) return expr
+        if (expr == null || parameters.isEmpty()) return expr
+        return bindNamedValues(expr, parameters, fields)
+    }
+
+    /** Only callbacks with names need to reserve suffixes. Compiled slots never enter this branch. */
+    private fun bindNamedValues(
+        expr: SqlExpr,
+        parameters: Map<String, Any?>,
+        fields: Map<String, Field>
+    ): SqlExpr {
         // A single local parameter is common for cursor comparisons. Consume its
         // entry once; no rename table is needed unless its name already exists.
         if (parameters.size == 1) {
@@ -607,7 +832,7 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
             return name.substring(0, separator) to name.substring(separator + 1).toInt()
         }
         // The general parser also handles platform-specific regex digit and newline rules.
-        val match = parameterSuffixRegex.matchEntire(name) ?: return name to null
+        val match = ParameterSuffix.pattern.matchEntire(name) ?: return name to null
         return match.groupValues[1] to match.groupValues[2].toInt()
     }
 
@@ -672,7 +897,7 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
 
     private fun requireCursorShape() {
         require(!distinct) { "Cursor pagination does not support DISTINCT queries." }
-        require(groupByItems.isEmpty() && having == null) {
+        require(grouping == null && having == null) {
             "Cursor pagination does not support GROUP BY or HAVING queries."
         }
         val physical = physicalSelection
@@ -725,8 +950,29 @@ internal class SelectContext<Source : KPojo, Selected : KPojo, Context : KPojo>(
             "${tableName.ifBlank { this@SelectContext.tableName }}.$columnName"
         }
 
-    private companion object {
-        val parameterSuffixRegex = Regex("""^(.+)@(\d+)$""")
+    /** Only unusual imported parameter names require regular expression initialization. */
+    private object ParameterSuffix {
+        val pattern = Regex("""^(.+)@(\d+)$""")
+    }
+}
+
+/**
+ * Plain physical sources have no row, alias, routing, or projected names. Share
+ * just the immutable name and empty collections. Colliding readers can replace a
+ * bucket without locking because each keeps its own immutable reference.
+ */
+@OptIn(ExperimentalAtomicApi::class)
+private object PhysicalSources {
+    private const val CAPACITY = 32
+    private const val MAX_NAME_LENGTH = 256
+    private val sources = atomicArrayOfNulls<SourceBinding>(CAPACITY)
+
+    fun binding(table: String): SourceBinding {
+        if (table.length > MAX_NAME_LENGTH) return SourceBinding(table)
+        val index = table.hashCode() and (CAPACITY - 1)
+        val previous = sources.loadAt(index)
+        if (previous != null && previous.tableName == table) return previous
+        return SourceBinding(table).also { sources.storeAt(index, it) }
     }
 }
 
@@ -759,7 +1005,8 @@ internal sealed class SelectOrderItem {
     data class FieldItem(
         val field: Field,
         override val ordering: SqlOrdering,
-        val expr: SqlExpr.Column? = null
+        val expr: SqlExpr.Column? = null,
+        val syntax: SqlOrderingItem? = null
     ) : SelectOrderItem()
 
     data class ExprItem(val expr: SqlExpr, override val ordering: SqlOrdering) : SelectOrderItem()

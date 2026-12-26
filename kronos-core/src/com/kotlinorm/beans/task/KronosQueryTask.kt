@@ -28,17 +28,19 @@ import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
 import com.kotlinorm.interfaces.requireKronosRowMapping
+import com.kotlinorm.types.QueryTaskEventList
 import com.kotlinorm.utils.DataSourceUtil.orDefault
 import com.kotlinorm.utils.StaticTypeInfo
 import com.kotlinorm.utils.logAndReturn
 import kotlin.jvm.JvmName
+import kotlin.jvm.JvmSynthetic
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
 /**
  * Executable facade around one [KronosAtomicQueryTask].
  *
- * Each terminal operation copies the atomic task with the requested logical [KType], invokes
+ * Each typed terminal on a reusable task copies it with the requested logical [KType], invokes
  * hooks and global query events in a deterministic order, and delegates execution to one
  * [KronosDataSourceWrapper]. Result decoding is performed by the wrapper from that complete type
  * and the task's result-column metadata.
@@ -106,14 +108,40 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
     ): T {
         val dataSource = wrapper.orDefault()
         beforeQuery?.invoke(this)
-        QueryEvent.beforeQueryEvents.forEach { it(task, dataSource) }
+        notifyQueryEvents(QueryEvent.beforeQueryEvents, task, dataSource)
 
         val result = task.logAndReturn(queryAction(dataSource, task), queryType)
 
-        QueryEvent.afterQueryEvents.forEach { it(task, dataSource) }
+        notifyQueryEvents(QueryEvent.afterQueryEvents, task, dataSource)
         afterQuery?.invoke(result, queryType, dataSource)
         return result
     }
+
+    /**
+     * Share iteration code across inlined terminals. Empty registries need no
+     * iterator. The caller reads each registry at its original execution point
+     * so a newly installed after hook can observe the current result.
+     */
+    @PublishedApi
+    @JvmSynthetic
+    internal fun notifyQueryEvents(
+        events: QueryTaskEventList,
+        task: KronosAtomicQueryTask,
+        dataSource: KronosDataSourceWrapper
+    ) {
+        if (events.isNotEmpty()) events.forEach { it(task, dataSource) }
+    }
+
+    /**
+     * A wrapper or query hook may rewrite the execution SQL. Keep that text
+     * isolated even for an identical target, and share the planned columns and
+     * stash. A supplied descriptor always takes precedence over the plan.
+     */
+    private fun taskForResult(type: KType, info: StaticTypeInfo?): KronosAtomicQueryTask =
+        atomicTask.copy(
+            targetType = type,
+            targetTypeInfo = info ?: atomicTask.targetTypeInfo?.takeIf { atomicTask.targetType == type }
+        )
 
     context(wrapper: KronosDataSourceWrapper)
     @JvmName("toListInContext")
@@ -137,14 +165,20 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
         targetType: KType,
         queryType: QueryType = ToList,
         targetTypeInfo: StaticTypeInfo? = null
-    ): List<Any?> {
-        val task = atomicTask.copy(
-            targetType = targetType,
-            targetTypeInfo = targetTypeInfo ?: atomicTask.targetTypeInfo?.takeIf { atomicTask.targetType == targetType }
-        )
-        return executeQuery(wrapper, queryType, task) { dataSource, queryTask ->
-            dataSource.toList(queryTask)
-        }
+    ): List<Any?> = executeList(wrapper, queryType, taskForResult(targetType, targetTypeInfo))
+
+    /**
+     * Callers must supply a private execution task. A reusable plan always makes
+     * a copy. A direct select has already allocated its only task with the final
+     * type. Both paths go through the same hooks, logging and wrapper.
+     */
+    @JvmSynthetic
+    internal fun executeList(
+        wrapper: KronosDataSourceWrapper?,
+        queryType: QueryType,
+        task: KronosAtomicQueryTask
+    ): List<Any?> = executeQuery(wrapper, queryType, task) { dataSource, queryTask ->
+        dataSource.toList(queryTask)
     }
 
     context(wrapper: KronosDataSourceWrapper)
@@ -192,16 +226,26 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
         queryType: QueryType = First,
         required: Boolean = !targetType.isMarkedNullable,
         targetTypeInfo: StaticTypeInfo? = null
+    ): Any? = executeFirst(wrapper, queryType, required, taskForResult(targetType, targetTypeInfo))
+
+    /**
+     * Execute a private first-row task. A direct terminal has no separate plan
+     * to read when a hook or driver rewrites the SQL. Save its diagnostic text
+     * before dispatch. A reusable plan still exposes local hook edits on error.
+     */
+    @JvmSynthetic
+    internal fun executeFirst(
+        wrapper: KronosDataSourceWrapper?,
+        queryType: QueryType,
+        required: Boolean,
+        task: KronosAtomicQueryTask
     ): Any? {
-        val task = atomicTask.copy(
-            targetType = targetType,
-            targetTypeInfo = targetTypeInfo ?: atomicTask.targetTypeInfo?.takeIf { atomicTask.targetType == targetType }
-        )
+        val originalSql = if (task === atomicTask) task.sql else null
         val result = executeQuery(wrapper, queryType, task) { dataSource, queryTask ->
             dataSource.first(queryTask)
         }
         if (result == null && required) {
-            throw NoSuchElementException("No result found for query: ${atomicTask.sql}")
+            throw NoSuchElementException("No result found for query: ${originalSql ?: atomicTask.sql}")
         }
         return result
     }
@@ -264,7 +308,7 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
     /** Returns every row as a raw, string-keyed map without a declared value type. */
     @Suppress("UNCHECKED_CAST")
     fun toMapList(wrapper: KronosDataSourceWrapper? = null): List<Map<String, Any?>> {
-        return toList(wrapper, typeOf<Map<String, Any?>>(), ToMapList) as List<Map<String, Any?>>
+        return toList(wrapper, MapTargets.row, ToMapList, null) as List<Map<String, Any?>>
     }
 
     context(wrapper: KronosDataSourceWrapper)
@@ -278,7 +322,7 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
         wrapper: KronosDataSourceWrapper? = null,
         targetTypeInfo: StaticTypeInfo? = null
     ): List<T> {
-        return toList(wrapper, typeOf<T>(), targetTypeInfo = targetTypeInfo) as List<T>
+        return toList(wrapper, typeOf<T>(), ToList, targetTypeInfo) as List<T>
     }
 
     context(wrapper: KronosDataSourceWrapper)
@@ -292,7 +336,7 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
      */
     @Suppress("UNCHECKED_CAST")
     fun toMap(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?> {
-        return first(wrapper, typeOf<Map<String, Any?>>(), ToMap) as Map<String, Any?>
+        return first(wrapper, MapTargets.row, ToMap, required = true, targetTypeInfo = null) as Map<String, Any?>
     }
 
     context(wrapper: KronosDataSourceWrapper)
@@ -302,7 +346,7 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
     /** Returns the first row as a raw map, or `null` when the query returns no rows. */
     @Suppress("UNCHECKED_CAST")
     fun toMapOrNull(wrapper: KronosDataSourceWrapper? = null): Map<String, Any?>? {
-        return first(wrapper, typeOf<Map<String, Any?>?>(), ToMap) as Map<String, Any?>?
+        return first(wrapper, MapTargets.optionalRow, ToMap, required = false, targetTypeInfo = null) as Map<String, Any?>?
     }
 
     context(wrapper: KronosDataSourceWrapper)
@@ -332,10 +376,10 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
         wrapper: KronosDataSourceWrapper? = null,
         targetTypeInfo: StaticTypeInfo? = null
     ): T? {
-        return first(wrapper, typeOf<T?>(), targetTypeInfo = targetTypeInfo) as T?
+        return first(wrapper, typeOf<T?>(), First, false, targetTypeInfo) as T?
     }
 
-    private fun requireKronosRowMapping() {
+    internal fun requireKronosRowMapping() {
         if (!supportsKronosRowMapping) {
             throw UnsupportedOperationException("KronosRow mapping does not support cascade queries")
         }
@@ -356,4 +400,10 @@ class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
     }
 
     operator fun component3() = this
+}
+
+/** Materialize the two fixed map signatures only when a map terminal is used. */
+private object MapTargets {
+    val row = typeOf<Map<String, Any?>>()
+    val optionalRow = typeOf<Map<String, Any?>?>()
 }

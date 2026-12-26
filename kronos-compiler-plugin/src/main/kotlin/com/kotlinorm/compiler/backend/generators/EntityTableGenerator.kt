@@ -38,6 +38,7 @@ import org.jetbrains.kotlin.ir.builders.irExprBody
 import org.jetbrains.kotlin.ir.builders.irString
 import org.jetbrains.kotlin.ir.builders.irVararg
 import org.jetbrains.kotlin.ir.declarations.IrClass
+import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrExpressionBody
@@ -50,6 +51,7 @@ import org.jetbrains.kotlin.ir.util.defaultType
 import org.jetbrains.kotlin.ir.util.fileOrNull
 import org.jetbrains.kotlin.ir.util.isAnnotation
 import org.jetbrains.kotlin.ir.util.isVararg
+import org.jetbrains.kotlin.name.Name
 
 /**
  * Materialize table metadata left unresolved by FIR.
@@ -68,16 +70,33 @@ context(context: IrPluginContext)
 internal fun DeclarationIrBuilder.createColumns(
     irClass: IrClass,
     metadataClass: IrClass,
-    projectionTypes: ProjectionColumnTypes?
+    projectionTypes: ProjectionColumnTypes?,
+    sourceColumns: Set<Name>
 ): IrExpressionBody {
     // Inspect the complete storage list, including hidden hydration keys, before selecting a path.
     val properties = irClass.entityProperties.filterNot { it.isIgnoredForAll() }.toList()
     val projection = if (irClass === metadataClass) null else {
         ProjectionColumns(projectionTypes, projectionTypes?.let { projectionTemplate(metadataClass, properties) })
     }
-    val fields = properties.map { buildFieldFromProperty(it, metadataClass, projection) }
+    // Use the same naming precedence as the source. Only literal results may be
+    // copied into a context. Never replay namingWith or a global strategy here.
+    val source = if (sourceColumns.isEmpty()) emptyMap() else metadataClass.entityProperties
+        .filter { it.name in sourceColumns }.associateBy { it.name }
+    val fields = properties.map { property ->
+        val original = source[property.name]?.columnDeclaration()
+        val fixed = original?.let { getColumnNameExpr(metadataClass, it) as? IrConst }
+        buildFieldFromProperty(property, metadataClass, projection, fixed)
+    }
     val columns = buildMutableListOf(fieldClassSymbol.defaultType, fields)
     return irExprBody(projection?.newColumns(columns) ?: columns)
+}
+
+/** Inherited columns use their declaration's annotations and the concrete table's naming rule. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private tailrec fun IrProperty.columnDeclaration(): IrProperty? {
+    if (!isFakeOverride) return this
+    val original = overriddenSymbols.singleOrNull()?.owner ?: return null
+    return original.columnDeclaration()
 }
 
 /**

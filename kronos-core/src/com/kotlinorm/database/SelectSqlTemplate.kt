@@ -14,6 +14,7 @@ import com.kotlinorm.syntax.group.SqlGroupingItem
 import com.kotlinorm.syntax.limit.SqlFetchMode
 import com.kotlinorm.syntax.limit.SqlFetchUnit
 import com.kotlinorm.syntax.limit.SqlLimit
+import com.kotlinorm.syntax.order.SqlOrderingItem
 import com.kotlinorm.syntax.quantifier.SqlQuantifier
 import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
@@ -27,8 +28,11 @@ private const val MAX_JOIN_DEPTH = 3
 private const val MAX_COLUMNS = 128
 private const val MAX_ORDERINGS = 16
 
+// Bound both the cost of a miss and the retained SQL text beyond the two hot entries.
+internal const val SELECT_TEMPLATE_HISTORY_SIZE = 8
+
 /** Cache physical queries, keeping both dialect and every rendered clause in the key. */
-internal class SelectSqlTemplates : BoundedSqlTemplates<SqlQuery.Select>() {
+internal class SelectSqlTemplates : BoundedSqlTemplates<SqlQuery.Select>(SELECT_TEMPLATE_HISTORY_SIZE) {
     /** A planner-owned frozen SELECT is already safe to publish as the renderer key. */
     override fun SqlQuery.Select.templateSnapshot(): SqlQuery.Select? =
         if (SelectQueryCache.owns(this)) this else physicalSnapshot()
@@ -115,18 +119,30 @@ private fun SqlSelectItem.snapshotColumn(): SqlSelectItem.Expr? {
     val column = item.expr.snapshotProjection() ?: return null
     val metadata = item.metadata?.let {
         if (!it.outputName.isTemplateName() || column != it.expression) return null
-        val source = it.source?.let { origin ->
-            if (!origin.columnName.isTemplateName() || origin.tableName?.isTemplateName() == false) return null
-            SqlSelectItemSource(
-                tableName = origin.tableName,
-                columnName = origin.columnName,
-                qualifier = origin.tableName?.snapshotIdentifier(),
-                identifier = origin.columnName.snapshotIdentifier()
-            )
-        }
-        it.copy(expression = column, source = source)
+        val source = it.source?.let { origin -> origin.snapshotOrigin() ?: return null }
+        // Default projections reuse immutable column objects across calls. Keep them
+        // by identity only when the alias cannot retain a second, mutable expression.
+        if (column === it.expression && source === it.source) it else it.copy(expression = column, source = source)
     }
-    return item.copy(expr = column, metadata = metadata)
+    return if (column === item.expr && metadata === item.metadata) item
+        else item.copy(expr = column, metadata = metadata)
+}
+
+/**
+ * Preserve a planner-owned source label without trusting an equal caller-owned list.
+ * In particular the origin and its projected expression can have separate identifiers.
+ * Rebuild both parts when either is mutable. The full SELECT comparison rejects any
+ * reconstructed spelling which would change how the dialect renders a reference.
+ */
+private fun SqlSelectItemSource.snapshotOrigin(): SqlSelectItemSource? {
+    if (!columnName.isTemplateName() || tableName?.isTemplateName() == false) return null
+    val table = tableName
+    val frozenTable = if (table == null) qualifier == null else qualifier?.isFrozenLabel(table) == true
+    if (frozenTable && identifier.isFrozenLabel(columnName)) return this
+    return copy(
+        qualifier = table?.snapshotIdentifier(),
+        identifier = columnName.snapshotIdentifier()
+    )
 }
 
 /**
@@ -145,7 +161,7 @@ private fun SqlGroup.snapshotGrouping(): SqlGroup? {
 
 /**
  * A plain aggregate has either one column argument or, for COUNT(*), no arguments.
- * Rebuild the function from its built-in identity to drop all caller-owned collections.
+ * Rebuild the function from its built-in identity if any collections could belong to the caller.
  * The final statement equality check also guards the spelling of the function name.
  * Custom functions, filters, ordered aggregates and windows keep normal rendering.
  */
@@ -160,6 +176,11 @@ private fun SqlExpr.snapshotProjection(): SqlExpr? {
     }
     // Reject modifiers before walking their arguments. None can be dropped from a template.
     if (filter != null || quantifier != null || orderBy.isNotEmpty() || withinGroup.isNotEmpty()) return null
+    // Only the immutable empty lists and our detached label can survive by identity.
+    // User collections that happen to be empty now must still be copied.
+    if (args === emptyList<SqlExpr>() && orderBy === emptyList<SqlOrderingItem>() &&
+        withinGroup === emptyList<SqlOrderingItem>() && name.isFrozenLabel(builtin.standardSqlName)
+    ) return this
     val columns = if (args.isEmpty()) emptyList() else listOf(args[0].snapshotReference() ?: return null)
     return SqlExpr.Function(builtin.standardSqlName.snapshotIdentifier(), args = columns, builtinFunction = builtin)
 }

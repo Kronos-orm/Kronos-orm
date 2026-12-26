@@ -99,7 +99,7 @@ internal class FirPredicateTransformer(
         }
         val condition = predicate(expr) ?: return null
         val result = withGuard(expr, guard, condition) ?: return null
-        return listOf(calls.emit(expr, CompiledHelper.FILTER, scope(), result) ?: return null)
+        return listOf(emitter.filter(expr, result) ?: return null)
     }
 
     /** Never drop an existing guard when the AND helper cannot be resolved. */

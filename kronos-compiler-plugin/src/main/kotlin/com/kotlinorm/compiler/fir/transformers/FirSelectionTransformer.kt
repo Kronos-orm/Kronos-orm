@@ -38,6 +38,7 @@ import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.name.ClassId
@@ -73,7 +74,8 @@ internal class FirSelectionTransformer(
             KTableForSortClassId -> ::ordering
             else -> return null
         }
-        return operands.items(expr).map { collectItem(it) ?: return null }
+        val items = operands.items(expr).map { collectItem(it) ?: return null }
+        return if (type == KTableForSelectClassId) compactSelection(items) else items
     }
 
     /**
@@ -88,6 +90,38 @@ internal class FirSelectionTransformer(
             } else {
                 projectItem(value, value, alias) ?: return null
             }
+        }.let(::compactSelection)
+
+    /**
+     * Combine two physical columns only for the same lambda parameter. Reusing a
+     * captured owner or a property getter could drop an evaluation. Both helpers
+     * still resolve the live field and output name for each column in source order.
+     */
+    private fun compactSelection(items: List<FirFunctionCall>): List<FirFunctionCall> {
+        if (items.size !in 1..2) return items
+        val first = items.first()
+        val left = first.projectedColumnArguments() ?: return items
+        val call = if (items.size == 1) {
+            if (left[3].stringLiteralValue() != "") return items
+            calls.emit(first, CompiledHelper.PROJECT_FIELD, left[0], left[1], left[2], left[4])
+        } else {
+            val right = items.last().projectedColumnArguments() ?: return items
+            val parameter = row?.symbol ?: return items
+            if ((left[1] as? FirPropertyAccessExpression)?.callable() !== parameter ||
+                (right[1] as? FirPropertyAccessExpression)?.callable() !== parameter
+            ) return items
+            calls.emit(
+                first, CompiledHelper.PROJECT_PAIR, left[0], left[1],
+                left[2], left[3], left[4], right[2], right[3], right[4]
+            )
+        }
+        return if (call == null) items else listOf(call)
+    }
+
+    /** Only calls emitted by compiledDirectColumnCall supply literal names, labels and sites. */
+    private fun FirFunctionCall.projectedColumnArguments(): List<FirExpression>? =
+        argumentList.arguments.takeIf {
+            it.size == 6 && callable()?.callableId?.asSingleFqName() == CompiledHelper.PROJECT_COLUMN.fqName
         }
 
     /** Collect one cascade property. A foreign unbound reference keeps its model's metadata. */

@@ -67,12 +67,44 @@ open class KTableForCondition<T : KPojo>(
     // access, including when callers edit the exposed maps inside the callback.
     private var namedValues: MutableMap<String, Any?>? = null
     private var namedFields: MutableMap<String, Field>? = null
+    /** Direct SELECT imports consume these in order without creating temporary maps. */
+    internal class CapturedParameter(val name: String, val value: Any?, val field: Field)
+    internal var firstParameter: CapturedParameter? = null
+        private set
+    internal var secondParameter: CapturedParameter? = null
+        private set
+
     val parameterValues: MutableMap<String, Any?>
-        get() = namedValues ?: mutableMapOf<String, Any?>().also { namedValues = it }
+        get() {
+            firstParameter?.let(::expandParameters)
+            return namedValues ?: mutableMapOf<String, Any?>().also { namedValues = it }
+        }
     val parameterFields: MutableMap<String, Field>
-        get() = namedFields ?: mutableMapOf<String, Field>().also { namedFields = it }
-    internal val capturedValues: Map<String, Any?> get() = namedValues.orEmpty()
-    internal val capturedFields: Map<String, Field> get() = namedFields.orEmpty()
+        get() {
+            firstParameter?.let(::expandParameters)
+            return namedFields ?: mutableMapOf<String, Field>().also { namedFields = it }
+        }
+    internal val capturedValues: Map<String, Any?>
+        get() = if (firstParameter != null) parameterValues else namedValues.orEmpty()
+    internal val capturedFields: Map<String, Field>
+        get() = if (firstParameter != null) parameterFields else namedFields.orEmpty()
+
+    /** On a collision, wider predicate or public access, publish both mutable views together. */
+    private fun expandParameters(first: CapturedParameter) {
+        val values = LinkedHashMap<String, Any?>(4)
+        val fields = LinkedHashMap<String, Field>(4)
+        values[first.name] = first.value
+        fields[first.name] = first.field
+        secondParameter?.let {
+            values[it.name] = it.value
+            fields[it.name] = it.field
+        }
+        namedValues = values
+        namedFields = fields
+        firstParameter = null
+        secondParameter = null
+    }
+
     /** Runtime values for immutable syntax AST slots emitted by FIR. */
     internal val compiledSqlSlots = SqlSlotBindings()
     private var parameterNameCounter: MutableMap<String, Int>? = null
@@ -107,6 +139,19 @@ open class KTableForCondition<T : KPojo>(
 
     /** Keep values and Codec metadata in this scope even when the named parameter node is shared. */
     private fun recordParameter(field: Field, value: Any?, baseName: String): String {
+        // Keep distinct names in encounter order. Repeated names need the normal
+        // suffix allocator even if there are only two values.
+        if (namedValues == null && namedFields == null && operationType == KOperationType.SELECT) {
+            val first = firstParameter
+            if (first == null) {
+                firstParameter = CapturedParameter(baseName, value, field)
+                return baseName
+            }
+            if (secondParameter == null && baseName != first.name) {
+                secondParameter = CapturedParameter(baseName, value, field)
+                return baseName
+            }
+        }
         val name = allocateParameterName(baseName)
         parameterValues[name] = value
         parameterFields[name] = field
@@ -129,7 +174,7 @@ open class KTableForCondition<T : KPojo>(
 
     /** Allocate a list expansion name before lookup so repeated uses keep independent values. */
     internal fun recordListParameter(field: Field, values: Any): String =
-        recordParameter(field, values, field.parameterBaseName("List"))
+        recordParameter(field, values, field.listParameterBaseName())
 
     /**
      * Bind one execution value to a stable FIR-emitted slot without rebuilding its cached AST.
@@ -176,7 +221,9 @@ open class KTableForCondition<T : KPojo>(
         // Resolve the physical row before caching so repeated JOIN sources and outer
         // references use their own aliases, even when they share entity metadata.
         val field = compiledColumn(owner, fieldName)
-        return compiledScalarComparison(callSiteId, shapeCode, operator, field, value, sourceType, sourceTypeInfo, functionName)
+        return compiledScalarComparison(
+            callSiteId, shapeCode, operator, field, value, sourceType, sourceTypeInfo, functionName, false, null
+        )
     }
 
     /** Compare a resolved Field while keeping its cached SQL tree independent of runtime values. */
@@ -188,29 +235,13 @@ open class KTableForCondition<T : KPojo>(
         value: Any?,
         sourceType: KType?,
         sourceTypeInfo: StaticTypeInfo?,
-        functionName: String? = null
-    ): SqlExpr {
-        val sourceField = sourceBinding?.bindField(field) ?: field
-        // Function operands follow the same qualification rules as compiledFunction.
-        val tableName = when {
-            functionName != null && !KronosFunctionExpressions.fieldArgumentsAreQualified() -> null
-            sourceBinding != null -> sourceBinding.columnTableName(field)
-            else -> sourceField.tableName.takeIf { it.isNotBlank() }
-        }
-        val columnName = sourceBinding?.columnName(sourceField) ?: sourceField.columnName
-        val predicate = CompiledSqlAstCache.scalarComparison(
-            callSiteId, shapeCode, tableName, columnName, operator, value == null, functionName
-        )
-        // IS NULL / IS NOT NULL have no runtime argument. For every other shape,
-        // claim the cached placeholder after the preceding conditions in this scope.
-        val parameter = predicate.right as? SqlExpr.Parameter ?: return predicate
-        val original = parameter.parameter as SqlParameter.SlotRef
-        // A function's result type may differ from its input, e.g. length(name) > 5.
-        val target = if (functionName == null) sourceField else Field(functionName, functionName)
-        val binding = SqlSlotBinding(value, target, sourceType, sourceTypeInfo)
-        val slot = compiledSqlSlots.bindDistinct(original, binding)
-        return if (slot === original) predicate else predicate.copy(right = SqlExpr.Parameter(slot))
-    }
+        functionName: String? = null,
+        paired: Boolean = false,
+        candidate: SqlExpr? = null
+    ): SqlExpr.Binary = compiledSqlSlots.bindScalarComparison(
+        sourceBinding, callSiteId, shapeCode, operator, field, value, sourceType, sourceTypeInfo,
+        functionName, paired, candidate
+    )
 
     fun andExpr(children: List<SqlExpr?>): SqlExpr? =
         logicalExpr(SqlBinaryOperator.And, children)
@@ -618,33 +649,6 @@ open class KTableForCondition<T : KPojo>(
             NoValueStrategyType.Auto -> null
         }
 
-    internal fun Any?.isEmptyArrayOrCollection(): Boolean =
-        when (this) {
-            is Collection<*> -> isEmpty()
-            is Array<*> -> isEmpty()
-            is BooleanArray -> isEmpty()
-            is ByteArray -> isEmpty()
-            is ShortArray -> isEmpty()
-            is IntArray -> isEmpty()
-            is LongArray -> isEmpty()
-            is FloatArray -> isEmpty()
-            is DoubleArray -> isEmpty()
-            is CharArray -> isEmpty()
-            else -> false
-        }
-
-    private fun Field.parameterBaseName(suffix: String = ""): String =
-        name.ifBlank { columnName } + suffix
-
-    private fun Field.comparisonParameterBaseName(operator: SqlBinaryOperator): String =
-        when (operator) {
-            SqlBinaryOperator.GreaterThan,
-            SqlBinaryOperator.GreaterThanEqual -> parameterBaseName("Min")
-            SqlBinaryOperator.LessThan,
-            SqlBinaryOperator.LessThanEqual -> parameterBaseName("Max")
-            else -> parameterBaseName()
-        }
-
     /**
      * Capture the subquery and its parameters at the original predicate evaluation point.
      * Plain SELECT planning needs no connector. Do not resolve a tenant route before the
@@ -766,7 +770,7 @@ open class KTableForCondition<T : KPojo>(
         }
 
     private fun bindListParameter(field: Field, values: Any?): SqlExpr =
-        bindParameter(field, values, field.parameterBaseName("List"), expandAsList = true)
+        bindParameter(field, values, field.listParameterBaseName(), expandAsList = true)
 
     private fun Any?.toBetweenExpr(leftExpr: SqlExpr, not: Boolean): SqlExpr? {
         val range = this as? ClosedRange<*> ?: return null
@@ -1243,3 +1247,116 @@ data class QuantifiedSubqueryValue(
     val query: KSelectable<*>,
     val quantifier: SqlSubqueryQuantifier
 )
+
+/**
+ * Both general callbacks and direct SELECT calls own a private slot scope while resolving a
+ * comparison. Keep SQL construction and distinct slot allocation identical in both paths.
+ * A successful cache lookup shares only syntax. The live descriptor, value and conversion
+ * policy belong to this execution, even when two reads share an operand in a pair.
+ */
+internal fun SqlSlotBindings.bindScalarComparison(
+    source: SourceBinding?,
+    callSiteId: String,
+    shapeCode: Long,
+    operator: SqlBinaryOperator,
+    field: Field,
+    value: Any?,
+    sourceType: KType?,
+    sourceTypeInfo: StaticTypeInfo?,
+    functionName: String? = null,
+    paired: Boolean = false,
+    candidate: SqlExpr? = null
+): SqlExpr.Binary {
+    val sourceField = source?.bindField(field) ?: field
+    val tableName = if (functionName != null && !KronosFunctionExpressions.fieldArgumentsAreQualified()) null
+    else source.comparisonTableName(field, sourceField)
+    val columnName = source?.columnName(sourceField) ?: sourceField.columnName
+    val predicate = if (paired && value != null && functionName == null) {
+        if (candidate is SqlExpr.Binary && candidate.matchesColumnSlot(callSiteId, operator, tableName, columnName)) {
+            candidate
+        } else {
+            CompiledSqlAstCache.newPairOperand(callSiteId, operator, tableName, columnName)
+        }
+    } else {
+        CompiledSqlAstCache.scalarComparison(
+            callSiteId, shapeCode, tableName, columnName, operator, value == null, functionName
+        )
+    }
+    // IS NULL / IS NOT NULL have no runtime argument. For every other shape,
+    // claim the cached placeholder after the preceding conditions in this scope.
+    val parameter = predicate.right as? SqlExpr.Parameter ?: return predicate
+    // A function's result type may differ from its input, e.g. length(name) > 5.
+    val target = if (functionName == null) sourceField else Field(functionName, functionName)
+    return bindOperand(predicate, parameter, value, target, sourceType, sourceTypeInfo)
+}
+
+/** Reuse the routed descriptor unless a custom field requires its original getter sequence. */
+internal fun SourceBinding?.comparisonTableName(field: Field, bound: Field): String? = when {
+    this == null -> bound.tableName.takeIf { it.isNotBlank() }
+    dynamicTableNames.isNotEmpty() && field::class != Field::class -> columnTableName(field)
+    else -> (alias ?: bound.tableName.ifBlank { tableName ?: field.tableName }).takeIf { it.isNotBlank() }
+}
+
+/** Repeated call sites move only their local placeholder, leaving the original comparison intact. */
+internal fun SqlSlotBindings.bindOperand(
+    predicate: SqlExpr.Binary, parameter: SqlExpr.Parameter, value: Any?, field: Field,
+    sourceType: KType?, sourceTypeInfo: StaticTypeInfo? = null
+): SqlExpr.Binary {
+    val original = parameter.parameter as SqlParameter.SlotRef
+    val slot = bindOperandValue(original, value, field, sourceType, sourceTypeInfo)
+    return if (slot === original) predicate else predicate.copy(right = SqlExpr.Parameter(slot))
+}
+
+/** A pair hit retains only direct columns and first-use slots. Check both names before reuse. */
+private fun SqlExpr.Binary.matchesColumnSlot(
+    site: String, op: SqlBinaryOperator, table: String?, name: String
+): Boolean {
+    if (operator !== op) return false
+    val column = left as SqlExpr.Column
+    if (column.columnName != name || column.tableName != table) return false
+    val slot = (right as SqlExpr.Parameter).parameter as SqlParameter.SlotRef
+    return slot.callSiteId == site
+}
+
+private fun Field.parameterBaseName(suffix: String = ""): String {
+    val base = name.ifBlank { columnName }
+    return if (suffix.isEmpty()) base else base + suffix
+}
+
+/** Retain a compiled key only if the current metadata still produces the same public name. */
+internal fun Field.listParameterBaseName(compiled: String? = null): String {
+    val base = parameterBaseName()
+    val suffix = "List"
+    if (compiled != null && compiled.length == base.length + suffix.length &&
+        compiled.startsWith(base) && compiled.endsWith(suffix)
+    ) return compiled
+    return base + suffix
+}
+
+/**
+ * Check the width of a membership source without consuming its iterator. Callers with
+ * a plain Iterable must first snapshot it once, before applying a no-value strategy.
+ */
+internal fun Any?.isEmptyArrayOrCollection(): Boolean = when (this) {
+    is Collection<*> -> isEmpty()
+    is Array<*> -> isEmpty()
+    is BooleanArray -> isEmpty()
+    is ByteArray -> isEmpty()
+    is ShortArray -> isEmpty()
+    is IntArray -> isEmpty()
+    is LongArray -> isEmpty()
+    is FloatArray -> isEmpty()
+    is DoubleArray -> isEmpty()
+    is CharArray -> isEmpty()
+    else -> false
+}
+
+/** Keep direct and callback comparisons on the same public parameter spelling. */
+internal fun Field.comparisonParameterBaseName(operator: SqlBinaryOperator): String =
+    when (operator) {
+        SqlBinaryOperator.GreaterThan,
+        SqlBinaryOperator.GreaterThanEqual -> parameterBaseName("Min")
+        SqlBinaryOperator.LessThan,
+        SqlBinaryOperator.LessThanEqual -> parameterBaseName("Max")
+        else -> parameterBaseName()
+    }

@@ -57,6 +57,9 @@ class KPojoGeneratedBodiesBoxTest : AbstractKronosJvmBoxSuite("kpojoGeneratedBod
     @Test
     fun dynamicAccessors() = box("dynamicAccessors")
 
+    @Test
+    fun indexedWritesRespectNames() = box("indexedWritesRespectNames")
+
     /**
      * Verifies that source `val` KPojo properties are still writable by generated mapping bodies.
      */

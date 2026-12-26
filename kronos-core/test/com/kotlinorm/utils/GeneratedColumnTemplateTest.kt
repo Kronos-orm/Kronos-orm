@@ -19,6 +19,7 @@ package com.kotlinorm.utils
 import com.kotlinorm.Kronos
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KCascade
+import com.kotlinorm.beans.dsl.SourceIdentityScope
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.functions.compiledColumn
 import com.kotlinorm.functions.compiledInsertOutput
@@ -35,7 +36,128 @@ import kotlin.test.assertTrue
 class GeneratedColumnTemplateTest {
     private fun field(name: String) = Field(name, name, tableName = "TestRow")
 
+    /**
+     * Re-enter descriptor lookup while a relation type is being resolved.
+     * Both a sparse sibling and a fully indexed winner must retain their
+     * identities without re-evaluating the factory that lost publication.
+     */
+    @Test
+    fun reentrantRelationLookupReusesTheCandidate() {
+        val fields = listOf(field("line"), field("label"), field("owner").copy(isColumn = false))
+        val template = GeneratedColumnTemplate(fields, emptyArray(), false)
+        for (siblings in 1..2) {
+            var calls = 0
+            lateinit var row: MutableList<Field>
+            val captured = mutableListOf<Field>()
+            row = template.newColumnsFromRelations(GeneratedRelationTypes({
+                calls++
+                repeat(siblings) { captured.add(row[it]) }
+                typeOf<Row?>()
+            }))
+            val owner = row.firstColumnNamed("owner")
+            assertEquals(1, calls)
+            assertSame(owner, row[2])
+            captured.forEachIndexed { index, value -> assertSame(value, row[index]) }
+            assertSame(owner, row.toList().last())
+            assertEquals(1, calls)
+        }
+    }
+
+    /**
+     * A failed inner query must restore the enclosing aliases, then remove
+     * the root frame. Resolve the same row outside the callback to detect leaks.
+     */
+    @Test
+    fun failedNestedScopesRestoreOnlyActiveSources() {
+        val outer = CatalogRow("catalog")
+        val inner = CatalogRow("catalog")
+        val leaf = CatalogRow("catalog")
+        val scope = SourceIdentityScope
+        val root = scope.frame(outer)
+        scope.withFrame(root) {
+            assertEquals("catalog", scope.resolveTableName(outer, "missing"))
+            assertFailsWith<IllegalStateException> {
+                scope.withFrame(scope.frame(inner)) {
+                    val alias = scope.resolveTableName(outer, "missing")
+                    assertEquals("catalog__k1", alias)
+                    scope.withFrame(scope.frame(leaf)) {
+                        assertEquals(alias, scope.resolveTableName(outer, "missing"))
+                        assertEquals("catalog__k3", scope.resolveTableName(leaf, "missing"))
+                        error("end child query")
+                    }
+                }
+            }
+            assertEquals("catalog__k1", scope.resolveTableName(outer, "missing"))
+            assertEquals("missing", scope.resolveTableName(inner, "missing"))
+        }
+        assertEquals("missing", scope.resolveTableName(outer, "missing"))
+    }
+
+    /** A sparse rename can expose the second occurrence or shadow an unmaterialized field. */
+    @Test
+    fun templateIndexRespectsLiveNamesAndDuplicateOrder() {
+        val template = GeneratedColumnTemplate(
+            listOf(field("id"), field("other"), field("id"), field("tail")), emptyArray(), false
+        )
+        val row = template.newColumns()
+        val first = row.firstColumnNamed("id")
+        assertSame(row[0], first)
+        first.name = "tail"
+        assertSame(first, row.firstColumnNamed("tail"))
+        val second = row.firstColumnNamed("id")
+        assertSame(row[2], second)
+        second.name = "renamed"
+        assertFailsWith<NoSuchElementException> { row.firstColumnNamed("id") }
+        assertSame(second, row.firstColumnNamed("renamed"))
+        first.name = "id"
+        assertSame(first, row.firstColumnNamed("id"))
+        assertSame(row[3], row.firstColumnNamed("tail"))
+        val other = template.newColumns()
+        assertFailsWith<NoSuchElementException> { other.firstColumnNamed("renamed") }
+        assertSame(other[0], other.firstColumnNamed("id"))
+    }
+
+
+    /**
+     * Generated lookup starts with a later duplicate. Mutations on either sparse
+     * descriptor must change the winner without invalidating its SQL metadata.
+     */
+    @Test
+    fun sparseLookupKeepsDeclarationOrderAndAllColumnAttributes() {
+        val declared = field("code").copy(
+            columnName = "db_code", length = 49, scale = 2, nullable = false,
+            kType = typeOf<String>(), dateFormat = "yyyy", defaultValue = "default",
+            serializable = true, kDoc = "business key"
+        )
+        val template = GeneratedColumnTemplate(listOf(declared, field("other"), field("code")), emptyArray(), false)
+        val row = template.newColumns()
+        val later = row[2]
+        val first = row.firstColumnNamed("code")
+        assertSame(first, row[0])
+        assertNotSame(first, later)
+        assertEquals("db_code", first.columnName)
+        assertEquals(49, first.length)
+        assertEquals(2, first.scale)
+        assertEquals(false, first.nullable)
+        assertEquals(typeOf<String>(), first.kType)
+        assertEquals("yyyy", first.dateFormat)
+        assertEquals("default", first.defaultValue)
+        assertTrue(first.serializable)
+        assertEquals("business key", first.kDoc)
+        // Both now shadow an unrelated name. Restore one and check the
+        // remaining alias before completing the row by accessing its last slot.
+        later.name = "alias"
+        first.name = "alias"
+        assertSame(first, row.firstColumnNamed("alias"))
+        first.name = "code"
+        assertSame(later, row.firstColumnNamed("alias"))
+        assertSame(row[1], row.firstColumnNamed("other"))
+        assertSame(first, row.firstColumnNamed("code"))
+    }
+
     private class Row(override var __columns: MutableList<Field>) : KPojo
+
+    private class CatalogRow(override var __tableName: String) : KPojo
 
     /**
      * Read out of order, rename an early field to shadow the last one, then
@@ -194,6 +316,66 @@ class GeneratedColumnTemplateTest {
         assertEquals(KOperationType.SELECT, untouched.usage.single())
         assertEquals(typeOf<Row?>(), second[1].elementKType)
         assertFailsWith<IllegalArgumentException> { template.newColumnsWithRelations() }
+    }
+
+    /**
+     * Looking up a scalar by name must skip generic relations, including ones
+     * that precede it. Full materialization reuses the published field and only
+     * resolves missing types. A second row must run its own factories.
+     */
+    @Test
+    fun relationTypesAreCreatedPerPublishedField() {
+        val relation = field("children").copy(isColumn = false)
+        val template = GeneratedColumnTemplate(
+            listOf(relation, field("id"), relation.copy(name = "parent")), emptyArray(), false
+        )
+        var children = 0
+        var parents = 0
+        val factories = GeneratedRelationTypes(
+            {
+                children++
+                typeOf<List<Row?>?>()
+            },
+            {
+                parents++
+                typeOf<Row?>()
+            }
+        )
+        val first = template.newColumnsFromRelations(factories)
+        val second = template.newColumnsFromRelations(factories)
+        assertEquals(3, first.size)
+        assertEquals("id", first.firstColumnNamed("id").name)
+        assertEquals(0, children)
+        assertEquals(0, parents)
+
+        val parent = first[2]
+        assertEquals(typeOf<Row?>(), parent.kType)
+        assertEquals(1, parents)
+        assertEquals(0, children)
+        // Iteration upgrades partial storage without replacing an existing field.
+        assertSame(parent, first.iterator().asSequence().last())
+        assertEquals(1, parents)
+        assertEquals(1, children)
+        assertEquals(typeOf<Row?>(), second[0].elementKType)
+        assertNotSame(first[0], second[0])
+        assertEquals(2, children)
+        assertEquals(1, parents)
+        assertFailsWith<IllegalArgumentException> { template.newColumnsFromRelations(GeneratedRelationTypes()) }
+    }
+
+    /** A failing type factory leaves the field unpublished and permits a retry. */
+    @Test
+    fun failedRelationTypeDoesNotPublishAnIncompleteField() {
+        val template = GeneratedColumnTemplate(listOf(field("rows").copy(isColumn = false)), emptyArray(), false)
+        var attempts = 0
+        val columns = template.newColumnsFromRelations(GeneratedRelationTypes({
+            if (++attempts == 1) error("retry")
+            typeOf<List<Row>>()
+        }))
+        assertFailsWith<IllegalStateException> { columns[0] }
+        assertEquals(typeOf<List<Row>>(), columns[0].kType)
+        assertSame(columns[0], columns.firstColumnNamed("rows"))
+        assertEquals(2, attempts)
     }
 
     private fun strategy(convert: (String) -> String) = object : NamingStrategy {

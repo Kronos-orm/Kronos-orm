@@ -53,9 +53,12 @@ internal object KotlinStdlib {
     val tupleFactories = setOf(arrayOfFunction, listOfFunction, mutableListOf)
     val collectionFactories = tupleFactories + CallableId(collections, Name.identifier("setOf"))
     val array = StandardClassIds.Array
-    /** Kotlin collection membership distinguishes object, primitive and unsigned array types. */
-    val arrayTypes = setOf(
+    /** Only object arrays and these primitive arrays have a direct JDBC list expansion. */
+    val expandableArrays = setOf(
         "BooleanArray", "ByteArray", "CharArray", "DoubleArray", "FloatArray", "IntArray", "LongArray",
-        "ShortArray", "UByteArray", "UIntArray", "ULongArray", "UShortArray"
+        "ShortArray"
     ).mapTo(mutableSetOf(array)) { ClassId.topLevel(root.child(Name.identifier(it))) }
+    /** The general Kotlin membership resolver must also recognize unsigned array receivers. */
+    val arrayTypes = expandableArrays + setOf("UByteArray", "UIntArray", "ULongArray", "UShortArray")
+        .map { ClassId.topLevel(root.child(Name.identifier(it))) }
 }

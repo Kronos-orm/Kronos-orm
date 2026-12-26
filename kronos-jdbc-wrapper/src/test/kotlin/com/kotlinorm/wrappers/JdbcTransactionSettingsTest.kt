@@ -19,6 +19,7 @@
 package com.kotlinorm.wrappers
 
 import com.kotlinorm.Kronos
+import com.kotlinorm.beans.task.JdbcParameterTypeHints
 import com.kotlinorm.beans.task.KronosAtomicActionTask
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.enums.DBType
@@ -30,7 +31,10 @@ import io.mockk.verifyOrder
 import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
+import java.sql.ResultSetMetaData
 import java.sql.SQLException
+import java.sql.SQLWarning
+import java.sql.Types
 import javax.sql.DataSource
 import kotlin.reflect.typeOf
 import kotlin.test.Test
@@ -83,6 +87,199 @@ class JdbcTransactionSettingsTest {
         verifyOrder {
             result.close()
             statement.close()
+            connection.close()
+        }
+    }
+
+    /**
+     * Binding happens after statement configuration, before the result set
+     * exists. A failing setter still closes the statement inside translation
+     * and the driver receives no execution request.
+     */
+    @Test
+    fun queryBindFailureKeepsDiagnosticsAndClosesTheStatement() {
+        val statement = mockk<PreparedStatement>(relaxed = true)
+        val bindFailure = SQLException("failed to bind", "08006")
+        val closeFailure = SQLException("failed to close")
+        every { connection.prepareStatement("SELECT ?") } returns statement
+        every { statement.setInt(1, 7) } throws bindFailure
+        every { statement.close() } throws closeFailure
+
+        val task = KronosAtomicQueryTask("SELECT :n", mapOf("n" to 7), targetType = typeOf<Int>())
+        val failure = assertFailsWith<KronosConnectionException> { wrapper.first(task) }
+        assertSame(bindFailure, failure.cause)
+        assertSame(closeFailure, bindFailure.suppressed.single())
+        assertEquals("SELECT ?", failure.sql)
+        assertEquals(listOf<Any?>(7), failure.params)
+        verify(exactly = 0) { statement.executeQuery() }
+        verifyOrder {
+            statement.setInt(1, 7)
+            statement.close()
+            connection.close()
+        }
+    }
+
+    /**
+     * IGNORE retains all warnings for diagnostics, including on an empty
+     * result. Both JDBC objects must still be open when their chains are read.
+     */
+    @Test
+    fun queryCollectsBothWarningChainsBeforeResourceCleanup() {
+        val statement = mockk<PreparedStatement>(relaxed = true)
+        val result = mockk<ResultSet>(relaxed = true)
+        val head = SQLWarning("cursor")
+        val tail = SQLWarning("cursor detail")
+        head.nextWarning = tail
+        val driver = SQLWarning("statement")
+        every { connection.prepareStatement("SELECT ?") } returns statement
+        every { statement.executeQuery() } returns result
+        every { result.next() } returns false
+        every { result.warnings } returns head
+        every { statement.warnings } returns driver
+        var captured: KronosStatementContext? = null
+        wrapper.config.arguments.register(KronosArgumentFactory { _, context ->
+            captured = context
+            null
+        })
+
+        val task = KronosAtomicQueryTask("SELECT :n", mapOf("n" to 7), targetType = typeOf<Int>())
+        assertEquals(emptyList(), wrapper.toList(task))
+        val context = checkNotNull(captured)
+        assertEquals(listOf(head, tail, driver), context.warnings)
+        assertEquals(0, context.returnedRows)
+        verifyOrder {
+            result.warnings
+            result.clearWarnings()
+            statement.warnings
+            statement.clearWarnings()
+            result.close()
+            statement.close()
+            connection.close()
+        }
+    }
+
+    /**
+     * Returning an owned connection happens outside SQL translation. A pool
+     * failure after a successful read must remain the original SQLException.
+     */
+    @Test
+    fun closingAQueryConnectionDoesNotTranslatePoolFailures() {
+        val statement = mockk<PreparedStatement>(relaxed = true)
+        val result = mockk<ResultSet>(relaxed = true)
+        val poolFailure = SQLException("pool close failed", "08006")
+        every { connection.prepareStatement("SELECT 1") } returns statement
+        every { statement.executeQuery() } returns result
+        every { statement.warnings } returns null
+        every { result.next() } returns false
+        every { result.warnings } returns null
+        every { connection.close() } throws poolFailure
+
+        assertSame(poolFailure, assertFailsWith<SQLException> {
+            wrapper.toList(KronosAtomicQueryTask("SELECT 1", targetType = typeOf<Int>()))
+        })
+        verifyOrder {
+            result.close()
+            statement.close()
+            connection.close()
+        }
+    }
+
+    /**
+     * A failed JDBC setter leaves a statement outside the normal use block.
+     * Its close failure belongs to the driver error. The outer connection
+     * close failure belongs to the translated error seen by the caller.
+     */
+    @Test
+    fun configurationFailurePreservesBothCleanupErrors() {
+        val statement = mockk<PreparedStatement>(relaxed = true)
+        val settingError = SQLException("invalid fetch size", "08006")
+        val statementError = SQLException("statement cleanup")
+        val poolError = SQLException("pool cleanup")
+        wrapper.config.statement.fetchSize = 33
+        every { connection.prepareStatement("SELECT 1") } returns statement
+        every { statement.fetchSize = 33 } throws settingError
+        every { statement.close() } throws statementError
+        every { connection.close() } throws poolError
+
+        val failure = assertFailsWith<KronosConnectionException> {
+            wrapper.first(KronosAtomicQueryTask("SELECT 1", targetType = typeOf<Int>()))
+        }
+        assertSame(settingError, failure.cause)
+        assertSame(statementError, settingError.suppressed.single())
+        assertSame(poolError, failure.suppressed.single())
+        verify(exactly = 0) { statement.executeQuery() }
+        verifyOrder {
+            statement.close()
+            connection.close()
+        }
+    }
+
+    /**
+     * A plugin can report a warning before the driver returns a result.
+     * Even when the cursor reports no warnings, THROW must raise the first
+     * recorded warning. Only the transaction may release the connection.
+     */
+    @Test
+    fun pluginWarningRollsBackBeforeReleasingTheTransactionConnection() {
+        val statement = mockk<PreparedStatement>(relaxed = true)
+        val result = mockk<ResultSet>(relaxed = true)
+        val warning = SQLWarning("binding warning")
+        wrapper.config.warningPolicy = KronosSqlWarningPolicy.THROW
+        wrapper.config.arguments.register(KronosArgumentFactory { _, context ->
+            context.warnings.add(warning)
+            null
+        })
+        every { connection.prepareStatement("SELECT ?") } returns statement
+        every { statement.executeQuery() } returns result
+        every { result.next() } returns false
+        every { result.warnings } returns null
+
+        val task = KronosAtomicQueryTask("SELECT :n", mapOf("n" to 1), targetType = typeOf<Int>())
+        val failure = assertFailsWith<KronosSqlWarningException> {
+            wrapper.transact { wrapper.toList(task) }
+        }
+        assertSame(warning, failure.cause)
+        verify(exactly = 1) { connection.close() }
+        verifyOrder {
+            result.close()
+            statement.close()
+            connection.rollback()
+            connection.close()
+        }
+    }
+
+    /**
+     * Under THROW a clean read must leave the shared connection open for a
+     * following statement. The transaction applies the same deadline to both.
+     */
+    @Test
+    fun readAndWriteShareAnOwnedTransactionUntilCommit() {
+        val query = mockk<PreparedStatement>(relaxed = true)
+        val write = mockk<PreparedStatement>(relaxed = true)
+        val result = mockk<ResultSet>(relaxed = true)
+        wrapper.config.warningPolicy = KronosSqlWarningPolicy.THROW
+        every { connection.prepareStatement("SELECT 1") } returns query
+        every { query.executeQuery() } returns result
+        every { result.next() } returns false
+        every { result.warnings } returns null
+        every { query.warnings } returns null
+        every { connection.prepareStatement("DELETE FROM t") } returns write
+        every { write.executeUpdate() } returns 3
+        every { write.warnings } returns null
+
+        val count = wrapper.transact(timeout = 60) {
+            wrapper.first(KronosAtomicQueryTask("SELECT 1", targetType = typeOf<Int>()))
+            wrapper.update(KronosAtomicActionTask("DELETE FROM t"))
+        }
+        assertEquals(3, count)
+        verify(exactly = 1) { connection.close() }
+        verifyOrder {
+            query.queryTimeout = match { it in 1..60 }
+            result.close()
+            query.close()
+            write.queryTimeout = match { it in 1..60 }
+            write.close()
+            connection.commit()
             connection.close()
         }
     }
@@ -192,5 +389,103 @@ class JdbcTransactionSettingsTest {
         assertFailsWith<SQLException> { wrapper.transact(TransactionIsolation.READ_COMMITTED) { 1 } }
         verify(exactly = 1) { connection.close() }
         verify(exactly = 0) { connection.commit() }
+    }
+
+    /** Snapshots with a single plugin remain independent even if nobody has read the list yet. */
+    @Test
+    fun defaultSnapshotsMaterializeIndependentCursorSettingsAndPluginLists() {
+        val snapshot = wrapper.config.snapshot()
+        wrapper.config.loadedPlugins.clear()
+        wrapper.config.resultSet.concurrency = ResultSet.CONCUR_UPDATABLE
+        assertEquals(ResultSet.CONCUR_READ_ONLY, snapshot.resultSet.concurrency)
+        assertEquals(listOf("mysql"), snapshot.loadedPlugins)
+
+        // A nested snapshot sees the current values without retaining either mutable collection.
+        val nested = snapshot.snapshot()
+        snapshot.loadedPlugins.iterator().apply {
+            next()
+            remove()
+        }
+        snapshot.resultSet.type = ResultSet.TYPE_SCROLL_INSENSITIVE
+        assertEquals(listOf("mysql"), nested.loadedPlugins)
+        assertEquals(ResultSet.TYPE_FORWARD_ONLY, nested.resultSet.type)
+        assertEquals(emptyList<String>(), wrapper.config.loadedPlugins)
+    }
+
+    /**
+     * A data source may change settings during checkout. Preparation and argument
+     * factories must still observe the snapshot captured before that callback.
+     */
+    @Test
+    fun queryPreservesSnapshotAndTypedNullHintsAcrossCheckout() {
+        val statement = mockk<PreparedStatement>(relaxed = true)
+        val cursor = mockk<ResultSet>(relaxed = true)
+        every { statement.executeQuery() } returns cursor
+        every { statement.warnings } returns null
+        every { cursor.warnings } returns null
+        every { cursor.next() } returnsMany listOf(true, false)
+        val metadata = mockk<ResultSetMetaData>()
+        every { cursor.metaData } returns metadata
+        every { metadata.columnCount } returns 1
+        every { metadata.getColumnLabel(1) } returns "n"
+        every { cursor.getObject(1) } returns null
+        every { connection.prepareStatement("SELECT ? AS n") } returns statement
+
+        val stash = JdbcParameterTypeHints.stashFor(mapOf("n" to Types.INTEGER))
+        val task = KronosAtomicQueryTask(
+            "SELECT :n AS n", mapOf("n" to null), targetType = typeOf<Int?>(), stash = stash
+        )
+        var captured: KronosStatementContext? = null
+        wrapper.config.arguments.register(KronosArgumentFactory { _, context ->
+            captured = context
+            null
+        })
+        every { pool.connection } answers {
+            wrapper.config.resultSet.holdability = ResultSet.HOLD_CURSORS_OVER_COMMIT
+            wrapper.config.loadedPlugins.add("later")
+            connection
+        }
+
+        // The null cell is a real row. Binding and reader callbacks share one live context.
+        assertEquals(listOf<Any?>(null), wrapper.toList(task))
+        val context = checkNotNull(captured)
+        assertSame(stash, context.stash)
+        assertEquals(listOf("mysql"), context.config.loadedPlugins)
+        assertEquals(null, context.config.resultSet.holdability)
+        assertEquals(1, context.returnedRows)
+        verify(exactly = 1) { statement.setNull(1, Types.INTEGER) }
+        verifyOrder {
+            cursor.clearWarnings()
+            statement.clearWarnings()
+            cursor.close()
+            statement.close()
+            connection.close()
+        }
+    }
+
+    /** Explicit holdability always selects the matching overload, even on a first-row query. */
+    @Test
+    fun firstQueryHonorsExplicitCursorOptionsAndDoesNotReadAhead() {
+        val statement = mockk<PreparedStatement>(relaxed = true)
+        val cursor = mockk<ResultSet>(relaxed = true)
+        val options = KronosResultSetSettings(
+            ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY, ResultSet.CLOSE_CURSORS_AT_COMMIT
+        )
+        wrapper.config.resultSet = options
+        every {
+            connection.prepareStatement("SELECT 7", options.type, options.concurrency, ResultSet.CLOSE_CURSORS_AT_COMMIT)
+        } returns statement
+        every { statement.executeQuery() } returns cursor
+        every { statement.warnings } returns null
+        every { cursor.warnings } returns null
+        every { cursor.next() } returns true
+        val metadata = mockk<ResultSetMetaData>()
+        every { cursor.metaData } returns metadata
+        every { metadata.columnCount } returns 1
+        every { metadata.getColumnLabel(1) } returns "n"
+        every { cursor.getObject(1) } returns 7
+        assertEquals(7, wrapper.first(KronosAtomicQueryTask("SELECT 7", targetType = typeOf<Int>())))
+        verify(exactly = 1) { cursor.next() }
+        verify(exactly = 0) { connection.prepareStatement("SELECT 7") }
     }
 }

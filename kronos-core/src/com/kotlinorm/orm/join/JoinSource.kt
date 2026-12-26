@@ -7,9 +7,8 @@
 
 package com.kotlinorm.orm.join
 
-import com.kotlinorm.beans.dsl.KTableForCondition.Companion.afterFilter
+import com.kotlinorm.beans.dsl.KTableForCondition
 import com.kotlinorm.beans.dsl.SourceIdentityScope
-import com.kotlinorm.beans.dsl.SqlSlotBindings
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.exceptions.EmptyFieldsException
 import com.kotlinorm.functions.KronosFunctionExpressions.withQualifiedFieldArgs
@@ -17,6 +16,7 @@ import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.syntax.table.SqlJoinType
 import com.kotlinorm.types.ToFilter
 import com.kotlinorm.types.ToSelect
+import com.kotlinorm.utils.copySourceValues
 import kotlin.reflect.KType
 
 sealed interface JoinResult
@@ -79,8 +79,10 @@ internal class JoinSourceState<T1 : KPojo> private constructor(
 ) {
     /** Flatten the complete operand tree once, including rows of nested JOIN operands. */
     private class SourceRows(operands: List<FromSourceNode>) {
-        val leaves: List<FromSourceLeaf> = operands.flatMap(FromSourceNode::leaves)
-        val sources: List<KPojo> = leaves.map(FromSourceLeaf::pojo)
+        val leaves: List<FromSourceLeaf> = buildList(operands.size) {
+            for (operand in operands) operand.appendLeavesTo(this)
+        }
+        val sources: List<KPojo> = List(leaves.size) { leaves[it].pojo }
     }
 
     constructor(
@@ -134,33 +136,44 @@ internal class JoinSourceState<T1 : KPojo> private constructor(
         return this
     }
 
-    fun <T> withSourceScope(block: () -> T): T =
-        SourceIdentityScope.withFrame(sourceIdentityFrame, block)
+    internal inline fun <T> withSourceScope(block: () -> T): T =
+        SourceIdentityScope.withQueryFrame(sourceIdentityFrame, block)
+
+    /**
+     * Evaluate each source at this callback boundary. Keep the first generated snapshot
+     * compact when possible, but always detach it before incorporating the next row.
+     * Later sources override earlier keys even when the replacement value is null.
+     */
+    fun captureSourceValues(): MutableMap<String, Any?> {
+        val current = sources
+        val values = current.first().toDataMap().copySourceValues()
+        for (index in 1 until current.size) values.putAll(current[index].toDataMap())
+        return values
+    }
 
     fun qualifierFor(source: KPojo): String =
         sourceIdentityFrame.aliasForSource(source) ?: source.__tableName
 
+    /**
+     * Snapshot ON bindings before any later clause can modify the callback or its aliases.
+     * A comparison of two physical columns contributes neither named values nor slots.
+     */
     private fun captureCondition(
         on: ToFilter<T1, Boolean?>
     ): JoinConditionSnapshot = withSourceScope {
-        lateinit var snapshot: JoinConditionSnapshot
-        root.afterFilter {
-            sourceValues = linkedMapOf<String, Any?>().also { values ->
-                sources.forEach { values.putAll(it.toDataMap()) }
-            }
-            operationType = KOperationType.SELECT
-            withQualifiedFieldArgs { on.invoke(this@afterFilter, root) }
-            snapshot = JoinConditionSnapshot(
-                expression = sqlExpr ?: throw EmptyFieldsException(),
-                parameters = parameterValues.toMap(),
-                parameterFields = parameterFields.toMap(),
-                compiledSqlSlots = SqlSlotBindings().also { it.merge(compiledSqlSlots) },
-                qualifiers = sources.map { source ->
-                    SourceQualifierSnapshot(source, qualifierFor(source))
-                }
-            )
-        }
-        snapshot
+        val receiver = KTableForCondition<T1>()
+        receiver.sourceValues = captureSourceValues()
+        receiver.operationType = KOperationType.SELECT
+        withQualifiedFieldArgs { on.invoke(receiver, root) }
+        // The callback may retain its receiver. Copy its mutable state before
+        // reading qualifiers, which may themselves invoke custom table getters.
+        JoinConditionSnapshot(
+            expression = receiver.sqlExpr ?: throw EmptyFieldsException(),
+            parameters = receiver.capturedValues.toMap(),
+            parameterFields = receiver.capturedFields.toMap(),
+            compiledSqlSlots = receiver.compiledSqlSlots.takeUnless { it.isEmpty }?.detachedCopy(),
+            qualifiers = JoinSourceSnapshot.capture(sources, ::qualifierFor)
+        )
     }
 
     private fun SqlJoinType.displayName(): String = when (this) {

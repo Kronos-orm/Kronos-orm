@@ -21,6 +21,7 @@ package com.kotlinorm.compiler.fir.generators
 import com.kotlinorm.compiler.fir.entity.KronosEntityKey
 import com.kotlinorm.compiler.utils.AppendGeneratedEntityFieldId
 import com.kotlinorm.compiler.utils.GeneratedEntityMapId
+import com.kotlinorm.compiler.utils.GeneratedEntitySnapshotId
 import com.kotlinorm.compiler.utils.KotlinStdlib
 import org.jetbrains.kotlin.descriptors.EffectiveVisibility
 import org.jetbrains.kotlin.descriptors.Modality
@@ -62,8 +63,16 @@ internal fun generateEntityMapExport(
     body: EntityBodyBuilder,
     fields: List<FirProperty>,
 ): FirBlock? {
+    val distinct = fields.size in 2..32 && fields.haveUniqueNames()
+    // Only the JVM runtime supplies the packed factory. Small maps retain spare capacity.
+    if (distinct && fields.size > 4) {
+        session.packedSnapshot(body, fields)?.let { return it }
+    }
+
     val initializer = session.newSnapshot(body.resultType, fields.size) ?: return null
-    val append = session.distinctFieldAppender(fields)
+    val append = if (distinct) session.topLevelFunctions(AppendGeneratedEntityFieldId).singleOrNull {
+        it.fir.valueParameters.size == 3 && it.fir.typeParameters.isEmpty()
+    } else null
     val writer = append ?: session.mutableMapPut() ?: return null
     val snapshot = session.snapshotVariable(body.resultType, initializer)
     return buildBlock {
@@ -84,17 +93,31 @@ internal fun generateEntityMapExport(
     }
 }
 
-/**
- * Only compact snapshots with at least two entries benefit from avoiding a linear
- * duplicate scan. Prove uniqueness over the actual exported names after ignore rules.
- * A repeated name must keep ordinary put's last-value, first-position semantics.
- */
-private fun FirSession.distinctFieldAppender(fields: List<FirProperty>): FirNamedFunctionSymbol? {
-    if (fields.size !in 2..4) return null
+/** After ignore rules, a duplicate still requires put's last-value, first-position semantics. */
+private fun List<FirProperty>.haveUniqueNames(): Boolean {
     val names = hashSetOf<String>()
-    for (field in fields) if (!names.add(field.name.asString())) return null
-    return topLevelFunctions(AppendGeneratedEntityFieldId).singleOrNull {
-        it.fir.valueParameters.size == 3 && it.fir.typeParameters.isEmpty()
+    return all { names.add(it.name.asString()) }
+}
+
+/**
+ * For example, generate generatedEntitySnapshot("id", this.id, "name", this.name, ...).
+ * FIR2IR allocates one final array and fills it in source order. Every value is a
+ * single argument, including arrays and nulls. A failed read never publishes the map.
+ */
+private fun FirSession.packedSnapshot(body: EntityBodyBuilder, fields: List<FirProperty>): FirBlock? {
+    val factory = topLevelFunctions(GeneratedEntitySnapshotId).singleOrNull {
+        it.fir.typeParameters.isEmpty() && it.fir.valueParameters.singleOrNull()?.isVararg == true
+    } ?: return null
+    val slots = ArrayList<FirExpression>(fields.size * 2)
+    for (property in fields) {
+        slots += stringLiteral(property.name.asString())
+        slots += body.access(property)
+    }
+    // Any? forces Object[] even when all properties happen to be strings.
+    val arguments = metadataVararg(builtinTypes.nullableAnyType.coneType, slots)
+    return buildBlock {
+        coneTypeOrNull = body.resultType
+        statements += body.returnStatement(factory.call(body.resultType, listOf(arguments)))
     }
 }
 

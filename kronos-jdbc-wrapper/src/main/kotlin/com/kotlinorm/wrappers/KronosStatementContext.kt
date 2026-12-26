@@ -79,6 +79,23 @@ class KronosStatementContext(
     /** Complete JDBC warning chains collected from result sets and statements. */
     val warnings: MutableList<SQLWarning> get() = extras().warnings
 
+    /**
+     * Keep the entire warning chain in arrival order, including warnings
+     * added earlier by a plugin. A clean driver result under THROW needs no
+     * extension collections unless a plugin has already populated them.
+     */
+    internal fun collectWarnings(warning: SQLWarning?) {
+        var current = warning
+        while (current != null) {
+            warnings.add(current)
+            current = current.nextWarning
+        }
+        if (config.warningPolicy == KronosSqlWarningPolicy.THROW) {
+            val first = extraState?.warnings?.firstOrNull() ?: return
+            throw KronosSqlWarningException(first, jdbcSql, params)
+        }
+    }
+
     /** JDBC-reported affected-row count, or `null` until an action completes. */
     var affectedRows: Int? = null
 

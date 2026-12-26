@@ -22,11 +22,131 @@ import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class GeneratedEntityMapTest {
+    /**
+     * Use individual arguments like the FIR exporter. An array is one cell, and
+     * an explicit null occupies a slot. Check positional reads both before and
+     * after a caller mutates the map through an escaped entry view.
+     */
+    @Test
+    fun packedExportOwnsItsSlotsAndPreservesValueIdentity() {
+        val bytes = byteArrayOf(1, 2)
+        fun export() = generatedEntitySnapshot(
+            "id", 4, "name", "Ada", "bytes", bytes, "active", true, "note", null
+        )
+        val first = export()
+        val second = export()
+        val ordered = first as OrderedEntitySnapshot
+        assertSame(bytes, ordered.valueAtOrByName(2, "bytes"))
+        assertTrue("note" in first)
+        assertNull(ordered.valueAtOrByName(4, "note"))
+        val copy = first.copySourceValues()
+
+        // A type-changing update must work while the compact array is still active.
+        first["name"] = 42
+        val entries = first.entries
+        entries.first().setValue(5)
+        first["tail"] = true
+        assertEquals(listOf("id", "name", "bytes", "active", "note", "tail"), entries.map { it.key })
+        assertEquals(5, ordered.valueAtOrByName(0, "id"))
+        assertEquals(42, first["name"])
+        for (original in listOf(second, copy)) {
+            assertEquals(4, original["id"])
+            assertEquals("Ada", original["name"])
+            assertSame(bytes, original["bytes"])
+            assertFalse("tail" in original)
+        }
+    }
+
+    /** Every array passed to the direct factory must contain complete key/value pairs. */
+    @Test
+    fun packedExportRejectsAnIncompleteRow() {
+        assertFailsWith<IllegalArgumentException> {
+            generatedEntitySnapshot("a", 1, "b", 2, "c", 3, "d", 4, "e", 5, "f")
+        }
+    }
+
+    /** The final slot must remain addressable at the largest packed size. */
+    @Test
+    fun packedExportRetainsAllThirtyTwoEntries() {
+        val cells = Array<Any?>(64) { index -> if (index % 2 == 0) "p${index / 2}" else index / 2 }
+        val row = generatedEntitySnapshot(*cells)
+        val ordered = row as OrderedEntitySnapshot
+        assertEquals(31, ordered.valueAtOrByName(31, "p31"))
+        assertEquals(31, row["p31"])
+        assertEquals((0 until 32).toList(), row.values.toList())
+    }
+
+    /**
+     * Repeated names overwrite in place even after the destination outgrows its
+     * compact slots. Copy only the populated prefix and keep the source independent.
+     */
+    @Test
+    fun mergingGeneratedRowsPreservesKeyOrderThroughGrowth() {
+        val left = generatedEntityMap(4)
+        left.putAll(mapOf("id" to 1, "name" to "old", "age" to 18))
+        val right = generatedEntityMap(14)
+        right["id"] = null
+        right["amount"] = 10
+        right["rate"] = 2
+        right["age"] = 21
+        right.putAll(right)
+
+        // The first new key fills the destination and the second forces growth.
+        left.putAll(right)
+        right["rate"] = 3
+        left.putAll(left)
+        assertEquals(listOf("id", "name", "age", "amount", "rate"), left.keys.toList())
+        assertEquals(listOf<Any?>(null, "old", 21, 10, 2), left.values.toList())
+        assertEquals(3, right["rate"])
+    }
+
+    /** A removed key must not reappear when an expanded row is merged into a compact one. */
+    @Test
+    fun mergingExpandedRowsObservesRemovalsAndEntryUpdates() {
+        val from = generatedEntityMap(4)
+        from.putAll(mapOf("id" to 1, "amount" to 2))
+        from.entries.first().setValue(5)
+        from.keys.remove("amount")
+        val to = generatedEntityMap(4)
+        to["amount"] = 4
+        to.putAll(from)
+        assertEquals(listOf("amount", "id"), to.keys.toList())
+        assertEquals(listOf<Any?>(4, 5), to.values.toList())
+    }
+
+    /**
+     * First bind by ordinal and then mix ordinary writes with generated appends.
+     * Lookups must see both the prefix and all subsequent keys. Copies taken on
+     * either side of the first hash lookup own independent values and positions.
+     */
+    @Test
+    fun wideSnapshotIndexesTheLivePrefixWhenNameLookupStarts() {
+        val row = generatedEntityMap(23)
+        repeat(8) { appendGeneratedEntityField(row, "p$it", it) }
+        assertEquals(7, (row as OrderedEntitySnapshot).valueAtOrByName(7, "p7"))
+        val before = row.copySourceValues()
+        assertEquals(6, row["p6"])
+        val after = row.copySourceValues()
+        appendGeneratedEntityField(row, "p8", 8)
+        row["p9"] = null
+        assertEquals(8, row["p8"])
+        assertTrue(row.containsKey("p9"))
+        assertEquals(1, row.put("p1", 11))
+        for (copy in listOf(before, after)) {
+            assertEquals(1, copy["p1"])
+            assertFalse(copy.containsKey("p8"))
+            copy["other"] = 77
+            assertFalse(row.containsKey("other"))
+        }
+    }
+
     /**
      * Exercise the largest compact snapshot with 32 distinct equal-hash keys. The
      * insertion order fast path and a reordered lookup must return the same values.

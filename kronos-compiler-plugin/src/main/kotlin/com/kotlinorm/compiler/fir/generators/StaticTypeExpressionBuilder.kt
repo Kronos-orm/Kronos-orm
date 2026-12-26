@@ -21,6 +21,9 @@ package com.kotlinorm.compiler.fir.generators
 import com.kotlinorm.compiler.fir.utils.isConcreteRuntimeType
 import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
 import com.kotlinorm.compiler.fir.utils.runtimeMetadataType
+import com.kotlinorm.compiler.utils.GeneratedScalarTypeInfoId
+import com.kotlinorm.compiler.utils.ScalarDescriptorShape
+import com.kotlinorm.compiler.utils.scalarDescriptorShape
 import com.kotlinorm.compiler.utils.StaticContainerKindClassId
 import com.kotlinorm.compiler.utils.StaticTypeArgumentClassId
 import com.kotlinorm.compiler.utils.StaticTypeInfoClassId
@@ -50,6 +53,7 @@ import org.jetbrains.kotlin.fir.types.ConeTypeParameterLookupTag
 import org.jetbrains.kotlin.fir.types.ConeTypeParameterType
 import org.jetbrains.kotlin.fir.types.ConeTypeProjection
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+import org.jetbrains.kotlin.fir.types.classId
 import org.jetbrains.kotlin.fir.types.coneType
 import org.jetbrains.kotlin.fir.types.constructClassLikeType
 import org.jetbrains.kotlin.fir.types.isMarkedNullable
@@ -122,6 +126,9 @@ private fun buildTypeInfo(
     parents: List<ConeKotlinType>,
     shape: ContainerShape,
 ): FirExpression? {
+    if (shape.kind == "NONE" && classifier != null && declared is ConeClassLikeType) {
+        scalarTypeInfo(session, declared, classifier, parents)?.let { return it }
+    }
     // Only references are nested, so recursive bounds cannot cause infinite descriptor expansion.
     val references = directParentReferences(session, parents) ?: return null
     val arguments = linkedMapOf<String, FirExpression>(
@@ -136,6 +143,52 @@ private fun buildTypeInfo(
         arguments["enumKey"] = stringLiteral(classifier.classId.asFqNameString())
     }
     return construct(session, StaticTypeInfoClassId, arguments)
+}
+
+/**
+ * Replace a fixed descriptor, such as the Long result of count(), with a read of Core's
+ * immutable graph. Older libraries without this helper still receive the full constructor
+ * expression. The same check applies to fields, direct tasks and typed query terminals.
+ */
+private fun scalarTypeInfo(
+    session: FirSession,
+    declared: ConeClassLikeType,
+    classifier: FirRegularClassSymbol,
+    parents: List<ConeKotlinType>
+): FirExpression? {
+    if (classifier.classKind != ClassKind.CLASS || classifier.typeParameterSymbols.isNotEmpty() ||
+        declared.typeArguments.isNotEmpty() || declared.lookupTag.classId != classifier.classId
+    ) return null
+    val key = declared.classifierKey(session) ?: return null
+    val shape = scalarDescriptorShape(key, parents) { parent, expected, argument ->
+        parent.matchesScalarParent(expected, argument)
+    } ?: return null
+    // Only a matching runtime entry can replace the original constructor.
+    val factory = session.topLevelFunctions(GeneratedScalarTypeInfoId).singleOrNull() ?: return null
+    val parameters = factory.fir.valueParameters
+    if (factory.fir.status.isSuspend || factory.fir.receiverParameter != null ||
+        factory.fir.contextParameters.isNotEmpty() || factory.typeParameterSymbols.isNotEmpty() ||
+        parameters.size != 3 || factory.resolvedReturnType.isMarkedNullable ||
+        factory.resolvedReturnType.classId != StaticTypeInfoClassId ||
+        parameters[0].symbol.resolvedReturnType.classId != StandardClassIds.String ||
+        parameters[1].symbol.resolvedReturnType.classId != StandardClassIds.Boolean ||
+        parameters[2].symbol.resolvedReturnType.classId != StandardClassIds.Boolean
+    ) return null
+    return factory.call(factory.resolvedReturnType, listOf(
+        stringLiteral(key), booleanLiteral(declared.isMarkedNullable),
+        booleanLiteral(shape == ScalarDescriptorShape.SERIALIZABLE)
+    ))
+}
+
+/** A bare ConeClassLikeType argument is invariant. Reject stars, projections and flexible types. */
+private fun ConeKotlinType.matchesScalarParent(key: String, argument: String?): Boolean {
+    if (this !is ConeClassLikeType || this is ConeErrorType || isMarkedNullable ||
+        lookupTag.classId.asFqNameString() != key
+    ) return false
+    if (argument == null) return typeArguments.isEmpty()
+    val child = typeArguments.singleOrNull() as? ConeClassLikeType ?: return false
+    return child !is ConeErrorType && !child.isMarkedNullable && child.typeArguments.isEmpty() &&
+        child.lookupTag.classId.asFqNameString() == argument
 }
 
 /** Descriptor lists have a fixed Core element type. Only columns and indexes require mutable storage. */

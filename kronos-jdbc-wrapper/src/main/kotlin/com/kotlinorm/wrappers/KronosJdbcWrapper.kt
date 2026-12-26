@@ -14,9 +14,13 @@
  * limitations under the License.
  */
 
+@file:OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
+
 package com.kotlinorm.wrappers
 
+import com.kotlinorm.beans.parser.NamedParameterUtils
 import com.kotlinorm.beans.task.KronosAtomicBatchTask
+import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.beans.task.TransactionScope
 import com.kotlinorm.enums.DBType
 import com.kotlinorm.enums.KOperationType
@@ -26,7 +30,7 @@ import com.kotlinorm.interfaces.KAtomicQueryTask
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.interfaces.KronosRow
 import com.kotlinorm.interfaces.KronosRowFirstResult
-import com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper
+import com.kotlinorm.interfaces.KronosRowFoldingDataSourceWrapper
 import com.kotlinorm.utils.knownAffectedRows
 import java.sql.Connection
 import java.sql.PreparedStatement
@@ -41,7 +45,7 @@ typealias KronosJdbcConnector = KronosJdbcWrapper
  * JDBC implementation of the Kronos data-source wrapper.
  *
  * A wrapper owns immutable database identity and mutable configuration, snapshots that
- * configuration for each statement handle, binds parsed parameters, and maps result rows
+ * configuration for each operation, binds parsed parameters, and maps result rows
  * through physical readers followed by the single logical `ValueCodec` decode boundary.
  * Connections are opened per operation unless [transact] establishes a thread-local
  * transaction; nested transactions reuse the active connection.
@@ -54,7 +58,7 @@ class KronosJdbcWrapper private constructor(
     val dataSource: DataSource,
     initialIdentity: KronosDatabaseIdentity,
     configure: KronosJdbcConfig.() -> Unit
-) : KronosRowMappingDataSourceWrapper {
+) : KronosRowFoldingDataSourceWrapper {
     @JvmOverloads
     constructor(
         dataSource: DataSource,
@@ -69,6 +73,19 @@ class KronosJdbcWrapper private constructor(
     val config: KronosJdbcConfig
 
     private val transactionContext = ThreadLocal<KronosJdbcTransaction?>()
+
+    // This copy is never returned by config.snapshot() or given to user callbacks.
+    @Volatile
+    private var builtInQuerySettings: BuiltInQuerySettings? = null
+
+    /** Only this private snapshot cannot be modified by a binder or reader. */
+    private class BuiltInQuerySettings(val config: KronosJdbcConfig) {
+        val defaultStatement = config.configuredResultSet == null && config.statement == defaults
+
+        private companion object {
+            val defaults = KronosStatementSettings()
+        }
+    }
 
     init {
         url = initialIdentity.url
@@ -92,14 +109,20 @@ class KronosJdbcWrapper private constructor(
      * @return decoded rows in result-set order; an empty list when no rows are returned
      */
     override fun toList(task: KAtomicQueryTask): List<Any?> =
-        query(task) { resultSet, context ->
-            KronosResultMappers.toList(resultSet, task, context)
+        query(task) { resultSet, queryTask, context ->
+            KronosResultMappers.toList(resultSet, queryTask, context)
         }
 
     /** Maps each active JDBC row through [mapper] without materializing the task target type first. */
     override fun <T> toList(task: KAtomicQueryTask, mapper: (KronosRow) -> T): List<T> =
-        query(task) { resultSet, context ->
-            KronosResultMappers.toList(resultSet, task, context, mapper)
+        query(task) { resultSet, queryTask, context ->
+            KronosResultMappers.toList(resultSet, queryTask, context, mapper)
+        }
+
+    /** Reduce within the normal statement lifetime, including transaction and error handling. */
+    override fun <A> foldRows(task: KAtomicQueryTask, initial: A, operation: (A, KronosRow) -> A): A =
+        query(task) { resultSet, queryTask, context ->
+            KronosResultMappers.foldRows(resultSet, queryTask, context, initial, operation)
         }
 
     /**
@@ -108,8 +131,8 @@ class KronosJdbcWrapper private constructor(
      * @return first row, or `null` when the result set is empty
      */
     override fun first(task: KAtomicQueryTask): Any? =
-        query(task) { resultSet, context ->
-            KronosResultMappers.first(resultSet, task, context)
+        query(task) { resultSet, queryTask, context ->
+            KronosResultMappers.first(resultSet, queryTask, context)
         }
 
     /** Maps at most the first active JDBC row through [mapper]. */
@@ -117,8 +140,8 @@ class KronosJdbcWrapper private constructor(
         task: KAtomicQueryTask,
         mapper: (KronosRow) -> T
     ): KronosRowFirstResult<T> =
-        query(task) { resultSet, context ->
-            KronosResultMappers.first(resultSet, task, context, mapper)
+        query(task) { resultSet, queryTask, context ->
+            KronosResultMappers.first(resultSet, queryTask, context, mapper)
         }
 
     /**
@@ -130,22 +153,25 @@ class KronosJdbcWrapper private constructor(
         task.lastInsertId = null
         task.generatedKeys.clear()
         val parsed = task.parsed()
-        return withHandle { handle ->
-            val context = handle.context(
-                originalSql = parsed.originalSql,
-                jdbcSql = parsed.jdbcSql,
-                params = parsed.jdbcParamList,
-                parameterNames = parsed.jdbcParameterNames,
+        return withConnection { connection, settings, deadline ->
+            val originalSql = parsed.originalSql
+            val jdbcSql = parsed.jdbcSql
+            val values = parsed.jdbcValuesForExecution()
+            val context = settings.context(
+                deadlineMillis = deadline,
+                originalSql = originalSql,
+                jdbcSql = jdbcSql,
+                params = values.toList(),
+                parameterNames = parsed.jdbcNamesForExecution(),
                 operationType = task.operationType,
                 stash = task.stash
             )
             executeWithTranslation(context) {
                 val returnGeneratedKeys = shouldReturnGeneratedKeys(task)
-                val generatedKeyColumn = task.generatedKeyField?.columnName
-                    ?.takeIf { returnGeneratedKeys && handle.config.dbType in setOf(DBType.Oracle, DBType.DM8) }
-                    ?.uppercase()
-                handle.prepareStatement(context, returnGeneratedKeys, generatedKeyColumn).use { statement ->
-                    context.config.arguments.bind(statement, parsed.jdbcParamList, context)
+                val column = task.generatedKeyField?.columnName
+                    ?.takeIf { returnGeneratedKeys && context.isOracleFamily }?.uppercase()
+                context.withPreparedStatement(connection, returnGeneratedKeys, column) { statement ->
+                    context.config.arguments.bind(statement, values, context)
                     // Binding may run custom code after statement preparation.
                     context.transactionDeadlineMillis?.let { checkDeadline(it) }
                     val start = System.nanoTime()
@@ -155,7 +181,7 @@ class KronosJdbcWrapper private constructor(
                     if (returnGeneratedKeys) {
                         readGeneratedKeys(statement, context, task)
                     }
-                    handle.collectWarnings(context, statement.warnings)
+                    context.collectWarnings(statement.warnings)
                     statement.clearWarnings()
                     affected
                 }
@@ -181,15 +207,17 @@ class KronosJdbcWrapper private constructor(
      * A failed or incomplete batch aborts the transaction before reporting success.
      */
     private fun executeBatch(task: KronosAtomicBatchTask, plan: KronosAtomicBatchTask.BatchPlan): IntArray =
-        withHandle { handle ->
-            val context = handle.context(task.sql, plan.jdbcSql, emptyArray(), plan.names, task.operationType, task.stash)
+        withConnection { connection, settings, deadline ->
+            val context = settings.context(
+                deadline, task.sql, plan.jdbcSql, emptyList(), plan.names, task.operationType, task.stash
+            )
             context.attributes["batchSize"] = plan.size
             executeWithTranslation(context) {
                 val counts = IntArray(plan.size)
                 val start = System.nanoTime()
                 var known = 0
                 for (chunk in plan.chunks) {
-                    handle.prepareStatement(context, returnGeneratedKeys = false).use { statement ->
+                    context.withPreparedStatement(connection) { statement ->
                         for (index in chunk) {
                             context.config.arguments.bind(statement, plan.values(index), context)
                             statement.addBatch()
@@ -199,7 +227,7 @@ class KronosJdbcWrapper private constructor(
                         check(results.size == chunk.count()) { "Incomplete JDBC batch result" }
                         known += results.knownAffectedRows()
                         results.copyInto(counts, chunk.first)
-                        handle.collectWarnings(context, statement.warnings)
+                        context.collectWarnings(statement.warnings)
                         statement.clearWarnings()
                     }
                 }
@@ -291,43 +319,88 @@ class KronosJdbcWrapper private constructor(
     }
 
     /**
-     * Acquire the handle only after parsing succeeds. Its lifetime covers both the
-     * statement and cursor, but returning a connection to the pool is outside statement
-     * error translation. Materialize lazy arguments once for diagnostics and binding.
+     * Resolve the SQL layout before checkout, then capture operation-local
+     * settings, parameter values and diagnostics. Only the JDBC execution
+     * belongs inside exception translation. Connection cleanup remains outside.
      */
-    private fun <T> query(task: KAtomicQueryTask, mapper: (ResultSet, KronosStatementContext) -> T): T {
-        val parsed = task.parsed()
-        return withHandle { handle ->
-            // Preserve SQL and parameter order even if task accessors have side effects.
-            val originalSql = parsed.originalSql
-            val jdbcSql = parsed.jdbcSql
-            val values = parsed.jdbcParamList
-            val context = handle.context(
-                originalSql = originalSql,
-                jdbcSql = jdbcSql,
-                params = values,
-                parameterNames = parsed.jdbcParameterNames,
-                operationType = task.operationType,
-                stash = task.stash
+    private fun <T> query(
+        task: KAtomicQueryTask,
+        mapper: (ResultSet, KAtomicQueryTask, KronosStatementContext) -> T
+    ): T {
+        // The cached layout has no captured parameters, connection or task.
+        // Resolve the current list width or custom parser before acquiring a connection.
+        if (task !is KronosAtomicQueryTask) return parsedQuery(task, mapper)
+        val layout = NamedParameterUtils.jdbcLayout(task) ?: return parsedQuery(task, mapper)
+        return withConnection(query = true) { connection, settings, deadline ->
+            // Keep map reads outside the exception translator and after checkout.
+            val values = layout.values(task.paramMap)
+            // A renderer layout supplies a detached array owned by this execution.
+            // Only built-in binders and readers can share it with diagnostics.
+            val shared = builtInQuerySettings?.takeIf { it.config === settings }
+            val params = if (shared != null) values.asList() else values.toList()
+            val context = settings.context(
+                deadline, layout.originalSql, layout.jdbcSql, params, layout.names, task.operationType, task.stash
             )
-            handle.executeQuery(context, values, mapper)
+            executeQuery(connection, context, values, task, mapper, shared)
         }
     }
 
     /**
-     * Isolate the prepared statement's lifetime from the outer handle's cleanup.
-     * Keeping the two use blocks in separate methods avoids compiling nested
-     * catch/finally paths together. A failed close still belongs to the SQL operation.
+     * Parse before borrowing, but read a custom parser's execution values only
+     * after checkout. Its array may be shared, so always detach diagnostics.
      */
-    private fun <T> KronosJdbcHandle.executeQuery(
+    private fun <T> parsedQuery(
+        task: KAtomicQueryTask,
+        mapper: (ResultSet, KAtomicQueryTask, KronosStatementContext) -> T
+    ): T {
+        val parsed = task.parsed()
+        return withConnection(query = true) { connection, settings, deadline ->
+            val originalSql = parsed.originalSql
+            val jdbcSql = parsed.jdbcSql
+            val values = parsed.jdbcValuesForExecution()
+            val names = parsed.jdbcNamesForExecution()
+            val context = settings.context(
+                deadline, originalSql, jdbcSql, values.toList(), names, task.operationType, task.stash
+            )
+            val shared = builtInQuerySettings?.takeIf { it.config === settings }
+            executeQuery(connection, context, values, task, mapper, shared)
+        }
+    }
+
+    /**
+     * A default cursor without a transaction deadline needs no setters.
+     * Bind, read and close inside translation even on this shorter path.
+     */
+    private fun <T> executeQuery(
+        connection: Connection,
         context: KronosStatementContext,
         values: Array<Any?>,
-        mapper: (ResultSet, KronosStatementContext) -> T
+        task: KAtomicQueryTask,
+        mapper: (ResultSet, KAtomicQueryTask, KronosStatementContext) -> T,
+        shared: BuiltInQuerySettings?
+    ): T {
+        if (shared == null || !shared.defaultStatement || context.transactionDeadlineMillis != null) {
+            return executeConfiguredQuery(connection, context, values, task, mapper)
+        }
+        return executeWithTranslation(context) {
+            connection.prepareStatement(context.jdbcSql).use { statement ->
+                if (values.isNotEmpty()) context.config.arguments.bind(statement, values, context)
+                readRows(task, statement, context, mapper)
+            }
+        }
+    }
+
+    /** Retain JDBC options, pre-prepare deadline checks and cleanup on setter failure. */
+    private fun <T> executeConfiguredQuery(
+        connection: Connection,
+        context: KronosStatementContext,
+        values: Array<Any?>,
+        task: KAtomicQueryTask,
+        mapper: (ResultSet, KAtomicQueryTask, KronosStatementContext) -> T
     ): T = executeWithTranslation(context) {
-        prepareStatement(context, returnGeneratedKeys = false).use { statement ->
-            // Use the handle snapshot so concurrent wrapper changes affect only later queries.
-            context.config.arguments.bind(statement, values, context)
-            readRows(statement, context, mapper)
+        context.withPreparedStatement(connection) { statement ->
+            if (values.isNotEmpty()) context.config.arguments.bind(statement, values, context)
+            readRows(task, statement, context, mapper)
         }
     }
 
@@ -337,36 +410,62 @@ class KronosJdbcWrapper private constructor(
      * warnings. Both must be sampled while the result set is open. A mapper failure
      * closes the cursor before propagating through the statement translation boundary.
      */
-    private fun <T> KronosJdbcHandle.readRows(
+    private fun <T> readRows(
+        task: KAtomicQueryTask,
         statement: PreparedStatement,
         context: KronosStatementContext,
-        mapper: (ResultSet, KronosStatementContext) -> T
+        mapper: (ResultSet, KAtomicQueryTask, KronosStatementContext) -> T
     ): T {
         context.transactionDeadlineMillis?.let { checkDeadline(it) }
         val start = System.nanoTime()
         return statement.executeQuery().use { resultSet ->
-            val value = mapper(resultSet, context)
-            collectWarnings(context, resultSet.warnings)
+            val value = mapper(resultSet, task, context)
+            context.collectWarnings(resultSet.warnings)
             resultSet.clearWarnings()
             // Preserve the existing elapsed time contract, excluding statement warnings.
             context.elapsedNanos = System.nanoTime() - start
-            collectWarnings(context, statement.warnings)
+            context.collectWarnings(statement.warnings)
             statement.clearWarnings()
             value
         }
     }
 
-    private inline fun <T> withHandle(block: (KronosJdbcHandle) -> T): T {
-        val activeTransaction = transactionContext.get()
-        val settings = config.snapshot()
-        val connection = activeTransaction?.connection ?: dataSource.connection
-        val handle = KronosJdbcHandle(
-            connection = connection,
-            config = settings,
-            shouldClose = activeTransaction == null,
-            transactionDeadlineMillis = activeTransaction?.deadlineMillis
-        )
-        return handle.use(block)
+    /**
+     * Share an operation-independent copy only when no extension receives the
+     * statement context. Row callbacks see a row, codecs see values and metadata,
+     * and the SQL translator sees SQL, parameters and the exception. Custom JDBC
+     * binders and readers can mutate or retain context.config and need a fresh copy.
+     */
+    private fun querySettings(): KronosJdbcConfig {
+        val cached = builtInQuerySettings
+        if (cached != null && config.matchesQuerySettings(cached.config)) return cached.config
+
+        // Check the detached registries after copying. A registration racing with
+        // the copy must never publish an extension's mutable settings to other calls.
+        val current = config.snapshot()
+        if (current.arguments.usesBuiltInBinders() && config.columnMappers.sharesBuiltInReaders(current.columnMappers)) {
+            builtInQuerySettings = BuiltInQuerySettings(current)
+        } else if (cached != null) {
+            builtInQuerySettings = null
+        }
+        return current
+    }
+
+    /**
+     * Capture settings before any pool callback. Only connections borrowed
+     * here belong to this scope. The outer transaction alone commits, rolls
+     * back and closes its shared connection. Kotlin's nullable use keeps pool
+     * close failures outside SQL translation and suppresses secondary errors.
+     */
+    private inline fun <T> withConnection(
+        query: Boolean = false,
+        block: (Connection, KronosJdbcConfig, Long?) -> T
+    ): T {
+        val transaction = transactionContext.get()
+        val settings = if (query) querySettings() else config.snapshot()
+        val connection = transaction?.connection ?: dataSource.connection
+        val owned = if (transaction == null) connection else null
+        return owned.use { block(connection, settings, transaction?.deadlineMillis) }
     }
 
     private inline fun <T> executeWithTranslation(context: KronosStatementContext, block: () -> T): T {

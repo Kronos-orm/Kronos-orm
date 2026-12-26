@@ -34,6 +34,7 @@ import com.kotlinorm.orm.join.join
 import com.kotlinorm.orm.select.select
 import com.kotlinorm.orm.union.union
 import com.kotlinorm.utils.StaticTypeRef
+import com.kotlinorm.utils.generatedScalarTypeInfo
 import kotlin.reflect.typeOf
 
 data class TerminalMetadataUser(
@@ -54,11 +55,13 @@ private class TerminalMetadataWrapper : KronosDataSourceWrapper {
 
     override fun toList(task: KAtomicQueryTask): List<Any?> {
         calls += task
+        if (task.targetType == typeOf<String>()) return listOf("Ada")
         return listOf(TerminalMetadataUser(id = 1))
     }
 
     override fun first(task: KAtomicQueryTask): Any? {
         calls += task
+        if (task.targetType == typeOf<Long>() || task.targetType == typeOf<Long?>()) return 42L
         return if (task.targetType == typeOf<Int>()) 1 else TerminalMetadataUser(id = 1)
     }
 
@@ -92,7 +95,38 @@ private fun TerminalMetadataWrapper.resetCalls() {
     calls.clear()
 }
 
+@JvmInline
+value class ScalarTerminalId(val raw: Long)
+
+/**
+ * A count and a scalar list should load a descriptor, even across distinct calls.
+ * Verify that a nullable terminal and a value class never acquire the Long descriptor.
+ */
+private fun checkScalarTerminals() {
+    val wrapper = TerminalMetadataWrapper()
+    val task = KronosQueryTask(KronosAtomicQueryTask("SELECT value", targetType = typeOf<Any?>()))
+    // A common declaration can omit the JVM Serializable parent in the test classpath.
+    val number = checkNotNull(KronosAtomicQueryTask("SELECT value", targetType = typeOf<Long>()).targetTypeInfo)
+    val text = checkNotNull(KronosAtomicQueryTask("SELECT value", targetType = typeOf<String>()).targetTypeInfo)
+    check(number === generatedScalarTypeInfo("kotlin.Long", false, number.directSupertypes.last().key == "java.io.Serializable"))
+    check(text === generatedScalarTypeInfo("kotlin.String", false, text.directSupertypes.last().key == "java.io.Serializable"))
+    repeat(2) {
+        check(task.first<Long>(wrapper) == 42L)
+        check(wrapper.calls.last().targetTypeInfo === number)
+        check(task.toList<String>(wrapper) == listOf("Ada"))
+        check(wrapper.calls.last().targetTypeInfo === text)
+    }
+    check(task.firstOrNull<Long>(wrapper) == 42L)
+    val nullable = checkNotNull(wrapper.calls.last().targetTypeInfo)
+    check(nullable !== number && nullable.type.nullable && nullable.directSupertypes == number.directSupertypes)
+    val direct = KronosAtomicQueryTask("SELECT value", targetType = typeOf<Long?>())
+    check(direct.targetTypeInfo === nullable)
+    val id = KronosAtomicQueryTask("SELECT value", targetType = typeOf<ScalarTerminalId>())
+    check(id.targetTypeInfo?.type == StaticTypeRef("ScalarTerminalId", false))
+}
+
 fun box(): String {
+    checkScalarTerminals()
     val wrapper = TerminalMetadataWrapper()
     val failures = mutableListOf<String>()
 

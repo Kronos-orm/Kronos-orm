@@ -162,9 +162,10 @@ private fun KPojo.validateFactoryResult(requestedType: KType, validatedKey: KTyp
 }
 
 /**
- * Construction state for a single result traversal. Empty results never resolve a type or load providers.
- * Only the verified key and immutable generated factory are reused. Every row selects the latest override,
- * invokes the chosen factory and checks its result. The result mapper retains its duplicate-instance check.
+ * Construction state for one exact type, used by a result traversal or a generated query context.
+ * Initialization never resolves a type or loads providers. Only the verified key and frozen generated
+ * factory are reused. Every create call selects the latest user override, invokes the chosen factory and
+ * checks its result. The result mapper retains its duplicate-instance check.
  */
 @InternalKronosApi
 class KPojoConstructionPlan(private val type: KType) {

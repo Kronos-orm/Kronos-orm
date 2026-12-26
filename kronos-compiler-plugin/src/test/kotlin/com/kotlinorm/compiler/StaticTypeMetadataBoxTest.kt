@@ -99,7 +99,7 @@ private object TableMetadataFixture : IrGenerationExtension {
         for (function in declarations.filterIsInstance<IrSimpleFunction>()) {
             val builder = DeclarationIrBuilder(pluginContext, function.symbol)
             val result = when (function.name.asString()) {
-                "generatedColumns" -> with(pluginContext) { builder.createColumns(schema, schema, null) }
+                "generatedColumns" -> with(pluginContext) { builder.createColumns(schema, schema, null, emptySet()) }
                 "generatedTable" -> with(pluginContext) { builder.createTableName(schema) }
                 "generatedIndexes" -> with(pluginContext) { builder.createTableIndexes(schema) }
                 else -> continue

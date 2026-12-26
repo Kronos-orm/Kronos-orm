@@ -33,6 +33,7 @@ import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.limit.SqlFetchMode
 import com.kotlinorm.syntax.limit.SqlFetchUnit
 import com.kotlinorm.syntax.statement.SqlQuery
+import com.kotlinorm.utils.JdbcColumnDecoder
 import com.kotlinorm.utils.KPojoConstructionPlan
 import com.kotlinorm.utils.decodeJdbcValue
 import com.kotlinorm.utils.isKPojoType
@@ -41,9 +42,9 @@ import java.io.Reader
 import java.sql.Blob
 import java.sql.Clob
 import java.sql.ResultSet
+import java.sql.ResultSetMetaData
 import java.sql.SQLXML
 import java.sql.Types
-import java.util.IdentityHashMap
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
@@ -122,14 +123,26 @@ fun interface KronosVendorValueReader {
  * through [ValueCodec].
  */
 class KronosColumnMapperRegistry private constructor(
-    @Volatile private var physicalReaders: Array<KronosPhysicalValueReader>,
-    @Volatile private var vendorReaders: Array<KronosVendorValueReader>
+    @Volatile private var state: Readers
 ) {
+    /**
+     * Registration publishes both ordered chains together. Compute getter
+     * eligibility once per change. Snapshots share only these immutable reader
+     * definitions, allowing callbacks to replace readers on their own handle.
+     */
+    private class Readers(
+        val physical: Array<KronosPhysicalValueReader>,
+        val vendor: Array<KronosVendorValueReader>
+    ) {
+        val standardVendor = vendor === defaultVendorReaders || vendor === postgresVendorReaders
+        val typedGetters = physical === defaultPhysicalReaders && standardVendor
+    }
+
     /**
      * Creates an empty physical reader registry; readers can then be registered
      * with explicit prepend/append priority.
      */
-    constructor() : this(emptyArray(), emptyArray())
+    constructor() : this(Readers(emptyArray(), emptyArray()))
 
     /**
      * Registers a physical reader without changing existing reader instances.
@@ -139,7 +152,9 @@ class KronosColumnMapperRegistry private constructor(
      */
     @Synchronized
     fun register(reader: KronosPhysicalValueReader, prepend: Boolean = true) {
-        physicalReaders = if (prepend) arrayOf(reader) + physicalReaders else physicalReaders + reader
+        val current = state
+        val physical = if (prepend) arrayOf(reader) + current.physical else current.physical + reader
+        state = Readers(physical, current.vendor)
     }
 
     /**
@@ -150,7 +165,9 @@ class KronosColumnMapperRegistry private constructor(
      */
     @Synchronized
     fun registerVendorReader(reader: KronosVendorValueReader, prepend: Boolean = true) {
-        vendorReaders = if (prepend) arrayOf(reader) + vendorReaders else vendorReaders + reader
+        val current = state
+        val vendor = if (prepend) arrayOf(reader) + current.vendor else current.vendor + reader
+        state = Readers(current.physical, vendor)
     }
 
     /**
@@ -160,12 +177,13 @@ class KronosColumnMapperRegistry private constructor(
      */
     @Synchronized
     internal fun registerPostgresReader() {
-        val readers = vendorReaders
-        vendorReaders = when {
-            readers.isEmpty() -> defaultVendorReaders
-            readers === defaultVendorReaders -> postgresVendorReaders
-            else -> arrayOf(postgresObjectReader) + readers
+        val current = state
+        val vendor = when {
+            current.vendor.isEmpty() -> defaultVendorReaders
+            current.vendor === defaultVendorReaders -> postgresVendorReaders
+            else -> arrayOf(postgresObjectReader) + current.vendor
         }
+        state = Readers(current.physical, vendor)
     }
 
     /**
@@ -198,22 +216,41 @@ class KronosColumnMapperRegistry private constructor(
     ): Any? {
         // Only Oracle and DM8 use the built-in numeric reader. A registration on
         // either side of it replaces the array and always restores full dispatch.
-        val physical = physicalReaders
+        val physical = state.physical
         if (physical !== defaultPhysicalReaders || context.isOracleFamily) {
             val result = readPhysical(physical, resultSet, position, context)
             if (result is KronosPhysicalReadResult.Handled) return result.value
         }
         val value = resultSet.getObject(position) ?: return null
         // A driver callback may register a vendor reader. Sample that array after getObject.
-        val readers = vendorReaders
-        if (readers === defaultVendorReaders || readers === postgresVendorReaders) {
+        val readers = state
+        if (readers.standardVendor) {
             if (plainTypes != null && plainTypes[position - 1] === value.javaClass) return value
             if (value.isPlainJdbcValue()) {
                 if (plainTypes != null) plainTypes[position - 1] = value.javaClass
                 return value
             }
         }
-        return normalizeVendorValue(readers, resultSet, position, value, context)
+        return normalizeVendorValue(readers.vendor, resultSet, position, value, context)
+    }
+
+    /** Custom readers may supply all values without driver type metadata. */
+    internal fun canBindPhysicalGetter(): Boolean = state.typedGetters
+
+    /**
+     * String and byte[] are final JDBC reference types whose getters represent
+     * NULL directly. The scalar cursor binds the choice once. A new physical
+     * reader applies on the next read, a new vendor reader on this very value.
+     */
+    internal fun readReferenceScalar(
+        resultSet: ResultSet,
+        context: KronosStatementContext,
+        text: Boolean
+    ): Any? {
+        if (!state.typedGetters) return readJdbcValue(resultSet, 1, context)
+        val value: Any = (if (text) resultSet.getString(1) else resultSet.getBytes(1)) ?: return null
+        val readers = state
+        return if (readers.standardVendor) value else normalizeVendorValue(readers.vendor, resultSet, 1, value, context)
     }
 
     /**
@@ -222,25 +259,22 @@ class KronosColumnMapperRegistry private constructor(
      * A driver hook may register another vendor reader during the getter itself,
      * so the post-read snapshot must still precede any plain-value shortcut.
      */
-    internal fun readPostgresValue(
+    internal fun readPhysicalValue(
         resultSet: ResultSet,
         position: Int,
         context: KronosStatementContext,
-        getter: PostgresGetter
+        getter: JdbcPhysicalGetter
     ): Any? {
-        val before = vendorReaders
-        if (physicalReaders !== defaultPhysicalReaders ||
-            (before !== defaultVendorReaders && before !== postgresVendorReaders)
-        ) return readJdbcValue(resultSet, position, context)
+        if (!state.typedGetters) return readJdbcValue(resultSet, position, context)
         val value = getter.read(resultSet, position) ?: return null
-        val readers = vendorReaders
+        val readers = state
         // A final primitive wrapper, String or byte array cannot carry a LOB.
         // Temporal subclasses and unplanned types may still need normalization.
         val plainClass = getter.plainClass
-        if (readers === before && (plainClass == null || plainClass === value.javaClass || value.isPlainJdbcValue())) {
-            return value
-        }
-        return normalizeVendorValue(readers, resultSet, position, value, context)
+        if (readers.standardVendor &&
+            (plainClass == null || plainClass === value.javaClass || value.isPlainJdbcValue())
+        ) return value
+        return normalizeVendorValue(readers.vendor, resultSet, position, value, context)
     }
 
     /** Keep the ordered extension loop off the ordinary scalar path. A handled null ends dispatch. */
@@ -285,8 +319,17 @@ class KronosColumnMapperRegistry private constructor(
      * Copies current physical and vendor reader order into an independently
      * mutable registry. Registration replaces an array, so snapshots can share both arrays.
      */
-    fun copy(): KronosColumnMapperRegistry =
-        KronosColumnMapperRegistry(physicalReaders, vendorReaders)
+    fun copy(): KronosColumnMapperRegistry = KronosColumnMapperRegistry(state)
+
+    /**
+     * Both registries must still share the same built-in readers. Every registration
+     * replaces the state, including changes between the two PostgreSQL reader orders.
+     * A custom reader can retain its context, so its settings must always be private.
+     */
+    internal fun sharesBuiltInReaders(other: KronosColumnMapperRegistry): Boolean {
+        val readers = state
+        return readers === other.state && readers.physical === defaultPhysicalReaders && readers.standardVendor
+    }
 
     companion object {
         /**
@@ -299,7 +342,7 @@ class KronosColumnMapperRegistry private constructor(
          * @return a new independently mutable registry
          */
         fun defaults(): KronosColumnMapperRegistry =
-            KronosColumnMapperRegistry(defaultPhysicalReaders, defaultVendorReaders)
+            KronosColumnMapperRegistry(defaultReaders)
 
         // The arrays are immutable after publication. Registration replaces the receiving registry's array.
         private val defaultPhysicalReaders = arrayOf(KronosPhysicalValueReader { resultSet, position, context ->
@@ -319,6 +362,7 @@ class KronosColumnMapperRegistry private constructor(
 
         private val defaultVendorReaders = arrayOf(postgresObjectReader)
         private val postgresVendorReaders = arrayOf(postgresObjectReader) + defaultVendorReaders
+        private val defaultReaders = Readers(defaultPhysicalReaders, defaultVendorReaders)
     }
 }
 
@@ -380,33 +424,54 @@ internal object KronosResultMappers {
         val type = task.targetType
         val declared = task.resultColumns
         return type.mapByTarget(
-            map = { shape ->
-                val bound = shape.validationBound()
-                firstValue(resultSet, context) { row ->
-                    val columns = resultSet.mapColumns(shape, declared)
-                    val values = LinkedHashMap<String, Any?>(mapCapacity(columns.size))
-                    row.readInitialMap(resultSet, context, columns, values, bound)
-                    values
-                }
-            },
-            entity = {
-                val columns = fieldsMapCache[type] ?: throw UnsupportedTypeException("Cannot find fields in $type")
-                firstValue(resultSet, context) { row ->
-                    // The single-use factory still validates overrides and the returned type.
-                    val entity = Kronos.createKPojo(type)
-                    row.assignFields(entity, resultSet, resultSet.entityColumns(columns, declared), context)
-                    entity
-                }
-            },
-            scalar = { exact ->
-                firstValue(resultSet, context) { row ->
-                    resultSet.withScalarColumn(type, declared) { label, metadata ->
-                        val raw = row.readValue(resultSet, 1, context)
-                        decodeResult(raw, metadata, context, exact, type, label)
-                    }
-                }
-            }
+            map = { shape -> firstMap(resultSet, context, shape, declared) },
+            entity = { firstEntity(resultSet, context, type, declared) },
+            scalar = { exact -> firstScalar(resultSet, context, type, declared, exact) }
         )
+    }
+
+    /** Keep Map allocation and entity construction out of the scalar cursor method. */
+    private fun firstScalar(
+        resultSet: ResultSet,
+        context: KronosStatementContext,
+        type: KType,
+        declared: Map<String, ResultColumnMetadata>,
+        exact: Class<*>?
+    ): Any? = firstValue(resultSet, context) { row ->
+        resultSet.withScalarColumn(type, declared, exact) { label, metadata, _ ->
+            val raw = row.readValue(resultSet, 1, context)
+            decodeResult(raw, metadata, context, exact, type, label)
+        }
+    }
+
+    private fun firstMap(
+        resultSet: ResultSet,
+        context: KronosStatementContext,
+        shape: MapResultShape,
+        declared: Map<String, ResultColumnMetadata>
+    ): Map<String, Any?>? {
+        val bound = shape.validationBound()
+        return firstValue(resultSet, context) { row ->
+            val columns = resultSet.metaData.mapColumns(shape, declared)
+            val values = LinkedHashMap<String, Any?>(mapCapacity(columns.size))
+            row.readInitialMap(resultSet, context, columns, values, bound)
+            values
+        }
+    }
+
+    private fun firstEntity(
+        resultSet: ResultSet,
+        context: KronosStatementContext,
+        type: KType,
+        declared: Map<String, ResultColumnMetadata>
+    ): KPojo? {
+        val columns = fieldsMapCache[type] ?: throw UnsupportedTypeException("Cannot find fields in $type")
+        return firstValue(resultSet, context) { row ->
+            // The single-use factory still validates overrides and the returned type.
+            val entity = Kronos.createKPojo(type)
+            row.assignFields(entity, resultSet, resultSet.metaData.entityColumns(columns, declared), context)
+            entity
+        }
     }
 
     /**
@@ -419,54 +484,74 @@ internal object KronosResultMappers {
         context: KronosStatementContext,
         decode: (RowReadState) -> T
     ): T? {
-        val longColumns = oracleLongColumns(resultSet, context)
+        // Only Oracle and DM8 can require prefetch before resolving labels.
+        val longColumns = if (context.isOracleFamily) oracleLongColumns(resultSet, context) else null
         if (!resultSet.next()) {
             context.returnedRows = 0
             return null
         }
-        val value = decode(rowState(resultSet, context, longColumns))
+        val value = decode(if (longColumns == null) ordinaryRow else rowState(resultSet, context, longColumns))
         context.returnedRows = 1
         return value
     }
 
-    /**
-     * Bind driver metadata once, only after a successful advance and any
-     * Oracle LONG prefetch. Constructor projections and custom mappers share
-     * the cursor layout. Each user callback gets a distinct, short-lived row.
-     * Only a generated constructor mapper may reuse its private row view.
-     */
+    /** Collect mapped values and reserve capacity only when the query returns a row. */
     fun <T> toList(
         resultSet: ResultSet,
         task: KAtomicQueryTask,
         context: KronosStatementContext,
         mapper: (KronosRow) -> T
     ): List<T> {
-        val longColumns = oracleLongColumns(resultSet, context)
         val rows = ArrayList<T>()
+        mapRows(resultSet, task, context, mapper, rows)
+        return rows
+    }
+
+    /** Reduce in cursor order. This user callback must never receive a reusable constructor view. */
+    fun <A> foldRows(
+        resultSet: ResultSet,
+        task: KAtomicQueryTask,
+        context: KronosStatementContext,
+        initial: A,
+        operation: (A, KronosRow) -> A
+    ): A {
+        var result = initial
+        val reduce: (KronosRow) -> Unit = { row -> result = operation(result, row) }
+        mapRows(resultSet, task, context, reduce, null)
+        return result
+    }
+
+    /**
+     * A materialized list and a reduction use the same cursor loop. The latter
+     * consumes values in its callback and needs no output buffer. Resolve JDBC
+     * labels and mapper eligibility only after an actual row and LONG prefetch.
+     */
+    private fun <T> mapRows(
+        resultSet: ResultSet,
+        task: KAtomicQueryTask,
+        context: KronosStatementContext,
+        mapper: (KronosRow) -> T,
+        rows: ArrayList<T>?
+    ) {
+        val longColumns = oracleLongColumns(resultSet, context)
+        var count = 0
         if (resultSet.next()) {
             var state = rowState(resultSet, context, longColumns)
-            val cursor = JdbcMapperCursor(resultSet, context)
-            // A standard task owns a final map reference, though individual
-            // descriptors can change. Custom tasks may replace even the map.
+            val cursor = JdbcMapperCursor(resultSet, context, mapper = mapper)
+            val prefetch = longColumns.isNotEmpty()
+            // A standard task owns the map reference but not the mutable field
+            // policies. A custom task can replace the map on every row.
             val planned = task as? KronosAtomicQueryTask
             val declared = planned?.resultColumns
-            estimatedRows(planned?.statement)?.let(rows::ensureCapacity)
-            if (declared != null && longColumns.isEmpty()) {
-                // A JOIN can produce many rows. Select this loop only for
-                // a final task with no prefetch, keeping each Row short-lived.
-                do {
-                    rows.add(cursor.map(rows.size, state, declared, mapper))
-                } while (resultSet.next())
-            } else {
-                while (true) {
-                    rows.add(cursor.map(rows.size, state, declared ?: task.resultColumns, mapper))
-                    if (!resultSet.next()) break
-                    state = rowState(resultSet, context, longColumns)
-                }
-            }
+            if (rows != null) estimatedRows(planned?.statement)?.let(rows::ensureCapacity)
+            do {
+                val value = cursor.map(count++, state, declared ?: task.resultColumns, mapper)
+                rows?.add(value)
+                if (!resultSet.next()) break
+                if (prefetch) state = rowState(resultSet, context, longColumns)
+            } while (true)
         }
-        context.returnedRows = rows.size
-        return rows
+        context.returnedRows = count
     }
 
     /** Maps at most the first active JDBC row and preserves whether that row existed. */
@@ -476,7 +561,8 @@ internal object KronosResultMappers {
         context: KronosStatementContext,
         mapper: (KronosRow) -> T
     ): KronosRowFirstResult<T> = firstValue(resultSet, context) { state ->
-        val value = JdbcMapperCursor(resultSet, context, singleRow = true).map(0, state, task.resultColumns, mapper)
+        val cursor = JdbcMapperCursor(resultSet, context, singleRow = true, mapper = mapper)
+        val value = cursor.map(0, state, task.resultColumns, mapper)
         KronosRowFirstResult.Present(value)
     } ?: KronosRowFirstResult.Empty
 
@@ -550,7 +636,8 @@ internal object KronosResultMappers {
         if (resultSet.next()) {
             // Preserve LONG prefetch before label lookup, including for the first row.
             val first = rowState(resultSet, context, longColumns)
-            val columns = resultSet.mapColumns(shape, resultColumns)
+            val driver = resultSet.metaData
+            val columns = driver.mapColumns(shape, resultColumns)
             val capacity = mapCapacity(columns.size)
             val initial = LinkedHashMap<String, Any?>(capacity)
             first.readInitialMap(resultSet, context, columns, initial, bound)
@@ -561,7 +648,8 @@ internal object KronosResultMappers {
             if (resultSet.next()) {
                 estimatedRows(statement)?.let(rows::ensureCapacity)
                 if (bound == null && longColumns.isEmpty()) {
-                    rows.appendUnboundedMaps(resultSet, context, columns, capacity)
+                    val physical = columns.physicalMapColumns(driver, context)
+                    rows.appendUnboundedMaps(resultSet, context, columns, capacity, physical)
                 } else {
                     // Typed values and Oracle LONG overrides retain their checks.
                     do {
@@ -586,13 +674,13 @@ internal object KronosResultMappers {
         resultSet: ResultSet,
         context: KronosStatementContext,
         columns: Array<JdbcReadColumn>,
-        capacity: Int
+        capacity: Int,
+        physical: Array<JdbcPhysicalColumn>?
     ) {
-        val postgres = columns.postgresMapColumns(resultSet, context)
-        if (postgres != null) {
+        if (physical != null) {
             do {
                 val values = LinkedHashMap<String, Any?>(capacity)
-                for (column in postgres) values[column.label] = column.read(resultSet, context)
+                for (column in physical) values[column.label] = column.read(resultSet, context)
                 add(values)
             } while (resultSet.next())
             return
@@ -695,35 +783,122 @@ internal object KronosResultMappers {
         statement: SqlQuery? = null
     ): List<Any?> {
         require(maxRows >= 0) { "maxRows must not be negative" }
-        val longColumns = oracleLongColumns(resultSet, context)
-        val rows = if (maxRows == 1) ArrayList<Any?>(1) else ArrayList<Any?>()
-        if (maxRows > 0 && resultSet.next()) {
-            // Only a LONG workaround needs row state. Prefetch it before label resolution,
-            // including any LONG columns after the one consumed by this scalar result.
-            val first = if (longColumns.isEmpty()) null else rowState(resultSet, context, longColumns)
-            resultSet.withScalarColumn(targetType, resultColumns) { label, metadata ->
-                estimatedRows(statement)?.let { rows.ensureCapacity(minOf(it, maxRows)) }
-                if (first == null) {
-                    // Select the physical path once for every ordinary cursor.
-                    val readers = context.config.columnMappers
-                    do {
-                        val raw = readers.readJdbcValue(resultSet, 1, context)
-                        rows.add(decodeResult(raw, metadata, context, exactClass, targetType, label))
-                    } while (rows.size < maxRows && resultSet.next())
-                } else {
-                    // A prefetched column may contain SQL NULL. No second read is allowed.
-                    var prefetched: RowReadState = first
-                    while (true) {
-                        val raw = prefetched.readValue(resultSet, 1, context)
-                        rows.add(decodeResult(raw, metadata, context, exactClass, targetType, label))
-                        if (rows.size >= maxRows || !resultSet.next()) break
-                        prefetched = rowState(resultSet, context, longColumns)
-                    }
+        val longColumns = if (context.isOracleFamily) oracleLongColumns(resultSet, context) else null
+        if (maxRows == 0 || !resultSet.next()) {
+            context.returnedRows = 0
+            return ArrayList()
+        }
+
+        // Preserve LONG prefetch before label resolution. Validate the first
+        // value before probing for more rows, even when that value is null.
+        val first = if (longColumns == null) ordinaryRow else rowState(resultSet, context, longColumns)
+        return resultSet.withScalarColumn(targetType, resultColumns, exactClass) { label, metadata, driver ->
+            val raw = first.readValue(resultSet, 1, context)
+            val value = decodeResult(raw, metadata, context, exactClass, targetType, label)
+            if (maxRows == 1 || !resultSet.next()) {
+                // COUNT and other one-row lists need neither the query AST nor
+                // ArrayList's ten-slot initial growth. Keep a mutable result.
+                val single = ArrayList<Any?>(1)
+                single.add(value)
+                context.returnedRows = 1
+                return@withScalarColumn single
+            }
+
+            remainingScalars(
+                resultSet, context, driver, longColumns, value, label, metadata, exactClass, targetType, maxRows, statement
+            )
+        }
+    }
+
+    /**
+     * Only a real second row needs a capacity estimate or a physical binding.
+     * Reuse the metadata that supplied the label. A SQL limit is only a hint.
+     */
+    private fun remainingScalars(
+        resultSet: ResultSet,
+        context: KronosStatementContext,
+        driver: ResultSetMetaData,
+        longColumns: Set<Int>?,
+        first: Any?,
+        label: String,
+        metadata: ResultColumnMetadata?,
+        exact: Class<*>?,
+        target: KType,
+        maxRows: Int,
+        statement: SqlQuery?
+    ): List<Any?> {
+        val capacity = estimatedRows(statement)?.coerceAtMost(maxRows)
+        val rows = if (capacity == null) ArrayList<Any?>() else ArrayList<Any?>(maxOf(2, capacity))
+        rows.add(first)
+        val getter = if (metadata == null) null else driver.physicalGetter(context, 1)
+        if (metadata != null && getter != null) {
+            val readers = context.config.columnMappers
+            if (getter === JdbcPhysicalGetter.STRING || getter === JdbcPhysicalGetter.BYTES) {
+                val text = getter === JdbcPhysicalGetter.STRING
+                rows.appendScalars(resultSet, context, metadata, label, exact, target, maxRows) {
+                    readers.readReferenceScalar(resultSet, context, text)
+                }
+            } else {
+                rows.appendScalars(resultSet, context, metadata, label, exact, target, maxRows) {
+                    readers.readPhysicalValue(resultSet, 1, context, getter)
                 }
             }
+        } else {
+            rows.appendUnboundScalars(resultSet, context, longColumns, label, metadata, exact, target, maxRows)
         }
         context.returnedRows = rows.size
         return rows
+    }
+
+    /**
+     * Preserve generic reads and Oracle LONG ordering without folding these
+     * branches into the scalar entry point. The cursor is on the second row.
+     */
+    private fun ArrayList<Any?>.appendUnboundScalars(
+        resultSet: ResultSet,
+        context: KronosStatementContext,
+        longColumns: Set<Int>?,
+        label: String,
+        metadata: ResultColumnMetadata?,
+        exact: Class<*>?,
+        target: KType,
+        maxRows: Int
+    ) {
+        if (longColumns.isNullOrEmpty()) {
+            val readers = context.config.columnMappers
+            do {
+                val raw = readers.readJdbcValue(resultSet, 1, context)
+                add(decodeResult(raw, metadata, context, exact, target, label))
+            } while (size < maxRows && resultSet.next())
+            return
+        }
+        do {
+            val row = rowState(resultSet, context, longColumns)
+            val raw = row.readValue(resultSet, 1, context)
+            add(decodeResult(raw, metadata, context, exact, target, label))
+        } while (size < maxRows && resultSet.next())
+    }
+
+    /**
+     * Keep the hot loop independent of label resolution, metadata and LONG
+     * prefetch. Validate the decoded value, never the physical getter type.
+     */
+    private inline fun ArrayList<Any?>.appendScalars(
+        resultSet: ResultSet,
+        context: KronosStatementContext,
+        metadata: ResultColumnMetadata,
+        label: String,
+        exact: Class<*>?,
+        target: KType,
+        maxRows: Int,
+        read: () -> Any?
+    ) {
+        val decoder = JdbcColumnDecoder(metadata)
+        val dbType = context.dbType
+        do {
+            val raw = read()
+            add(checkedResult(decoder.decode(raw, dbType), exact, target, label))
+        } while (size < maxRows && resultSet.next())
     }
 
     /**
@@ -755,28 +930,18 @@ internal object KronosResultMappers {
             val row = rowState(resultSet, context, longColumns)
             val plan = KPojoConstructionPlan(targetType)
             val first = plan.create()
-            val fields = resultSet.entityColumns(columns, resultColumns)
+            val driver = resultSet.metaData
+            val fields = driver.entityColumns(columns, resultColumns)
             row.assignFields(first, resultSet, fields, context)
             rows.add(first)
 
             // Resolve every field and finish the first row before probing the cursor.
             // A bounded first() must never read ahead.
             if (maxRows > 1 && resultSet.next()) {
-                if (longColumns.isEmpty() && fields.isDense) {
-                    // Dense entity queries share one dispatch for all remaining rows.
-                    val postgres = fields.postgresColumns(resultSet, context)
-                    val plainTypes = if (postgres == null) arrayOfNulls<Class<*>>(fields.physicalCount) else null
-                    rows.appendEntities(resultSet, targetType, plan, maxRows, statement, { ordinaryRow }) { _, entity ->
-                        if (postgres == null) fields.assignDense(entity, resultSet, context, plainTypes)
-                        else for (column in postgres) entity[column.label] = column.read(resultSet, context)
-                    }
-                } else {
-                    rows.appendEntities(resultSet, targetType, plan, maxRows, statement, {
-                        rowState(resultSet, context, longColumns)
-                    }) { state, entity ->
-                        state.assignGeneral(entity, resultSet, fields, context)
-                    }
-                }
+                // Some drivers allocate metadata on every getMetaData call.
+                // The same instance resolved the first row's labels and positions.
+                val physical = if (longColumns.isEmpty() && fields.isDense) fields.physicalColumns(driver, context) else null
+                rows.appendEntities(resultSet, context, targetType, plan, fields, physical, longColumns, maxRows, statement)
             }
         }
         context.returnedRows = rows.size
@@ -788,26 +953,44 @@ internal object KronosResultMappers {
      * detection outside the single-row path. Reuse the first row's column binding,
      * but obtain a fresh factory result and re-evaluate readers for each row.
      */
-    private inline fun ArrayList<KPojo>.appendEntities(
+    private fun ArrayList<KPojo>.appendEntities(
         resultSet: ResultSet,
+        context: KronosStatementContext,
         targetType: KType,
         plan: KPojoConstructionPlan,
+        fields: JdbcEntityColumns,
+        physical: Array<JdbcPhysicalColumn>?,
+        longColumns: Set<Int>,
         maxRows: Int,
-        statement: SqlQuery?,
-        beforeFactory: () -> RowReadState,
-        assign: (RowReadState, KPojo) -> Unit
+        statement: SqlQuery?
     ) {
-        var seen: IdentityHashMap<KPojo, Boolean>? = null
+        // A generic dense cursor can remember plain classes. Sparse and LONG
+        // cursors always need the full reader chain in the original order.
+        val prefetch = longColumns.isNotEmpty()
+        val plainTypes = if (physical == null && !prefetch && fields.isDense) {
+            arrayOfNulls<Class<*>>(fields.physicalCount)
+        } else null
+        var seen: Array<KPojo?>? = null
         do {
             // Preserve LONG prefetch before the factory and reject reuse before any assignment.
-            val row = beforeFactory()
+            val row = if (prefetch) rowState(resultSet, context, longColumns) else ordinaryRow
             val entity = plan.create()
-            // Small results already retain every prior identity. Build an index just
-            // once if the cursor actually grows beyond the bounded linear scan.
-            if (size == LINEAR_IDENTITY_LIMIT) seen = identityTracker(statement, maxRows)
-            val duplicate = if (seen == null) containsInstance(entity) else seen.put(entity, true) != null
+            // The result list supplies the complete prefix on promotion and on
+            // growth. Half occupancy always leaves an empty slot for a new key.
+            if (size == LINEAR_IDENTITY_LIMIT || (seen != null && size == seen.size / 2)) {
+                seen = identityTracker(statement, maxRows)
+            }
+            val duplicate = if (seen == null) containsInstance(entity) else seen.recordInstance(entity)
             if (duplicate) reusedEntity(targetType, entity)
-            assign(row, entity)
+            if (physical == null) {
+                row.assignFields(entity, resultSet, fields, context, plainTypes)
+            } else {
+                // The generated setter checks the name before accepting the position.
+                for (index in physical.indices) {
+                    val column = physical[index]
+                    entity.__kSetAt(index, column.label, column.read(resultSet, context))
+                }
+            }
             add(entity)
         } while (size < maxRows && resultSet.next())
     }
@@ -819,19 +1002,41 @@ internal object KronosResultMappers {
     }
 
     /**
-     * Preserve the entire prefix when switching to constant-time identity checks.
-     * A bounded starter size avoids repeated rehashing on unbounded group and range
-     * queries. Only a trustworthy SQL estimate may pre-size the returned list, as its
-     * backing storage can live much longer than this operation-local identity map.
+     * The cursor only needs membership. Each occupied slot contains one
+     * reference to an entity that the result list already retains.
+     * Rebuild from the ordered output so even the first row remains protected.
+     * A SQL limit is only a bounded allocation hint on the first promotion.
      */
-    private fun ArrayList<KPojo>.identityTracker(statement: SqlQuery?, maxRows: Int): IdentityHashMap<KPojo, Boolean> {
-        val estimate = estimatedRows(statement)?.coerceAtMost(maxRows)
-        if (estimate != null) ensureCapacity(estimate)
-        // A stale or underestimated SQL limit must not constrain the actual result.
-        val capacity = estimate?.takeIf { it > size } ?: minOf(maxRows, INITIAL_IDENTITY_CAPACITY)
-        val seen = IdentityHashMap<KPojo, Boolean>(capacity)
-        for (index in indices) seen[this[index]] = true
-        return seen
+    private fun ArrayList<KPojo>.identityTracker(statement: SqlQuery?, maxRows: Int): Array<KPojo?> {
+        val expected = if (size == LINEAR_IDENTITY_LIMIT) {
+            val estimate = estimatedRows(statement)?.coerceAtMost(maxRows)
+            if (estimate != null) ensureCapacity(estimate)
+            estimate?.takeIf { it > size } ?: minOf(maxRows, INITIAL_IDENTITY_CAPACITY)
+        } else size + 1
+
+        // Round up to a power of two, with room for one empty slot per key.
+        // The largest positive power-of-two JVM array has 2^30 slots.
+        check(expected <= (1 shl 29)) { "Entity identity index capacity exhausted" }
+        val table = arrayOfNulls<KPojo>(Integer.highestOneBit(expected - 1) shl 2)
+        for (index in indices) table.recordInstance(this[index])
+        return table
+    }
+
+    /**
+     * Return true only for the same object, even if two factory results share
+     * an identity hash. Linear probing wraps at the power-of-two table boundary.
+     * No user equals, hashCode or entity properties are observed.
+     */
+    private fun Array<KPojo?>.recordInstance(entity: KPojo): Boolean {
+        val mask = lastIndex
+        var slot = System.identityHashCode(entity) and mask
+        while (true) {
+            val existing = this[slot] ?: break
+            if (existing === entity) return true
+            slot = (slot + 1) and mask
+        }
+        this[slot] = entity
+        return false
     }
 
     /** Only bounded decimal row counts can supply an initial capacity. Ignore percentages and parameters. */
@@ -891,22 +1096,14 @@ internal object KronosResultMappers {
             entity: KPojo,
             resultSet: ResultSet,
             fields: JdbcEntityColumns,
-            context: KronosStatementContext
+            context: KronosStatementContext,
+            plainTypes: Array<Class<*>?>? = null
         ) {
             if (overrideValues == null && fields.isDense) {
-                fields.assignDense(entity, resultSet, context)
-            } else {
-                assignGeneral(entity, resultSet, fields, context)
+                fields.assignDense(entity, resultSet, context, plainTypes)
+                return
             }
-        }
-
-        /** Sparse layouts, aliases and prefetched LONG values need explicit position resolution. */
-        fun assignGeneral(
-            entity: KPojo,
-            resultSet: ResultSet,
-            fields: JdbcEntityColumns,
-            context: KronosStatementContext
-        ) {
+            // Sparse layouts and prefetched LONG values need the physical position.
             fields.forEach { position, name, metadata ->
                 val raw = readValue(resultSet, position, context)
                 entity[name] = raw.convert(metadata, context)
@@ -939,7 +1136,7 @@ private fun JdbcEntityColumns.assignDense(
     entity: KPojo,
     resultSet: ResultSet,
     context: KronosStatementContext,
-    plainTypes: Array<Class<*>?>? = null
+    plainTypes: Array<Class<*>?>?
 ) {
     val readers = context.config.columnMappers
     forEachDense { position, name, metadata ->
@@ -962,9 +1159,12 @@ internal fun decodeResult(
     label: String
 ): Any? {
     val value = if (metadata == null) raw else decodeJdbcValue(raw, metadata, context.dbType)
-    return if (value != null && value.javaClass === exact) value
-    else requireResultValueType(value, target, label)
+    return checkedResult(value, exact, target, label)
 }
+
+/** A changed codec can return a different type or null on any row. */
+private fun checkedResult(value: Any?, exact: Class<*>?, target: KType, label: String): Any? =
+    if (value != null && value.javaClass === exact) value else requireResultValueType(value, target, label)
 
 /** Report a reused factory result before another row can overwrite its properties. */
 private fun reusedEntity(target: KType, entity: KPojo): Nothing =

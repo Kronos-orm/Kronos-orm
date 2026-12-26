@@ -136,6 +136,12 @@ private fun verifyCascades(fields: Map<String, Field>) {
 fun box(): String {
     val fields = generatedColumns().associateBy { it.name }
     verifyColumns(fields)
+    // Independent IR initializers must read a common scalar graph, even for nullable columns.
+    val next = generatedColumns().associateBy { it.name }
+    for (name in listOf("eventId", "tenant", "amount")) {
+        val info = checkNotNull(fields.getValue(name).typeInfo)
+        check(info === next.getValue(name).typeInfo) { "Repeated metadata for $name was $info" }
+    }
     verifyStorage(fields)
     verifyCascades(fields)
     check(generatedTable() == "event_history")

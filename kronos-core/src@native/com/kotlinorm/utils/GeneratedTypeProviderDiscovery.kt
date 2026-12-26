@@ -18,8 +18,13 @@
 
 package com.kotlinorm.utils
 
+import kotlin.reflect.KType
+
 internal actual fun discoverGeneratedTypeProviders(): Iterable<GeneratedTypeProvider> = emptyList()
 
 internal actual fun initializePlatformGeneratedMetadata(): Unit = error(
     "Native metadata initialization requires the Kronos compiler plugin on the application module."
 )
+
+/** Native registration populates platform class sets and must be replayed at freeze. */
+internal actual fun canReuseGeneratedRegistration(type: KType): Boolean = false

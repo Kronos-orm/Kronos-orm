@@ -22,6 +22,7 @@ import com.kotlinorm.beans.task.ProjectionResultColumns
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import com.kotlinorm.cache.DefaultSelectColumns
 import com.kotlinorm.cache.kPojoAllFieldsCache
+import com.kotlinorm.enums.QueryType
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
 import com.kotlinorm.interfaces.KronosRow
@@ -35,7 +36,9 @@ import com.kotlinorm.utils.createKPojo
 import com.kotlinorm.utils.isDynamicKPojoMarker
 import com.kotlinorm.wrappers.fixedResultColumns
 import kotlin.jvm.JvmName
+import kotlin.jvm.JvmSynthetic
 import kotlin.reflect.KType
+import kotlin.reflect.typeOf
 
 /**
  * Resolve the connector once per terminal operation. SQL planning, rendering, execution
@@ -88,11 +91,33 @@ abstract class KSelectable<Selected : KPojo>(
     inline fun <reified T> first(
         wrapper: KronosDataSourceWrapper? = null,
         targetTypeInfo: StaticTypeInfo? = null
-    ): T {
+    ): T = firstAs(wrapper, typeOf<T>(), targetTypeInfo) as T
+
+    /**
+     * Keep only the reified type and cast at each typed call site. The shared
+     * terminal applies the first-row limit, resolves one tenant for planning and
+     * execution, then uses the requested type's nullability for an empty result.
+     */
+    @PublishedApi
+    @JvmSynthetic
+    internal fun firstAs(
+        wrapper: KronosDataSourceWrapper?,
+        targetType: KType,
+        targetTypeInfo: StaticTypeInfo?
+    ): Any? {
         prepareFirstResult()
         val dataSource = wrapper.orDefault()
-        return build(dataSource).first<T>(dataSource, targetTypeInfo)
+        return firstResult(dataSource, targetType, !targetType.isMarkedNullable, targetTypeInfo)
     }
+
+    /** Preserve custom build hooks unless the selectable owns the complete execution task. */
+    @JvmSynthetic
+    internal open fun firstResult(
+        dataSource: KronosDataSourceWrapper,
+        targetType: KType,
+        required: Boolean,
+        targetTypeInfo: StaticTypeInfo?
+    ): Any? = build(dataSource).first(dataSource, targetType, QueryType.First, required, targetTypeInfo)
 
     context(wrapper: KronosDataSourceWrapper)
     @JvmName("firstInContext")
@@ -103,7 +128,8 @@ abstract class KSelectable<Selected : KPojo>(
     fun first(wrapper: KronosDataSourceWrapper? = null): Selected {
         prepareFirstResult()
         val dataSource = wrapper.orDefault()
-        return build(dataSource).first(dataSource, selectedType) as Selected
+        val type = selectedType
+        return firstResult(dataSource, type, !type.isMarkedNullable, null) as Selected
     }
 
     context(wrapper: KronosDataSourceWrapper)
@@ -132,11 +158,7 @@ abstract class KSelectable<Selected : KPojo>(
     inline fun <reified T> firstOrNull(
         wrapper: KronosDataSourceWrapper? = null,
         targetTypeInfo: StaticTypeInfo? = null
-    ): T? {
-        prepareFirstResult()
-        val dataSource = wrapper.orDefault()
-        return build(dataSource).firstOrNull<T>(dataSource, targetTypeInfo)
-    }
+    ): T? = firstAs(wrapper, typeOf<T?>(), targetTypeInfo) as T?
 
     context(wrapper: KronosDataSourceWrapper)
     @JvmName("firstOrNullInContext")
@@ -147,7 +169,7 @@ abstract class KSelectable<Selected : KPojo>(
     fun firstOrNull(wrapper: KronosDataSourceWrapper? = null): Selected? {
         prepareFirstResult()
         val dataSource = wrapper.orDefault()
-        return build(dataSource).first(dataSource, nullableSelectedType, required = false) as Selected?
+        return firstResult(dataSource, nullableSelectedType, false, null) as Selected?
     }
 
     context(wrapper: KronosDataSourceWrapper)
@@ -179,27 +201,69 @@ abstract class KSelectable<Selected : KPojo>(
      * Collect target types and source storage policies directly into the task's result map.
      * Generated scalar and expression labels come from the selected type. Physical fields
      * take precedence for aliases, but a missing source KType must not erase a typed result.
+     * A closed [scalar] supplies the same label and descriptor as a one-entry index.
+     * Only a wider target or a mismatched label needs that index for the full merge.
      */
     @OptIn(InternalKronosApi::class)
     internal fun resultColumns(
         fieldsByLabel: Map<String, Field> = emptyMap(),
-        defaultColumns: List<Field> = emptyList()
+        defaultColumns: List<Field> = emptyList(),
+        scalar: PhysicalSelection? = null
     ): Map<String, ResultColumnMetadata> {
         val type = selectedType
         val target = if (type.isDynamicKPojoMarker()) null else kPojoAllFieldsCache[type]
-        if (target == null && defaultColumns.isEmpty() && fieldsByLabel.size <= 2) {
-            return projectionResultColumns(fieldsByLabel)
+        if (target == null && defaultColumns.isEmpty()) {
+            // A constructor has no target declarations to reconcile. Keep the
+            // generated scalar capture intact until it actually needs a map.
+            if (fieldsByLabel.size <= 2) {
+                if (scalar != null) return scalarColumns(checkNotNull(scalar.singleField), scalar.singleLabel)
+                return projectionResultColumns(fieldsByLabel)
+            }
+            // Preserve reads from caller-owned default lists even when currently empty.
+            if (defaultColumns === emptyList<Field>()) return wideProjectionColumns(scalar?.fields ?: fieldsByLabel)
         }
+        return entityResultColumns(target, defaultColumns, fieldsByLabel, scalar)
+    }
+
+    /** Resolve generated aliases and implicit columns only for queries with a target or defaults. */
+    @OptIn(InternalKronosApi::class)
+    private fun entityResultColumns(
+        target: Set<Field>?,
+        defaultColumns: List<Field>,
+        fieldsByLabel: Map<String, Field>,
+        scalar: PhysicalSelection?
+    ): Map<String, ResultColumnMetadata> {
         if (defaultColumns is DefaultSelectColumns && fieldsByLabel.isEmpty() && target != null) {
             defaultColumns.resultColumns(target)?.let { return it }
         }
         // A single generated label cannot collide with itself. Resolve its final field
         // before allocating descriptors, but keep custom getters on the ordinary path.
         if (defaultColumns.isEmpty() && target?.size == 1 && fieldsByLabel.size <= 1) {
-            singleResultColumn(target.first(), fieldsByLabel)?.let { return it }
+            singleResultColumn(target.first(), fieldsByLabel, scalar)?.let { return it }
         }
-        return mergeResultColumns(target, defaultColumns, fieldsByLabel)
+        return mergeResultColumns(target, defaultColumns, scalar?.fields ?: fieldsByLabel)
     }
+
+    /** A lone typed argument needs its captured label and live conversion policy only. */
+    @OptIn(InternalKronosApi::class)
+    private fun scalarColumns(field: Field, label: String): Map<String, ResultColumnMetadata> {
+        val first = field.resultDescriptor(label) ?: return emptyMap()
+        return ProjectionResultColumns(first, null)
+    }
+
+    /**
+     * The source map already has one entry per output label. An empty target
+     * means there is no previous metadata to inspect or override. Preserve the
+     * encounter order and omit untyped expressions exactly as the merge does.
+     */
+    @OptIn(InternalKronosApi::class)
+    private fun wideProjectionColumns(fields: Map<String, Field>): Map<String, ResultColumnMetadata> =
+        fixedResultColumns {
+            for ((label, field) in fields) {
+                val descriptor = field.resultDescriptor(label) ?: continue
+                put(label, descriptor)
+            }
+        }
 
     /**
      * Only explicit field arguments provide metadata for a constructor. Preserve
@@ -208,6 +272,7 @@ abstract class KSelectable<Selected : KPojo>(
      */
     @OptIn(InternalKronosApi::class)
     private fun projectionResultColumns(fields: Map<String, Field>): Map<String, ResultColumnMetadata> {
+        if (fields.isEmpty()) return emptyMap()
         if (fields is ProjectionFieldPair) {
             val first = fields.firstField.resultDescriptor(fields.firstLabel)
             val second = fields.secondField.resultDescriptor(fields.secondLabel)
@@ -265,18 +330,24 @@ abstract class KSelectable<Selected : KPojo>(
     @OptIn(InternalKronosApi::class)
     private fun singleResultColumn(
         target: Field,
-        fieldsByLabel: Map<String, Field>
+        fieldsByLabel: Map<String, Field>,
+        scalar: PhysicalSelection?
     ): Map<String, ResultColumnMetadata>? {
         if (target::class != Field::class) return null
         val label = target.name.ifBlank { target.columnName }
-        val field = if (fieldsByLabel.isEmpty()) target else {
+        val field = if (scalar == null && fieldsByLabel.isEmpty()) target else {
             // Differently cased labels still need the normal ambiguity check.
-            val source = fieldsByLabel[label] ?: return null
+            val source = when {
+                scalar == null -> fieldsByLabel[label] ?: return null
+                scalar.singleLabel == label -> checkNotNull(scalar.singleField)
+                else -> return null
+            }
             if (source::class != Field::class) return null
             if (source.kType != null) source else target
         }
         val type = field.kType ?: return emptyMap()
-        return mapOf(label to ResultColumnMetadata(type, field, columnLabel = label))
+        // The label is captured here, so a cursor can safely bind it once.
+        return ProjectionResultColumns(ResultColumnMetadata(type, field, columnLabel = label), null)
     }
 
     /** Most default fields already came from the same cached column instance. */

@@ -22,12 +22,15 @@ import com.kotlinorm.compiler.fir.projection.KronosProjectionGeneratedMembers
 import com.kotlinorm.compiler.fir.projection.KronosProjectionRegistry
 import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
 import com.kotlinorm.compiler.fir.projection.ProjectionSymbols
+import com.kotlinorm.compiler.utils.SelectConstructorProjectionCallableId
 import com.kotlinorm.compiler.utils.SelectGeneratedProjectionFunctionName
 import org.jetbrains.kotlin.backend.common.IrElementTransformerVoidWithContext
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
+import org.jetbrains.kotlin.ir.IrStatement
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrFile
+import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.expressions.IrCall
@@ -40,6 +43,7 @@ import org.jetbrains.kotlin.ir.util.kotlinFqName
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.ClassIdBasedLocality
 import org.jetbrains.kotlin.name.FqName
+import org.jetbrains.kotlin.platform.jvm.isJvm
 
 /**
  * Input: a refined select call or a getter referring to a lazy FIR projection.
@@ -61,6 +65,20 @@ class KronosProjectionIrTransformer(
 
     private val files = ProjectionOutputFiles(nativeProjectionAnchorName)
     private var currentSourceFile: IrFile? = null
+    private val staticQueries = if (pluginContext.platform?.isJvm() == true) StaticQueryLowering(pluginContext) else null
+    private val queryTypes = staticQueries?.let { StaticQueryTypeLowering(pluginContext, it.immediate) }
+    private var inlineDepth = 0
+
+    /** A public inline body, including any nested lambda, must not access a file-private holder. */
+    override fun visitFunctionNew(declaration: IrFunction): IrStatement {
+        if (!declaration.isInline || staticQueries == null) return super.visitFunctionNew(declaration)
+        inlineDepth++
+        return try {
+            super.visitFunctionNew(declaration)
+        } finally {
+            inlineDepth--
+        }
+    }
 
     override fun visitModuleFragment(declaration: IrModuleFragment): IrModuleFragment {
         files.attach(declaration)
@@ -77,7 +95,10 @@ class KronosProjectionIrTransformer(
             currentSourceFile = declaration
         }
         return try {
-            super.visitFileNew(declaration)
+            super.visitFileNew(declaration).also {
+                staticQueries?.finish(declaration)
+                queryTypes?.finish(declaration)
+            }
         } finally {
             currentSourceFile = previousSourceFile
         }
@@ -88,10 +109,22 @@ class KronosProjectionIrTransformer(
      */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     override fun visitCall(expression: IrCall): IrExpression {
-        val call = super.visitCall(expression) as IrCall
-        return bindProjectionTypes(call)
-            ?: redirectProjectionAccessorCall(call)
-            ?: call
+        val file = currentSourceFile
+        val queries = if (inlineDepth == 0) staticQueries else null
+        // Constructors and skip/take chains need their complete shape before child calls change.
+        val prepared = when {
+            file == null || queries == null -> null
+            expression.symbol.owner.name == SelectConstructorProjectionCallableId.callableName ->
+                queryTypes?.lowerConstructor(file, expression, queries.emitter, currentScope?.scope?.scopeOwnerSymbol)
+            else -> queries.lowerLiteralLimit(file, expression)
+        }
+        val call = super.visitCall(prepared ?: expression) as IrCall
+        val resolved = bindProjectionTypes(call) ?: redirectProjectionAccessorCall(call) ?: call
+        if (file == null || queries == null) return resolved
+        val lowered = queries.lower(file, resolved) ?: resolved
+        // The generated result/context must be materialized before publishing their type literals.
+        if (lowered !is IrCall) return lowered
+        return queryTypes?.lower(file, lowered, currentScope?.scope?.scopeOwnerSymbol) ?: lowered
     }
 
     /**

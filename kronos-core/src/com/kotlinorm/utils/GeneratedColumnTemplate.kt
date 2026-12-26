@@ -20,10 +20,29 @@ import com.kotlinorm.Kronos
 import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.dsl.KCascade
-import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.atomicArrayOfNulls
 import kotlin.reflect.KType
+import kotlin.reflect.typeOf
+
+/**
+ * The generated holder stores a factory, never its result. For example,
+ * `generatedRelationType<List<Child?>?>()` captures the concrete classifier,
+ * variance and nested nullability without creating an entity or a KType.
+ */
+inline fun <reified T> generatedRelationType(): () -> KType = { typeOf<T>() }
+
+/**
+ * One immutable table per entity declaration. A generic KType can expose
+ * writable argument storage on the JVM. Every new field must therefore
+ * invoke its factory independently, even for two identical property types.
+ */
+class GeneratedRelationTypes(vararg factories: () -> KType) : (Int) -> KType {
+    private val sources = factories.copyOf()
+    internal val size get() = sources.size
+
+    override fun invoke(index: Int): KType = sources[index]()
+}
 
 /**
  * A private object generated inside each eligible entity holds one template.
@@ -48,6 +67,16 @@ class GeneratedColumnTemplate(
             ColumnSeed(field.copy(cascade = field.cascade?.detached()), field.name in inherited, index)
         }
     }
+    // One index per generated entity type. Reverse insertion preserves the first
+    // declaration for duplicate names, just like List.first on the original list.
+    private val firstIndex = HashMap<String, Int>(seeds.size).apply {
+        for (index in seeds.indices.reversed()) put(seeds[index].field.name, index)
+    }
+
+    /** Valid until a row renames a field or publishes its structural list. */
+    internal fun originalIndex(name: String): Int = firstIndex[name]
+        ?: throw NoSuchElementException("Collection contains no element matching the predicate.")
+
     private val relationCount = seeds.count { it.relationIndex >= 0 }
     private val inheritsColumns = inheritedColumns.isNotEmpty()
     internal val size: Int get() = seeds.size
@@ -62,7 +91,13 @@ class GeneratedColumnTemplate(
      */
     fun newColumnsWithRelations(vararg relationTypes: KType): MutableList<Field> {
         require(relationTypes.size == relationCount) { "Expected $relationCount relationship types" }
-        return columnsForRow(relationTypes)
+        return columnsForRow { relationTypes[it] }
+    }
+
+    /** FIR supplies the holder's factories once, in non-column declaration order. */
+    fun newColumnsFromRelations(types: GeneratedRelationTypes): MutableList<Field> {
+        require(types.size == relationCount) { "Expected $relationCount relationship types" }
+        return columnsForRow(types)
     }
 
     /**
@@ -70,7 +105,7 @@ class GeneratedColumnTemplate(
      * can throw or even replace either strategy during a callback. In that case
      * evaluate every dynamic name immediately, in constructor argument order.
      */
-    private fun columnsForRow(relationTypes: Array<out KType>?): MutableList<Field> {
+    private fun columnsForRow(relationTypes: ((Int) -> KType)?): MutableList<Field> {
         val columns = if (inheritsColumns) Kronos.naming.column else Naming.NONE
         val table = if (inheritedTable) Kronos.naming.table else Naming.NONE
         return if (columns is Naming && table is Naming) {
@@ -83,9 +118,9 @@ class GeneratedColumnTemplate(
     /**
      * Copy every seed exactly once per published list. Null strategies select the
      * eager custom path for both names, since one callback can replace the other.
-     * Field.copy retains annotations, KTypes, primary keys and immutable descriptors.
+     * The detached field retains annotations, KTypes, primary keys and immutable descriptors.
      */
-    internal fun materialize(columns: Naming?, table: Naming?, relationTypes: Array<out KType>?): ArrayList<Field> {
+    internal fun materialize(columns: Naming?, table: Naming?, relationTypes: ((Int) -> KType)?): ArrayList<Field> {
         val result = ArrayList<Field>(seeds.size)
         for (index in seeds.indices) result.add(copyColumn(index, columns, table, relationTypes))
         return result
@@ -102,7 +137,7 @@ class GeneratedColumnTemplate(
         index: Int,
         columns: Naming?,
         table: Naming?,
-        relationTypes: Array<out KType>?
+        relationTypes: ((Int) -> KType)?
     ): Field {
         val seed = seeds[index]
         val columnName = seed.columnName(columns)
@@ -114,15 +149,18 @@ class GeneratedColumnTemplate(
         }
         // Never retain a mutable policy or a parameterized relation type from another row.
         val type = if (seed.relationIndex >= 0 && relationTypes != null) {
-            relationTypes[seed.relationIndex]
+            relationTypes(seed.relationIndex)
         } else {
             seed.field.kType
         }
-        return seed.field.copy(
-            columnName = columnName,
-            tableName = tableName,
-            cascade = seed.field.cascade?.detached(),
-            kType = type
+        // Seeds are private base Fields. Pass every property directly so a lazy
+        // column read never enters the general Field.copy default-argument dispatch.
+        val source = seed.field
+        return Field(
+            columnName, source.name, source.type, source.primaryKey, source.dateFormat,
+            tableName, source.cascade?.detached(), type, source.ignoreRules, source.isColumn,
+            source.length, source.scale, source.defaultValue, source.nullable,
+            source.serializable, source.kDoc, source.typeInfo
         )
     }
 
@@ -152,7 +190,13 @@ private fun KCascade.detached(): KCascade = KCascade(
  * keep ordinary first-match iteration, including any custom iterator behavior.
  */
 internal fun List<Field>.firstColumnNamed(name: String): Field =
-    if (this is DeferredColumns) firstNamed(name) else first { it.name == name }
+    if (this is DeferredColumns) firstNamed(name) else scanByName(name)
+
+/** Keep iterators for custom lists and fully published rows off the generated lookup path. */
+private fun List<Field>.scanByName(name: String): Field = first { it.name == name }
+
+/** A row advances from empty to a sparse set of fields or a complete list. */
+private sealed interface ColumnState
 
 /**
  * A fresh per-instance list. The holder never exposes prototype fields to
@@ -165,54 +209,115 @@ private class DeferredColumns(
     private val template: GeneratedColumnTemplate,
     private val columns: Naming,
     private val table: Naming,
-    private val relationTypes: Array<out KType>?,
-) : MutableList<Field>, RandomAccess {
-    private sealed interface State
-    private class Complete(val fields: ArrayList<Field>) : State
+    private val relationTypes: ((Int) -> KType)?,
+) : ColumnPublication<ColumnState>(), MutableList<Field>, RandomAccess {
+    private class Complete(val fields: ArrayList<Field>) : ColumnState
 
     /**
-     * Allocate slots only when an expression requests a particular column.
-     * Each slot is published at most once. A reader building a complete list
-     * and a reader requesting one column must agree on the same Field identity.
+     * A range normally reads one property twice. A scalar SELECT also reads
+     * the output column. Keep these first two descriptors without allocating
+     * an atomic array sized for every field in the entity.
      */
-    private class Partial(size: Int) : State {
-        val fields = atomicArrayOfNulls<Field>(size)
+    private class Sparse(val index: Int, val field: Field, val first: Sparse?) : ColumnState {
+        fun get(index: Int): Field? {
+            if (index == this.index) return field
+            val earlier = first ?: return null
+            return if (index == earlier.index) earlier.field else null
+        }
     }
 
-    private val published = AtomicReference<State?>(null)
+    /** Seed both published descriptors before making indexed access visible. */
+    private class Partial(size: Int, pair: Sparse) : ColumnState {
+        val fields = atomicArrayOfNulls<Field>(size).also {
+            val first = checkNotNull(pair.first)
+            it.storeAt(first.index, first.field)
+            it.storeAt(pair.index, pair.field)
+        }
+    }
 
-    /** A full-list read can skip allocating slots altogether. Never downgrade a completed list. */
-    private fun readState(): State {
-        published.load()?.let { return it }
-        val candidate = Partial(template.size)
-        return if (published.compareAndSet(null, candidate)) candidate else checkNotNull(published.load())
+    /**
+     * Resolve a descriptor outside the publication monitor. If a reader races
+     * to publish another field or a complete list, retain its identities. Keep
+     * at most two sparse entries so wider models still get constant-time lookup.
+     */
+    private fun column(initial: ColumnState?, index: Int): Field {
+        if (initial is Complete) return initial.fields[index]
+        if (initial is Partial) return initial.column(index)
+        val sparse = initial as Sparse?
+        sparse?.get(index)?.let { return it }
+        return missingColumn(sparse, index)
+    }
+
+    /** Publish a missing descriptor once. Races retain the winning instance for this row. */
+    private fun missingColumn(sparse: Sparse?, index: Int): Field {
+        if (sparse?.first != null) return publishColumn(sparse, index, null)
+
+        val field = template.copyColumn(index, columns, table, relationTypes)
+        if (publishState(sparse, Sparse(index, field, sparse))) return field
+        return publishColumn(checkNotNull(publishedState()), index, field)
+    }
+
+    /**
+     * Upgrade a full sparse row, or reconcile a competing publication. A relation
+     * type factory can resolve sibling fields recursively. Reuse its candidate
+     * on a retry and prefer the already-published identity for the same index.
+     */
+    private fun publishColumn(initial: ColumnState, index: Int, candidate: Field?): Field {
+        var state = initial
+        while (state is Sparse) {
+            state.get(index)?.let { return it }
+            if (state.first != null) {
+                val partial = Partial(template.size, state)
+                if (publishState(state, partial)) return partial.column(index, candidate)
+            } else {
+                // Only a lost first publication can leave one sibling in the row.
+                val field = checkNotNull(candidate)
+                if (publishState(state, Sparse(index, field, state))) return field
+            }
+            state = checkNotNull(publishedState())
+        }
+        return if (state is Complete) state.fields[index] else (state as Partial).column(index, candidate)
     }
 
     /** Only built-in strategies can reach this method, so losing a race cannot repeat a callback. */
-    private fun Partial.column(index: Int): Field {
+    private fun Partial.column(index: Int, prepared: Field? = null): Field {
         fields.loadAt(index)?.let { return it }
-        val candidate = template.copyColumn(index, columns, table, relationTypes)
+        val candidate = prepared ?: template.copyColumn(index, columns, table, relationTypes)
         return if (fields.compareAndSetAt(index, null, candidate)) candidate else checkNotNull(fields.loadAt(index))
     }
 
     /**
-     * Field.name is mutable. A previously returned field may have been renamed
-     * to shadow a later property. Inspect live names in list order and use the
-     * template only for fields which have never been exposed to application code.
+     * Reuse the name index until a rename or list mutation makes it stale.
+     * Once the original index is known, check the two published slots directly.
+     * An indexed reader may have seen a later duplicate first, so matching only
+     * the string on the most recently returned Field would be incorrect.
      */
     fun firstNamed(name: String): Field {
-        return when (val state = readState()) {
-            is Complete -> state.fields.first { it.name == name }
-            is Partial -> {
-                for (index in 0 until template.size) {
-                    val field = state.fields.loadAt(index)
-                    if ((field?.name ?: template.propertyName(index)) == name) {
-                        return field ?: state.column(index)
-                    }
-                }
-                throw NoSuchElementException("Collection contains no element matching the predicate.")
+        val state = publishedState()
+        if (state == null) return missingColumn(null, template.originalIndex(name))
+        if (state !is Sparse || state.renamed() || state.first?.renamed() == true) {
+            return firstLiveField(state, name)
+        }
+        val index = template.originalIndex(name)
+        return state.get(index) ?: missingColumn(state, index)
+    }
+
+    /** A row can rename a published field without changing the list itself. */
+    private fun Sparse.renamed(): Boolean = field.name != template.propertyName(index)
+
+    /**
+     * Read published names without creating unrelated fields. A complete row
+     * may have been reordered or resized, so its backing list is authoritative.
+     */
+    private fun firstLiveField(state: ColumnState, name: String): Field {
+        if (state is Complete) return state.fields.scanByName(name)
+        for (index in 0 until template.size) {
+            val existing = if (state is Sparse) state.get(index) else (state as Partial).fields.loadAt(index)
+            if ((existing?.name ?: template.propertyName(index)) == name) {
+                return existing ?: column(state, index)
             }
         }
+        throw NoSuchElementException("Collection contains no element matching the predicate.")
     }
 
     /**
@@ -222,24 +327,26 @@ private class DeferredColumns(
      */
     private fun storage(): ArrayList<Field> {
         while (true) {
-            val state = published.load()
+            val state = publishedState()
             val fields = when (state) {
                 is Complete -> return state.fields
+                is Sparse -> ArrayList<Field>(template.size).also { result ->
+                    for (index in 0 until template.size) {
+                        result.add(state.get(index) ?: template.copyColumn(index, columns, table, relationTypes))
+                    }
+                }
                 is Partial -> ArrayList<Field>(template.size).also { result ->
                     for (index in 0 until template.size) result.add(state.column(index))
                 }
                 null -> template.materialize(columns, table, relationTypes)
             }
-            if (published.compareAndSet(state, Complete(fields))) return fields
+            if (publishState(state, Complete(fields))) return fields
         }
     }
 
-    override val size: Int get() = (published.load() as? Complete)?.fields?.size ?: template.size
+    override val size: Int get() = (publishedState() as? Complete)?.fields?.size ?: template.size
     override fun isEmpty(): Boolean = size == 0
-    override fun get(index: Int): Field = when (val state = readState()) {
-        is Complete -> state.fields[index]
-        is Partial -> state.column(index)
-    }
+    override fun get(index: Int): Field = column(publishedState(), index)
     override fun set(index: Int, element: Field): Field = storage().set(index, element)
     override fun add(element: Field): Boolean = storage().add(element)
     override fun add(index: Int, element: Field) = storage().add(index, element)

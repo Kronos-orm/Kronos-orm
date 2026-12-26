@@ -16,7 +16,9 @@
 
 package com.kotlinorm.beans.parser
 
-import com.kotlinorm.beans.parser.NamedParameterUtils.buildValueArray
+import com.kotlinorm.annotations.InternalKronosApi
+import com.kotlinorm.beans.parser.NamedParameterUtils.buildRowValues
+import com.kotlinorm.exceptions.InvalidDataAccessApiUsageException
 import com.kotlinorm.beans.parser.NamedParameterUtils.buildParameterNameList
 import com.kotlinorm.beans.parser.NamedParameterUtils.substituteNamedParameters
 import kotlin.concurrent.Volatile
@@ -59,12 +61,20 @@ class ParsedSql(
         }
         set(value) { indexes = value }
 
+    /** The SQL width is fixed at render time. Only mixed rows need per-occurrence widths. */
+    internal var renderedSize: Int = 0
+    internal var mixedExpansion: MixedExpansion? = null
+
     internal val bindingNames: List<String> get() = names
     internal val bindingIndexes: List<IntArray> get() = indexes
     internal val scalarNames: List<String>?
         get() = layout?.takeIf { it.names === names }?.parameters?.ordered
     internal val simpleNames: Boolean
         get() = layout?.let { it.names === names && it.simple } == true
+
+    /** A detached name or a width changed before first access needs its own hint. */
+    internal fun singleListNames(width: Int): List<String> =
+        layout?.takeIf { it.names === names }?.expandedNames(width) ?: RepeatedParameterName(names[0], width)
 
     // No storage for ordinary Lists or arrays. A single-pass source is materialized once
     // per bound row, never attached to a template in the global statement cache.
@@ -79,6 +89,23 @@ class ParsedSql(
         val snapshots = iterableSnapshots ?: mutableListOf<Pair<Iterable<*>, List<*>>>().also { iterableSnapshots = it }
         for ((original, values) in snapshots) if (original === value) return values
         return value.toList().also { snapshots.add(value to it) }
+    }
+
+    /** Only immutable scalar layouts can be shared with a JDBC operation. */
+    @InternalKronosApi
+    internal fun scalarLayout(): JdbcParameterLayout? = layout?.scalar
+
+    /**
+     * Recheck the current SQL against the indexed list name. A hook may have
+     * introduced a second placeholder, a different field, or a nested property.
+     * Mutable map views and empty lists retain the normal eager validation path.
+     */
+    @InternalKronosApi
+    internal fun singleListLayout(parameters: IndexedParameters<*>): JdbcParameterLayout? {
+        val shared = layout ?: return null
+        val name = shared.scalar?.names?.singleOrNull() ?: return null
+        val width = parameters.listWidth(name)
+        return if (width > 0) shared.expanded(width) else null
     }
 
     /** Called only on a fresh parser-owned entry, before publishing it in the cache. */
@@ -123,13 +150,48 @@ class ParsedSql(
     }
 
     val jdbcParamList by lazy {
-        buildValueArray(this, paramMap)
+        buildRowValues(this, paramMap, mixedExpansion)
     }
 
     /** Parameter names aligned one-to-one with [jdbcParamList], including list expansion. */
     val jdbcParameterNames by lazy {
         buildParameterNameList(this, paramMap)
     }
+
+    /**
+     * Verify the array actually materialized by the lazy getter, including values supplied by
+     * computed maps. Two IN lists can trade slots without changing the total parameter count.
+     * Fail before the driver sees either list and never look up the map a third time.
+     */
+    @InternalKronosApi
+    fun jdbcValuesForExecution(): Array<Any?> {
+        val values = jdbcParamList
+        if (renderedSize == 0) return values
+        if (values.size != renderedSize || mixedExpansion?.mismatch == true ||
+            listParameterOccurrences.isEmpty() || names != layout?.names
+        ) {
+            listShapeChanged()
+        }
+        return values
+    }
+
+    /**
+     * Resolve typed-null hints using the widths of the rendered SQL. The public lazy view
+     * may reflect subsequent map edits, so execution must never infer names by reading it again.
+     */
+    @InternalKronosApi
+    fun jdbcNamesForExecution(): List<String> {
+        if (renderedSize == 0) return jdbcParameterNames
+        val original = checkNotNull(layout)
+        val mixed = mixedExpansion ?: return original.expandedNames(renderedSize)
+            ?: RepeatedParameterName(original.names[0], renderedSize)
+        return buildList(renderedSize) {
+            original.names.forEachIndexed { index, name ->
+                repeat(maxOf(1, mixed.widths[index])) { add(name) }
+            }
+        }
+    }
+
     /**
      * Add a named parameter parsed from this SQL statement.
      * @param parameterName the name of the parameter
@@ -158,7 +220,32 @@ class ParsedSql(
 
 }
 
+/** Zero marks a scalar occurrence. Positive numbers are the widths of the rendered lists. */
+internal class MixedExpansion(count: Int) {
+    val widths = IntArray(count)
+    var mismatch = false
+        private set
+
+    /** Keep a mismatch until the execution boundary, even if a later list compensates for it. */
+    fun observe(index: Int, width: Int) {
+        if (index >= widths.size || widths[index] != width) mismatch = true
+    }
+}
+
+private fun listShapeChanged(): Nothing = throw InvalidDataAccessApiUsageException(
+    "SQL list parameter shape changed after rendering. Parse the statement again before binding."
+)
+
+/** Immutable positional null hints for IN (:ids), without a repeated array of names. */
+private class RepeatedParameterName(val name: String, override val size: Int) : AbstractList<String>() {
+    override fun get(index: Int): String {
+        if (index !in 0 until size) throw IndexOutOfBoundsException("Index $index, size $size")
+        return name
+    }
+}
+
 /** The parser never hands the shared mutable storage to callers. Public access detaches it first. */
+@OptIn(InternalKronosApi::class)
 private class ParameterLayout(
     parsed: ParsedSql,
     val names: MutableList<String>,
@@ -172,34 +259,104 @@ private class ParameterLayout(
     val parameters = SqlParameterNames(names)
     val simple = names.none { '.' in it || '[' in it }
 
-    private class Expansion(val width: Int, val sql: String)
+    // Reuse the lexical layout, never the publicly editable ParsedSql cache entry.
+    // Nested paths and mixed placeholders still require the general parser.
+    @InternalKronosApi
+    val scalar = if (simple && unnamedCount == 0) JdbcParameterLayout(source, jdbcSql, parameters.ordered) else null
 
     @Volatile
-    private var recent: Expansion? = null
+    private var recent: JdbcParameterLayout? = null
+
+    @Volatile
+    private var preceding: JdbcParameterLayout? = null
+
+    /** Alternating widths can reuse both plans without promoting hits or retaining a value. */
+    private fun cachedExpansion(width: Int): JdbcParameterLayout? =
+        recent?.takeIf { it.names.size == width } ?: preceding?.takeIf { it.names.size == width }
+
+    /** Share only the immutable names. Neither the SQL nor the bindings escape through this list. */
+    fun expandedNames(width: Int): List<String>? = cachedExpansion(width)?.names
 
     /**
-     * Keep one bounded SQL shape for repeated IN queries. A single simple list parameter
+     * Keep bounded SQL shapes for repeated IN queries. A single simple list parameter
      * determines all offsets and the resulting SQL width. Never retain the list or its values.
      * Read the parameter once, even for maps with computed entries and oversized batches.
      */
     fun expand(row: ParsedSql, values: Map<String, Any?>): String {
         val width = NamedParameterUtils.singleListWidth(row, values)
-            ?: return substituteNamedParameters(row, values)
-        recent?.let { if (it.width == width) return it.sql }
+            ?: return NamedParameterUtils.renderNamedParameters(row, values, recordWidth = true)
+        row.renderedSize = width
+        return expanded(width).jdbcSql
+    }
+
+    /** Publish SQL and null-hint order atomically. Other widths cannot change an in-flight layout. */
+    fun expanded(width: Int): JdbcParameterLayout {
+        cachedExpansion(width)?.let { return it }
         val (start, end) = indexes[0]
-        val sql = source.replaceRange(start, end, NamedParameterUtils.listPlaceholders(width))
-        // Publish immutable pairs without holding a lock through the caller's map or list access.
-        if (width <= MAX_CACHED_WIDTH) recent = Expansion(width, sql)
-        return sql
+        // Append from an immutable placeholder run into the final SQL builder.
+        // No intermediate repeated string or concatenation for a new list width.
+        val sql = if (width <= MAX_CACHED_WIDTH) {
+            val markerLength = (width - 1) * PLACEHOLDER_UNIT.length + 1
+            buildString(source.length - (end - start) + markerLength) {
+                append(source, 0, start)
+                append(placeholders, 0, markerLength)
+                append(source, end, source.length)
+            }
+        } else source.replaceRange(start, end, NamedParameterUtils.listPlaceholders(width))
+        // Publish immutable hints and SQL together after all map and list access.
+        val layout = JdbcParameterLayout(source, sql, RepeatedParameterName(names[0], width))
+        if (width <= MAX_CACHED_WIDTH) {
+            // Keep only one expansion for large SQL bodies. The two entries are
+            // independent immutable snapshots, so racing misses can only evict.
+            if (source.length <= MAX_SECONDARY_SQL_LENGTH) preceding = recent
+            recent = layout
+        }
+        return layout
     }
 
     private companion object {
         const val MAX_CACHED_WIDTH = 256
+        const val MAX_SECONDARY_SQL_LENGTH = 8192
+        const val PLACEHOLDER_UNIT = "?, "
+        val placeholders = PLACEHOLDER_UNIT.repeat(MAX_CACHED_WIDTH)
     }
+}
+
+/** A parser-owned copy can be matched by identity. Ordinary caller lists remain untrusted. */
+internal class FrozenParameterNames(names: List<String>) : AbstractList<String>(), RandomAccess {
+    private val ordered = names.toTypedArray()
+    override val size: Int get() = ordered.size
+    override fun get(index: Int): String = ordered[index]
 }
 
 /** Frozen views shared by renderers and scalar typed-null binding. Repeated occurrences keep their order. */
 internal class SqlParameterNames(names: List<String>) {
-    val ordered = buildList(names.size) { addAll(names) }
+    val ordered: List<String> = FrozenParameterNames(names)
     val used = buildSet { addAll(names) }
+}
+
+
+/**
+ * Immutable SQL and JDBC names for scalar rows or a single expanded IN parameter.
+ * Values are supplied after checkout so a hook can still edit the execution's map.
+ * A width change must fail before binding, even if another request reused the same SQL.
+ */
+@InternalKronosApi
+class JdbcParameterLayout internal constructor(
+    val originalSql: String,
+    val jdbcSql: String,
+    val names: List<String>
+) {
+    fun values(parameters: Map<String, Any?>): Array<Any?> {
+        if (names !is RepeatedParameterName) return scalarValues(names, parameters)
+        val values = NamedParameterUtils.expandedValues(names.name, parameters[names.name])
+        if (values.size != names.size) listShapeChanged()
+        return values
+    }
+}
+
+/** Copy once for JDBC ownership. A live mutable map must be read by name. */
+internal fun scalarValues(names: List<String>, source: Map<String, Any?>): Array<Any?> {
+    if (source is OrderedSqlParameters) source.copyValuesInOrder(names)?.let { return it }
+    return Array(names.size) { source[names[it]] }
 }

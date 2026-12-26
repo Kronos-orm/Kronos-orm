@@ -42,3 +42,22 @@ internal fun SqlLimit?.skipping(count: Int): SqlLimit {
     val next = previous + count.toLong()
     return SqlLimit(offset = SqlExpr.NumberLiteral(next.toString()), fetch = fetch)
 }
+
+/**
+ * A prebuilt page can be installed directly only on a query without bounds. Otherwise
+ * replay its one or two literal operations through the ordinary DSL. Order matters when
+ * an existing Long offset overflows: take(0).skip(1) must keep the earlier take even
+ * though skip fails. The compiler supplies only non-negative Int literals here.
+ */
+internal inline fun SqlLimit.replayLiteral(
+    skipFirst: Boolean,
+    skip: (Int) -> Unit,
+    take: (Int) -> Unit
+) {
+    if (skipFirst) offset?.let { skip(it.literalPageCount()) }
+    fetch?.let { take(it.limit.literalPageCount()) }
+    if (!skipFirst) offset?.let { skip(it.literalPageCount()) }
+}
+
+/** Only decode the compiler's node, never an existing query's expression or accumulated Long offset. */
+private fun SqlExpr.literalPageCount(): Int = (this as SqlExpr.NumberLiteral).number.toInt()

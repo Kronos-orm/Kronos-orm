@@ -21,6 +21,7 @@ package com.kotlinorm.wrappers
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.task.ResultColumnMetadata
 import java.sql.ResultSet
+import java.sql.ResultSetMetaData
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
@@ -78,12 +79,12 @@ internal class JdbcEntityColumns(capacity: Int) {
     val isDense: Boolean get() = positions == null
 
     /** Bind only the selected prefix. Unknown trailing columns remain completely unread. */
-    fun postgresColumns(result: ResultSet, context: KronosStatementContext): Array<PostgresReadColumn>? =
-        result.withPostgresMetadata(context) { driver ->
+    fun physicalColumns(driver: ResultSetMetaData, context: KronosStatementContext): Array<JdbcPhysicalColumn>? =
+        context.withPhysicalMetadata { db ->
             Array(size) { index ->
                 val descriptor = requireNotNull(descriptors[index])
                 val setter = setterNames?.get(index) ?: requireNotNull(descriptor.columnLabel)
-                PostgresReadColumn(setter, index + 1, driver.postgresGetter(index + 1), descriptor)
+                JdbcPhysicalColumn(setter, index + 1, driver.physicalGetter(db, index + 1), descriptor)
             }
         }
 
@@ -112,28 +113,66 @@ internal class JdbcEntityColumns(capacity: Int) {
 }
 
 /** Resolve the driver's labels once per result set, preserving declared conversion policy. */
-internal fun ResultSet.mapColumns(
+internal fun ResultSetMetaData.mapColumns(
     shape: MapResultShape,
     declared: Map<String, ResultColumnMetadata>
 ): Array<JdbcReadColumn> {
-    val driver = metaData
-    return Array(driver.columnCount) { index ->
-        val label = driver.getColumnLabel(index + 1)
+    return Array(columnCount) { index ->
+        val label = getColumnLabel(index + 1)
         JdbcReadColumn(index + 1, label, shape.column(label, declared.columnMetadata(label)))
     }
 }
 
-/** Scalar queries may return a driver-specific alias for the sole planned column. */
+/**
+ * Bind the sole scalar target using the actual driver label. A rewritten SQL
+ * alias may differ from its only declaration. A wider projection still needs
+ * an exact or unambiguous case-insensitive match before using metadata.
+ */
 internal inline fun <R> ResultSet.withScalarColumn(
     target: KType,
     declared: Map<String, ResultColumnMetadata>,
-    read: (String, ResultColumnMetadata?) -> R
+    exact: Class<*>? = null,
+    read: (String, ResultColumnMetadata?, ResultSetMetaData) -> R
 ): R {
     val driver = metaData
     require(driver.columnCount > 0) { "Scalar result has no columns" }
     val label = driver.getColumnLabel(1)
-    val source = declared.columnMetadata(label) ?: declared.values.singleOrNull()
-    return read(label, resultColumnForType(target, source, label))
+    return read(label, scalarMetadata(target, declared, exact, label), driver)
+}
+
+/**
+ * Only Kotlin's empty singleton proves that there are no declarations without
+ * observing a user map. For stable non-generic targets dispatch already resolved
+ * the classifier, including the raw Any/Any? case. Keep the actual driver label
+ * for codecs and errors even when there is no planned alias.
+ */
+private fun scalarMetadata(
+    target: KType,
+    declared: Map<String, ResultColumnMetadata>,
+    exact: Class<*>?,
+    label: String
+): ResultColumnMetadata? {
+    if (declared === emptyMap<String, ResultColumnMetadata>()) {
+        if (exact == null) return resultColumnForType(target, null, label)
+        return if (exact === Any::class.java) null else ResultColumnMetadata(target, columnLabel = label)
+    }
+    val source = declared[label] ?: declared.scalarFallback(label)
+    return resultColumnForType(target, source, label)
+}
+
+/**
+ * Some projection maps materialize entries on each iteration. If a single
+ * fixed alias differs from an aggregate's driver label, case folding and
+ * single-column fallback both resolve to that same declaration. Keep custom
+ * maps' original lookup order, including their potentially mutable views.
+ */
+private fun Map<String, ResultColumnMetadata>.scalarFallback(label: String): ResultColumnMetadata? {
+    if (!hasFixedResultLabels()) return caseInsensitiveValue(label) ?: values.singleOrNull()
+    return when (size) {
+        0 -> null
+        1 -> values.first()
+        else -> caseInsensitiveValue(label)
+    }
 }
 
 /**
@@ -141,15 +180,14 @@ internal inline fun <R> ResultSet.withScalarColumn(
  * Unknown columns must never trigger a physical read. Explicit field types take priority
  * over projection types, while storage and formatting stay with the declared column.
  */
-internal fun ResultSet.entityColumns(
+internal fun ResultSetMetaData.entityColumns(
     fields: Map<String, Field>,
     declared: Map<String, ResultColumnMetadata>
 ): JdbcEntityColumns {
-    val driver = metaData
-    val count = driver.columnCount
+    val count = columnCount
     val columns = JdbcEntityColumns(count)
     for (position in 1..count) {
-        val label = driver.getColumnLabel(position)
+        val label = getColumnLabel(position)
         val field = fields[label] ?: fields.caseInsensitiveValue(label) ?: continue
         val type = field.kType ?: if (field.serializable) {
             error("Serializable field '${field.name}' requires KType metadata for deserialization")

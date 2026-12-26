@@ -212,7 +212,8 @@ private class FunctionVisitor(
 private fun queryClauses(terminal: FirFunctionCall): Map<SqlClause, FirFunctionCall> {
     val clauses = mutableMapOf<SqlClause, FirFunctionCall>()
     var current = terminal.explicitReceiver as? FirFunctionCall
-    while (current != null && current.isOrmCall()) {
+    while (current != null) {
+        if (!current.isOrmCall()) break
         val name = current.clause()
         clauses[name] = current
         if (name == SqlClause.SELECT) break

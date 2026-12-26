@@ -16,6 +16,8 @@
 
 package com.kotlinorm.beans.parser
 
+import com.kotlinorm.annotations.InternalKronosApi
+import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.cache.namedSqlCache
 import com.kotlinorm.exceptions.InvalidDataAccessApiUsageException
 import com.kotlinorm.exceptions.InvalidParameterException
@@ -88,6 +90,23 @@ object NamedParameterUtils {
         paramMap: Map<String, Any?> = emptyMap(),
         listParameterOccurrences: Set<Int> = emptySet()
     ): ParsedSql = layoutFor(sql, paramMap).bind(paramMap, listParameterOccurrences)
+
+    /**
+     * For a scalar SELECT or one expanded list, reuse just the SQL and name order.
+     * Look up the current SQL after query hooks. An explicit empty-set identity
+     * excludes user-supplied sets whose inspection may itself run user code.
+     * Custom tasks retain their own parsed() implementation.
+     */
+    @InternalKronosApi
+    fun jdbcLayout(task: KronosAtomicQueryTask): JdbcParameterLayout? {
+        val parameters = task.paramMap as? IndexedParameters<*> ?: return null
+        val lists = task.listParameterOccurrences
+        if (lists === emptySet<Int>()) return statement(task.sql).scalarLayout()
+        // No contains(), size or iteration on user-supplied sets. The immutable
+        // renderer marker is the only authority for the single IN shortcut.
+        if (lists !== parameters.singleExpansion) return null
+        return statement(task.sql).singleListLayout(parameters)
+    }
 
     /** SQL hooks may replace the original SQL. Never apply the old offsets to edited text. */
     private fun layoutFor(sql: String, parameters: Map<String, Any?>): ParsedSql =
@@ -439,47 +458,47 @@ object NamedParameterUtils {
      * // sql = "SELECT * FROM users WHERE id IN (?, ?, ?)"
      * ```
      */
-    fun substituteNamedParameters(parsedSql: ParsedSql, paramSource: Map<String, Any?>? = null): String {
-        val paramNames = parsedSql.bindingNames
-        if (paramNames.isEmpty()) return parsedSql.originalSql
-
-        return buildString(parsedSql.originalSql.length) {
-            var lastIndex = 0
-            
-            paramNames.forEachIndexed { i, paramName ->
-                val (startIndex, endIndex) = parsedSql.bindingIndexes[i]
-                append(parsedSql.originalSql, lastIndex, startIndex)
-                
-                val placeholders = generatePlaceholders(parsedSql, paramSource, paramName, i in parsedSql.listParameterOccurrences)
-                append(placeholders)
-                
-                lastIndex = endIndex
-            }
-            
-            append(parsedSql.originalSql, lastIndex, parsedSql.originalSql.length)
-        }
-    }
+    fun substituteNamedParameters(parsedSql: ParsedSql, paramSource: Map<String, Any?>? = null): String =
+        renderNamedParameters(parsedSql, paramSource, recordWidth = false)
 
     /**
-     * 生成参数占位符
-     * 
-     * 根据参数值类型生成相应数量的占位符：
-     * - 单值：`?`
-     * - 标记的列表出现位置：`?, ?, ?`
-     * 
-     * @param paramSource 参数值映射表
-     * @param paramName 参数名
-     * @return 占位符字符串
+     * Collect the total placeholder count while rendering mixed scalar and list occurrences.
+     * Record it only on a newly bound row. Public substitutions can supply an unrelated map
+     * and must not mutate a cached statement or change future lazy bindings.
      */
-    private fun generatePlaceholders(
-        parsed: ParsedSql,
+    internal fun renderNamedParameters(
+        parsedSql: ParsedSql,
         paramSource: Map<String, Any?>?,
-        paramName: String,
-        expandAsList: Boolean
+        recordWidth: Boolean
     ): String {
-        if (!expandAsList || paramSource == null) return "?"
-        val value = getValueFromMap(paramSource, paramName)
-        return listPlaceholders(parsed.expansionValue(value).expansionWidth(paramName))
+        val names = parsedSql.bindingNames
+        if (names.isEmpty()) return parsedSql.originalSql
+        val simple = parsedSql.simpleNames
+        val mixed = if (recordWidth) MixedExpansion(names.size) else null
+        var count = names.size
+        return buildString(parsedSql.originalSql.length) {
+            var lastIndex = 0
+            names.forEachIndexed { index, name ->
+                val (start, end) = parsedSql.bindingIndexes[index]
+                append(parsedSql.originalSql, lastIndex, start)
+                // Leave scalar lookups lazy, including a binary value at an unmarked position.
+                if (paramSource != null && index in parsedSql.listParameterOccurrences) {
+                    val value = if (simple) paramSource[name] else getValueFromMap(paramSource, name)
+                    val width = parsedSql.expansionValue(value).expansionWidth(name)
+                    mixed?.widths?.set(index, width)
+                    count += width - 1
+                    append(listPlaceholders(width))
+                } else {
+                    append('?')
+                }
+                lastIndex = end
+            }
+            append(parsedSql.originalSql, lastIndex, parsedSql.originalSql.length)
+            if (mixed != null) {
+                parsedSql.mixedExpansion = mixed
+                parsedSql.renderedSize = count
+            }
+        }
     }
 
     /** List expansion always uses the same JDBC separator, regardless of source dialect. */
@@ -517,14 +536,71 @@ object NamedParameterUtils {
         return width
     }
 
-    /** A single list occurrence needs no intermediate accumulator or scalar offset arithmetic. */
-    internal fun singleList(parsed: ParsedSql, source: Map<String, Any?>): List<Any?>? {
-        if (parsed.bindingNames.size != 1 || 0 !in parsed.listParameterOccurrences) return null
+    /**
+     * Preserve the collection iteration order, including sets. A fresh Array<Any?> keeps
+     * JVM storage writable for heterogeneous values even when the source is a typed array.
+     * A scalar (including null) at an explicitly marked occurrence represents one value.
+     */
+    private fun singleListValues(parsed: ParsedSql, source: Map<String, Any?>): Array<Any?> {
         val name = parsed.bindingNames[0]
-        val value = if (parsed.simpleNames) source[name] else getValueFromMap(source, name)
-        val values = parsed.expansionValue(value).asListValue()
-        validateListParameterNotEmpty(name, values)
+        val input = if (parsed.simpleNames) source[name] else getValueFromMap(source, name)
+        return expandedValues(name, parsed.expansionValue(input))
+    }
+
+    /** Copy to JDBC-owned storage only after checkout, including replacements made by hooks. */
+    internal fun expandedValues(name: String, value: Any?): Array<Any?> {
+        val values: Array<Any?> = when (value) {
+            is Collection<*> -> value.toTypedArray<Any?>()
+            is Array<*> -> arrayOfNulls<Any?>(value.size).also { value.copyInto(it) }
+            is IntArray -> Array<Any?>(value.size) { value[it] }
+            is LongArray -> Array<Any?>(value.size) { value[it] }
+            is ShortArray -> Array<Any?>(value.size) { value[it] }
+            is ByteArray -> Array<Any?>(value.size) { value[it] }
+            is CharArray -> Array<Any?>(value.size) { value[it] }
+            is DoubleArray -> Array<Any?>(value.size) { value[it] }
+            is FloatArray -> Array<Any?>(value.size) { value[it] }
+            is BooleanArray -> Array<Any?>(value.size) { value[it] }
+            is Iterable<*> -> value.toList().toTypedArray<Any?>()
+            else -> arrayOf(value)
+        }
+        if (values.isEmpty()) emptyListParameter(name)
         return values
+    }
+
+    /**
+     * Fill JDBC storage in one pass. The normal bound row has an exact capacity from SQL
+     * expansion. A manual statement or a changed list may require a resize. Read and copy
+     * each occurrence before requesting the next value because maps can have side effects.
+     */
+    private fun mixedValues(
+        parsed: ParsedSql,
+        source: Map<String, Any?>,
+        rendered: MixedExpansion?
+    ): Array<Any?> {
+        val names = parsed.bindingNames
+        val simple = parsed.simpleNames
+        var result = arrayOfNulls<Any?>(maxOf(names.size, parsed.renderedSize))
+        var offset = 0
+        names.forEachIndexed { index, name ->
+            val value = if (simple) source[name] else getValueFromMap(source, name)
+            if (index !in parsed.listParameterOccurrences) {
+                rendered?.observe(index, 0)
+                result[offset++] = value
+            } else {
+                val snapshot = parsed.expansionValue(value)
+                val elements = if (snapshot is Collection<*>) snapshot else snapshot.asListValue()
+                val width = elements.size
+                if (width == 0) emptyListParameter(name)
+                // Reserve one slot per remaining occurrence even if all later values are scalars.
+                val required = offset + width + names.size - index - 1
+                if (required > result.size) result = result.copyOf(required)
+                val start = offset
+                for (element in elements) result[offset++] = element
+                // Compare actual copied values, including repeated names, in this same pass.
+                rendered?.observe(index, offset - start)
+            }
+        }
+        return if (offset == result.size) result else result.copyOf(offset)
     }
 
     /**
@@ -544,36 +620,35 @@ object NamedParameterUtils {
      * // params = [1, "John"]
      * ```
      */
-    fun buildValueArray(parsedSql: ParsedSql, paramSource: Map<String, Any?>): Array<Any?> {
+    fun buildValueArray(parsedSql: ParsedSql, paramSource: Map<String, Any?>): Array<Any?> =
+        buildRowValues(parsedSql, paramSource, null)
+
+    /**
+     * Only the bound row's lazy array participates in execution validation. Standalone
+     * conversions with another map must leave its original binding status untouched.
+     */
+    internal fun buildRowValues(
+        parsedSql: ParsedSql,
+        paramSource: Map<String, Any?>,
+        rendered: MixedExpansion?
+    ): Array<Any?> {
         validatePlaceholders(parsedSql)
 
         // The scalar shape has a known width. Fill the final JDBC array in occurrence order.
         if (parsedSql.listParameterOccurrences.isEmpty()) {
             val names = parsedSql.bindingNames
             if (parsedSql.simpleNames) {
-                // Only a parser-owned scalar layout can prove that the source already has JDBC order.
-                // Hooks may have replaced either the parameters or the SQL after template creation.
-                if (paramSource is OrderedSqlParameters) {
-                    val order = parsedSql.scalarNames
-                    if (order != null) paramSource.copyValuesInOrder(order)?.let { return it }
-                }
+                // An INSERT can identify its cached name order by reference.
+                // Only the parser's frozen list is authoritative for positional reads.
+                parsedSql.scalarNames?.let { return scalarValues(it, paramSource) }
                 return Array(names.size) { paramSource[names[it]] }
             }
             return Array(names.size) { getValueFromMap(paramSource, names[it]) }
         }
-        singleList(parsedSql, paramSource)?.let { return it.toTypedArray() }
-        return buildList {
-            parsedSql.bindingNames.forEachIndexed { index, paramName ->
-                val value = getValueFromMap(paramSource, paramName)
-                if (index in parsedSql.listParameterOccurrences) {
-                    val list = parsedSql.expansionValue(value).asListValue()
-                    validateListParameterNotEmpty(paramName, list)
-                    addAll(list)
-                } else {
-                    add(value)
-                }
-            }
-        }.toTypedArray()
+        if (parsedSql.bindingNames.size == 1 && 0 in parsedSql.listParameterOccurrences) {
+            return singleListValues(parsedSql, paramSource)
+        }
+        return mixedValues(parsedSql, paramSource, rendered)
     }
 
     /**
@@ -587,30 +662,20 @@ object NamedParameterUtils {
             parsedSql.scalarNames?.let { return it }
         }
         singleListWidth(parsedSql, paramSource)?.let { width ->
-            return RepeatedParameterName(parsedSql.bindingNames[0], width)
+            return parsedSql.singleListNames(width)
         }
-        return buildList {
+        val simple = parsedSql.simpleNames
+        return buildList(maxOf(parsedSql.renderedSize, parsedSql.bindingNames.size)) {
             parsedSql.bindingNames.forEachIndexed { index, paramName ->
                 if (index in parsedSql.listParameterOccurrences) {
-                    val width = parsedSql.expansionValue(getValueFromMap(paramSource, paramName)).expansionWidth(paramName)
+                    val value = if (simple) paramSource[paramName] else getValueFromMap(paramSource, paramName)
+                    val width = parsedSql.expansionValue(value).expansionWidth(paramName)
                     repeat(width) { add(paramName) }
                 } else {
                     add(paramName)
                 }
             }
         }
-    }
-
-    /** Immutable positional null hints for IN (:ids), without a repeated array of names. */
-    private class RepeatedParameterName(val name: String, override val size: Int) : AbstractList<String>() {
-        override fun get(index: Int): String {
-            if (index !in 0 until size) throw IndexOutOfBoundsException("Index $index, size $size")
-            return name
-        }
-    }
-
-    private fun validateListParameterNotEmpty(paramName: String, values: List<Any?>) {
-        if (values.isEmpty()) emptyListParameter(paramName)
     }
 
     /** Fail at the same boundary for an empty collection, array or expanded iterable. */

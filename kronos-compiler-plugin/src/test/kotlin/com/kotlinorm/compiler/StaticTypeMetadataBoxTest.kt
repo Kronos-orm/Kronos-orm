@@ -64,10 +64,22 @@ class StaticTypeMetadataBoxTest : AbstractKronosJvmBoxSuite("staticTypeMetadata"
     fun typedTerminalCalls() = box("typedTerminalCalls")
 
     @Test
+    fun explicitScalarTerminalFallback() = box("explicitScalarTerminalFallback")
+
+    @Test
+    fun scalarFactoryCompatibility() = box("scalarFactoryCompatibility")
+
+    @Test
+    fun metadataPhaseAgreement() = box("metadataPhaseAgreement")
+
+    @Test
+    fun selectorAbiFallback() = box("selectorAbiFallback")
+
+    @Test
     fun dynamicAndExplicitTargetMetadata() = box("dynamicAndExplicitTargetMetadata")
 }
 
-/** Only the plain-schema fixture needs backend entry points normally called on generated classes. */
+/** Register the metadata probes only for boxes that supply their corresponding source stubs. */
 @OptIn(ExperimentalCompilerApi::class)
 private class TableMetadataConfigurator(services: TestServices) : EnvironmentConfigurator(services) {
     override fun CompilerPluginRegistrar.ExtensionStorage.registerCompilerExtensions(
@@ -79,6 +91,16 @@ private class TableMetadataConfigurator(services: TestServices) : EnvironmentCon
         }
         if (module.files.any { it.name == "irTableMetadata.kt" }) {
             IrGenerationExtension.registerExtension(TableMetadataFixture)
+        }
+        if (module.files.any { it.name == "scalarFactoryCompatibility.kt" }) {
+            IrGenerationExtension.registerExtension(ScalarFactoryCompatibilityFixture)
+        }
+        if (module.files.any { it.name == "metadataPhaseAgreement.kt" }) {
+            FirExtensionRegistrar.registerExtension(BoundedMetadataRegistrar())
+            IrGenerationExtension.registerExtension(ScalarFactoryCompatibilityFixture)
+        }
+        if (module.files.any { it.name == "selectorAbiFallback.kt" }) {
+            IrGenerationExtension.registerExtension(SelectorAbiFixture)
         }
     }
 }

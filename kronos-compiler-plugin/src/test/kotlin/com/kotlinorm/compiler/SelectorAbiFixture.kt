@@ -45,7 +45,10 @@ import org.jetbrains.kotlin.name.Name
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 internal object SelectorAbiFixture : IrGenerationExtension {
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
-        val file = moduleFragment.files.single { it.fileEntry.name.endsWith("selectorAbiFallback.kt") }
+        // Generated companions can share the physical source path with the original file.
+        val file = moduleFragment.files.single { candidate ->
+            candidate.declarations.any { it is IrSimpleFunction && it.name.asString() == "selectReading" }
+        }
         val functions = file.declarations.filterIsInstance<IrSimpleFunction>().associateBy { it.name.asString() }
         val entity = functions.getValue("selectReading").site(file, "select")
         val typed = functions.getValue("selectExplicitType").site(file, "select")

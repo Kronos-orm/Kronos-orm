@@ -65,7 +65,7 @@ private object Dynamic {
         .build(db).atomicTask
 
     // The column name comes from the inner SELECT alias, not Detail.rank's physical mapping.
-    fun derived(key: Int) = Ledger().join(Detail()) { ledger, detail ->
+    fun derived(key: Int) = Ledger(id = 31).join(Detail()) { ledger, detail ->
         leftJoin { ledger.id == detail.owner }
             .select { [ledger.id, detail.rank.alias("detailRank")] }
     }.select { [it.id, it.detailRank] }
@@ -113,6 +113,8 @@ fun box(): String {
     check((source.query as SqlQuery.Select).from.single() is SqlTable.Join)
     check(((query.where as SqlExpr.Binary).left as SqlExpr.Column).columnName == "detailRank")
     check((query.orderBy.single().expr as SqlExpr.Column).columnName == "detailRank")
-    check(task.parsed().jdbcParamList.toList() == listOf(42))
+    // The inner JOIN binds the example row before the outer WHERE binds the derived alias.
+    val values = task.parsed().jdbcParamList.toList()
+    check(values == listOf(31, 42)) { "Unexpected derived bind order: $values" }
     return "OK"
 }

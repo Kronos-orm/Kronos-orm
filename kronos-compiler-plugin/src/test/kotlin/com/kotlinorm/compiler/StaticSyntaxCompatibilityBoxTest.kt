@@ -70,7 +70,10 @@ private class PartialSyntax(private val original: IrPluginContext, private val m
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 private object SyntaxCompatibilityFixture : IrGenerationExtension {
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
-        val file = moduleFragment.files.single { it.fileEntry.name.endsWith("syntaxCompatibility.kt") }
+        // Generated companions can share the physical source path with the original file.
+        val file = moduleFragment.files.single { candidate ->
+            candidate.declarations.any { it is IrSimpleFunction && it.name.asString() == "page" }
+        }
         val page = file.declarations.filterIsInstance<IrSimpleFunction>().single { it.name.asString() == "page" }
         val builder = DeclarationIrBuilder(pluginContext, page.symbol)
         val anchor = builder.irCall(page.symbol)

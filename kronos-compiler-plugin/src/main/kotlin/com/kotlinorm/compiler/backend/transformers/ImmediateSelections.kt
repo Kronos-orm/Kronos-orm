@@ -181,10 +181,17 @@ private fun IrClass.isPackedSnapshot(method: IrSimpleFunction, result: IrExpress
     if (factory.symbol.owner.kotlinFqName != GeneratedEntitySnapshotId.asSingleFqName()) return false
     val slots = factory.arguments.singleOrNull() as? IrVararg ?: return false
     if (!slots.hasSnapshotPairs()) return false
+    return hasStoredEntries(method, slots)
+}
+
+/** A computed key or a value getter would make skipping the export observable. */
+private fun IrClass.hasStoredEntries(method: IrSimpleFunction, slots: IrVararg): Boolean {
     val values = slots.elements
-    return (values.indices step 2).all { index ->
-        (values[index] as? IrConst)?.value is String && isStoredRead(method, values[index + 1])
+    for (index in values.indices step 2) {
+        if ((values[index] as? IrConst)?.value !is String) return false
+        if (!isStoredRead(method, values[index + 1])) return false
     }
+    return true
 }
 
 /** The packed FIR exporter writes five to thirty-two fields into an Any? vararg. */

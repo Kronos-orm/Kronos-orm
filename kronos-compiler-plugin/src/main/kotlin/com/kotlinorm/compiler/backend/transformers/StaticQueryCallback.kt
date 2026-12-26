@@ -60,9 +60,10 @@ internal class StaticQueryCallback private constructor(
         parameter.kind == IrParameterKind.Regular && parameter !== row && parameter !== scope
 
     /** Keep delegated, uninitialized and callback-local reads inside their original scope. */
-    private fun isInitializedCapture(variable: IrVariable): Boolean =
-        !variable.isVar && !variable.isLateinit && variable.initializer != null &&
-            variable.endOffset in 0..function.startOffset
+    private fun isInitializedCapture(variable: IrVariable): Boolean {
+        if (variable.isVar || variable.isLateinit || variable.initializer == null) return false
+        return variable.endOffset in 0..function.startOffset
+    }
 
     companion object {
         /** A matching callback must record directly on its own DSL receiver. */

@@ -647,25 +647,7 @@ internal class JoinedSelectContext<Source : KPojo, Selected : KPojo, Context : K
         val match = if ('@' in name) parameterSuffixRegex.matchEntire(name) else null
         val baseName = match?.groupValues?.get(1) ?: name
         val existingSuffix = match?.groupValues?.get(2)?.toIntOrNull()
-        return reserveParameterName(name, baseName, existingSuffix, counters)
-    }
-
-    /** Explicit suffixes advance the counter even when the original name is available. */
-    private fun reserveParameterName(
-        name: String, baseName: String, existingSuffix: Int?, counters: MutableMap<String, Int>
-    ): String {
-        val occupied = name in parameterValues
-        var count = maxOf(counters[baseName] ?: 0, existingSuffix ?: 0)
-        if (!occupied) {
-            counters[baseName] = count
-            return name
-        }
-        var candidate: String
-        do {
-            candidate = "$baseName@${++count}"
-        } while (candidate in parameterValues)
-        counters[baseName] = count
-        return candidate
+        return parameterValues.reserveParameterName(name, baseName, existingSuffix, counters)
     }
 
     private companion object {
@@ -713,4 +695,22 @@ private fun KTableForSelect.ProjectionItem.isAggregateProjection(): Boolean =
 private fun MutableSet<String>.reserveIgnoreCase(name: String): Boolean {
     if (any { existing -> existing.equals(name, ignoreCase = true) }) return false
     return add(name)
+}
+
+/** Explicit suffixes advance the counter even when the original name is available. */
+private fun Map<String, Any?>.reserveParameterName(
+    name: String, baseName: String, existingSuffix: Int?, counters: MutableMap<String, Int>
+): String {
+    val occupied = name in this
+    var count = maxOf(counters[baseName] ?: 0, existingSuffix ?: 0)
+    if (!occupied) {
+        counters[baseName] = count
+        return name
+    }
+    var candidate: String
+    do {
+        candidate = "$baseName@${++count}"
+    } while (candidate in this)
+    counters[baseName] = count
+    return candidate
 }

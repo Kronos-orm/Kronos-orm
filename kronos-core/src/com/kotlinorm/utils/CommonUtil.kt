@@ -18,6 +18,7 @@ package com.kotlinorm.utils
 
 import com.kotlinorm.Kronos
 import com.kotlinorm.annotations.InternalKronosApi
+import com.kotlinorm.beans.config.CodecMode
 import com.kotlinorm.beans.config.KronosCommonStrategy
 import com.kotlinorm.beans.dsl.Field
 import com.kotlinorm.beans.parser.NamedParameterUtils
@@ -313,8 +314,8 @@ internal fun convertDatabaseValue(
         wrapper, field, parameterName, value, batchIndex, explicitElementSourceType, explicitElementSourceTypeInfo
     )
     if (field == null) return prepareRawSqlParameterValue(value, parameterName, batchIndex, elementIndex = -1)
-    return prepareDatabaseValue(
-        wrapper, field, value, parameterName, batchIndex, elementIndex = -1,
+    return field.prepareDatabaseValue(
+        wrapper, value, parameterName, batchIndex, elementIndex = -1,
         explicitSourceType = explicitSourceType, explicitSourceTypeInfo = explicitSourceTypeInfo, elementIdentity = null
     )
 }
@@ -336,7 +337,7 @@ private fun convertParameterList(
         val converted = if (field == null) {
             prepareRawSqlParameterValue(element, parameterName, batchIndex, index)
         } else {
-            prepareDatabaseValue(wrapper, field, element, parameterName, batchIndex, index, sourceType, sourceInfo, identity)
+            field.prepareDatabaseValue(wrapper, element, parameterName, batchIndex, index, sourceType, sourceInfo, identity)
         }
         if (converted !== element) values[index] = converted
     }
@@ -347,16 +348,15 @@ fun toDatabaseValue(
     wrapper: KronosDataSourceWrapper,
     field: Field,
     value: Any?
-): Any? = prepareDatabaseValue(wrapper, field, value, field.name.ifBlank { field.columnName }, null)
+): Any? = field.prepareDatabaseValue(wrapper, value, field.name.ifBlank { field.columnName }, null)
 
 /**
  * Bind a field once, regardless of whether it came from a single statement, batch or cascade.
  * Preserve the declared field and source metadata for callbacks. Ready values have already been
  * encoded, while strategy temporals still need their physical target and optional date format.
  */
-private fun prepareDatabaseValue(
+private fun Field.prepareDatabaseValue(
     wrapper: KronosDataSourceWrapper,
-    field: Field,
     value: Any?,
     valueName: String,
     batchIndex: Int?,
@@ -368,34 +368,22 @@ private fun prepareDatabaseValue(
     val preparedValue = value as? PreparedValue
     val actualValue = if (preparedValue == null) value else preparedValue.value
     val kind = preparedValue?.kind
-    val targetType = field.logicalParameterType(wrapper, actualValue, kind) ?: return null
-    val physicalTargetType = field.physicalParameterType(wrapper, actualValue, kind)
+    val targetType = logicalParameterType(wrapper, actualValue, kind) ?: return null
+    val physicalTargetType = physicalParameterType(wrapper, actualValue, kind)
 
     // A ready parameter's absent source metadata is intentional. Only pending conversions inherit the field.
     val ready = preparedValue?.takeIf { it.kind == PreparedValueKind.READY_DATABASE_VALUE }
     val sourceType = if (ready != null) ready.sourceType
-    else preparedValue?.sourceType ?: explicitSourceType ?: field.kType
-    val targetInfo = field.typeInfo
+    else preparedValue?.sourceType ?: explicitSourceType ?: kType
+    val targetInfo = typeInfo
     val sourceInfo = if (ready != null) ready.sourceTypeInfo
-    else preparedValue?.sourceTypeInfo ?: explicitSourceTypeInfo ?: field.typeInfo
+    else preparedValue?.sourceTypeInfo ?: explicitSourceTypeInfo ?: typeInfo
     val dialect = wrapper.sqlDialect
 
     // Resolve the wrapper policy before sampling registrations. Custom wrappers may change that registry.
     val mode = Kronos.codec.mode
     if (preparedValue == null) {
-        // The registry validates SQL NULL before matching codecs. Only stable,
-        // nullable declarations can finish here. Keep request construction for
-        // custom getters and all failure paths, including the list element name.
-        if (actualValue == null) {
-            if (field::class == Field::class && targetType.isRuntimeType() && targetType.isMarkedNullable) return null
-        } else if (mode.useBuiltIns && !KronosValueCodecs.hasUserCodecs()) {
-            // A physical target (e.g. a Boolean stored as an integer) takes precedence.
-            if (physicalTargetType == null) {
-                val identity = elementIdentity ?: field.parameterIdentityReader()
-                identity.read(actualValue)?.let { return it }
-            }
-            field.directDatabaseParameter(actualValue, physicalTargetType)?.let { return it }
-        }
+        tryDirectParameter(actualValue, targetType, physicalTargetType, mode, elementIdentity) { return it }
     }
     val request = ValueConversionRequest(
         value = actualValue,
@@ -403,7 +391,7 @@ private fun prepareDatabaseValue(
         origin = ValueCodecOrigin.PARAMETER,
         targetType = targetType,
         sourceType = sourceType,
-        field = field,
+        field = this,
         physicalTargetType = physicalTargetType,
         targetTypeInfo = targetInfo,
         sourceTypeInfo = sourceInfo,
@@ -413,6 +401,32 @@ private fun prepareDatabaseValue(
         valueName = valueName.indexedName(elementIndex)
     )
     return if (ready != null) ValueCodecRegistry.acceptPrepared(request) else ValueCodecRegistry.convertAfterScalarCheck(request, mode)
+}
+
+/**
+ * A nullable declaration can accept SQL NULL directly. Calling [accept] distinguishes
+ * that result from a declined conversion without allocating a wrapper for each value.
+ * Leave custom field policies and all failures to the full conversion request.
+ */
+private inline fun Field.tryDirectParameter(
+    value: Any?,
+    target: KType,
+    physical: KType?,
+    mode: CodecMode,
+    elementIdentity: DatabaseScalarReader?,
+    accept: (Any?) -> Unit
+) {
+    if (value == null) {
+        if (this::class == Field::class && target.isRuntimeType() && target.isMarkedNullable) accept(null)
+        return
+    }
+    if (!mode.useBuiltIns || KronosValueCodecs.hasUserCodecs()) return
+    // An explicit physical target takes precedence over the logical identity reader.
+    if (physical == null) {
+        val identity = elementIdentity ?: parameterIdentityReader()
+        identity.read(value)?.let { return accept(it) }
+    }
+    directDatabaseParameter(value, physical)?.let { accept(it) }
 }
 
 /** Untyped null parameters need no conversion. Temporal strategies can infer a target from the SQL column. */

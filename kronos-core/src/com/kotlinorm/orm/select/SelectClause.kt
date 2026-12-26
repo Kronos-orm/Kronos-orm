@@ -31,7 +31,6 @@ import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
 import com.kotlinorm.beans.dsl.KTableForSort
 import com.kotlinorm.beans.task.KronosAtomicQueryTask
 import com.kotlinorm.beans.task.KronosQueryTask
-import com.kotlinorm.beans.task.KronosQueryTask.Companion.toKronosQueryTask
 import com.kotlinorm.database.renderForCore
 import com.kotlinorm.enums.KOperationType
 import com.kotlinorm.enums.QueryType
@@ -39,7 +38,6 @@ import com.kotlinorm.exceptions.EmptyFieldsException
 import com.kotlinorm.functions.compiledColumn
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.interfaces.KronosDataSourceWrapper
-import com.kotlinorm.orm.cascade.CascadeSelectClause
 import com.kotlinorm.orm.pagination.Cursor
 import com.kotlinorm.orm.pagination.CursorPageField
 import com.kotlinorm.orm.pagination.CursorPageQuery
@@ -53,9 +51,7 @@ import com.kotlinorm.syntax.expr.SqlExpr
 import com.kotlinorm.syntax.group.SqlGroup
 import com.kotlinorm.syntax.group.SqlGroupingItem
 import com.kotlinorm.syntax.limit.SqlLimit
-import com.kotlinorm.syntax.render.RenderedSql
 import com.kotlinorm.syntax.statement.SqlLock
-import com.kotlinorm.syntax.statement.SqlQuery
 import com.kotlinorm.syntax.statement.SqlSelectItem
 import com.kotlinorm.types.ToFilter
 import com.kotlinorm.types.ToReference
@@ -342,15 +338,6 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         return this
     }
 
-    private fun applyOffsetPage(offset: Int, pageSize: Int) {
-        context.limit = pageLimit(pageSize, offset)
-    }
-
-    private fun prepareCursorPage(fetchSize: Int) {
-        context.prepareCursorOrder()
-        context.limit = pageLimit(fetchSize)
-    }
-
     fun cascade(enabled: Boolean): SelectClause<Source, Selected, Context> {
         context.cascadeEnabled = enabled
         return this
@@ -421,7 +408,7 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         require(pageSize > 0) { "Page size must be greater than zero." }
         val offset = checkedPageOffset(pageIndex, pageSize)
         val query = paginationSnapshot()
-        query.applyOffsetPage(offset, pageSize)
+        query.context.limit = pageLimit(pageSize, offset)
         return OffsetPageQuery(query, pageIndex, pageSize)
     }
 
@@ -430,7 +417,8 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         val fetchSize = checkedCursorFetchSize(pageSize)
         val query = paginationSnapshot()
         query.context.cursorSpec = CursorSpec(after, pageSize)
-        query.prepareCursorPage(fetchSize)
+        query.context.prepareCursorOrder()
+        query.context.limit = pageLimit(fetchSize)
         val fields = query.context.orderByItems.map { item ->
             require(item is SelectOrderItem.FieldItem) { "Cursor pagination requires field-based orderBy items." }
             val resultLabel = query.context.cursorValueLabel(item.field)
@@ -462,13 +450,6 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         return this
     }
 
-    /** Explicit parameters take precedence, including aliases contributed by a nested query. */
-    private fun bindingFields(parameterFields: Map<String, Field>): Map<String, Field> = when {
-        parameterFields.isEmpty() -> context.fieldMap
-        context.fieldMap.isEmpty() -> parameterFields
-        else -> BindingFields(context.fieldMap, parameterFields)
-    }
-
     /** Ordinary selects expose their selected type to task hooks and result mappers. */
     override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask =
         buildForResult(wrapper, context.projectionType)
@@ -482,70 +463,6 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
      */
     internal fun buildForResult(wrapper: KronosDataSourceWrapper?, resultType: KType): KronosQueryTask =
         newQueryTask(wrapper.orDefault(), resultType, null)
-
-    /**
-     * Construct one fresh task. An immediate read can supply its final logical
-     * type and descriptor now, so no replacement task or repeated label checks
-     * are needed. Always derive column metadata from the live selection.
-     */
-    private fun newQueryTask(
-        dataSource: KronosDataSourceWrapper,
-        resultType: KType,
-        targetTypeInfo: StaticTypeInfo?
-    ): KronosQueryTask {
-        // Only a caller exporting a plan needs the extra container and writable slot copy.
-        val bindings = context.snapshotBindings(forRender = true)
-        val query = planner.planStatement(dataSource, bindings, totalCount = false)
-        // Resolve the live dialect and apply codecs in the same renderer used by the public API.
-        val rendered = query.renderForCore(
-            dataSource, bindings.values, bindingFields(bindings.fields), bindings.boundSlots, parametersArePrepared = false
-        )
-        val root = resultTask(query, rendered, resultType, targetTypeInfo)
-        // Keep the normal task wrapper and event hooks even without a relation loader.
-        return if (context.cascadeEnabled) attachCascade(root) else root.toKronosQueryTask()
-    }
-
-    /**
-     * Capture mapping metadata only after the renderer and its codecs have run.
-     * Keep task construction independent of query planning so the two routines
-     * can warm up separately. Every invocation still gets its own task and stash.
-     */
-    private fun resultTask(
-        query: SqlQuery.Select,
-        rendered: RenderedSql,
-        resultType: KType,
-        targetTypeInfo: StaticTypeInfo?
-    ): KronosAtomicQueryTask =
-        KronosAtomicQueryTask(
-            sql = rendered.sql,
-            paramMap = rendered.parameters,
-            operationType = KOperationType.SELECT,
-            statement = query,
-            targetType = resultType,
-            targetTypeInfo = targetTypeInfo,
-            resultColumns = taskColumns(),
-            listParameterOccurrences = rendered.listParameterOccurrences
-        )
-
-    /** A scalar can hand its label and live field to the mapper without a temporary index. */
-    private fun taskColumns() = if (context.selectAll) {
-        resultColumns(emptyMap(), context.defaultSelectColumns, null)
-    } else {
-        val scalar = context.scalarOutput
-        resultColumns(if (scalar == null) context.selectedFieldsByOutputName else emptyMap(), emptyList(), scalar)
-    }
-
-    /** Only cascade-enabled reads inspect allowed fields, relations and the selected property set. */
-    private fun attachCascade(root: KronosAtomicQueryTask): KronosQueryTask =
-        CascadeSelectClause.buildForSelection(
-            context.cascadeAllowed,
-            pojo,
-            root,
-            if (context.selectAll) context.defaultSelectFields else context.selectedFields,
-            context.cascadeFields,
-            context.operationType,
-            context.cascadeSelectedProps.orEmpty()
-        )
 
     context(wrapper: KronosDataSourceWrapper)
     @JvmName("toMapListInContext")
@@ -626,17 +543,4 @@ class SelectClause<Source : KPojo, Selected : KPojo, Context : KPojo>(
         return build(dataSource).toMapOrNull(dataSource)
     }
 
-}
-
-/**
- * A range predicate can bind two parameters against a model with dozens of aliases.
- * Resolve each spelling against both maps before fieldForParameter tries the next
- * suffix. The renderer only calls get, so it never needs to copy the alias table.
- */
-private class BindingFields(
-    private val source: Map<String, Field>,
-    private val parameters: Map<String, Field>
-) : AbstractMap<String, Field>() {
-    override fun get(key: String): Field? = parameters[key] ?: source[key]
-    override val entries get() = (source + parameters).entries
 }

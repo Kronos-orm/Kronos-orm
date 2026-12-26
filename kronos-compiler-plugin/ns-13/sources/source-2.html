@@ -1,0 +1,346 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > FirInsertSelectTransformer</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.transformers</a>
+</div>
+
+<h1>Coverage Summary for Class: FirInsertSelectTransformer (com.kotlinorm.compiler.fir.transformers)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">FirInsertSelectTransformer</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (10/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    67.5%
+  </span>
+  <span class="absValue">
+    (54/80)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.3%
+  </span>
+  <span class="absValue">
+    (50/53)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    89.9%
+  </span>
+  <span class="absValue">
+    (400/445)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">FirInsertSelectTransformer$Companion</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    90.9%
+  </span>
+  <span class="absValue">
+    (10/11)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    67.5%
+  </span>
+  <span class="absValue">
+    (54/80)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.6%
+  </span>
+  <span class="absValue">
+    (50/54)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    89.7%
+  </span>
+  <span class="absValue">
+    (400/446)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.transformers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.compiledCallSiteId
+&nbsp;import com.kotlinorm.compiler.fir.dsl.referencesRow
+&nbsp;import com.kotlinorm.compiler.fir.generators.typeOfExpression
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.isBindableWriteScalar
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.types.resolvedType
+&nbsp;import com.kotlinorm.compiler.fir.dsl.insert.InsertRows
+&nbsp;import com.kotlinorm.compiler.fir.dsl.insert.insertRows
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.FirWriteValueResolver
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionStatementOrNull
+&nbsp;import com.kotlinorm.compiler.fir.utils.resolvedCollectionArguments
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import com.kotlinorm.compiler.utils.KSelectableClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForInsertSelectClassId
+&nbsp;import com.kotlinorm.compiler.utils.KronosFunctionExprClassId
+&nbsp;import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirValueParameter
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;
+&nbsp;/**
+&nbsp; * Collects the source expressions for one INSERT SELECT projection.
+&nbsp; *
+&nbsp; * ```kotlin
+&nbsp; * SourceUser().select { [it.id, it.age] }.insertInto&lt;ArchivedUser&gt; {
+&nbsp; *     [it.id, it.age + 1]
+&nbsp; * }
+&nbsp; * ```
+&nbsp; *
+&nbsp; * The mapping records the source id column followed by an addition of the source age column and 1.
+&nbsp; * The planner matches columns by position. In [[it.id], [it.id + 1]], each inner
+&nbsp; * bracket records one independent row for every source record.
+&nbsp; */
+<b class="fc">&nbsp;internal class FirInsertSelectTransformer(</b>
+<b class="fc">&nbsp;    private val scalar: FirScalarExpressionResolver,</b>
+<b class="fc">&nbsp;    private val scope: () -&gt; FirExpression,</b>
+<b class="fc">&nbsp;    private val row: FirValueParameter?</b>
+&nbsp;) {
+<b class="fc">&nbsp;    private val values = FirWriteValueResolver(scalar)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Emit one INSERT recorder call for each expression in the mapping result.
+&nbsp;     *
+&nbsp;     * Resolve the operands before replacing the callback. An unsupported operand makes the whole
+&nbsp;     * mapping unavailable for FIR rewriting, so a supported sibling cannot be inserted on its own.
+&nbsp;     */
+&nbsp;    fun collect(expr: FirExpression): List&lt;FirFunctionCall&gt;? {
+<b class="fc">&nbsp;        return when (val shape = expr.insertRows()) {</b>
+<b class="fc">&nbsp;            InsertRows.Invalid -&gt; null</b>
+<b class="fc">&nbsp;            InsertRows.Flat -&gt; collectFlat(expr)</b>
+<b class="pc">&nbsp;            is InsertRows.Matrix -&gt; shape.rows.map { row -&gt;</b>
+&nbsp;                // Keep left-to-right evaluation within each row and across rows.
+<b class="pc">&nbsp;                val cells = row.map { cell -&gt; resolveCell(cell) ?: return null }</b>
+<b class="pc">&nbsp;                val arguments = scalar.calls.varargs(CompiledHelper.INSERT_ROW, cells) ?: return null</b>
+<b class="pc">&nbsp;                scalar.calls.emit(expr, CompiledHelper.INSERT_ROW, scope(), arguments) ?: return null</b>
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Expand grouping factories in single-row callbacks while preserving captured lists as values. */
+&nbsp;    private fun collectFlat(expr: FirExpression): List&lt;FirFunctionCall&gt;? {
+&nbsp;        // Output labels belong to the source query. The insert mapping uses the value by position.
+<b class="fc">&nbsp;        val source = expr.insertAliasSourceOrNull()</b>
+<b class="pc">&nbsp;        if (source != null) return collectFlat(source)</b>
+&nbsp;
+&nbsp;        // Only DSL collection syntax and known collection factories introduce mapping slots.
+&nbsp;        // A captured list or a Kotlin lookup can still be a single value for a target column.
+<b class="fc">&nbsp;        val items = expr.resolvedCollectionArguments(insertScopes, includeKronosFactories = true)</b>
+<b class="fc">&nbsp;        if (items != null) return collectItems(items)</b>
+&nbsp;
+<b class="pc">&nbsp;        val value = resolveCell(expr) ?: return null</b>
+<b class="pc">&nbsp;        return listOf(scalar.calls.emit(expr, CompiledHelper.INSERT, scope(), value) ?: return null)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Flatten nested groups in source order. Reject the entire mapping if any item fails. */
+&nbsp;    private fun collectItems(items: List&lt;FirExpression&gt;): List&lt;FirFunctionCall&gt;? {
+<b class="fc">&nbsp;        val result = ArrayList&lt;FirFunctionCall&gt;(items.size)</b>
+<b class="fc">&nbsp;        for (item in items) {</b>
+<b class="pc">&nbsp;            val value = item.projectionStatementOrNull() as? FirExpression ?: return null</b>
+<b class="pc">&nbsp;            result.addAll(collectFlat(value) ?: return null)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return result</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Resolve a single SQL expression without evaluating a getter on the placeholder row. */
+&nbsp;    private fun resolveCell(expr: FirExpression): FirExpression? {
+<b class="pc">&nbsp;        val cell = expr.projectionStatementOrNull() as? FirExpression ?: return null</b>
+<b class="pc">&nbsp;        val operand = cell.insertAliasSourceOrNull() ?: cell</b>
+<b class="pc">&nbsp;        val resolved = when (operand) {</b>
+<b class="fc">&nbsp;            is FirCallableReferenceAccess -&gt; values.referenceField(operand, row)</b>
+<b class="fc">&nbsp;            else -&gt; values.resolveInsertValue(operand, scope())</b>
+<b class="nc">&nbsp;        } ?: return null</b>
+<b class="fc">&nbsp;        return cacheCell(operand, resolved) ?: resolved</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A mapping can read a source column, a derived output label, or a captured scalar.
+&nbsp;     * Preserve the resolved column reader so a generated label never becomes a physical
+&nbsp;     * column by mistake. Only a wholly Kotlin operand may supply a runtime parameter.
+&nbsp;     */
+&nbsp;    private fun cacheCell(origin: FirExpression, resolved: FirExpression): FirExpression? {
+<b class="fc">&nbsp;        val calls = scalar.calls</b>
+<b class="fc">&nbsp;        if (isInsertColumn(resolved)) {</b>
+<b class="pc">&nbsp;            val site = origin.compiledCallSiteId(&quot;insert_column&quot;) ?: return null</b>
+<b class="fc">&nbsp;            return calls.emit(origin, CompiledHelper.INSERT_COLUMN, calls.text(site), resolved)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        if (origin !== resolved) return null</b>
+<b class="fc">&nbsp;        return insertSlot(origin)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Include provider-resolved Other::property alongside row::property and derived labels. */
+&nbsp;    private fun isInsertColumn(resolved: FirExpression): Boolean {
+<b class="pc">&nbsp;        val symbol = (resolved as? FirFunctionCall)?.callable() ?: return false</b>
+<b class="fc">&nbsp;        val calls = scalar.calls</b>
+<b class="fc">&nbsp;        return symbol == calls.resolve(CompiledHelper.COLUMN) ||</b>
+<b class="fc">&nbsp;            symbol == calls.resolve(CompiledHelper.QUALIFIED_COLUMN) ||</b>
+<b class="fc">&nbsp;            symbol == calls.resolve(CompiledHelper.INSERT_OUTPUT)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Bind a typed Kotlin value only when it has no dependency on the source row. */
+&nbsp;    private fun insertSlot(origin: FirExpression): FirExpression? {
+<b class="fc">&nbsp;        val calls = scalar.calls</b>
+<b class="pc">&nbsp;        if (origin is FirLiteralExpression || !origin.isBindableWriteScalar()) return null</b>
+<b class="fc">&nbsp;        if (origin.referencesRow(scalar.rows)) return null</b>
+<b class="pc">&nbsp;        val site = origin.compiledCallSiteId(&quot;insert_value&quot;) ?: return null</b>
+<b class="pc">&nbsp;        val type = typeOfExpression(calls.session, origin.resolvedType) ?: return null</b>
+<b class="fc">&nbsp;        return calls.emit(origin, CompiledHelper.INSERT_SLOT, calls.text(site), origin, type)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Strip alias calls on the compiler&#39;s query/expression types when collecting a positional value. */
+&nbsp;    private fun FirExpression.insertAliasSourceOrNull(): FirExpression? {
+<b class="fc">&nbsp;        val call = this as? FirFunctionCall ?: return null</b>
+<b class="pc">&nbsp;        val id = call.callable()?.callableId ?: return null</b>
+<b class="pc">&nbsp;        if (id.callableName != SelectAliasFunctionNameIdentifier) return null</b>
+<b class="nc">&nbsp;        if (id.classId != KronosFunctionExprClassId &amp;&amp; id.classId != KSelectableClassId) return null</b>
+<b class="nc">&nbsp;        return call.explicitReceiver</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private companion object {
+<b class="pc">&nbsp;        val insertScopes = setOf(KTableForInsertSelectClassId)</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

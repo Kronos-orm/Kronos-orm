@@ -1,0 +1,264 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > CompiledModifiers</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.functions</a>
+</div>
+
+<h1>Coverage Summary for Class: CompiledModifiers (com.kotlinorm.functions)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CompiledModifiers</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (9/9)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (54/54)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.functions
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KTableForCondition
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSelect
+&nbsp;import com.kotlinorm.beans.dsl.KronosFunctionExpr
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.orm.sql.CompiledSqlAstCache
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlInRightOperand
+&nbsp;import com.kotlinorm.syntax.expr.SqlWindow
+&nbsp;import com.kotlinorm.syntax.order.SqlOrdering
+&nbsp;import com.kotlinorm.syntax.order.SqlOrderingItem
+&nbsp;
+&nbsp;/** One aggregate or window invocation. Keep partition and ordering lists separate. */
+<b class="fc">&nbsp;class CompiledModifiers internal constructor(</b>
+<b class="fc">&nbsp;    internal val scope: KTableForSelect&lt;*&gt;,</b>
+<b class="fc">&nbsp;    internal val function: KronosFunctionExpr,</b>
+<b class="fc">&nbsp;    internal val window: Boolean</b>
+&nbsp;) {
+<b class="fc">&nbsp;    internal val partitions = mutableListOf&lt;SqlExpr&gt;()</b>
+<b class="fc">&nbsp;    internal val windowOrder = mutableListOf&lt;SqlOrderingItem&gt;()</b>
+<b class="fc">&nbsp;    internal val order = mutableListOf&lt;SqlOrderingItem&gt;()</b>
+<b class="fc">&nbsp;    internal val within = mutableListOf&lt;SqlOrderingItem&gt;()</b>
+<b class="fc">&nbsp;    internal var filter: KTableForCondition&lt;*&gt;? = null</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledModifiers(scope: KTableForSelect&lt;*&gt;, function: KronosFunctionExpr, window: String): CompiledModifiers =
+&nbsp;    CompiledModifiers(scope, function, window == &quot;over&quot;)
+&nbsp;
+&nbsp;/**
+&nbsp; * Record a resolved SQL operand in the clause that owns it. Partition expressions carry
+&nbsp; * no direction, while aggregate, ordered-set, and window ordering remain independent.
+&nbsp; */
+&nbsp;fun compiledModifierItem(
+&nbsp;    modifiers: CompiledModifiers, clause: String, direction: String, value: Any
+&nbsp;): CompiledModifiers {
+&nbsp;    val expr = when (value) {
+&nbsp;        is Field -&gt; modifiers.scope.column(
+&nbsp;            value, value.tableName.takeIf { KronosFunctionExpressions.fieldArgumentsAreQualified() }
+&nbsp;        )
+&nbsp;        is KronosFunctionExpr -&gt; value.expr
+&nbsp;        is SqlExpr -&gt; value
+&nbsp;        else -&gt; error(&quot;Unsupported SQL modifier item&quot;)
+&nbsp;    }
+&nbsp;    val ordering = if (direction == &quot;desc&quot;) SqlOrdering.Desc else SqlOrdering.Asc
+&nbsp;    when (clause) {
+&nbsp;        &quot;partitionBy&quot; -&gt; modifiers.partitions += expr
+&nbsp;        &quot;windowOrder&quot; -&gt; modifiers.windowOrder += SqlOrderingItem(expr, ordering)
+&nbsp;        &quot;orderBy&quot; -&gt; modifiers.order += SqlOrderingItem(expr, ordering)
+&nbsp;        &quot;withinGroup&quot; -&gt; modifiers.within += SqlOrderingItem(expr, ordering)
+&nbsp;        else -&gt; error(&quot;Unknown SQL modifier $clause&quot;)
+&nbsp;    }
+&nbsp;    return modifiers
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledAggregateCondition(scope: KTableForSelect&lt;*&gt;): KTableForCondition&lt;KPojo&gt; =
+&nbsp;    KTableForCondition(scope.sourceBinding)
+&nbsp;
+&nbsp;fun compiledModifierPredicate(
+&nbsp;    modifiers: CompiledModifiers, condition: KTableForCondition&lt;*&gt;
+&nbsp;): CompiledModifiers {
+&nbsp;    modifiers.filter = condition
+&nbsp;    return modifiers
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Merge predicate bindings on every evaluation, including hits. The resulting parameter
+&nbsp; * names and slots belong to the shape. Captured arguments or an opaque FILTER keep the
+&nbsp; * ordinary path so the shared cache never retains request data.
+&nbsp; */
+&nbsp;fun compiledModifiedFunction(modifiers: CompiledModifiers, callSiteId: String = &quot;&quot;): KronosFunctionExpr {
+&nbsp;    val predicate = modifiers.filter?.let { modifiers.scope.resolveAggregateFilter(it) }
+&nbsp;    val expression = if (callSiteId.isEmpty() || predicate?.isReusableFilter() == false) {
+&nbsp;        modifiers.buildExpression(predicate)
+&nbsp;    } else {
+&nbsp;        // The base and ordering operands have already been classified by FIR.
+&nbsp;        val (shape, arguments) = modifiers.cacheShape(predicate)
+&nbsp;        CompiledSqlAstCache.functionExpression(callSiteId, shape, arguments) {
+&nbsp;            modifiers.buildExpression(predicate)
+&nbsp;        }
+&nbsp;    }
+&nbsp;    return modifiers.function.copy(expr = expression)
+&nbsp;}
+&nbsp;
+&nbsp;/** Copy the mutable collector only on misses. Empty OVER still requires a window node. */
+&nbsp;private fun CompiledModifiers.buildExpression(predicate: SqlExpr?): SqlExpr =
+&nbsp;    scope.modifiedExpression(
+&nbsp;        function, predicate, order.toList(), within.toList(),
+&nbsp;        if (window) SqlWindow(partitions.toList(), windowOrder.toList()) else null
+&nbsp;    )
+&nbsp;
+&nbsp;/**
+&nbsp; * FILTER can contain arbitrary Kotlin callbacks. Admit only SQL comparisons whose leaves
+&nbsp; * are columns, null checks or parameter references. Inlined runtime literals, raw SQL and
+&nbsp; * independent subqueries cannot be classified safely here.
+&nbsp; */
+&nbsp;private fun SqlExpr.isReusableFilter(): Boolean = when (this) {
+&nbsp;    is SqlExpr.Column, is SqlExpr.Parameter, SqlExpr.NullLiteral -&gt; true
+&nbsp;    is SqlExpr.Unary -&gt; expr.isReusableFilter()
+&nbsp;    is SqlExpr.Binary -&gt; left.isReusableFilter() &amp;&amp; right.isReusableFilter()
+&nbsp;    is SqlExpr.Between -&gt; expr.isReusableFilter() &amp;&amp; start.isReusableFilter() &amp;&amp; end.isReusableFilter()
+&nbsp;    is SqlExpr.In -&gt; expr.isReusableFilter() &amp;&amp;
+&nbsp;        (`in` as? SqlInRightOperand.Values)?.items?.all { it.isReusableFilter() } == true
+&nbsp;    else -&gt; false
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Encode clause boundaries and directions separately from operands. Moving a key from
+&nbsp; * ORDER BY into WITHIN GROUP changes the function even if every column is unchanged.
+&nbsp; */
+&nbsp;private fun CompiledModifiers.cacheShape(predicate: SqlExpr?): Pair&lt;String, List&lt;SqlExpr&gt;&gt; {
+&nbsp;    val arguments = ArrayList&lt;SqlExpr&gt;(2 + partitions.size + order.size + within.size + windowOrder.size)
+&nbsp;    arguments += function.expr
+&nbsp;    if (predicate != null) arguments += predicate
+&nbsp;    arguments.addAll(partitions)
+&nbsp;    val shape = buildString {
+&nbsp;        append(&quot;compiled-modifiers-v2:&quot;)
+&nbsp;        append(if (window) &#39;1&#39; else &#39;0&#39;)
+&nbsp;        append(if (predicate == null) &#39;0&#39; else &#39;1&#39;)
+&nbsp;        append(&#39;:&#39;).append(partitions.size)
+&nbsp;        appendOrdering(order, arguments)
+&nbsp;        appendOrdering(within, arguments)
+&nbsp;        appendOrdering(windowOrder, arguments)
+&nbsp;    }
+&nbsp;    return shape to arguments
+&nbsp;}
+&nbsp;
+&nbsp;/** Record the direction and null precedence without allocating SQL literals for cache keys. */
+&nbsp;private fun StringBuilder.appendOrdering(items: List&lt;SqlOrderingItem&gt;, arguments: MutableList&lt;SqlExpr&gt;) {
+&nbsp;    append(&#39;:&#39;)
+&nbsp;    for (item in items) {
+&nbsp;        append(item.ordering?.name ?: &quot;-&quot;).append(&#39;/&#39;).append(item.nullsOrdering?.name ?: &quot;-&quot;).append(&#39;,&#39;)
+&nbsp;        arguments += item.expr
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

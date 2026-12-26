@@ -1,0 +1,496 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > StaticQueryAstEmitter</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.transformers</a>
+</div>
+
+<h1>Coverage Summary for Class: StaticQueryAstEmitter (com.kotlinorm.compiler.backend.transformers)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">StaticQueryAstEmitter</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (28/28)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.4%
+  </span>
+  <span class="absValue">
+    (191/196)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.3%
+  </span>
+  <span class="absValue">
+    (133/134)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.5%
+  </span>
+  <span class="absValue">
+    (1652/1660)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">StaticQueryAstEmitter$Companion</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    96.6%
+  </span>
+  <span class="absValue">
+    (28/29)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.4%
+  </span>
+  <span class="absValue">
+    (191/196)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.5%
+  </span>
+  <span class="absValue">
+    (133/135)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.5%
+  </span>
+  <span class="absValue">
+    (1652/1661)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.transformers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.generators.StaticQueryFields
+&nbsp;import com.kotlinorm.compiler.backend.symbols.StaticSyntaxSymbols
+&nbsp;import com.kotlinorm.compiler.backend.symbols.pairClassSymbol
+&nbsp;import com.kotlinorm.compiler.backend.symbols.pairConstructorSymbol
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.descriptors.ClassKind
+&nbsp;import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
+&nbsp;import org.jetbrains.kotlin.ir.builders.irBlock
+&nbsp;import org.jetbrains.kotlin.ir.builders.irBoolean
+&nbsp;import org.jetbrains.kotlin.ir.builders.irCall
+&nbsp;import org.jetbrains.kotlin.ir.builders.irGet
+&nbsp;import org.jetbrains.kotlin.ir.builders.irGetObject
+&nbsp;import org.jetbrains.kotlin.ir.builders.irInt
+&nbsp;import org.jetbrains.kotlin.ir.builders.irNull
+&nbsp;import org.jetbrains.kotlin.ir.builders.irString
+&nbsp;import org.jetbrains.kotlin.ir.builders.irTemporary
+&nbsp;import org.jetbrains.kotlin.ir.builders.irVararg
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrEnumEntry
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrFile
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrCall
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrExpression
+&nbsp;import org.jetbrains.kotlin.ir.expressions.impl.IrGetEnumValueImpl
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrConstructorSymbol
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.types.typeWith
+&nbsp;import org.jetbrains.kotlin.ir.util.defaultType
+&nbsp;
+&nbsp;/**
+&nbsp; * For a resolved predicate such as user.id &gt; limit, emit a private static
+&nbsp; * SqlExpr.Binary(Column(&quot;users&quot;, &quot;id&quot;), GreaterThan, Parameter(SlotRef(...))).
+&nbsp; * Only the read replaces syntax construction. The original limit expression
+&nbsp; * still runs in the caller and Core still checks the actual source at execution.
+&nbsp; */
+<b class="fc">&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)</b>
+<b class="fc">&nbsp;internal class StaticQueryAstEmitter(private val context: IrPluginContext) {</b>
+<b class="fc">&nbsp;    private val fields = StaticQueryFields(context)</b>
+<b class="fc">&nbsp;    private val symbols = StaticSyntaxSymbols(context)</b>
+&nbsp;
+&nbsp;    /** Validate the complete shape before allocating IR or publishing a read for this site. */
+&nbsp;    fun emit(file: IrFile, call: IrCall, ast: StaticQueryAst): IrExpression? {
+<b class="fc">&nbsp;        val weight = when (ast) {</b>
+<b class="fc">&nbsp;            is StaticQueryAst.Logical, is StaticQueryAst.Pair -&gt;</b>
+<b class="fc">&nbsp;                predicateLeaves(ast, 0, MAX_STATIC_PREDICATE_LEAVES) ?: return null</b>
+<b class="fc">&nbsp;            else -&gt; 1</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return fields.read(file, call, weight) { builder -&gt; builder.buildNode(ast) }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Count leaves left to right and pass only the unused budget to the sibling.
+&nbsp;     * The depth guard protects recursive compiler visitors even for a long, skewed
+&nbsp;     * chain. A SELECT item or page limit cannot accidentally become a predicate.
+&nbsp;     */
+&nbsp;    private fun predicateLeaves(ast: StaticQueryAst, depth: Int, budget: Int): Int? {
+<b class="fc">&nbsp;        if (depth &gt; MAX_STATIC_PREDICATE_DEPTH || budget &lt;= 0) return null</b>
+<b class="fc">&nbsp;        return when (ast) {</b>
+<b class="fc">&nbsp;            is StaticQueryAst.Logical -&gt; logicalLeaves(ast, depth + 1, budget)</b>
+<b class="fc">&nbsp;            is StaticQueryAst.Pair -&gt; if (depth &lt; MAX_STATIC_PREDICATE_DEPTH &amp;&amp; budget &gt;= 2) 2 else null</b>
+<b class="fc">&nbsp;            is StaticQueryAst.Comparison, is StaticQueryAst.Membership -&gt; 1</b>
+<b class="fc">&nbsp;            else -&gt; null</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Charge the left subtree before visiting the right one at the same depth. */
+&nbsp;    private fun logicalLeaves(ast: StaticQueryAst.Logical, depth: Int, budget: Int): Int? {
+<b class="fc">&nbsp;        val first = predicateLeaves(ast.left, depth, budget) ?: return null</b>
+<b class="fc">&nbsp;        val second = predicateLeaves(ast.right, depth, budget - first) ?: return null</b>
+<b class="fc">&nbsp;        return first + second</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    fun finish(file: IrFile) = fields.finish(file)</b>
+&nbsp;
+&nbsp;    /** Keep the closed set of supported syntax forms explicit. No user IR is copied into a field. */
+<b class="fc">&nbsp;    private fun IrBuilderWithScope.buildNode(ast: StaticQueryAst): IrExpression? = when (ast) {</b>
+<b class="fc">&nbsp;        is StaticQueryAst.Comparison -&gt; comparison(ast)</b>
+<b class="fc">&nbsp;        is StaticQueryAst.Pair -&gt; logical(ast.left, ast.connective, ast.right)</b>
+<b class="fc">&nbsp;        is StaticQueryAst.Logical -&gt; logical(ast.left, ast.connective, ast.right)</b>
+<b class="fc">&nbsp;        is StaticQueryAst.Membership -&gt; membership(ast)</b>
+<b class="fc">&nbsp;        else -&gt; selectionNode(ast)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only a recognized SELECT clause can publish a non-predicate node. */
+<b class="fc">&nbsp;    private fun IrBuilderWithScope.selectionNode(ast: StaticQueryAst): IrExpression? = when (ast) {</b>
+<b class="fc">&nbsp;        is StaticQueryAst.Limit -&gt; limit(ast)</b>
+<b class="fc">&nbsp;        is StaticQueryAst.Group -&gt; group(ast)</b>
+<b class="fc">&nbsp;        is StaticQueryAst.Order -&gt; order(ast)</b>
+<b class="fc">&nbsp;        is StaticQueryAst.Projection -&gt; projection(ast)</b>
+<b class="fc">&nbsp;        is StaticQueryAst.NullaryProjection -&gt; nullaryProjection(ast)</b>
+<b class="pc">&nbsp;        is StaticQueryAst.UnaryProjection -&gt; unaryProjection(ast)</b>
+<b class="nc">&nbsp;        else -&gt; null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Build a real constructor call. The symbol resolver checked its complete argument order. */
+&nbsp;    private fun IrBuilderWithScope.node(constructor: IrConstructorSymbol, vararg args: IrExpression): IrExpression =
+<b class="fc">&nbsp;        irCall(constructor).apply {</b>
+<b class="fc">&nbsp;            for (index in args.indices) arguments[index] = args[index]</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;
+&nbsp;    /** Mirror snapshotColumn so the renderer recognizes both immutable identifier parts. */
+&nbsp;    private fun IrBuilderWithScope.column(table: String?, name: String): IrExpression? {
+<b class="fc">&nbsp;        if (name.isBlank() || table?.isBlank() == true) return null</b>
+<b class="fc">&nbsp;        val constructor = symbols.column ?: return null</b>
+<b class="fc">&nbsp;        val identifier = symbols.identifier ?: return null</b>
+<b class="fc">&nbsp;        fun label(text: String) = irCall(identifier).apply { arguments[0] = irString(text) }</b>
+<b class="fc">&nbsp;        return node(</b>
+<b class="pc">&nbsp;            constructor, table?.let { irString(it) } ?: irNull(), irString(name),</b>
+<b class="pc">&nbsp;            table?.let(::label) ?: irNull(), label(name)</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A named predicate and a positional predicate have different binding contracts.
+&nbsp;     * Reject ambiguous shapes and invalid slot IDs here so a bad initializer can never
+&nbsp;     * turn an executable dynamic query into an ExceptionInInitializerError.
+&nbsp;     */
+&nbsp;    private fun IrBuilderWithScope.comparison(ast: StaticQueryAst.Comparison): IrExpression? {
+<b class="fc">&nbsp;        if (ast.operator.owner.kind != ClassKind.OBJECT) return null</b>
+<b class="fc">&nbsp;        val column = column(ast.table, ast.column) ?: return null</b>
+<b class="fc">&nbsp;        val key = comparisonKey(ast) ?: return null</b>
+<b class="fc">&nbsp;        val right = node(symbols.parameter ?: return null, key, irBoolean(false))</b>
+<b class="fc">&nbsp;        return node(symbols.binary ?: return null, column, irGetObject(ast.operator), right)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A positional slot must have a valid site and no competing named parameter. */
+&nbsp;    private fun IrBuilderWithScope.comparisonKey(ast: StaticQueryAst.Comparison): IrExpression? {
+<b class="fc">&nbsp;        val slot = ast.site</b>
+<b class="fc">&nbsp;        if (slot != null) {</b>
+<b class="fc">&nbsp;            if (ast.parameter != null || !sitePattern.matches(slot)) return null</b>
+<b class="fc">&nbsp;            return node(symbols.slot ?: return null, irString(slot), irInt(0))</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val parameter = ast.parameter?.takeIf { it.isNotBlank() } ?: return null</b>
+<b class="fc">&nbsp;        return node(symbols.named ?: return null, irString(parameter))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Build each subtree once, without flattening or regrouping. For example,
+&nbsp;     * (A OR B) AND (C OR D) retains two nested OR nodes, and each leaf keeps
+&nbsp;     * its own parameter identity even when all four columns coincide.
+&nbsp;     */
+&nbsp;    private fun IrBuilderWithScope.logical(
+&nbsp;        left: StaticQueryAst,
+&nbsp;        connective: IrClassSymbol,
+&nbsp;        right: StaticQueryAst
+&nbsp;    ): IrExpression? {
+<b class="fc">&nbsp;        if (connective.owner.kind != ClassKind.OBJECT) return null</b>
+<b class="fc">&nbsp;        val lhs = buildNode(left) ?: return null</b>
+<b class="fc">&nbsp;        val rhs = buildNode(right) ?: return null</b>
+<b class="pc">&nbsp;        return node(symbols.binary ?: return null, lhs, irGetObject(connective), rhs)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Emit one expanding parameter, never one element per observed value. Core owns
+&nbsp;     * empty-list handling and SQL placeholder expansion on each invocation. The list
+&nbsp;     * embedded in SqlInRightOperand.Values is the immutable singleton overload.
+&nbsp;     */
+&nbsp;    private fun IrBuilderWithScope.membership(ast: StaticQueryAst.Membership): IrExpression? {
+<b class="fc">&nbsp;        val column = column(ast.table, ast.column) ?: return null</b>
+<b class="fc">&nbsp;        if (ast.parameter.isBlank()) return null</b>
+<b class="fc">&nbsp;        val key = node(symbols.named ?: return null, irString(ast.parameter))</b>
+<b class="fc">&nbsp;        val parameter = node(symbols.parameter ?: return null, key, irBoolean(true))</b>
+<b class="fc">&nbsp;        val items = immutableSingleton(parameter) ?: return null</b>
+<b class="fc">&nbsp;        val right = node(symbols.values ?: return null, items)</b>
+<b class="fc">&nbsp;        return node(symbols.membership ?: return null, column, right, irBoolean(ast.negated))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A physical GROUP BY column is unqualified until the runtime source is known. */
+&nbsp;    private fun IrBuilderWithScope.group(ast: StaticQueryAst.Group): IrExpression? {
+<b class="fc">&nbsp;        val column = column(null, ast.column) ?: return null</b>
+<b class="fc">&nbsp;        val item = node(symbols.groupItem ?: return null, column)</b>
+<b class="fc">&nbsp;        return node(symbols.group ?: return null, irNull(), immutableSingleton(item) ?: return null)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Emit the immutable listOf(element) overload, never a mutable list shared by all calls. */
+&nbsp;    private fun IrBuilderWithScope.immutableSingleton(item: IrExpression): IrExpression? {
+<b class="fc">&nbsp;        return irCall(symbols.singleton ?: return null).apply {</b>
+<b class="fc">&nbsp;            typeArguments[0] = item.type</b>
+<b class="fc">&nbsp;            type = context.irBuiltIns.listClass.typeWith(item.type)</b>
+<b class="fc">&nbsp;            arguments[0] = item</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun IrBuilderWithScope.entry(value: IrEnumEntry): IrExpression =
+<b class="fc">&nbsp;        IrGetEnumValueImpl(startOffset, endOffset, (value.parent as IrClass).defaultType, value.symbol)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Reproduce SqlLimit.limit or a standalone OFFSET directly from integer
+&nbsp;     * literals. Keep an explicit zero. Reject negatives so the original DSL
+&nbsp;     * reports invalid input at the caller, never during class initialization.
+&nbsp;     */
+&nbsp;    private fun IrBuilderWithScope.limit(ast: StaticQueryAst.Limit): IrExpression? {
+<b class="fc">&nbsp;        val count = ast.count</b>
+<b class="fc">&nbsp;        val start = ast.offset</b>
+<b class="fc">&nbsp;        if (!validLimit(count, start)) return null</b>
+<b class="fc">&nbsp;        val literal = symbols.number ?: return null</b>
+<b class="fc">&nbsp;        val offset = if (start == null) irNull() else node(literal, irString(start.toString()))</b>
+<b class="fc">&nbsp;        val fetch = if (count == null) irNull() else fetchRows(literal, count) ?: return null</b>
+<b class="fc">&nbsp;        return node(symbols.limit ?: return null, offset, fetch)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** The DSL asks for a row count without ties. Missing enum entries keep the dynamic call intact. */
+&nbsp;    private fun IrBuilderWithScope.fetchRows(literal: IrConstructorSymbol, count: Int): IrExpression? {
+<b class="fc">&nbsp;        return node(</b>
+<b class="fc">&nbsp;            symbols.fetch ?: return null,</b>
+<b class="fc">&nbsp;            node(literal, irString(count.toString())),</b>
+<b class="fc">&nbsp;            entry(symbols.fetchRows ?: return null),</b>
+<b class="fc">&nbsp;            entry(symbols.fetchOnly ?: return null)</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Either clause may be omitted independently, including LIMIT without an OFFSET. */
+&nbsp;    private fun validLimit(count: Int?, start: Int?): Boolean =
+<b class="fc">&nbsp;        (count != null || start != null) &amp;&amp; (count == null || count &gt;= 0) &amp;&amp; (start == null || start &gt;= 0)</b>
+&nbsp;
+&nbsp;    /** Physical ORDER BY has an explicit direction and no table qualifier or NULLS modifier. */
+&nbsp;    private fun IrBuilderWithScope.order(ast: StaticQueryAst.Order): IrExpression? {
+<b class="fc">&nbsp;        val column = column(null, ast.column) ?: return null</b>
+<b class="fc">&nbsp;        val direction = if (ast.descending) symbols.descending else symbols.ascending</b>
+<b class="fc">&nbsp;        return node(symbols.ordering ?: return null, column, entry(direction ?: return null), irNull())</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Match SelectSyntax.physicalColumnItem including its alias metadata. Bind the
+&nbsp;     * identifier and column once in the initializer so source and output metadata
+&nbsp;     * refer to the very same objects. Each IR read still needs a distinct node.
+&nbsp;     */
+&nbsp;    private fun IrBuilderWithScope.projection(ast: StaticQueryAst.Projection): IrExpression? {
+<b class="fc">&nbsp;        if (ast.column.isBlank() || ast.name.isBlank()) return null</b>
+<b class="fc">&nbsp;        val alias = ast.name.takeIf { it != ast.column }</b>
+<b class="fc">&nbsp;        val scope = (if (alias == null) symbols.sourceScope else symbols.selectedScope) ?: return null</b>
+<b class="fc">&nbsp;        return projectedColumn(ast, alias, scope)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve all constructor symbols before emitting the block. Its two temporary values ensure
+&nbsp;     * that both the origin and the output metadata reference the same frozen physical identifier.
+&nbsp;     */
+&nbsp;    private fun IrBuilderWithScope.projectedColumn(
+&nbsp;        ast: StaticQueryAst.Projection,
+&nbsp;        alias: String?,
+&nbsp;        scope: IrEnumEntry
+&nbsp;    ): IrExpression? {
+<b class="fc">&nbsp;        val identifier = symbols.identifier ?: return null</b>
+<b class="fc">&nbsp;        val column = symbols.column ?: return null</b>
+<b class="fc">&nbsp;        val source = symbols.source ?: return null</b>
+<b class="fc">&nbsp;        val metadata = symbols.metadata ?: return null</b>
+<b class="fc">&nbsp;        val item = symbols.projection ?: return null</b>
+<b class="fc">&nbsp;        return irBlock(resultType = item.owner.returnType) {</b>
+<b class="fc">&nbsp;            val label = irTemporary(irCall(identifier).apply { arguments[0] = irString(ast.column) })</b>
+<b class="fc">&nbsp;            val expression = irTemporary(node(column, irNull(), irString(ast.column), irNull(), irGet(label)))</b>
+<b class="fc">&nbsp;            val origin = node(source, irNull(), irString(ast.column), irNull(), irGet(label))</b>
+<b class="fc">&nbsp;            val info = node(metadata, irString(ast.name), irGet(expression), entry(scope), origin, irBoolean(true))</b>
+<b class="pc">&nbsp;            +node(item, irGet(expression), alias?.let { irString(it) } ?: irNull(), info)</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Publish the immutable argument sequence after all its SQL items. References therefore
+&nbsp;     * point only to earlier fields, even if a wide constructor crosses a holder boundary.
+&nbsp;     * Property names remain separate from physical SQL labels for live naming policies.
+&nbsp;     */
+&nbsp;    fun constructorColumns(
+&nbsp;        file: IrFile, call: IrCall, columns: List&lt;Pair&lt;String, StaticQueryAst&gt;&gt;
+&nbsp;    ): IrCall? {
+<b class="fc">&nbsp;        val factory = symbols.constructorColumns ?: return null</b>
+<b class="fc">&nbsp;        val items = columns.map { emit(file, call, it.second) ?: return null }</b>
+<b class="fc">&nbsp;        val propertyType = context.irBuiltIns.stringType</b>
+<b class="fc">&nbsp;        val itemType = items.first().type</b>
+<b class="fc">&nbsp;        val pair = with(context) { pairConstructorSymbol }</b>
+<b class="fc">&nbsp;        val pairType = with(context) { pairClassSymbol.typeWith(propertyType, itemType) }</b>
+<b class="fc">&nbsp;        return fields.read(file, call, columns.size) { builder -&gt;</b>
+<b class="fc">&nbsp;            val argumentsByPosition = items.mapIndexed { index, item -&gt;</b>
+<b class="fc">&nbsp;                builder.irCall(pair).apply {</b>
+<b class="fc">&nbsp;                    type = pairType</b>
+<b class="fc">&nbsp;                    typeArguments[0] = propertyType</b>
+<b class="fc">&nbsp;                    typeArguments[1] = itemType</b>
+<b class="fc">&nbsp;                    arguments[0] = builder.irString(columns[index].first)</b>
+<b class="fc">&nbsp;                    arguments[1] = item</b>
+<b class="fc">&nbsp;                }</b>
+&nbsp;            }
+<b class="fc">&nbsp;            builder.irCall(factory).apply { arguments[0] = builder.irVararg(pairType, argumentsByPosition) }</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A unary built-in records its exact column. The binding can still change the qualifier. */
+&nbsp;    private fun IrBuilderWithScope.unaryProjection(ast: StaticQueryAst.UnaryProjection): IrExpression? {
+<b class="fc">&nbsp;        val factory = symbols.unaryProjection ?: return null</b>
+<b class="fc">&nbsp;        return irCall(factory).apply {</b>
+<b class="fc">&nbsp;            arguments[0] = irString(ast.functionName)</b>
+<b class="fc">&nbsp;            arguments[1] = irString(ast.column)</b>
+<b class="fc">&nbsp;            arguments[2] = irString(ast.alias)</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** This closed Core helper constructs the same argument-free function metadata as the DSL. */
+&nbsp;    private fun IrBuilderWithScope.nullaryProjection(ast: StaticQueryAst.NullaryProjection): IrExpression? {
+<b class="fc">&nbsp;        val factory = (if (ast.standalone) symbols.functionSelection else symbols.nullaryProjection) ?: return null</b>
+<b class="fc">&nbsp;        return irCall(factory).apply {</b>
+<b class="fc">&nbsp;            arguments[0] = irString(ast.functionName)</b>
+<b class="fc">&nbsp;            arguments[1] = irString(ast.alias)</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private companion object {
+<b class="pc">&nbsp;        val sitePattern = Regex(&quot;[A-Za-z0-9_]{1,128}&quot;)</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

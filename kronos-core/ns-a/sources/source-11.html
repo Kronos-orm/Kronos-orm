@@ -1,0 +1,384 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > SyntaxSqlRenderingKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.database</a>
+</div>
+
+<h1>Coverage Summary for Class: SyntaxSqlRenderingKt (com.kotlinorm.database)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">SyntaxSqlRenderingKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (10/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    87.1%
+  </span>
+  <span class="absValue">
+    (108/124)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.8%
+  </span>
+  <span class="absValue">
+    (90/93)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.3%
+  </span>
+  <span class="absValue">
+    (745/774)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.database
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.SqlSlotBinding
+&nbsp;import com.kotlinorm.beans.dsl.SqlSlotBindings
+&nbsp;import com.kotlinorm.beans.parser.IndexedParameters
+&nbsp;import com.kotlinorm.beans.parser.NamedParameterUtils
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.syntax.render.RenderedSql
+&nbsp;import com.kotlinorm.syntax.render.SqlDialect
+&nbsp;import com.kotlinorm.syntax.statement.SqlStatement
+&nbsp;import com.kotlinorm.utils.convertDatabaseValue
+&nbsp;import com.kotlinorm.utils.fieldForParameter
+&nbsp;import com.kotlinorm.utils.toDatabaseParameterValue
+&nbsp;
+&nbsp;/**
+&nbsp; * Re-render an atomic task with already encoded values. Slot names are generated
+&nbsp; * by syntax and must not reserve themselves as ordinary user parameters. Hooks can
+&nbsp; * add or replace entries, so verify the current keys before skipping the filter.
+&nbsp; */
+&nbsp;internal fun SqlStatement.renderPreparedForCore(
+&nbsp;    dataSource: KronosDataSourceWrapper,
+&nbsp;    parameterValues: Map&lt;String, Any?&gt;,
+<b class="fc">&nbsp;    slotBindings: SqlSlotBindings? = null</b>
+&nbsp;): RenderedSql {
+<b class="fc">&nbsp;    val slotNames = slotBindings?.preparedParameterNames().orEmpty()</b>
+<b class="fc">&nbsp;    val ordinaryParameters = when {</b>
+<b class="fc">&nbsp;        slotNames.isEmpty() -&gt; parameterValues</b>
+&nbsp;        // A live entries view would force an otherwise array-backed row into a map.
+<b class="pc">&nbsp;        parameterValues is IndexedParameters&lt;*&gt; &amp;&amp; parameterValues.size == slotNames.size &amp;&amp;</b>
+<b class="fc">&nbsp;            slotNames.all { parameterValues.containsKey(it) } -&gt; emptyMap()</b>
+<b class="fc">&nbsp;        else -&gt; parameterValues.filterKeys { it !in slotNames }</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return renderForCore(</b>
+<b class="fc">&nbsp;        dataSource,</b>
+<b class="fc">&nbsp;        ordinaryParameters,</b>
+<b class="fc">&nbsp;        emptyMap(),</b>
+<b class="fc">&nbsp;        parametersArePrepared = true,</b>
+<b class="fc">&nbsp;        slotBindings = slotBindings</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Match the rendered statement against the current execution before invoking any Codec.
+&nbsp; * A complete parameter-free statement or a proven scalar layout needs neither a lexical
+&nbsp; * scan nor a mutable map. Other layouts keep the general binding and expansion rules.
+&nbsp; */
+&nbsp;internal fun SqlStatement.renderForCore(
+&nbsp;    dataSource: KronosDataSourceWrapper,
+&nbsp;    parameterValues: Map&lt;String, Any?&gt;,
+<b class="fc">&nbsp;    fieldsMap: Map&lt;String, Field&gt; = emptyMap(),</b>
+<b class="fc">&nbsp;    slotBindings: SqlSlotBindings? = null,</b>
+<b class="fc">&nbsp;    parametersArePrepared: Boolean = false</b>
+&nbsp;): RenderedSql {
+<b class="fc">&nbsp;    val dialect = dataSource.sqlDialect</b>
+<b class="fc">&nbsp;    val base = renderWithDefaultContext(dialect, parameterValues, deferNamedInputs = slotBindings == null)</b>
+<b class="fc">&nbsp;    val order = base.parameterNames</b>
+&nbsp;    // A non-null slot scope must be validated after map reads and before any Codec.
+<b class="pc">&nbsp;    if (slotBindings == null &amp;&amp; order is UniqueParameterOrder &amp;&amp; base.slotOccurrences.isEmpty()) {</b>
+<b class="fc">&nbsp;        return base.bindNamedInputs(order, parameterValues, dataSource, fieldsMap, parametersArePrepared)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    slotBindings?.validateOccurrences(base.slotOccurrences, uniqueLayout = order is UniqueParameterOrder)</b>
+<b class="fc">&nbsp;    if (base.parameterLayoutComplete) {</b>
+<b class="fc">&nbsp;        if (base.slotOccurrences.isEmpty()) {</b>
+<b class="fc">&nbsp;            if (parametersArePrepared || base.parameters.isEmpty()) return base</b>
+<b class="pc">&nbsp;        } else if (order is UniqueParameterOrder &amp;&amp; slotBindings != null) {</b>
+<b class="fc">&nbsp;            return base.bindUniqueSlots(order, slotBindings, dataSource, fieldsMap, parametersArePrepared)</b>
+&nbsp;        }
+&nbsp;    }
+<b class="fc">&nbsp;    return base.bindGeneralParameters(dialect, dataSource, parameterValues, fieldsMap, parametersArePrepared, slotBindings)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Read a unique sequence of named inputs into the final row. Finish the entire
+&nbsp; * snapshot before looking up fields or running a Codec, since either callback may
+&nbsp; * mutate the input map. Each execution owns the row and all mutable map views.
+&nbsp; */
+&nbsp;private fun RenderedSql.bindNamedInputs(
+&nbsp;    order: UniqueParameterOrder,
+&nbsp;    inputs: Map&lt;String, Any?&gt;,
+&nbsp;    dataSource: KronosDataSourceWrapper,
+&nbsp;    fieldsMap: Map&lt;String, Field&gt;,
+&nbsp;    prepared: Boolean
+&nbsp;): RenderedSql {
+<b class="fc">&nbsp;    if (order.size == 1) {</b>
+<b class="fc">&nbsp;        val name = order[0]</b>
+<b class="fc">&nbsp;        val raw = inputs[name]</b>
+<b class="fc">&nbsp;        val value = if (prepared) raw else order.convertNamed(0, raw, dataSource, fieldsMap, listParameterOccurrences)</b>
+<b class="fc">&nbsp;        return bindSingleInput(order, value, prepared)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    val row = Array&lt;Any?&gt;(order.size) { inputs[order[it]] }</b>
+<b class="fc">&nbsp;    if (!prepared) {</b>
+<b class="fc">&nbsp;        for (index in row.indices) {</b>
+&nbsp;            // Logical names are unique, so the renderer&#39;s occurrence index
+&nbsp;            // is also the value index. Recompute the JDBC width for this row.
+<b class="fc">&nbsp;            row[index] = order.convertNamed(index, row[index], dataSource, fieldsMap, listParameterOccurrences)</b>
+&nbsp;        }
+&nbsp;    }
+<b class="fc">&nbsp;    return copy(parameters = IndexedParameters(order, row))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Resolve the current declaration only after the renderer has snapshotted all values. */
+&nbsp;private fun UniqueParameterOrder.convertNamed(
+&nbsp;    index: Int, value: Any?, dataSource: KronosDataSourceWrapper, fields: Map&lt;String, Field&gt;, lists: Set&lt;Int&gt;
+<b class="fc">&nbsp;): Any? = convertDatabaseValue(</b>
+<b class="fc">&nbsp;    dataSource, fieldAt(index, fields), get(index), value,</b>
+<b class="fc">&nbsp;    lists.isNotEmpty() &amp;&amp; index in lists, null, null, null, null, null</b>
+&nbsp;)
+&nbsp;
+&nbsp;/**
+&nbsp; * The template proved a one-to-one correspondence between logical names and slots.
+&nbsp; * A list stays in one cell until JDBC expansion. Convert its elements only on
+&nbsp; * the initial render, never when a prepared task is rendered again.
+&nbsp; * Resolve the current request in that order, independent of the order of DSL calls.
+&nbsp; * The parser can copy the row directly until a hook changes names or edits the map.
+&nbsp; */
+&nbsp;private fun RenderedSql.bindUniqueSlots(
+&nbsp;    order: UniqueParameterOrder,
+&nbsp;    bindings: SqlSlotBindings,
+&nbsp;    dataSource: KronosDataSourceWrapper,
+&nbsp;    fieldsMap: Map&lt;String, Field&gt;,
+&nbsp;    prepared: Boolean
+&nbsp;): RenderedSql {
+<b class="fc">&nbsp;    val lists = listParameterOccurrences</b>
+&nbsp;    fun convertedValue(index: Int): Any? {
+<b class="fc">&nbsp;        val occurrence = slotOccurrences[index]</b>
+&nbsp;        // A unique template proved every ordinal is zero before the first conversion.
+<b class="fc">&nbsp;        return bindings.readUnique(occurrence.slotRef) { value, field, type, info, elementType, elementInfo -&gt;</b>
+<b class="fc">&nbsp;            if (prepared) value else {</b>
+<b class="fc">&nbsp;                val key = occurrence.parameterName</b>
+<b class="fc">&nbsp;                convertDatabaseValue(</b>
+<b class="fc">&nbsp;                    dataSource, field ?: fieldsMap.fieldForParameter(key), key, value,</b>
+<b class="fc">&nbsp;                    lists.isNotEmpty() &amp;&amp; index in lists, null, type, info, elementType, elementInfo</b>
+&nbsp;                )
+<b class="fc">&nbsp;            }</b>
+&nbsp;        }
+&nbsp;    }
+<b class="fc">&nbsp;    if (order.size == 1) return bindSingleInput(order, convertedValue(0), prepared)</b>
+<b class="fc">&nbsp;    val row = Array&lt;Any?&gt;(slotOccurrences.size) { convertedValue(it) }</b>
+&nbsp;    // Share the index, never the converted row or a reference to the previous execution.
+<b class="fc">&nbsp;    return copy(parameters = IndexedParameters(order, row))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Keep one logical value directly in its execution map. Only a frozen template
+&nbsp; * can supply a UniqueParameterOrder. Retain its list marker by identity so an
+&nbsp; * edited task cannot silently reuse the original expansion contract. Only a
+&nbsp; * fresh conversion owns its ArrayList snapshot. A prepared render may carry a
+&nbsp; * custom collection with side effects and must follow the ordinary list parser.
+&nbsp; */
+&nbsp;private fun RenderedSql.bindSingleInput(order: UniqueParameterOrder, value: Any?, prepared: Boolean): RenderedSql {
+<b class="fc">&nbsp;    val expansion = listParameterOccurrences.takeIf { !prepared &amp;&amp; it.size == 1 &amp;&amp; 0 in it }</b>
+<b class="fc">&nbsp;    return copy(parameters = IndexedParameters(order, order[0], value, expansion))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve named, repeated and expanding parameters in the dialect&#39;s final SQL.
+&nbsp; * Incomplete layouts also need lexical filtering before any values are converted.
+&nbsp; * A prepared render must bypass conversion, including list element conversion.
+&nbsp; */
+&nbsp;private fun RenderedSql.bindGeneralParameters(
+&nbsp;    dialect: SqlDialect,
+&nbsp;    dataSource: KronosDataSourceWrapper,
+&nbsp;    parameterValues: Map&lt;String, Any?&gt;,
+&nbsp;    fieldsMap: Map&lt;String, Field&gt;,
+&nbsp;    parametersArePrepared: Boolean,
+&nbsp;    slotBindings: SqlSlotBindings?
+&nbsp;): RenderedSql {
+&nbsp;    // Only opaque SQL needs a lexical scan. Structured syntax already supplies the
+&nbsp;    // final names, including repeated occurrences introduced by a dialect.
+<b class="fc">&nbsp;    val layout = if (parameterLayoutComplete) null else NamedParameterUtils.dialectLayout(sql, dialect)</b>
+<b class="pc">&nbsp;    val scanned = if (parameterLayoutComplete) null else layout?.lexicalParameters</b>
+<b class="fc">&nbsp;        ?: NamedParameterUtils.parameterNames(sql)</b>
+<b class="pc">&nbsp;    val ordered = scanned?.ordered ?: parameterNames</b>
+<b class="fc">&nbsp;    val slots = slotOccurrences</b>
+&nbsp;    // A lexical disagreement can shift every later list index. Reject it before
+&nbsp;    // conversion rather than dropping a slot or expanding the wrong parameter.
+<b class="fc">&nbsp;    if (scanned != null &amp;&amp; (slots.isNotEmpty() || listParameterOccurrences.isNotEmpty())) {</b>
+<b class="pc">&nbsp;        check(ordered == parameterNames) { &quot;SQL renderer and JDBC parser disagree on parameter order.&quot; }</b>
+&nbsp;    }
+<b class="fc">&nbsp;    val ordinary = parameters</b>
+&nbsp;    // The renderer has read all caller-owned inputs. Reuse its private snapshot when
+&nbsp;    // possible and write slot values directly into the same result in binding order.
+<b class="pc">&nbsp;    val values: LinkedHashMap&lt;String, Any?&gt; = if (ordinary is LinkedHashMap &amp;&amp; ordinary !== parameterValues) ordinary</b>
+<b class="fc">&nbsp;        else LinkedHashMap&lt;String, Any?&gt;(ordinary.size + slots.size).apply { putAll(ordinary) }</b>
+<b class="fc">&nbsp;    if (scanned != null) values.keys.retainAll(scanned.used)</b>
+<b class="fc">&nbsp;    val expanded = if (listParameterOccurrences.isEmpty() || parametersArePrepared) emptySet()</b>
+<b class="fc">&nbsp;        else listParameterOccurrences.mapNotNullTo(mutableSetOf()) { ordered.getOrNull(it) }</b>
+<b class="fc">&nbsp;    if (!parametersArePrepared) {</b>
+<b class="fc">&nbsp;        for (entry in values.entries) {</b>
+<b class="fc">&nbsp;            entry.setValue(toDatabaseParameterValue(</b>
+<b class="fc">&nbsp;                dataSource, fieldsMap, entry.key, entry.value, expandAsList = entry.key in expanded</b>
+&nbsp;            ))
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    if (slots.isNotEmpty()) {</b>
+<b class="pc">&nbsp;        val bindings = checkNotNull(slotBindings) {</b>
+<b class="nc">&nbsp;            &quot;Rendered SQL contains compiled slots without execution-local bindings.&quot;</b>
+&nbsp;        }
+<b class="fc">&nbsp;        appendSlotValues(bindings, values, expanded, dataSource, fieldsMap, parametersArePrepared)</b>
+&nbsp;    }
+<b class="pc">&nbsp;    val names = if (scanned == null || values.size == scanned.used.size) ordered else ordered.filter { it in values }</b>
+<b class="fc">&nbsp;    if (layout != null) {</b>
+<b class="fc">&nbsp;        return copy(parameters = NamedParameterUtils.DialectBindings(sql, layout, values), parameterNames = names)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return if (values === ordinary &amp;&amp; names === parameterNames) this</b>
+<b class="fc">&nbsp;        else copy(parameters = values, parameterNames = names)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Mixed layouts may already contain a named value. Only the same previously prepared
+&nbsp; * object may alias it. Repeated slots resolve by source occurrence, not by name or
+&nbsp; * registration order, and only marked names request list conversion.
+&nbsp; */
+&nbsp;private fun RenderedSql.appendSlotValues(
+&nbsp;    bindings: SqlSlotBindings,
+&nbsp;    values: MutableMap&lt;String, Any?&gt;,
+&nbsp;    expanded: Set&lt;String&gt;,
+&nbsp;    dataSource: KronosDataSourceWrapper,
+&nbsp;    fieldsMap: Map&lt;String, Field&gt;,
+&nbsp;    parametersArePrepared: Boolean
+&nbsp;) {
+&nbsp;    // Consume the slot descriptor directly, without a one-entry field map per value.
+<b class="fc">&nbsp;    for (index in slotOccurrences.indices) {</b>
+<b class="fc">&nbsp;        val occurrence = slotOccurrences[index]</b>
+<b class="fc">&nbsp;        val slot = bindings.binding(occurrence.slotRef, occurrence.occurrenceIndex)</b>
+<b class="fc">&nbsp;        val key = occurrence.parameterName</b>
+<b class="pc">&nbsp;        if (key in values) {</b>
+<b class="nc">&nbsp;            check(parametersArePrepared &amp;&amp; values[key] === slot.value) {</b>
+<b class="nc">&nbsp;                &quot;Compiled SQL slot collides with an ordinary or changed parameter.&quot;</b>
+&nbsp;            }
+&nbsp;            continue
+&nbsp;        }
+<b class="fc">&nbsp;        values[key] = if (parametersArePrepared) slot.value</b>
+<b class="fc">&nbsp;            else slot.convertParameter(dataSource, fieldsMap, key, key in expanded)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Scalar and expanding parameters share source metadata, field lookup and codec selection. */
+&nbsp;private fun SqlSlotBinding.convertParameter(
+&nbsp;    dataSource: KronosDataSourceWrapper,
+&nbsp;    fieldsMap: Map&lt;String, Field&gt;,
+&nbsp;    key: String,
+&nbsp;    expand: Boolean
+<b class="fc">&nbsp;): Any? = convertDatabaseValue(</b>
+<b class="fc">&nbsp;    dataSource, field ?: fieldsMap.fieldForParameter(key), key, value,</b>
+<b class="fc">&nbsp;    expand, null, sourceType, sourceTypeInfo, elementSourceType, elementSourceTypeInfo</b>
+&nbsp;)
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,256 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ConditionRelationsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.dsl.condition</a>
+</div>
+
+<h1>Coverage Summary for Class: ConditionRelationsKt (com.kotlinorm.compiler.fir.dsl.condition)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ConditionRelationsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    78%
+  </span>
+  <span class="absValue">
+    (78/100)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.7%
+  </span>
+  <span class="absValue">
+    (44/46)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91%
+  </span>
+  <span class="absValue">
+    (416/457)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.dsl.condition
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.Scalar
+&nbsp;import com.kotlinorm.compiler.fir.utils.Comparison
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.comparison
+&nbsp;import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirCheckNotNullCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirCheckedSafeCallSubject
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirOperation
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirSafeCallExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirSmartCastExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirTypeOperatorCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirWhenExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.impl.FirElseIfTrueCondition
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.types.resolvedType
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve a relation path from declared metadata. Reading a Kotlin receiver could throw on an
+&nbsp; * unpopulated relation, including when a source-level safe call guards it. Accept only property
+&nbsp; * paths rooted in the query row and traverse intermediate KPojo declarations.
+&nbsp; */
+&nbsp;internal fun FirScalarExpressionResolver.relatedColumn(expr: FirExpression): Scalar? {
+<b class="fc">&nbsp;    val chain = (if (expr is FirWhenExpression) expr.guardedField() else expr)?.propertyChain() ?: return null</b>
+<b class="fc">&nbsp;    if (chain.size &lt; 3 || !rows.contains(chain.first())) return null</b>
+<b class="fc">&nbsp;    if (chain.subList(1, chain.lastIndex).any { !it.resolvedType.isKPojoLikeType(calls.session) }) return null</b>
+<b class="fc">&nbsp;    val path = chain.drop(1).map {</b>
+<b class="pc">&nbsp;        val property = it.callable() ?: return null</b>
+<b class="fc">&nbsp;        if (property.fir.receiverParameter != null) return null</b>
+<b class="fc">&nbsp;        calls.text(property.name.asString())</b>
+&nbsp;    }
+<b class="pc">&nbsp;    val names = calls.varargs(CompiledHelper.RELATED_COLUMN, path) ?: return null</b>
+<b class="pc">&nbsp;    val value = calls.emit(expr, CompiledHelper.RELATED_COLUMN, chain.first(), names) ?: return null</b>
+<b class="fc">&nbsp;    return Scalar(value, true)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Return the resolved access path in root-to-leaf order. Smart casts, explicit casts and safe calls
+&nbsp; * can wrap an access without changing the fields referenced by its declared path. Start
+&nbsp; * from the last safe-call selector and use its checked subject to recover preceding steps.
+&nbsp; */
+&nbsp;private fun FirExpression.propertyChain(): List&lt;FirPropertyAccessExpression&gt;? {
+<b class="fc">&nbsp;    return when (this) {</b>
+<b class="fc">&nbsp;        is FirPropertyAccessExpression -&gt; {</b>
+<b class="fc">&nbsp;            val owner = explicitReceiver ?: return listOf(this)</b>
+<b class="fc">&nbsp;            owner.propertyChain()?.plus(this)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        is FirSafeCallExpression -&gt; {</b>
+<b class="fc">&nbsp;            val field = selector as? FirPropertyAccessExpression</b>
+<b class="pc">&nbsp;            if (field != null) receiver.propertyChain()?.plus(field)</b>
+<b class="pc">&nbsp;            else (selector as? FirSafeCallExpression)?.propertyChain()</b>
+&nbsp;        }
+<b class="pc">&nbsp;        is FirCheckedSafeCallSubject -&gt; originalReceiverRef.value.propertyChain()</b>
+<b class="fc">&nbsp;        is FirSmartCastExpression -&gt; originalExpression.propertyChain()</b>
+<b class="pc">&nbsp;        is FirCheckNotNullCall -&gt; argumentList.arguments.singleOrNull()?.propertyChain()</b>
+<b class="pc">&nbsp;        is FirTypeOperatorCall -&gt; if (operation == FirOperation.AS || operation == FirOperation.SAFE_AS) {</b>
+<b class="pc">&nbsp;            argumentList.arguments.singleOrNull()?.propertyChain()</b>
+<b class="nc">&nbsp;        } else null</b>
+<b class="fc">&nbsp;        else -&gt; null</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+<b class="fc">&nbsp;private fun FirExpression.literalNull() = this is FirLiteralExpression &amp;&amp; value == null</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Recognize an explicit null guard protecting a relation access. Compare resolved property symbols
+&nbsp; * along the entire path so a similar-looking guard on a different relation cannot be discarded.
+&nbsp; */
+&nbsp;private fun FirWhenExpression.guardedField(): FirPropertyAccessExpression? {
+<b class="fc">&nbsp;    if (!hasSimpleAlternatives()) return null</b>
+<b class="pc">&nbsp;    val comparison = branches.first().condition.comparison() ?: return null</b>
+<b class="fc">&nbsp;    val guarded = comparison.nullCheckedPath() ?: return null</b>
+<b class="fc">&nbsp;    val field = fieldWhenPresent(comparison.kind) ?: return null</b>
+&nbsp;
+&nbsp;    // A guard on user.manager cannot authorize a read of user.department.name.
+<b class="pc">&nbsp;    val relation = field.explicitReceiver?.propertyChain() ?: return null</b>
+<b class="pc">&nbsp;    if (relation.size != guarded.size) return null</b>
+<b class="fc">&nbsp;    return field.takeIf { relation.indices.all { relation[it].callable() == guarded[it].callable() } }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Require an unconditional else and exactly one expression on each control-flow path. */
+&nbsp;private fun FirWhenExpression.hasSimpleAlternatives(): Boolean =
+<b class="pc">&nbsp;    subjectVariable == null &amp;&amp; branches.size == 2 &amp;&amp; branches.last().condition is FirElseIfTrueCondition &amp;&amp;</b>
+<b class="pc">&nbsp;        branches.none { it.hasGuard || it.result.statements.size != 1 }</b>
+&nbsp;
+&nbsp;/** Support both path == null and null == path, without treating two arbitrary fields as a null guard. */
+<b class="fc">&nbsp;private fun Comparison.nullCheckedPath(): List&lt;FirPropertyAccessExpression&gt;? = when {</b>
+<b class="fc">&nbsp;    left.literalNull() -&gt; right.propertyChain()</b>
+<b class="fc">&nbsp;    right.literalNull() -&gt; left.propertyChain()</b>
+<b class="fc">&nbsp;    else -&gt; null</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Only a null result on the absent branch allows the access to collapse to a relation field. */
+&nbsp;private fun FirWhenExpression.fieldWhenPresent(kind: String): FirPropertyAccessExpression? {
+<b class="fc">&nbsp;    val nullIndex = when (kind) {</b>
+<b class="fc">&nbsp;        &quot;EQ&quot; -&gt; 0</b>
+<b class="pc">&nbsp;        &quot;NOT_EQ&quot; -&gt; 1</b>
+<b class="nc">&nbsp;        else -&gt; return null</b>
+&nbsp;    }
+<b class="pc">&nbsp;    val absent = branches[nullIndex].result.statements.single() as? FirExpression ?: return null</b>
+<b class="fc">&nbsp;    if (!absent.literalNull()) return null</b>
+<b class="pc">&nbsp;    return branches[1 - nullIndex].result.statements.single() as? FirPropertyAccessExpression</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

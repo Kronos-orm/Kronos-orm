@@ -1,0 +1,243 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > ValidCascadeKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.cascade</a>
+</div>
+
+<h1>Coverage Summary for Class: ValidCascadeKt (com.kotlinorm.orm.cascade)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ValidCascadeKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    81%
+  </span>
+  <span class="absValue">
+    (34/42)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (20/20)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.8%
+  </span>
+  <span class="absValue">
+    (150/155)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.cascade
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KCascade
+&nbsp;import com.kotlinorm.enums.IgnoreAction.CASCADE_SELECT
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.enums.KOperationType
+&nbsp;import com.kotlinorm.utils.createKPojo
+&nbsp;import com.kotlinorm.utils.KTypeKey
+&nbsp;import com.kotlinorm.utils.resolveRuntimeMetadata
+&nbsp;import kotlin.reflect.KType
+&nbsp;
+&nbsp;/**
+&nbsp; * Represents a valid cascade within the context of ORM operations.
+&nbsp; *
+&nbsp; * This data class encapsulates a field, its corresponding cascade, and the cascaded POJO. It is primarily used to
+&nbsp; * determine the cascade relationships between this property and other entities and the specifics of the cascade,
+&nbsp; * such as which fields are used to relate, maintain the relationship, where the cascade information is declared, etc.
+&nbsp; *
+&nbsp; * ORM 操作上下文中的有效引用。
+&nbsp; *
+&nbsp; * 此数据类封装了一个KPojo的属性及其关联关系信息。它主要用于在获取该属性与其他实体之间存在的引用关系及具体的引用细节，如通过哪些字段关联、维护端、关联信息声明在哪个表等。
+&nbsp; *
+&nbsp; * @property field The [Field] instance representing the field in the POJO that holds the cascade.
+&nbsp; * @property kCascade The [KCascade] instance representing the cascade details such as the target table and columns.
+&nbsp; * @property refPojo The [KPojo] instance of the cascaded POJO, providing access to its properties and methods.
+&nbsp; * @property tableName The [tableName] that this cascade be announced.
+&nbsp; */
+&nbsp;data class ValidCascade(
+&nbsp;    val field: Field,
+&nbsp;    val kCascade: KCascade,
+&nbsp;    val refPojo: KPojo,
+&nbsp;    val tableName: String,
+&nbsp;    val mapperByThis: Boolean = true
+&nbsp;)
+&nbsp;
+&nbsp;/**
+&nbsp; * Identifies and constructs a list of valid cascades for ORM operations based on the provided columns and operation type.
+&nbsp; *
+&nbsp; * This function filters through a list of [Field] objects to find those that are not directly mapped to database columns but have associated cascades.
+&nbsp; * It then resolves each complete relation KType through the registered KPojo factory. Depending on whether the field has a cascade mapping and is applicable for the specified operation type,
+&nbsp; * it either returns the direct cascades or searches through the cascaded POJO&#39;s columns for any that have a cascade mapping back to the original table and are applicable for the operation.
+&nbsp; * This process constructs a list of [ValidCascade] objects, each encapsulating a field, its cascades, and the instantiated cascaded POJO, which are essential for operations like cascading deletes.
+&nbsp; *
+&nbsp; * This function is a core part of the ORM&#39;s cascading operations, used to extract valid, usable cascades in different cascade operations to build a tree-like structure of cascading operations.
+&nbsp; *
+&nbsp; * 根据提供的列和操作类型识别并构建 ORM 操作的有效引用列表。
+&nbsp; *
+&nbsp; * 此函数通过 [Field] 对象列表进行筛选，以查找未直接映射到数据库列但具有相关引用的对象。
+&nbsp; * 然后，它通过已注册的 KPojo 工厂按完整 KType 创建引用 POJO。根据字段是否具有级联映射以及是否适用于指定的操作类型，
+&nbsp; * 它要么返回直接引用，要么在引用的 POJO 的列中搜索任何具有级联映射回原始表并适用于该操作的对象。
+&nbsp; * 此过程构造一个 [ValidCascade] 对象列表，每个对象都封装一个字段、其引用和实例化的引用 POJO，这些对象对于级联删除等操作至关重要。
+&nbsp; *
+&nbsp; * 此函数是 ORM 级联操作的核心部分，它用于在不同的级联操作中提取出有效的、可用的引用，以便构建级联操作的树形结构。
+&nbsp; *
+&nbsp; *
+&nbsp; * @param columns A list of [Field] objects representing the columns of a POJO, including those that are not directly mapped to database columns but have associated references.
+&nbsp; * @param operationType The [KOperationType] indicating the type of ORM operation (e.g., DELETE) for which the cascades are being validated.
+&nbsp; * @param allowed A set of strings representing the names of columns that are allowed for the specified operation type.
+&nbsp; * @param allowAll A boolean flag indicating whether not specifying any allowed columns means all columns are allowed.
+&nbsp; * @return A list of [ValidCascade] objects representing valid cascades for the specified operation type.
+&nbsp; */
+&nbsp;fun findValidRefs(
+&nbsp;    sourceType: KType, columns: Collection&lt;Field&gt;, operationType: KOperationType, allowed: Set&lt;String&gt;?, allowAll: Boolean
+&nbsp;): List&lt;ValidCascade&gt; {
+<b class="fc">&nbsp;    val references = ArrayList&lt;ValidCascade&gt;(1)</b>
+<b class="fc">&nbsp;    for (field in columns) {</b>
+<b class="pc">&nbsp;        if (field.isColumn || (!allowAll &amp;&amp; allowed != null &amp;&amp; field.name !in allowed)) continue</b>
+<b class="fc">&nbsp;        if (allowAll &amp;&amp; operationType == KOperationType.SELECT &amp;&amp; CASCADE_SELECT in field.ignoreRules) continue</b>
+<b class="pc">&nbsp;        val targetType = field.elementKType ?: field.kType ?: continue</b>
+&nbsp;
+&nbsp;        // SELECT can follow either direction. A delete must never travel up the owning edge.
+<b class="fc">&nbsp;        val direct = field.cascade</b>
+<b class="pc">&nbsp;        if (direct != null &amp;&amp; (operationType == KOperationType.SELECT || field.refUseFor(operationType))) {</b>
+<b class="fc">&nbsp;            if (operationType != KOperationType.DELETE) {</b>
+<b class="fc">&nbsp;                references.add(ValidCascade(field, direct, createKPojo(targetType), field.tableName))</b>
+&nbsp;            }
+&nbsp;            continue
+&nbsp;        }
+&nbsp;
+&nbsp;        // Reverse references must match the complete generic type. Keep declaration order
+&nbsp;        // when several child fields point to the same parent, sharing one factory result.
+<b class="fc">&nbsp;        val target = createKPojo(targetType)</b>
+<b class="fc">&nbsp;        val metadata = target.resolveRuntimeMetadata()</b>
+<b class="fc">&nbsp;        for (backlink in metadata.allFields) {</b>
+<b class="fc">&nbsp;            val cascade = backlink.cascade ?: continue</b>
+<b class="pc">&nbsp;            if (backlink.tableName != metadata.tableName || !backlink.refUseFor(operationType)) continue</b>
+<b class="pc">&nbsp;            val owner = backlink.elementKType ?: backlink.kType ?: continue</b>
+<b class="pc">&nbsp;            if (owner.sameDeclaredTypeAs(sourceType)) {</b>
+<b class="fc">&nbsp;                references.add(ValidCascade(field, cascade, target, metadata.tableName, mapperByThis = false))</b>
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+<b class="fc">&nbsp;    return references</b>
+&nbsp;}
+&nbsp;
+&nbsp;private fun KType.sameDeclaredTypeAs(other: KType): Boolean =
+<b class="fc">&nbsp;    KTypeKey.from(this, ignoreTopLevelNullability = true) ==</b>
+<b class="fc">&nbsp;        KTypeKey.from(other, ignoreTopLevelNullability = true)</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

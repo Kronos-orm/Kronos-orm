@@ -1,0 +1,211 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ProjectionTemplate</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: ProjectionTemplate (com.kotlinorm.compiler.backend.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProjectionTemplate</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (12/12)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.symbols.requiredClass
+&nbsp;import com.kotlinorm.compiler.backend.symbols.requiredConstructor
+&nbsp;import com.kotlinorm.compiler.backend.symbols.requiredFunction
+&nbsp;import com.kotlinorm.compiler.backend.utils.isColumnType
+&nbsp;import com.kotlinorm.compiler.utils.CascadeAnnotationFqName
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedColumnTemplateId
+&nbsp;import com.kotlinorm.compiler.utils.NewColumnsName
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
+&nbsp;import org.jetbrains.kotlin.ir.builders.irBoolean
+&nbsp;import org.jetbrains.kotlin.ir.builders.irCall
+&nbsp;import org.jetbrains.kotlin.ir.builders.irVararg
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrProperty
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrConst
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrExpression
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.types.IrSimpleType
+&nbsp;import org.jetbrains.kotlin.ir.types.classOrNull
+&nbsp;import org.jetbrains.kotlin.ir.util.hasAnnotation
+&nbsp;
+&nbsp;/** A global rule takes the raw source class name. A fixed rule takes the final physical table name. */
+<b class="fc">&nbsp;internal data class ProjectionTemplate(val tableName: String, val inheritedTable: Boolean)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Use a single template for the entire list or keep the original per-instance construction.
+&nbsp; * An entity-specific naming object may read mutable application state. An inherited
+&nbsp; * strategy is safe because Core resolves it when newColumns runs, never at class load.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(_: IrPluginContext)
+&nbsp;internal fun IrBuilderWithScope.projectionTemplate(owner: IrClass, properties: List&lt;IrProperty&gt;): ProjectionTemplate? {
+&nbsp;    if (properties.isEmpty() || properties.any { !it.canShareProjectionSeed() }) return null
+&nbsp;    return when (val table = configuredTableName(owner)) {
+&nbsp;        null -&gt; ProjectionTemplate(owner.name.asString(), inheritedTable = true)
+&nbsp;        is IrConst -&gt; ProjectionTemplate(table.value as String, inheritedTable = false)
+&nbsp;        else -&gt; null
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Generic KType arguments and cascade arrays can be mutable even after a shallow Field.copy. */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(_: IrPluginContext)
+&nbsp;private fun IrProperty.canShareProjectionSeed(): Boolean {
+&nbsp;    val type = backingField?.type as? IrSimpleType ?: return false
+&nbsp;    if (type.classOrNull == null || type.arguments.isNotEmpty() || isDelegated) return false
+&nbsp;    return !hasAnnotation(CascadeAnnotationFqName) &amp;&amp; isColumnType()
+&nbsp;}
+&nbsp;
+&nbsp;/** Output names are SQL labels on every platform. Only JVM projections have a static type holder. */
+&nbsp;internal class ProjectionColumns(val types: ProjectionColumnTypes?, val template: ProjectionTemplate?) {
+&nbsp;    /**
+&nbsp;     * Emit template.newColumns() for each constructed result or callback context.
+&nbsp;     * For example, selecting userId as accountId uses the exact label accountId
+&nbsp;     * regardless of the global column strategy. Pass no inherited column names.
+&nbsp;     */
+&nbsp;    @OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;    context(context: IrPluginContext, builder: IrBuilderWithScope)
+&nbsp;    fun newColumns(fields: IrExpression): IrExpression {
+&nbsp;        if (template == null || types == null) return fields
+&nbsp;        val holder = requiredClass(GeneratedColumnTemplateId, &quot;GeneratedColumnTemplate not found&quot;)
+&nbsp;        val constructor = holder.requiredConstructor(&quot;GeneratedColumnTemplate constructor not found&quot;)
+&nbsp;        val factory = holder.requiredFunction(NewColumnsName.asString(), &quot;GeneratedColumnTemplate.newColumns not found&quot;)
+&nbsp;        // The static seed list never escapes the template. Its source table may still be dynamic.
+&nbsp;        val initializer = builder.irCall(constructor).apply {
+&nbsp;            arguments[0] = fields
+&nbsp;            arguments[1] = builder.irVararg(context.irBuiltIns.stringType, emptyList())
+&nbsp;            arguments[2] = builder.irBoolean(template.inheritedTable)
+&nbsp;        }
+&nbsp;        return builder.irCall(factory).apply { arguments[0] = types.readTemplate(initializer) }
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

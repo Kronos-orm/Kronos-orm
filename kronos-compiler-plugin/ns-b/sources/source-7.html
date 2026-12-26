@@ -1,0 +1,572 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > FirSqlModifiers</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.dsl.function</a>
+</div>
+
+<h1>Coverage Summary for Class: FirSqlModifiers (com.kotlinorm.compiler.fir.dsl.function)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">FirSqlModifiers</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (23/23)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    67.1%
+  </span>
+  <span class="absValue">
+    (102/152)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.2%
+  </span>
+  <span class="absValue">
+    (125/126)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.9%
+  </span>
+  <span class="absValue">
+    (947/1019)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">FirSqlModifiers$Companion</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/2)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/2)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">FirSqlModifiers$ModifierExpression</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (17/17)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    92.3%
+  </span>
+  <span class="absValue">
+    (24/26)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    67.1%
+  </span>
+  <span class="absValue">
+    (102/152)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.7%
+  </span>
+  <span class="absValue">
+    (129/132)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.9%
+  </span>
+  <span class="absValue">
+    (964/1038)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.dsl.function
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.FirCallbackFlow
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.Scalar
+&nbsp;import com.kotlinorm.compiler.fir.transformers.FirPredicateTransformer
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.directLambda
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionStatementOrNull
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSelectClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSortClassId
+&nbsp;import com.kotlinorm.compiler.utils.SelectOrderByDescFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.SelectSortingFunctionNames
+&nbsp;import com.kotlinorm.compiler.utils.SortAscendingFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.SortDescendingFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.SqlCallChain
+&nbsp;import com.kotlinorm.compiler.utils.SqlModifier
+&nbsp;import com.kotlinorm.compiler.utils.WindowPartitionByFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.WindowScopeClassId
+&nbsp;import org.jetbrains.kotlin.KtFakeSourceElementKind
+&nbsp;import org.jetbrains.kotlin.descriptors.EffectiveVisibility
+&nbsp;import org.jetbrains.kotlin.descriptors.Modality
+&nbsp;import org.jetbrains.kotlin.descriptors.Visibilities
+&nbsp;import org.jetbrains.kotlin.fir.FirElement
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+&nbsp;import org.jetbrains.kotlin.fir.declarations.builder.buildProperty
+&nbsp;import org.jetbrains.kotlin.fir.declarations.impl.FirResolvedDeclarationStatusImpl
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirReturnExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.moduleData
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirLocalPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.resolvedType
+&nbsp;import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;
+&nbsp;private object AggregateConditionKey : org.jetbrains.kotlin.GeneratedDeclarationKey()
+&nbsp;
+&nbsp;/** Build a complete modifier chain without changing either source lambda. */
+<b class="fc">&nbsp;internal class FirSqlModifiers(private val scalar: FirScalarExpressionResolver) {</b>
+<b class="fc">&nbsp;    private val calls get() = scalar.calls</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Build the SQL function and its modifiers from the outside of the Kotlin call chain.
+&nbsp;     * Validate the complete combination before emitting helpers, then keep aggregate ordering
+&nbsp;     * separate from the PARTITION BY and ORDER BY clauses of OVER.
+&nbsp;     */
+&nbsp;    fun resolve(call: FirFunctionCall): Scalar? {
+<b class="fc">&nbsp;        val chain = call.sqlCallChain()</b>
+<b class="fc">&nbsp;        if (!chain.isSupported()) return null</b>
+<b class="pc">&nbsp;        val base = scalar.read(chain.base) ?: return null</b>
+<b class="pc">&nbsp;        val start = beginModifiers(call, chain, base) ?: return null</b>
+<b class="pc">&nbsp;        val ordered = aggregateOrdering(start, chain) ?: return null</b>
+<b class="pc">&nbsp;        val windowed = windowClauses(ordered, chain.parts[SqlModifier.OVER]) ?: return null</b>
+<b class="fc">&nbsp;        return finishModifiers(call, windowed, chain.parts[SqlModifier.FILTER])</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * An absent FILTER leaves the expression intact. A malformed FILTER rejects the chain.
+&nbsp;     * Runtime checks the bound predicate for this invocation, but a parent expression must
+&nbsp;     * never cache a filtered subtree on the assumption that the predicate stays constant.
+&nbsp;     */
+&nbsp;    private fun finishModifiers(
+&nbsp;        call: FirFunctionCall,
+&nbsp;        windowed: ModifierExpression,
+&nbsp;        predicate: FirFunctionCall?
+&nbsp;    ): Scalar? {
+<b class="pc">&nbsp;        val value = if (predicate == null) windowed.expression else filter(windowed.expression, predicate) ?: return null</b>
+<b class="fc">&nbsp;        val site = windowed.cacheSite(call)</b>
+<b class="pc">&nbsp;        val expression = calls.emit(call, CompiledHelper.MODIFIED_FUNCTION, value, site ?: calls.text(&quot;&quot;)) ?: return null</b>
+<b class="fc">&nbsp;        return Scalar(</b>
+<b class="fc">&nbsp;            expression, column = true,</b>
+<b class="pc">&nbsp;            cacheable = site != null &amp;&amp; predicate == null,</b>
+<b class="fc">&nbsp;            requiresBindings = windowed.requiresBindings</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Ask for a binding-aware site only when every modifier operand is eligible for reuse. */
+&nbsp;    private fun ModifierExpression.cacheSite(call: FirFunctionCall): FirExpression? =
+<b class="pc">&nbsp;        if (cacheable) scalar.cacheSite(call, &quot;modifier&quot;, requiresBindings) else null</b>
+&nbsp;
+&nbsp;    /** Match the whole chain against the same allowed and required clauses used by diagnostics. */
+&nbsp;    private fun SqlCallChain&lt;FirFunctionCall&gt;.isSupported(): Boolean {
+<b class="pc">&nbsp;        if (duplicate != null || base.sqlModifier() != null || base.functionSymbol == null) return false</b>
+<b class="fc">&nbsp;        val kind = base.sqlFunctionKind()</b>
+<b class="fc">&nbsp;        val required = kind.required</b>
+<b class="fc">&nbsp;        return kind.allowed.containsAll(parts.keys) &amp;&amp; (required == null || required in parts)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Mark OVER even for an empty window body so the runtime can emit OVER (). */
+&nbsp;    private fun beginModifiers(
+&nbsp;        call: FirFunctionCall,
+&nbsp;        chain: SqlCallChain&lt;FirFunctionCall&gt;,
+&nbsp;        base: Scalar
+&nbsp;    ): ModifierExpression? {
+<b class="pc">&nbsp;        val scope = call.dispatchReceiver ?: return null</b>
+<b class="fc">&nbsp;        val window = if (SqlModifier.OVER in chain.parts) &quot;over&quot; else &quot;&quot;</b>
+<b class="fc">&nbsp;        return ModifierExpression(</b>
+<b class="pc">&nbsp;            calls.emit(</b>
+<b class="fc">&nbsp;                call, CompiledHelper.MODIFIERS, scope, base.expression, calls.text(window)</b>
+<b class="fc">&nbsp;            ) ?: return null,</b>
+<b class="fc">&nbsp;            base.cacheable, base.requiresBindings</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Keep ordering inside an aggregate separate from WITHIN GROUP ordering. */
+&nbsp;    private fun aggregateOrdering(
+&nbsp;        start: ModifierExpression,
+&nbsp;        chain: SqlCallChain&lt;FirFunctionCall&gt;
+&nbsp;    ): ModifierExpression? {
+<b class="fc">&nbsp;        var result = start</b>
+<b class="fc">&nbsp;        for (key in listOf(SqlModifier.ORDER, SqlModifier.WITHIN)) {</b>
+<b class="fc">&nbsp;            val part = chain.parts[key] ?: continue</b>
+<b class="pc">&nbsp;            val descending = part.callable()?.callableId?.callableName == SelectOrderByDescFunctionName</b>
+<b class="pc">&nbsp;            result = items(result, key.method, part, descending) ?: return null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return result</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Read OVER statements in declaration order. Only functions owned by the window scope
+&nbsp;     * contribute clauses, since an unrelated Kotlin function can share a sorting name.
+&nbsp;     */
+&nbsp;    private fun windowClauses(start: ModifierExpression, over: FirFunctionCall?): ModifierExpression? {
+<b class="fc">&nbsp;        if (over == null) return start</b>
+<b class="pc">&nbsp;        val body = over.lambda()?.body ?: return null</b>
+<b class="fc">&nbsp;        if (body.hasEmptyWindowPlaceholder()) return start</b>
+<b class="fc">&nbsp;        var result = start</b>
+<b class="fc">&nbsp;        for (statement in body.statements) {</b>
+<b class="pc">&nbsp;            val part = statement.projectionStatementOrNull() as? FirFunctionCall ?: return null</b>
+<b class="pc">&nbsp;            result = appendWindowClause(result, part) ?: return null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return result</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Kotlin inserts an implicit Unit in an empty `over { }` lambda. It contributes no
+&nbsp;     * SQL clause. Explicit Unit, other expressions and mixed blocks still require validation.
+&nbsp;     */
+&nbsp;    private fun FirBlock.hasEmptyWindowPlaceholder(): Boolean {
+<b class="fc">&nbsp;        val only = statements.singleOrNull()?.projectionStatementOrNull()</b>
+<b class="pc">&nbsp;        return only?.source?.kind == KtFakeSourceElementKind.ImplicitUnit.ForEmptyLambda</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Map a window method to its runtime clause. Both sorting variants use the same clause
+&nbsp;     * and differ only in the default direction applied to unmarked operands.
+&nbsp;     */
+&nbsp;    private fun appendWindowClause(start: ModifierExpression, part: FirFunctionCall): ModifierExpression? {
+<b class="pc">&nbsp;        val id = part.callable()?.callableId ?: return null</b>
+<b class="pc">&nbsp;        if (id.classId != WindowScopeClassId) return null</b>
+<b class="fc">&nbsp;        val method = id.callableName</b>
+<b class="fc">&nbsp;        val clause = when {</b>
+<b class="fc">&nbsp;            method in SelectSortingFunctionNames -&gt; &quot;windowOrder&quot;</b>
+<b class="pc">&nbsp;            method.asString() == WindowPartitionByFunctionName -&gt; WindowPartitionByFunctionName</b>
+<b class="nc">&nbsp;            else -&gt; return null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return items(start, clause, part, method == SelectOrderByDescFunctionName)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun FirFunctionCall.lambda() =
+<b class="pc">&nbsp;        argumentList.arguments.singleOrNull()?.directLambda()</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Flatten varargs in source order and append each operand to the same modifier.
+&nbsp;     * An explicit DSL direction overrides the default for that operand alone.
+&nbsp;     */
+&nbsp;    private fun items(
+&nbsp;        start: ModifierExpression,
+&nbsp;        clause: String,
+&nbsp;        part: FirFunctionCall,
+&nbsp;        defaultDescending: Boolean
+&nbsp;    ): ModifierExpression? {
+<b class="fc">&nbsp;        var result = start</b>
+<b class="fc">&nbsp;        val defaultDirection = if (defaultDescending) SortDescendingFunctionName else SortAscendingFunctionName</b>
+<b class="fc">&nbsp;        val args = part.argumentList.arguments.flatMap {</b>
+<b class="fc">&nbsp;            if (it is FirVarargArgumentsExpression) it.arguments else listOf(it)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        for (arg in args) {</b>
+<b class="pc">&nbsp;            result = appendItem(result, clause, arg, defaultDirection) ?: return null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return result</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A direction wraps the actual column, while a bare SQL function is itself an operand.
+&nbsp;     * Resolve only column expressions and keep the original argument as the source location.
+&nbsp;     */
+&nbsp;    private fun appendItem(
+&nbsp;        start: ModifierExpression,
+&nbsp;        clause: String,
+&nbsp;        arg: FirExpression,
+&nbsp;        defaultDirection: Name
+&nbsp;    ): ModifierExpression? {
+<b class="fc">&nbsp;        val direction = (arg as? FirFunctionCall)?.orderingDirection()</b>
+<b class="pc">&nbsp;        val operand = if (direction == null) arg else arg.explicitReceiver ?: return null</b>
+<b class="pc">&nbsp;        val value = scalar.readOperand(operand)?.takeIf { it.column } ?: return null</b>
+<b class="fc">&nbsp;        return ModifierExpression(</b>
+<b class="pc">&nbsp;            calls.emit(</b>
+<b class="fc">&nbsp;                arg,</b>
+<b class="fc">&nbsp;                CompiledHelper.MODIFIER_ITEM,</b>
+<b class="fc">&nbsp;                start.expression,</b>
+<b class="fc">&nbsp;                calls.text(clause),</b>
+<b class="fc">&nbsp;                calls.text((direction ?: defaultDirection).asString()),</b>
+<b class="fc">&nbsp;                value.expression</b>
+<b class="fc">&nbsp;            ) ?: return null,</b>
+<b class="pc">&nbsp;            start.cacheable &amp;&amp; value.cacheable, start.requiresBindings || value.requiresBindings</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only unwrap asc and desc from the Kronos sorting scopes. */
+&nbsp;    private fun FirFunctionCall.orderingDirection(): Name? {
+<b class="pc">&nbsp;        val id = callable()?.callableId ?: return null</b>
+<b class="fc">&nbsp;        if (id.classId !in orderingScopes) return null</b>
+<b class="fc">&nbsp;        return id.callableName.takeIf { it == SortAscendingFunctionName || it == SortDescendingFunctionName }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Move the aggregate FILTER body into a block that returns a single condition collector.
+&nbsp;     * All comparisons share that collector so parameter names and bindings remain consistent.
+&nbsp;     * A callback that still needs its own receiver or return target cannot be inlined here.
+&nbsp;     */
+&nbsp;    private fun filter(start: FirExpression, part: FirFunctionCall): FirExpression? {
+<b class="pc">&nbsp;        val lambda = part.lambda() ?: return null</b>
+<b class="pc">&nbsp;        val body = lambda.inlineableFilterBody() ?: return null</b>
+<b class="pc">&nbsp;        val init = aggregateCondition(part) ?: return null</b>
+<b class="fc">&nbsp;        val local = conditionCollector(init)</b>
+<b class="fc">&nbsp;        fun scope() = buildPropertyAccessExpression {</b>
+<b class="fc">&nbsp;            coneTypeOrNull = init.resolvedType</b>
+<b class="fc">&nbsp;            calleeReference = buildResolvedNamedReference {</b>
+<b class="fc">&nbsp;                name = local.name</b>
+<b class="fc">&nbsp;                resolvedSymbol = local.symbol</b>
+<b class="fc">&nbsp;            }</b>
+<b class="fc">&nbsp;        }</b>
+<b class="pc">&nbsp;        val rewritten = rewriteFilter(lambda, body, ::scope) ?: return null</b>
+&nbsp;
+&nbsp;        // This block is evaluated as the second argument, after the aggregate and its ordering.
+&nbsp;        // The final lambda return is now a discarded Unit; keep Kotlin statements in source order.
+<b class="fc">&nbsp;        val condition = buildBlock {</b>
+<b class="fc">&nbsp;            source = part.source</b>
+<b class="fc">&nbsp;            coneTypeOrNull = init.resolvedType</b>
+<b class="fc">&nbsp;            statements += local</b>
+<b class="fc">&nbsp;            statements.addAll(rewritten.statements)</b>
+<b class="pc">&nbsp;            val last = statements.lastOrNull() as? FirReturnExpression</b>
+<b class="pc">&nbsp;            if (last != null &amp;&amp; last.target.labeledElement === lambda) {</b>
+<b class="fc">&nbsp;                statements[statements.lastIndex] = last.result</b>
+&nbsp;            }
+<b class="fc">&nbsp;            statements += scope()</b>
+<b class="fc">&nbsp;        }</b>
+<b class="pc">&nbsp;        if (condition.escapes(lambda)) return null</b>
+<b class="fc">&nbsp;        return calls.emit(part, CompiledHelper.MODIFIER_PREDICATE, start, condition)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Bind FILTER to the aggregate&#39;s own scope, independent of the enclosing query predicate. */
+&nbsp;    private fun aggregateCondition(part: FirFunctionCall): FirExpression? {
+<b class="pc">&nbsp;        val receiver = part.dispatchReceiver ?: return null</b>
+<b class="fc">&nbsp;        return calls.emit(part, CompiledHelper.AGGREGATE_CONDITION, receiver)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only the terminal return can be discarded when moving the FILTER body out of its lambda. */
+&nbsp;    private fun FirAnonymousFunction.inlineableFilterBody(): FirBlock? {
+<b class="pc">&nbsp;        val block = body ?: return null</b>
+<b class="pc">&nbsp;        val tail = block.statements.lastOrNull() as? FirReturnExpression</b>
+<b class="pc">&nbsp;        return block.takeUnless { it.escapes(this, allowReceiver = true, ignoredReturn = tail) }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Create a final local in the callback module with the resolved collector type.
+&nbsp;     * All rewritten comparisons reference this one symbol so the initializer runs only once.
+&nbsp;     */
+<b class="fc">&nbsp;    private fun conditionCollector(init: FirExpression) = buildProperty {</b>
+<b class="fc">&nbsp;        resolvePhase = FirResolvePhase.BODY_RESOLVE</b>
+<b class="fc">&nbsp;        moduleData = calls.session.moduleData</b>
+<b class="fc">&nbsp;        origin = FirDeclarationOrigin.Plugin(AggregateConditionKey)</b>
+<b class="fc">&nbsp;        isLocal = true</b>
+<b class="fc">&nbsp;        isVar = false</b>
+<b class="fc">&nbsp;        status = FirResolvedDeclarationStatusImpl(Visibilities.Local, Modality.FINAL, EffectiveVisibility.Local)</b>
+<b class="fc">&nbsp;        name = aggregateConditionName</b>
+<b class="fc">&nbsp;        symbol = FirLocalPropertySymbol()</b>
+<b class="fc">&nbsp;        returnTypeRef = buildResolvedTypeRef { coneType = init.resolvedType }</b>
+<b class="fc">&nbsp;        initializer = init</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Record every predicate on each path through the callback. Reject the whole rewrite
+&nbsp;     * if any prefix or terminal expression cannot contribute a condition.
+&nbsp;     */
+&nbsp;    private fun rewriteFilter(
+&nbsp;        lambda: FirAnonymousFunction,
+&nbsp;        body: FirBlock,
+&nbsp;        scope: () -&gt; FirExpression
+&nbsp;    ): FirBlock? {
+<b class="fc">&nbsp;        val local = scalar.withoutProjectionSlots()</b>
+<b class="fc">&nbsp;        val transformer = FirPredicateTransformer(local, scope, bindCapturedNull = false)</b>
+<b class="fc">&nbsp;        return FirCallbackFlow(lambda, calls.session.builtinTypes.unitType.coneType, local, true) { expr, prefix -&gt;</b>
+<b class="fc">&nbsp;            (prefix + expr).map {</b>
+<b class="pc">&nbsp;                val predicate = transformer.predicate(it) ?: return@FirCallbackFlow null</b>
+<b class="pc">&nbsp;                calls.emit(it, CompiledHelper.FILTER, scope(), predicate) ?: return@FirCallbackFlow null</b>
+&nbsp;            }
+<b class="fc">&nbsp;        }.rewrite(body)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private companion object {
+&nbsp;        // The generated local holds the aggregate FILTER predicate until the modifier is built.
+<b class="pc">&nbsp;        val aggregateConditionName = Name.identifier(&quot;aggregateCondition&quot;)</b>
+<b class="pc">&nbsp;        val orderingScopes = setOf(WindowScopeClassId, KTableForSelectClassId, KTableForSortClassId)</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private data class ModifierExpression(</b>
+<b class="fc">&nbsp;        val expression: FirExpression,</b>
+<b class="fc">&nbsp;        val cacheable: Boolean,</b>
+<b class="fc">&nbsp;        val requiresBindings: Boolean</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Detect statements that would become invalid after removing the enclosing lambda.
+&nbsp; * While planning the rewrite, allow the receiver and terminal return that the rewrite will
+&nbsp; * replace. Before installing the resulting block, verify that neither is still referenced.
+&nbsp; */
+&nbsp;private fun FirElement.escapes(
+&nbsp;    lambda: FirAnonymousFunction, allowReceiver: Boolean = false, ignoredReturn: FirReturnExpression? = null
+&nbsp;): Boolean {
+&nbsp;    val receiver = if (allowReceiver) null else lambda.receiverParameter?.symbol
+&nbsp;    var found = false
+&nbsp;    accept(object : FirDefaultVisitorVoid() {
+&nbsp;        override fun visitElement(element: FirElement) {
+&nbsp;            if (element is FirReturnExpression &amp;&amp; element !== ignoredReturn &amp;&amp; element.target.labeledElement === lambda ||
+&nbsp;                element is FirThisReceiverExpression &amp;&amp; receiver != null &amp;&amp; element.calleeReference.boundSymbol == receiver
+&nbsp;            ) found = true
+&nbsp;            if (!found) element.acceptChildren(this)
+&nbsp;        }
+&nbsp;    })
+&nbsp;    return found
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

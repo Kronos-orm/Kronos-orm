@@ -1,0 +1,681 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > UpsertClause</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.upsert</a>
+</div>
+
+<h1>Coverage Summary for Class: UpsertClause (com.kotlinorm.orm.upsert)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">UpsertClause</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.3%
+  </span>
+  <span class="absValue">
+    (33/35)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    84.8%
+  </span>
+  <span class="absValue">
+    (168/198)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.3%
+  </span>
+  <span class="absValue">
+    (283/285)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97%
+  </span>
+  <span class="absValue">
+    (1832/1888)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.upsert
+&nbsp;
+&nbsp;import com.kotlinorm.Kronos.primaryKeyStrategy
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.SqlSlotBindings
+&nbsp;import com.kotlinorm.beans.dsl.KSelectable
+&nbsp;import com.kotlinorm.beans.dsl.KTableForReference.Companion.afterReference
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSelect
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSelect.Companion.afterSelect
+&nbsp;import com.kotlinorm.functions.KronosFunctionExpressions
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSet
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSet.Companion.afterSet
+&nbsp;import com.kotlinorm.beans.dsl.KronosFunctionExpr
+&nbsp;import com.kotlinorm.beans.dsl.rawSqlSelectItem
+&nbsp;import com.kotlinorm.beans.generator.resolveGeneratedPrimaryKeyValue
+&nbsp;import com.kotlinorm.beans.task.JdbcParameterTypeHints
+&nbsp;import com.kotlinorm.beans.task.KronosActionTask
+&nbsp;import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
+&nbsp;import com.kotlinorm.beans.task.KronosAtomicActionTask
+&nbsp;import com.kotlinorm.beans.task.KronosOperationResult
+&nbsp;import com.kotlinorm.beans.task.jdbcNullParameterTypeHints
+&nbsp;import com.kotlinorm.beans.task.jdbcNullType
+&nbsp;import com.kotlinorm.syntax.render.RenderedSql
+&nbsp;import com.kotlinorm.database.SqlManager.renderStatement
+&nbsp;import com.kotlinorm.enums.KOperationType
+&nbsp;import com.kotlinorm.enums.PrimaryKeyType
+&nbsp;import com.kotlinorm.exceptions.EmptyFieldsException
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.orm.insert.insert
+&nbsp;import com.kotlinorm.orm.select.selectWithType
+&nbsp;import com.kotlinorm.orm.sql.CompiledSqlAstCache
+&nbsp;import com.kotlinorm.orm.sql.materializeSqlQuery
+&nbsp;import com.kotlinorm.orm.statement.mutationKey
+&nbsp;import com.kotlinorm.orm.statement.ParameterSource
+&nbsp;import com.kotlinorm.orm.update.updateWithType
+&nbsp;import com.kotlinorm.orm.statement.mutationTable
+&nbsp;import com.kotlinorm.orm.statement.MutationSubqueries
+&nbsp;import com.kotlinorm.orm.statement.mutationTarget
+&nbsp;import com.kotlinorm.orm.statement.mutationParameter
+&nbsp;import com.kotlinorm.orm.statement.namedAssignment
+&nbsp;import com.kotlinorm.orm.statement.slotAssignment
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.statement.SqlConflictTarget
+&nbsp;import com.kotlinorm.syntax.statement.SqlDmlStatement
+&nbsp;import com.kotlinorm.syntax.statement.SqlInsertMode
+&nbsp;import com.kotlinorm.syntax.statement.SqlLock
+&nbsp;import com.kotlinorm.syntax.statement.SqlUpdateSetPair
+&nbsp;import com.kotlinorm.syntax.statement.SqlUpsertAction
+&nbsp;import com.kotlinorm.types.ToReference
+&nbsp;import com.kotlinorm.types.ToSelect
+&nbsp;import com.kotlinorm.types.ToSet
+&nbsp;import com.kotlinorm.utils.DataSourceUtil.orDefault
+&nbsp;import com.kotlinorm.utils.LinkedHashSet
+&nbsp;import com.kotlinorm.utils.execute
+&nbsp;import com.kotlinorm.utils.codec.PreparedValue
+&nbsp;import com.kotlinorm.utils.codec.PreparedValueKind
+&nbsp;import com.kotlinorm.utils.resolveRuntimeMetadata
+&nbsp;import com.kotlinorm.utils.toLinkedSet
+&nbsp;import kotlin.jvm.JvmName
+&nbsp;import kotlin.reflect.KType
+&nbsp;import kotlin.reflect.typeOf
+&nbsp;
+&nbsp;/**
+&nbsp; * Update Clause
+&nbsp; *
+&nbsp; * Creates an update clause for the given pojo.
+&nbsp; *
+&nbsp; * @param T the type of the pojo
+&nbsp; *
+&nbsp; * @property pojo the pojo for the update
+&nbsp; * @param setUpsertFields the fields to update
+&nbsp; * @author Jieyao Lu, OUSC
+&nbsp; */
+&nbsp;class UpsertClause&lt;T : KPojo&gt;(
+<b class="fc">&nbsp;    private val pojo: T,</b>
+<b class="fc">&nbsp;    private val targetType: KType,</b>
+<b class="fc">&nbsp;    private var setUpsertFields: ToSelect&lt;T, Any?&gt; = null</b>
+&nbsp;) {
+<b class="fc">&nbsp;    private val metadata = pojo.resolveRuntimeMetadata()</b>
+<b class="fc">&nbsp;    private var paramMap = pojo.toDataMap()</b>
+<b class="fc">&nbsp;    private var tableName = metadata.tableName</b>
+<b class="fc">&nbsp;    private var createTimeStrategy = metadata.createTimeStrategy</b>
+<b class="fc">&nbsp;    private var updateTimeStrategy = metadata.updateTimeStrategy</b>
+<b class="fc">&nbsp;    private var logicDeleteStrategy = metadata.logicDeleteStrategy</b>
+<b class="fc">&nbsp;    private var optimisticStrategy = metadata.optimisticLockStrategy</b>
+<b class="fc">&nbsp;    internal var allFields = metadata.allFields</b>
+&nbsp;    private var onConflict = false
+<b class="fc">&nbsp;    private val requestedUpdates: LinkedHashSet&lt;Field&gt; = []</b>
+<b class="fc">&nbsp;    private var onFields: LinkedHashSet&lt;Field&gt; = []</b>
+<b class="fc">&nbsp;    private var cascadeEnabled = true</b>
+&nbsp;    private var cascadeAllowed: Set&lt;Field&gt;? = null
+&nbsp;    private var lock: SqlLock? = null
+<b class="fc">&nbsp;    private var paramMapNew = mutableMapOf&lt;Field, Any?&gt;()</b>
+<b class="fc">&nbsp;    private var conflictAssignmentValues = mutableMapOf&lt;Field, Any?&gt;()</b>
+&nbsp;    private var generatedPrimaryKey: Pair&lt;Field, Any?&gt;? = null
+&nbsp;
+<b class="fc">&nbsp;    init {</b>
+<b class="fc">&nbsp;        if (setUpsertFields != null) {</b>
+<b class="fc">&nbsp;            pojo.afterSelect {</b>
+<b class="fc">&nbsp;                setUpsertFields!!(it)</b>
+<b class="fc">&nbsp;                if (fields.isEmpty()) {</b>
+<b class="fc">&nbsp;                    throw EmptyFieldsException()</b>
+&nbsp;                }
+<b class="fc">&nbsp;                requestedUpdates += fields</b>
+&nbsp;            }
+&nbsp;        }
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Set the fields on which the update clause will be applied.
+&nbsp;     *
+&nbsp;     * @param someFields on which the update clause will be applied
+&nbsp;     * @throws EmptyFieldsException if the new value is null
+&nbsp;     * @return the upsert UpdateClause object
+&nbsp;     */
+&nbsp;    fun on(someFields: ToSelect&lt;T, Any?&gt;): UpsertClause&lt;T&gt; {
+<b class="fc">&nbsp;        if (null == someFields) throw EmptyFieldsException()</b>
+<b class="fc">&nbsp;        pojo.afterSelect {</b>
+<b class="fc">&nbsp;            someFields(it)</b>
+<b class="fc">&nbsp;            if (fields.isEmpty()) {</b>
+<b class="fc">&nbsp;                throw EmptyFieldsException()</b>
+&nbsp;            }
+<b class="fc">&nbsp;            onFields += fields.toSet()</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return this</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * On duplicate key update
+&nbsp;     *
+&nbsp;     * **Please define constraints before using onConflict**
+&nbsp;     *
+&nbsp;     * @return the upsert UpdateClause object
+&nbsp;     */
+&nbsp;    fun onConflict(): UpsertClause&lt;T&gt; {
+<b class="fc">&nbsp;        onConflict = true</b>
+<b class="fc">&nbsp;        return this</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    fun onConflict(fields: KTableForSelect&lt;T&gt;.(T) -&gt; Any?): UpsertClause&lt;T&gt; = on(fields).onConflict()</b>
+&nbsp;
+&nbsp;    /** Conflict assignments are SQL expressions. Never replace values bound to the INSERT row. */
+&nbsp;    fun update(assignments: KTableForSet&lt;T&gt;.(current: T, incoming: T) -&gt; Unit): UpsertClause&lt;T&gt; {
+<b class="fc">&nbsp;        require(onConflict) { &quot;Call onConflict before defining conflict assignments&quot; }</b>
+<b class="fc">&nbsp;        val scope = KTableForSet&lt;T&gt;()</b>
+<b class="fc">&nbsp;        scope.assignments(pojo, pojo)</b>
+<b class="pc">&nbsp;        require(scope.fields.isNotEmpty()) { &quot;Expected at least one conflict assignment&quot; }</b>
+<b class="fc">&nbsp;        scope.fields.forEach { field -&gt;</b>
+<b class="fc">&nbsp;            val value = scope.fieldParamMap[field]</b>
+&nbsp;            // A captured scalar is a separate parameter, even when its column is also
+&nbsp;            // present in the INSERT row. Never overwrite the incoming value.
+<b class="fc">&nbsp;            val compiled = scope.compiledAssignment(field)</b>
+<b class="pc">&nbsp;            conflictAssignmentValues[field] = compiled?.takeIf { it.binding.value === value } ?: when (value) {</b>
+<b class="pc">&nbsp;                is SqlExpr, is KronosFunctionExpr, is KSelectable&lt;*&gt; -&gt; value</b>
+<b class="fc">&nbsp;                else -&gt; KronosFunctionExpressions.conditional(&quot;VALUE&quot;, listOf(value))</b>
+&nbsp;            }
+<b class="fc">&nbsp;            requestedUpdates += field</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;        return this</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    fun cascade(enabled: Boolean): UpsertClause&lt;T&gt; {
+<b class="fc">&nbsp;        this.cascadeEnabled = enabled</b>
+<b class="fc">&nbsp;        return this</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    fun cascade(someFields: ToReference&lt;T, Any?&gt;): UpsertClause&lt;T&gt; {
+<b class="fc">&nbsp;        if (someFields == null) throw EmptyFieldsException()</b>
+<b class="fc">&nbsp;        cascadeEnabled = true</b>
+<b class="fc">&nbsp;        pojo.afterReference {</b>
+<b class="fc">&nbsp;            someFields(it)</b>
+<b class="fc">&nbsp;            if (fields.isEmpty()) {</b>
+<b class="fc">&nbsp;                throw EmptyFieldsException()</b>
+&nbsp;            }
+<b class="fc">&nbsp;            cascadeAllowed = fields.toSet()</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return this</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    fun lock(lock: SqlLock = SqlLock.Update()): UpsertClause&lt;T&gt; {</b>
+&nbsp;        // An explicit probe lock must not disable optimistic locking on cached entity metadata.
+<b class="fc">&nbsp;        this.lock = lock</b>
+<b class="fc">&nbsp;        return this</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    fun patch(vararg pairs: Pair&lt;String, Any?&gt;): UpsertClause&lt;T&gt; {
+<b class="fc">&nbsp;        pairs.forEach { (fieldName, value) -&gt;</b>
+<b class="pc">&nbsp;            val field = allFields.find { it.name == fieldName } ?: Field(fieldName)</b>
+<b class="fc">&nbsp;            paramMapNew[field] = value</b>
+<b class="fc">&nbsp;            conflictAssignmentValues[field] = value</b>
+<b class="fc">&nbsp;            requestedUpdates += field</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;        return this</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    fun set(newValue: ToSet&lt;T, Unit&gt;): UpsertClause&lt;T&gt; {
+<b class="fc">&nbsp;        newValue ?: throw EmptyFieldsException()</b>
+<b class="fc">&nbsp;        pojo.afterSet {</b>
+<b class="fc">&nbsp;            newValue(it)</b>
+<b class="fc">&nbsp;            fields.forEach { field -&gt;</b>
+<b class="fc">&nbsp;                val value = fieldParamMap[field]</b>
+<b class="fc">&nbsp;                paramMapNew[field] = value</b>
+<b class="fc">&nbsp;                conflictAssignmentValues[field] = value</b>
+<b class="fc">&nbsp;                requestedUpdates += field</b>
+<b class="fc">&nbsp;            }</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return this</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;executeInContext&quot;)
+<b class="nc">&nbsp;    fun execute(): KronosOperationResult = execute(wrapper)</b>
+&nbsp;
+<b class="fc">&nbsp;    fun execute(wrapper: KronosDataSourceWrapper? = null): KronosOperationResult {</b>
+<b class="fc">&nbsp;        val dataSource = wrapper.orDefault()</b>
+<b class="fc">&nbsp;        return build(dataSource).execute(dataSource)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;buildInContext&quot;)
+<b class="nc">&nbsp;    fun build(): KronosActionTask = build(wrapper)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Choose the dialect conflict statement or an existence probe. Keep the selected
+&nbsp;     * columns and generated policy values local to this build so later previews cannot
+&nbsp;     * replace a previously returned task&#39;s assignments or change cached metadata.
+&nbsp;     */
+<b class="fc">&nbsp;    fun build(wrapper: KronosDataSourceWrapper? = null): KronosActionTask {</b>
+<b class="fc">&nbsp;        val dataSource = wrapper.orDefault()</b>
+<b class="fc">&nbsp;        prepareGeneratedPrimaryKey()</b>
+&nbsp;
+&nbsp;        // A patch changes the shape of an optional INSERT column. Decide inclusion
+&nbsp;        // from this build&#39;s inputs, never by mutating the entity snapshot on a preview.
+<b class="fc">&nbsp;        val inputs = if (paramMapNew.isEmpty()) paramMap else paramMap.toMutableMap().also { values -&gt;</b>
+<b class="fc">&nbsp;            for ((key, value) in paramMapNew) {</b>
+<b class="fc">&nbsp;                if (value.requiresUpsertParameter()) values[key.name] = value</b>
+&nbsp;            }
+<b class="fc">&nbsp;        }</b>
+&nbsp;        // Policies can remove creation columns or append version columns. Neither a
+&nbsp;        // second preview nor another entity may inherit those changes through metadata.
+<b class="fc">&nbsp;        val toInsertFields = allFields.filterTo(linkedSetOf()) { field -&gt;</b>
+<b class="fc">&nbsp;            if (field.primaryKey == PrimaryKeyType.IDENTITY &amp;&amp; inputs[field.name] == null) return@filterTo false</b>
+<b class="fc">&nbsp;            field.isColumn &amp;&amp; (inputs[field.name] != null || field.defaultValue == null)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val toUpdateFields = requestedUpdates.ifEmpty { allFields }.toLinkedSet()</b>
+<b class="fc">&nbsp;        val fieldMap = metadata.fieldMap</b>
+&nbsp;
+&nbsp;        // A row may contain many columns. Collect membership once, preserving the source
+&nbsp;        // map&#39;s iteration order and explicit nulls when building the execution-local map.
+<b class="fc">&nbsp;        val boundNames = buildSet {</b>
+<b class="fc">&nbsp;            for (field in toUpdateFields) add(field.name)</b>
+<b class="fc">&nbsp;            for (field in toInsertFields) add(field.name)</b>
+<b class="fc">&nbsp;            for (field in onFields) add(field.name)</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;        val paramMap = inputs.filterTo(linkedMapOf()) { it.key in boundNames }</b>
+&nbsp;
+<b class="fc">&nbsp;        if (onConflict) {</b>
+<b class="fc">&nbsp;            createTimeStrategy?.execute(true) { field, value -&gt;</b>
+<b class="fc">&nbsp;                toInsertFields += field</b>
+<b class="fc">&nbsp;                toUpdateFields -= field</b>
+<b class="fc">&nbsp;                paramMap[field.name] = value</b>
+&nbsp;            }
+&nbsp;
+<b class="fc">&nbsp;            updateTimeStrategy?.execute(true) { field, value -&gt;</b>
+<b class="fc">&nbsp;                toInsertFields += field</b>
+<b class="fc">&nbsp;                toUpdateFields += field</b>
+<b class="fc">&nbsp;                paramMap[field.name] = value</b>
+&nbsp;            }
+&nbsp;
+<b class="fc">&nbsp;            logicDeleteStrategy?.execute(defaultValue = false) { field, _ -&gt;</b>
+<b class="fc">&nbsp;                toInsertFields += field</b>
+<b class="fc">&nbsp;                toUpdateFields += field</b>
+<b class="fc">&nbsp;                paramMap[field.name] = false</b>
+&nbsp;            }
+&nbsp;
+<b class="fc">&nbsp;            var versionField: Field? = null</b>
+<b class="fc">&nbsp;            optimisticStrategy?.execute(defaultValue = 0) { field, value -&gt;</b>
+<b class="fc">&nbsp;                toInsertFields += field</b>
+<b class="fc">&nbsp;                toUpdateFields += field</b>
+<b class="fc">&nbsp;                paramMap[field.name] = value</b>
+<b class="fc">&nbsp;                paramMap[&quot;${field.name}2PlusNew&quot;] = PreparedValue(</b>
+<b class="fc">&nbsp;                    value = 1,</b>
+<b class="fc">&nbsp;                    sourceType = typeOf&lt;Int&gt;(),</b>
+<b class="fc">&nbsp;                    kind = PreparedValueKind.READY_DATABASE_VALUE</b>
+&nbsp;                )
+<b class="fc">&nbsp;                versionField = field</b>
+&nbsp;            }
+&nbsp;
+<b class="fc">&nbsp;            val conflictFields = inferConflictFields(paramMap)</b>
+<b class="fc">&nbsp;            val parameterFields = linkedMapOf&lt;String, Field&gt;()</b>
+<b class="fc">&nbsp;            val slots = SqlSlotBindings()</b>
+<b class="fc">&nbsp;            val statement = toSqlUpsertStatement(</b>
+<b class="fc">&nbsp;                paramMap,</b>
+<b class="fc">&nbsp;                parameterFields,</b>
+<b class="fc">&nbsp;                dataSource,</b>
+<b class="fc">&nbsp;                conflictFields,</b>
+<b class="fc">&nbsp;                toInsertFields, toUpdateFields,</b>
+<b class="fc">&nbsp;                requireConflictTarget = true,</b>
+<b class="fc">&nbsp;                versionField = versionField,</b>
+<b class="fc">&nbsp;                slots = slots</b>
+&nbsp;            )
+<b class="fc">&nbsp;            val bindings = if (parameterFields.isEmpty()) fieldMap else fieldMap + parameterFields</b>
+<b class="fc">&nbsp;            val rendered = renderStatement(dataSource, statement, paramMap, bindings, slots.takeUnless { it.isEmpty })</b>
+<b class="fc">&nbsp;            val jdbcTypeHints = (toInsertFields + toUpdateFields + onFields).jdbcNullParameterTypeHints(rendered.parameters)</b>
+<b class="fc">&nbsp;            return KronosAtomicActionTask(</b>
+<b class="fc">&nbsp;                rendered.sql,</b>
+<b class="fc">&nbsp;                rendered.parameters,</b>
+<b class="fc">&nbsp;                operationType = KOperationType.UPSERT,</b>
+<b class="fc">&nbsp;                statement = statement,</b>
+<b class="fc">&nbsp;                stash = JdbcParameterTypeHints.stashFor(rendered.withSlotHints(slots, jdbcTypeHints)),</b>
+<b class="fc">&nbsp;                listParameterOccurrences = rendered.listParameterOccurrences</b>
+<b class="fc">&nbsp;            ).toKronosActionTask()</b>
+&nbsp;        } else {
+&nbsp;            // A batch can omit on { ... } when each row supplies a complete key.
+&nbsp;            // Both the probe and the update must use the very same per-row target.
+<b class="fc">&nbsp;            val probeFields = inferConflictFields(paramMap)</b>
+<b class="pc">&nbsp;            require(probeFields.isNotEmpty() &amp;&amp; probeFields.all { it.isColumn &amp;&amp; it.name in paramMap }) {</b>
+<b class="fc">&nbsp;                &quot;A probe-based upsert requires on { ... } or a complete valued primary or unique key&quot;</b>
+&nbsp;            }
+<b class="fc">&nbsp;            val tasks: List&lt;KronosAtomicActionTask&gt; = []</b>
+<b class="fc">&nbsp;            val fallbackStatement = toSqlUpsertStatement(</b>
+<b class="fc">&nbsp;                paramMap,</b>
+<b class="fc">&nbsp;                linkedMapOf(),</b>
+<b class="fc">&nbsp;                dataSource,</b>
+<b class="fc">&nbsp;                probeFields,</b>
+<b class="fc">&nbsp;                toInsertFields, toUpdateFields,</b>
+<b class="fc">&nbsp;                requireConflictTarget = false</b>
+&nbsp;            )
+&nbsp;            // The probe and the subsequent write must use the same key values even
+&nbsp;            // when the builder is reused before a previously built task executes.
+<b class="pc">&nbsp;            val probeLock = lock ?: SqlLock.Update().takeIf { optimisticStrategy?.enabled != true }</b>
+<b class="fc">&nbsp;            val assignments = conflictAssignmentValues.toMap()</b>
+<b class="fc">&nbsp;            return tasks.toKronosActionTask().doBeforeExecute { dataSource -&gt;</b>
+<b class="fc">&nbsp;                val selectClause = pojo.selectWithType(targetType)</b>
+<b class="fc">&nbsp;                    .cascade(enabled = false)</b>
+<b class="fc">&nbsp;                    .lock(probeLock)</b>
+<b class="fc">&nbsp;                    .apply {</b>
+<b class="fc">&nbsp;                        with(context) {</b>
+<b class="fc">&nbsp;                            setProjectionItems(</b>
+<b class="fc">&nbsp;                                listOf(KTableForSelect.ProjectionItem.SelectItemValue(rawSqlSelectItem(&quot;1&quot;))),</b>
+<b class="fc">&nbsp;                                emptyList()</b>
+&nbsp;                            )
+<b class="fc">&nbsp;                            addFieldConditions(probeFields, paramMap)</b>
+<b class="fc">&nbsp;                        }</b>
+<b class="fc">&nbsp;                    }</b>
+<b class="fc">&nbsp;                with(selectClause.context) {</b>
+<b class="fc">&nbsp;                    logicDeleteStrategy = null</b>
+<b class="fc">&nbsp;                }</b>
+&nbsp;
+<b class="fc">&nbsp;                val fallbackTask = if (selectClause.firstOrNull&lt;Int&gt;(dataSource) != null) {</b>
+<b class="fc">&nbsp;                    val updateClause = pojo.updateWithType(targetType).cascade(cascadeEnabled)</b>
+<b class="fc">&nbsp;                        .apply {</b>
+<b class="fc">&nbsp;                            with(context) {</b>
+<b class="fc">&nbsp;                                cascadeAllowed = this@UpsertClause.cascadeAllowed</b>
+<b class="fc">&nbsp;                                logicEnabled = false</b>
+<b class="pc">&nbsp;                                restoreLogicDeleteOnUpdate = this@UpsertClause.logicDeleteStrategy?.enabled == true</b>
+<b class="fc">&nbsp;                                andWhereAll(</b>
+<b class="fc">&nbsp;                                    probeFields.map { field -&gt;</b>
+<b class="fc">&nbsp;                                        bind(field.name, paramMap[field.name], field, ParameterSource.Condition)</b>
+<b class="fc">&nbsp;                                        field.mutationKey()</b>
+&nbsp;                                    }
+&nbsp;                                )
+<b class="fc">&nbsp;                            }</b>
+<b class="fc">&nbsp;                        }</b>
+<b class="fc">&nbsp;                        .set {</b>
+<b class="fc">&nbsp;                            toUpdateFields.forEach { field -&gt;</b>
+<b class="fc">&nbsp;                                val value = if (assignments.containsKey(field)) {</b>
+<b class="fc">&nbsp;                                    assignments[field]</b>
+&nbsp;                                } else {
+<b class="fc">&nbsp;                                    paramMap[field.name]</b>
+&nbsp;                                }
+<b class="fc">&nbsp;                                setValue(field, value)</b>
+<b class="fc">&nbsp;                            }</b>
+&nbsp;                        }
+<b class="fc">&nbsp;                    updateClause.build(dataSource)</b>
+&nbsp;                } else {
+<b class="fc">&nbsp;                    pojo.insert().cascade(cascadeEnabled)</b>
+<b class="fc">&nbsp;                        .apply {</b>
+<b class="fc">&nbsp;                            this@apply.cascadeAllowed = this@UpsertClause.cascadeAllowed</b>
+<b class="fc">&nbsp;                            generatedPrimaryKey?.let { (field, value) -&gt;</b>
+<b class="fc">&nbsp;                                withPreparedPrimaryKey(field.name, value)</b>
+<b class="fc">&nbsp;                            }</b>
+<b class="fc">&nbsp;                        }</b>
+<b class="fc">&nbsp;                        .build(dataSource)</b>
+&nbsp;                }
+<b class="fc">&nbsp;                appendPrepared(fallbackTask, dataSource) { task -&gt;</b>
+<b class="fc">&nbsp;                    task.copy(</b>
+<b class="fc">&nbsp;                        operationType = KOperationType.UPSERT,</b>
+<b class="fc">&nbsp;                        statement = fallbackStatement</b>
+&nbsp;                    )
+&nbsp;                }
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A nullable conflict assignment uses the rendered placeholder, independent of INSERT. */
+&nbsp;    private fun RenderedSql.withSlotHints(slots: SqlSlotBindings, ordinary: Map&lt;String, Int&gt;): Map&lt;String, Int&gt; {
+<b class="fc">&nbsp;        var hints: MutableMap&lt;String, Int&gt;? = null</b>
+<b class="fc">&nbsp;        for (occurrence in slotOccurrences) {</b>
+<b class="fc">&nbsp;            if (parameters[occurrence.parameterName] != null) continue</b>
+<b class="fc">&nbsp;            val binding = slots.binding(occurrence.slotRef, occurrence.occurrenceIndex)</b>
+<b class="pc">&nbsp;            val type = binding.field?.jdbcNullType() ?: continue</b>
+<b class="pc">&nbsp;            if (hints == null) hints = ordinary.toMutableMap()</b>
+<b class="fc">&nbsp;            hints[occurrence.parameterName] = type</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return hints ?: ordinary</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun Any?.requiresUpsertParameter(): Boolean =
+<b class="fc">&nbsp;        this !is SqlExpr &amp;&amp; this !is Field &amp;&amp; this !is KronosFunctionExpr &amp;&amp; this !is KSelectable&lt;*&gt;</b>
+&nbsp;
+&nbsp;    private fun prepareGeneratedPrimaryKey() {
+<b class="fc">&nbsp;        val primaryKey = metadata.primaryKey ?: return</b>
+<b class="fc">&nbsp;        val currentValue = paramMap[primaryKey.name]</b>
+<b class="fc">&nbsp;        val resolvedValue = primaryKey.resolveGeneratedPrimaryKeyValue(currentValue)</b>
+<b class="fc">&nbsp;        if (resolvedValue != null) {</b>
+<b class="fc">&nbsp;            paramMap[primaryKey.name] = resolvedValue</b>
+&nbsp;        }
+<b class="fc">&nbsp;        if (currentValue == null &amp;&amp; resolvedValue != null) {</b>
+<b class="fc">&nbsp;            generatedPrimaryKey = primaryKey to resolvedValue</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Attach conflict slots in final assignment order after policy filtering. */
+&nbsp;    private fun toSqlUpsertStatement(
+&nbsp;        parameterValues: MutableMap&lt;String, Any?&gt;,
+&nbsp;        parameterFields: MutableMap&lt;String, Field&gt;,
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        conflictFields: List&lt;Field&gt;,
+&nbsp;        toInsertFields: Set&lt;Field&gt;,
+&nbsp;        toUpdateFields: Set&lt;Field&gt;,
+&nbsp;        requireConflictTarget: Boolean,
+<b class="fc">&nbsp;        versionField: Field? = null,</b>
+<b class="fc">&nbsp;        slots: SqlSlotBindings = SqlSlotBindings()</b>
+&nbsp;    ): SqlDmlStatement.Upsert {
+<b class="fc">&nbsp;        require(!requireConflictTarget || conflictFields.isNotEmpty()) {</b>
+<b class="fc">&nbsp;            &quot;Unable to infer upsert conflict target for $tableName. Use on { ... } or define a valued primary/unique key.&quot;</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val insertColumns = toInsertFields.map { field -&gt; field.mutationTarget().identifier }</b>
+<b class="fc">&nbsp;        val insertValues = toInsertFields.map { field -&gt;</b>
+<b class="fc">&nbsp;            field.mutationParameter()</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val conflictColumns = conflictFields.map { field -&gt; field.mutationTarget().identifier }</b>
+<b class="fc">&nbsp;        val updatePairs = toUpdateFields.map { field -&gt;</b>
+<b class="pc">&nbsp;            val targetField = allFields.find { it.name == field.name } ?: field</b>
+&nbsp;            // Version increments refer to the current row. Ordinary captured values
+&nbsp;            // use independent slots, even if an earlier subquery used the same site.
+<b class="fc">&nbsp;            if (versionField != null &amp;&amp; field == versionField) {</b>
+<b class="fc">&nbsp;                val increment = SqlExpr.Binary(</b>
+<b class="fc">&nbsp;                    CompiledSqlAstCache.column(&quot;conflict_version&quot;, 0L, tableName, field.columnName),</b>
+<b class="fc">&nbsp;                    SqlBinaryOperator.Plus,</b>
+<b class="fc">&nbsp;                    SqlExpr.Parameter(SqlParameter.Named(&quot;${field.name}2PlusNew&quot;))</b>
+&nbsp;                )
+<b class="fc">&nbsp;                return@map SqlUpdateSetPair(targetField.mutationTarget(), increment)</b>
+&nbsp;            }
+<b class="fc">&nbsp;            val assignment = conflictAssignmentValues[field]</b>
+<b class="fc">&nbsp;            if (assignment is KTableForSet.CompiledAssignment) {</b>
+<b class="fc">&nbsp;                return@map targetField.slotAssignment(assignment.attach(slots))</b>
+&nbsp;            }
+<b class="pc">&nbsp;            val value = assignment?.toUpsertAssignmentExpr(</b>
+<b class="fc">&nbsp;                targetField,</b>
+<b class="fc">&nbsp;                parameterValues,</b>
+<b class="fc">&nbsp;                parameterFields,</b>
+<b class="fc">&nbsp;                dataSource,</b>
+<b class="fc">&nbsp;                slots</b>
+&nbsp;            )
+<b class="fc">&nbsp;                ?: return@map targetField.namedAssignment(targetField.name)</b>
+<b class="fc">&nbsp;            SqlUpdateSetPair(targetField.mutationTarget(), value)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return SqlDmlStatement.Upsert(</b>
+<b class="fc">&nbsp;            table = mutationTable(tableName),</b>
+<b class="fc">&nbsp;            columns = insertColumns,</b>
+<b class="fc">&nbsp;            values = insertValues,</b>
+<b class="fc">&nbsp;            primaryKeys = conflictColumns,</b>
+<b class="fc">&nbsp;            conflictTarget = SqlConflictTarget(columns = conflictColumns),</b>
+<b class="fc">&nbsp;            action = SqlUpsertAction.Update(updatePairs)</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Honor explicit selectors, including a null identity that can only take the INSERT
+&nbsp;     * branch. Implicit targets require a complete valued key. Dropping a missing component
+&nbsp;     * of a compound key would broaden both the existence probe and the resulting UPDATE.
+&nbsp;     */
+&nbsp;    private fun inferConflictFields(parameterValues: Map&lt;String, Any?&gt;): List&lt;Field&gt; {
+<b class="fc">&nbsp;        if (onFields.isNotEmpty()) return onFields.toList()</b>
+&nbsp;
+<b class="pc">&nbsp;        val primary = allFields.filter { it.isColumn &amp;&amp; it.primaryKey != PrimaryKeyType.NOT }</b>
+<b class="fc">&nbsp;        if (primary.isNotEmpty()) {</b>
+<b class="fc">&nbsp;            if (primary.all { parameterValues[it.name] != null }) return primary</b>
+<b class="pc">&nbsp;        } else if (primaryKeyStrategy.enabled) {</b>
+<b class="fc">&nbsp;            val key = primaryKeyStrategy.field</b>
+<b class="fc">&nbsp;            val field = allFields.firstOrNull {</b>
+<b class="pc">&nbsp;                it.isColumn &amp;&amp; (it.name == key.name || it.columnName == key.columnName)</b>
+&nbsp;            }
+<b class="pc">&nbsp;            if (field != null &amp;&amp; parameterValues[field.name] != null) return listOf(field)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        // Resolve every declared part. An unknown or repeated column cannot become
+&nbsp;        // a shorter, apparently unique key just because filtering left one valued field.
+<b class="fc">&nbsp;        for (index in metadata.tableIndexes) {</b>
+<b class="pc">&nbsp;            if (!index.type.equals(&quot;UNIQUE&quot;, true) &amp;&amp; !index.method.equals(&quot;UNIQUE&quot;, true)) continue</b>
+<b class="fc">&nbsp;            val columns = index.columns</b>
+<b class="pc">&nbsp;            if (columns.isEmpty()) continue</b>
+<b class="fc">&nbsp;            val fields = columns.mapNotNull { metadata.fieldMap[it] }</b>
+<b class="pc">&nbsp;            if (fields.size != columns.size || fields.distinctBy { it.columnName }.size != columns.size) continue</b>
+<b class="pc">&nbsp;            if (fields.all { it.isColumn &amp;&amp; parameterValues[it.name] != null }) return fields</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return emptyList()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun Any?.toUpsertAssignmentExpr(
+&nbsp;        targetField: Field,
+&nbsp;        parameterValues: MutableMap&lt;String, Any?&gt;,
+&nbsp;        parameterFields: MutableMap&lt;String, Field&gt;,
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        slots: SqlSlotBindings
+&nbsp;    ): SqlExpr =
+<b class="fc">&nbsp;        when (this) {</b>
+<b class="fc">&nbsp;            is SqlExpr -&gt; this</b>
+<b class="fc">&nbsp;            is KronosFunctionExpr -&gt; expr</b>
+<b class="fc">&nbsp;            is Field -&gt; CompiledSqlAstCache.column(</b>
+<b class="fc">&nbsp;                &quot;upsert_source&quot;, 0L,</b>
+<b class="pc">&nbsp;                tableName = tableName.takeIf { it.isNotBlank() },</b>
+<b class="fc">&nbsp;                columnName = columnName</b>
+&nbsp;            )
+<b class="fc">&nbsp;            is KSelectable&lt;*&gt; -&gt; MutationSubqueries.expression(</b>
+<b class="fc">&nbsp;                targetField.columnName,</b>
+<b class="fc">&nbsp;                materializeSqlQuery(parameterValues, mutableMapOf(), dataSource, parameterFields, slots)</b>
+&nbsp;            )
+<b class="fc">&nbsp;            else -&gt; targetField.mutationParameter()</b>
+&nbsp;        }
+&nbsp;
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

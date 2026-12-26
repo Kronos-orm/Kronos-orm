@@ -1,0 +1,236 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > RowBindings</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.dsl</a>
+</div>
+
+<h1>Coverage Summary for Class: RowBindings (com.kotlinorm.compiler.fir.dsl)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">RowBindings</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    87.5%
+  </span>
+  <span class="absValue">
+    (42/48)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95%
+  </span>
+  <span class="absValue">
+    (19/20)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.7%
+  </span>
+  <span class="absValue">
+    (221/231)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.dsl
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.accessForProperty
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import org.jetbrains.kotlin.fir.FirElement
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirWhenExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
+&nbsp;
+&nbsp;
+&nbsp;/** Resolve row identity by symbol, including explicitly named and shadowed lambda parameters. */
+&nbsp;internal class RowBindings(
+<b class="fc">&nbsp;    private val rows: List&lt;FirValueParameterSymbol&gt;,</b>
+<b class="fc">&nbsp;    val isConflict: Boolean,</b>
+<b class="fc">&nbsp;    private val optionalRows: Set&lt;FirValueParameterSymbol&gt; = emptySet(),</b>
+<b class="fc">&nbsp;    private val outerRows: Set&lt;FirValueParameterSymbol&gt; = emptySet()</b>
+&nbsp;) {
+&nbsp;    fun mayBeNull(expression: FirExpression): Boolean =
+<b class="pc">&nbsp;        nullExtended(expression) || (expression.coneTypeOrNull as? ConeClassLikeType)?.isMarkedNullable != false</b>
+&nbsp;
+&nbsp;    fun nullExtended(expression: FirExpression): Boolean {
+<b class="fc">&nbsp;        val field = expression as? FirPropertyAccessExpression ?: return false</b>
+<b class="fc">&nbsp;        val receiver = field.explicitReceiver as? FirPropertyAccessExpression ?: return false</b>
+<b class="fc">&nbsp;        return optionalRows.any { it == receiver.callable() }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    fun contains(access: FirPropertyAccessExpression): Boolean {
+<b class="fc">&nbsp;        val symbol = access.callable() as? FirValueParameterSymbol ?: return false</b>
+<b class="fc">&nbsp;        return symbol in rows || symbol in outerRows</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A shared JOIN symbol belongs to this query first, even if it is also lexically enclosing. */
+&nbsp;    fun isCorrelatedColumn(expression: FirExpression): Boolean {
+<b class="fc">&nbsp;        val column = expression as? FirPropertyAccessExpression ?: return false</b>
+<b class="fc">&nbsp;        val owner = column.explicitReceiver as? FirPropertyAccessExpression ?: return false</b>
+<b class="fc">&nbsp;        val symbol = owner.callable() as? FirValueParameterSymbol ?: return false</b>
+<b class="fc">&nbsp;        return symbol in outerRows &amp;&amp; symbol !in rows</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve a class-qualified reference against an exact source type. A self-join
+&nbsp;     * can have two sources of the same type, so leave ambiguous references unbound.
+&nbsp;     */
+&nbsp;    fun uniqueSourceAccess(
+&nbsp;        origin: FirExpression,
+&nbsp;        owner: ConeClassLikeType,
+&nbsp;        property: FirPropertySymbol
+&nbsp;    ): FirExpression? {
+<b class="pc">&nbsp;        val row = rows.asSequence().distinct().map { it.fir }.filter {</b>
+<b class="pc">&nbsp;            (it.returnTypeRef as? FirResolvedTypeRef)?.coneType == owner</b>
+<b class="fc">&nbsp;        }.singleOrNull() ?: return null</b>
+<b class="nc">&nbsp;        return row.accessForProperty(origin, property)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    fun ownsTarget(property: FirPropertyAccessExpression): Boolean {
+<b class="fc">&nbsp;        val receiver = property.explicitReceiver as? FirPropertyAccessExpression ?: return false</b>
+<b class="pc">&nbsp;        return rows.isNotEmpty() &amp;&amp; rows.first() == receiver.callable()</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Detect dependencies on any row bound to the current callback. Compare resolved symbols
+&nbsp; * so a local variable with the same name as a row parameter remains an ordinary Kotlin value.
+&nbsp; * Stop walking as soon as one dependency is found.
+&nbsp; */
+&nbsp;internal fun FirExpression.referencesRow(rows: RowBindings): Boolean {
+&nbsp;    var found = false
+&nbsp;    accept(object : FirDefaultVisitorVoid() {
+&nbsp;        override fun visitElement(element: FirElement) {
+&nbsp;            if (!found) element.acceptChildren(this)
+&nbsp;        }
+&nbsp;
+&nbsp;        override fun visitPropertyAccessExpression(propertyAccessExpression: FirPropertyAccessExpression) {
+&nbsp;            if (rows.contains(propertyAccessExpression)) found = true
+&nbsp;            else visitElement(propertyAccessExpression)
+&nbsp;        }
+&nbsp;    })
+&nbsp;    return found
+&nbsp;}
+&nbsp;
+&nbsp;/** A row in the subject or test requires SQL CASE. Rows in branch results alone still allow Kotlin control flow. */
+&nbsp;internal fun FirWhenExpression.hasRowCondition(rows: RowBindings): Boolean =
+&nbsp;    subjectVariable?.initializer?.referencesRow(rows) == true || branches.any { it.condition.referencesRow(rows) }
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

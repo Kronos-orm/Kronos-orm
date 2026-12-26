@@ -1,0 +1,127 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > CopyableEntitySnapshot</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.utils</a>
+</div>
+
+<h1>Coverage Summary for Class: CopyableEntitySnapshot (com.kotlinorm.utils)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+</tr>
+<tr>
+  <td class="name">CopyableEntitySnapshot</td>
+    <td class="coverageStat"/>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.utils
+&nbsp;
+&nbsp;/**
+&nbsp; * Allocate an independent, insertion-ordered mutable snapshot for generated toDataMap().
+&nbsp; * The hint is the initial map capacity, not a limit on later additions. Platform
+&nbsp; * implementations keep small key lookups independent of iteration and mutation.
+&nbsp; */
+&nbsp;fun generatedEntityMap(capacity: Int): MutableMap&lt;String, Any?&gt; = newEntitySnapshot(capacity)
+&nbsp;
+&nbsp;internal expect fun newEntitySnapshot(capacity: Int): MutableMap&lt;String, Any?&gt;
+&nbsp;
+&nbsp;/** Platform snapshots can isolate a callback&#39;s writes without materializing map entries. */
+&nbsp;internal interface CopyableEntitySnapshot {
+&nbsp;    fun mutableCopy(): MutableMap&lt;String, Any?&gt;
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A generated entity exports properties in declaration order. INSERT may ask for a
+&nbsp; * value by that ordinal only if the current key matches. Omitted columns, reordered
+&nbsp; * metadata and live map views must continue to resolve by property name.
+&nbsp; */
+&nbsp;internal interface OrderedEntitySnapshot {
+&nbsp;    fun valueAtOrByName(index: Int, name: String): Any?
+&nbsp;}
+&nbsp;
+&nbsp;/** Manual entities and ordinary maps retain the standard insertion-ordered shallow copy. */
+&nbsp;internal fun Map&lt;String, Any?&gt;.copySourceValues(): MutableMap&lt;String, Any?&gt; =
+&nbsp;    if (this is CopyableEntitySnapshot) mutableCopy() else toMutableMap()
+&nbsp;
+&nbsp;/**
+&nbsp; * Compiler-only initialization of an unpublished snapshot with distinct property names.
+&nbsp; * The caller must own the new map and prove uniqueness before the first append. Ordinary
+&nbsp; * mutations, including replacements after toDataMap returns, always use MutableMap.put.
+&nbsp; */
+&nbsp;fun appendGeneratedEntityField(snapshot: MutableMap&lt;String, Any?&gt;, name: String, value: Any?) =
+&nbsp;    appendDistinctField(snapshot, name, value)
+&nbsp;
+&nbsp;internal expect fun appendDistinctField(snapshot: MutableMap&lt;String, Any?&gt;, name: String, value: Any?)
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

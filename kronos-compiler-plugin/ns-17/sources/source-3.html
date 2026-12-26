@@ -1,0 +1,236 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > CompiledHelper</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.utils</a>
+</div>
+
+<h1>Coverage Summary for Class: CompiledHelper (com.kotlinorm.compiler.utils)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CompiledHelper</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (90/90)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (641/641)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.utils
+&nbsp;
+&nbsp;import org.jetbrains.kotlin.name.FqName
+&nbsp;
+&nbsp;/** Core entry points emitted from resolved FIR DSL expressions. */
+<b class="fc">&nbsp;internal enum class CompiledHelper(nameInCore: String) {</b>
+<b class="fc">&nbsp;    ALL(&quot;compiledAll&quot;),</b>
+<b class="fc">&nbsp;    INSERT(&quot;compiledInsert&quot;),</b>
+<b class="fc">&nbsp;    INSERT_ROW(&quot;compiledInsertRow&quot;),</b>
+<b class="fc">&nbsp;    INSERT_COLUMN(&quot;compiledInsertColumn&quot;),</b>
+<b class="fc">&nbsp;    INSERT_SLOT(&quot;compiledInsertSlot&quot;),</b>
+<b class="fc">&nbsp;    REFERENCE(&quot;compiledReference&quot;),</b>
+<b class="fc">&nbsp;    COLLECT_REFERENCE(&quot;compiledCollectReference&quot;),</b>
+<b class="fc">&nbsp;    CASCADE_REFERENCE(&quot;compiledCascadeReference&quot;),</b>
+<b class="fc">&nbsp;    EXCEPT(&quot;compiledExcept&quot;),</b>
+<b class="fc">&nbsp;    SUBQUERY(&quot;compiledSubquery&quot;),</b>
+<b class="fc">&nbsp;    FIRST_OR_NULL_SUBQUERY(&quot;compiledFirstOrNullSubquery&quot;),</b>
+<b class="fc">&nbsp;    FIND_SUBQUERY(&quot;compiledFindSubquery&quot;),</b>
+<b class="fc">&nbsp;    SET(&quot;compiledSet&quot;),</b>
+<b class="fc">&nbsp;    ASSIGNMENT(&quot;compiledAssignment&quot;),</b>
+<b class="fc">&nbsp;    INCREMENT(&quot;compiledIncrement&quot;),</b>
+<b class="fc">&nbsp;    SORT(&quot;compiledSort&quot;),</b>
+<b class="fc">&nbsp;    PROJECT(&quot;compiledProject&quot;),</b>
+<b class="fc">&nbsp;    PROJECT_EXPRESSION(&quot;compiledProjectExpression&quot;),</b>
+<b class="fc">&nbsp;    NAMED_EXPRESSION(&quot;compiledNamedExpression&quot;),</b>
+<b class="fc">&nbsp;    PROJECT_COLUMN(&quot;compiledProjectColumn&quot;),</b>
+<b class="fc">&nbsp;    PROJECT_PAIR(&quot;compiledProjectPair&quot;),</b>
+<b class="fc">&nbsp;    PROJECT_FIELD(&quot;compiledProjectField&quot;),</b>
+<b class="fc">&nbsp;    PROJECT_FUNCTION(&quot;compiledProjectFunction&quot;),</b>
+<b class="fc">&nbsp;    PROJECT_NULLARY_FUNCTION(&quot;compiledProjectNullaryFunction&quot;),</b>
+<b class="fc">&nbsp;    SORT_COLUMN(&quot;compiledSortColumn&quot;),</b>
+<b class="fc">&nbsp;    SORT_FUNCTION(&quot;compiledSortFunction&quot;),</b>
+<b class="fc">&nbsp;    PROJECT_VALUE(&quot;compiledProjectValue&quot;),</b>
+<b class="fc">&nbsp;    CONSTRUCTOR_VALUE(&quot;compiledConstructorValue&quot;),</b>
+<b class="fc">&nbsp;    CONSTRUCTOR_INT(&quot;compiledConstructorInt&quot;),</b>
+<b class="fc">&nbsp;    CONSTRUCTOR_NULLABLE_INT(&quot;compiledConstructorNullableInt&quot;),</b>
+<b class="fc">&nbsp;    CONSTRUCTOR_LONG(&quot;compiledConstructorLong&quot;),</b>
+<b class="fc">&nbsp;    CONSTRUCTOR_NULLABLE_LONG(&quot;compiledConstructorNullableLong&quot;),</b>
+<b class="fc">&nbsp;    CONSTRUCTOR_STRING(&quot;compiledConstructorString&quot;),</b>
+<b class="fc">&nbsp;    CONSTRUCTOR_NULLABLE_STRING(&quot;compiledConstructorNullableString&quot;),</b>
+<b class="fc">&nbsp;    FILTER(&quot;compiledFilter&quot;),</b>
+<b class="fc">&nbsp;    SCALAR_COMPARISON(&quot;compiledScalarComparison&quot;),</b>
+<b class="fc">&nbsp;    COLUMN_COMPARISON(&quot;compiledColumnComparison&quot;),</b>
+<b class="fc">&nbsp;    COLUMN_FILTER(&quot;compiledColumnFilter&quot;),</b>
+<b class="fc">&nbsp;    COLUMN_OPERAND(&quot;compiledColumnOperand&quot;),</b>
+<b class="fc">&nbsp;    COLUMN_PAIR_FILTER(&quot;compiledColumnPairFilter&quot;),</b>
+<b class="fc">&nbsp;    FIELD_FILTER(&quot;compiledFieldFilter&quot;),</b>
+<b class="fc">&nbsp;    LOGICAL_FILTER(&quot;compiledLogicalFilter&quot;),</b>
+<b class="fc">&nbsp;    INT_SOURCE(&quot;compiledIntSource&quot;),</b>
+<b class="fc">&nbsp;    LONG_SOURCE(&quot;compiledLongSource&quot;),</b>
+<b class="fc">&nbsp;    STRING_SOURCE(&quot;compiledStringSource&quot;),</b>
+<b class="fc">&nbsp;    BOOLEAN_SOURCE(&quot;compiledBooleanSource&quot;),</b>
+<b class="fc">&nbsp;    SET_SLOT(&quot;compiledSetSlot&quot;),</b>
+&nbsp;
+<b class="fc">&nbsp;    COLUMN(&quot;compiledColumn&quot;),</b>
+<b class="fc">&nbsp;    RELATED_COLUMN(&quot;compiledRelatedColumn&quot;),</b>
+<b class="fc">&nbsp;    QUALIFIED_COLUMN(&quot;compiledQualifiedColumn&quot;),</b>
+<b class="fc">&nbsp;    CURRENT(&quot;compiledCurrent&quot;),</b>
+<b class="fc">&nbsp;    INCOMING(&quot;compiledIncoming&quot;),</b>
+<b class="fc">&nbsp;    INSERT_OUTPUT(&quot;compiledInsertOutput&quot;),</b>
+<b class="fc">&nbsp;    SOURCE_VALUE(&quot;compiledSourceValue&quot;),</b>
+<b class="fc">&nbsp;    BINARY(&quot;compiledBinary&quot;),</b>
+<b class="fc">&nbsp;    BETWEEN(&quot;compiledBetween&quot;),</b>
+<b class="fc">&nbsp;    CASE(&quot;compiledCase&quot;),</b>
+<b class="fc">&nbsp;    CACHED_BINARY(&quot;compiledCachedBinary&quot;),</b>
+<b class="fc">&nbsp;    CACHED_BETWEEN(&quot;compiledCachedBetween&quot;),</b>
+<b class="fc">&nbsp;    CACHED_CASE(&quot;compiledCachedCase&quot;),</b>
+<b class="fc">&nbsp;    FUNCTION(&quot;compiledFunction&quot;),</b>
+<b class="fc">&nbsp;    CACHED_FUNCTION(&quot;compiledCachedFunction&quot;),</b>
+<b class="fc">&nbsp;    PROJECTION_SLOT(&quot;compiledProjectionSlot&quot;),</b>
+<b class="fc">&nbsp;    PROJECTION_SITE(&quot;compiledProjectionSite&quot;),</b>
+<b class="fc">&nbsp;    MODIFIED_FUNCTION(&quot;compiledModifiedFunction&quot;),</b>
+<b class="fc">&nbsp;    MODIFIERS(&quot;compiledModifiers&quot;),</b>
+<b class="fc">&nbsp;    MODIFIER_ITEM(&quot;compiledModifierItem&quot;),</b>
+<b class="fc">&nbsp;    MODIFIER_PREDICATE(&quot;compiledModifierPredicate&quot;),</b>
+<b class="fc">&nbsp;    AGGREGATE_CONDITION(&quot;compiledAggregateCondition&quot;),</b>
+&nbsp;
+<b class="fc">&nbsp;    PREDICATE(&quot;compiledPredicate&quot;),</b>
+<b class="fc">&nbsp;    CACHED_PREDICATE(&quot;compiledCachedPredicate&quot;),</b>
+<b class="fc">&nbsp;    LOGICAL_PREDICATE(&quot;compiledLogicalPredicate&quot;),</b>
+<b class="fc">&nbsp;    FIELD_MEMBERSHIP(&quot;compiledFieldMembership&quot;),</b>
+<b class="fc">&nbsp;    FIELD_COMPARISON(&quot;compiledFieldComparison&quot;),</b>
+<b class="fc">&nbsp;    NEGATIVE_PREDICATE(&quot;compiledNegativePredicate&quot;),</b>
+<b class="fc">&nbsp;    FILTER_EQUALITY(&quot;compiledFilterEquality&quot;),</b>
+<b class="fc">&nbsp;    LET_COMPARISON(&quot;compiledLetComparison&quot;),</b>
+<b class="fc">&nbsp;    LET_PREDICATE(&quot;compiledLetPredicate&quot;),</b>
+<b class="fc">&nbsp;    ENTITY_EQUALITY(&quot;compiledEntityEquality&quot;),</b>
+<b class="fc">&nbsp;    ROW_CONDITION(&quot;compiledRowCondition&quot;),</b>
+<b class="fc">&nbsp;    TUPLE_MEMBERSHIP(&quot;compiledTupleMembership&quot;),</b>
+<b class="fc">&nbsp;    NATIVE_OPERAND(&quot;compiledNativeOperand&quot;),</b>
+<b class="fc">&nbsp;    RAW_CONDITION(&quot;compiledRawCondition&quot;),</b>
+<b class="fc">&nbsp;    EXISTS(&quot;compiledExists&quot;),</b>
+<b class="fc">&nbsp;    ITERABLE_CONDITION(&quot;compiledIterableCondition&quot;),</b>
+<b class="fc">&nbsp;    ELEMENT_MATCH(&quot;compiledElementMatch&quot;),</b>
+<b class="fc">&nbsp;    ELEMENT_GROUP(&quot;compiledElementGroup&quot;),</b>
+<b class="fc">&nbsp;    MAPPED_CONDITION(&quot;compiledMappedCondition&quot;);</b>
+&nbsp;
+<b class="fc">&nbsp;    val fqName = FqName(&quot;com.kotlinorm.functions.$nameInCore&quot;)</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

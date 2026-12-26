@@ -1,0 +1,435 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > KronosProjectionCallRefinementExtensionKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.projection</a>
+</div>
+
+<h1>Coverage Summary for Class: KronosProjectionCallRefinementExtensionKt (com.kotlinorm.compiler.fir.projection)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">KronosProjectionCallRefinementExtensionKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.projection
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
+&nbsp;import com.kotlinorm.compiler.fir.generators.acceptsResultDescriptor
+&nbsp;import com.kotlinorm.compiler.fir.generators.attachResultDescriptor
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.ProjectionModelResolver
+&nbsp;import com.kotlinorm.compiler.fir.transformers.FirSqlTransformer
+&nbsp;import com.kotlinorm.compiler.fir.utils.ScalarQueryTerminal
+&nbsp;import com.kotlinorm.compiler.fir.utils.callbackCandidates
+&nbsp;import com.kotlinorm.compiler.fir.utils.receiverClassId
+&nbsp;import com.kotlinorm.compiler.fir.utils.scalarQueryTerminal
+&nbsp;import com.kotlinorm.compiler.fir.utils.selectedTypeArgumentOrNull
+&nbsp;import com.kotlinorm.compiler.utils.FirstFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.FirstOrNullFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSelectClassId
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import com.kotlinorm.compiler.utils.SelectClauseClassId
+&nbsp;import com.kotlinorm.compiler.utils.SelectQueryFunctionNames
+&nbsp;import com.kotlinorm.compiler.utils.ToListFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.isJoinSourceClassId
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
+&nbsp;import org.jetbrains.kotlin.fir.declarations.builder.buildNamedFunctionCopy
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.extensions.FirExtensionApiInternals
+&nbsp;import org.jetbrains.kotlin.fir.extensions.FirFunctionCallRefinementExtension
+&nbsp;import org.jetbrains.kotlin.fir.originalForSubstitutionOverrideAttr
+&nbsp;import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.calls.candidate.CallInfo
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.ConeClassLikeLookupTagWithFixedSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeAttributes
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.constructClassType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.constructClassLikeType
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;import org.jetbrains.kotlin.name.StandardClassIds
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;/**
+&nbsp; * Refines bare select and query calls to compiler-generated projection result types.
+&nbsp; */
+&nbsp;@OptIn(
+&nbsp;    FirExtensionApiInternals::class,
+&nbsp;    UnresolvedExpressionTypeAccess::class,
+&nbsp;    SymbolInternals::class
+&nbsp;)
+&nbsp;class KronosProjectionCallRefinementExtension(
+&nbsp;    session: FirSession
+&nbsp;) : FirFunctionCallRefinementExtension(session) {
+&nbsp;    private val sqlTransformer = FirSqlTransformer(FirRuntimeCalls(session))
+&nbsp;    private val projections = ProjectionModelResolver(session)
+&nbsp;    private val queryReturnTypeByName = mapOf&lt;String, (KronosProjectionModel) -&gt; ConeKotlinType?&gt;(
+&nbsp;        ToListFunctionName to { model -&gt; listType(model) },
+&nbsp;        FirstFunctionName to { model -&gt; projectionType(model, isNullable = false) },
+&nbsp;        FirstOrNullFunctionName to { model -&gt; projectionType(model, isNullable = true) }
+&nbsp;    )
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Refine generated projection types after the callback fields are known. Calls that only
+&nbsp;     * need SQL body rewriting keep their resolved return type. For an invocation that can select
+&nbsp;     * among callbacks, all candidates must agree on the type before changing the call.
+&nbsp;     */
+&nbsp;    override fun intercept(
+&nbsp;        callInfo: CallInfo,
+&nbsp;        symbol: FirNamedFunctionSymbol
+&nbsp;    ): CallReturnType? {
+&nbsp;        if (symbol.isCallbackInvoke()) return callbackReturnType(callInfo)
+&nbsp;        if (sqlTransformer.hasStoredCallbackArgument(symbol.callableId, callInfo.explicitReceiver, callInfo.arguments)) {
+&nbsp;            return (symbol.fir.returnTypeRef as? FirResolvedTypeRef)?.let { CallReturnType(it) }
+&nbsp;        }
+&nbsp;        projections.recordAliasedExpressionType(callInfo, symbol)
+&nbsp;        bindProjectionRows(callInfo, symbol)
+&nbsp;
+&nbsp;        scalarFirstOrNullType(callInfo, symbol)?.let { type -&gt;
+&nbsp;            return CallReturnType(buildResolvedTypeRef {
+&nbsp;                source = callInfo.callSite.source
+&nbsp;                coneType = type
+&nbsp;            })
+&nbsp;        }
+&nbsp;
+&nbsp;        // Typed terminals retain their declared result. Only their omitted metadata changes.
+&nbsp;        if (symbol.acceptsResultDescriptor()) {
+&nbsp;            return (symbol.fir.returnTypeRef as? FirResolvedTypeRef)?.let { CallReturnType(it) }
+&nbsp;        }
+&nbsp;
+&nbsp;        if (isQueryCall(symbol, callInfo)) {
+&nbsp;            val model = queryProjectionModel(callInfo) ?: return null
+&nbsp;            val typeRef = buildResolvedTypeRef {
+&nbsp;                source = callInfo.callSite.source
+&nbsp;                coneType = refineQueryReturnType(symbol, model) ?: return null
+&nbsp;            }
+&nbsp;            return CallReturnType(typeRef)
+&nbsp;        }
+&nbsp;
+&nbsp;        return selectOrCallbackType(callInfo, symbol)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A shared invoke may select among several local DSL lambdas. Require a common result type. */
+&nbsp;    private fun callbackReturnType(callInfo: CallInfo): CallReturnType? {
+&nbsp;        val callbacks = callInfo.explicitReceiver?.callbackCandidates().orEmpty()
+&nbsp;        if (callbacks.isEmpty() || callbacks.any { !sqlTransformer.accepts(it.lambda) }) return null
+&nbsp;        val returnTypes = callbacks.map { it.lambda.returnTypeRef as? FirResolvedTypeRef ?: return null }
+&nbsp;        val result = returnTypes.first()
+&nbsp;        if (returnTypes.any { it.coneType != result.coneType }) return null
+&nbsp;        return CallReturnType(result)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Bind ON predicates before null extension and post-join clauses after it. */
+&nbsp;    private fun bindProjectionRows(callInfo: CallInfo, symbol: FirNamedFunctionSymbol) {
+&nbsp;        val isJoinProjection = symbol.callableId.isProjectionEntryPoint() &amp;&amp; isJoinSelectCall(callInfo, symbol)
+&nbsp;        val isJoinPredicate = symbol.callableId.isJoinPredicate()
+&nbsp;        if (isJoinPredicate || isJoinProjection || symbol.callableId in ProjectionSymbols.postJoinCallbacks) {
+&nbsp;            callInfo.bindJoinRows(onPredicate = isJoinPredicate)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Ordinary callbacks retain their declared type. A projection publishes both its
+&nbsp;     * result and context classes before exposing the refined return type to later calls.
+&nbsp;     */
+&nbsp;    private fun selectOrCallbackType(callInfo: CallInfo, symbol: FirNamedFunctionSymbol): CallReturnType? {
+&nbsp;        val model = if (isBareSelectCall(symbol, callInfo)) {
+&nbsp;            projections.buildProjectionModel(callInfo, isJoinSelectCall(callInfo, symbol))
+&nbsp;        } else null
+&nbsp;        if (model == null) return sqlTransformer.returnType(symbol, callInfo.arguments)?.let { CallReturnType(it) }
+&nbsp;        // Bind both symbols before a downstream callback requests either generated shape.
+&nbsp;        KronosProjectionRegistry.register(session, model)
+&nbsp;        KronosProjectionDeclarationGenerationExtension.ensureProjectionClassBound(session, model)
+&nbsp;        KronosProjectionDeclarationGenerationExtension.ensureContextClassBound(session, model)
+&nbsp;        val typeRef = buildResolvedTypeRef {
+&nbsp;            source = callInfo.callSite.source
+&nbsp;            coneType = selectReturnType(callInfo, symbol, model.sourceType, model)
+&nbsp;        }
+&nbsp;
+&nbsp;        return CallReturnType(typeRef)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Resolve a one-column Kronos firstOrNull call as a nullable scalar in a projection. */
+&nbsp;    private fun scalarFirstOrNullType(callInfo: CallInfo, symbol: FirNamedFunctionSymbol): ConeKotlinType? {
+&nbsp;        val terminal = symbol.callableId.scalarQueryTerminal(callInfo.arguments.size) ?: return null
+&nbsp;        if (terminal == ScalarQueryTerminal.FIRST) return null
+&nbsp;        val inProjection = callInfo.containingDeclarations
+&nbsp;            .filterIsInstance&lt;org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction&gt;()
+&nbsp;            .any { it.receiverClassId() == KTableForSelectClassId }
+&nbsp;        if (!inProjection) return null
+&nbsp;        val model = queryProjectionModel(callInfo) ?: return null
+&nbsp;        val fieldType = model.fields.singleOrNull()?.type as? ConeClassLikeType ?: return null
+&nbsp;        return if (fieldType.isMarkedNullable) fieldType else fieldType.lookupTag.constructClassType(
+&nbsp;            fieldType.typeArguments,
+&nbsp;            true,
+&nbsp;            fieldType.attributes
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Checks whether this call is a bare select lambda we can project.
+&nbsp;     */
+&nbsp;    private fun isBareSelectCall(symbol: FirNamedFunctionSymbol, callInfo: CallInfo): Boolean =
+&nbsp;        symbol.callableId.isProjectionEntryPoint() &amp;&amp;
+&nbsp;            callInfo.typeArguments.isEmpty() &amp;&amp;
+&nbsp;            callInfo.arguments.singleOrNull() is FirAnonymousFunctionExpression
+&nbsp;
+&nbsp;    private fun isJoinSelectCall(callInfo: CallInfo, symbol: FirNamedFunctionSymbol): Boolean {
+&nbsp;        val receiverType = callInfo.explicitReceiver?.coneTypeOrNull as? ConeClassLikeType
+&nbsp;        return receiverType?.lookupTag?.classId?.isJoinSourceClassId() == true ||
+&nbsp;            symbol.callableId.classId?.isJoinSourceClassId() == true
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Checks whether this is a query call on a generated projection receiver.
+&nbsp;     */
+&nbsp;    private fun isQueryCall(symbol: FirNamedFunctionSymbol, callInfo: CallInfo): Boolean {
+&nbsp;        val callableId = symbol.callableId
+&nbsp;        if (callableId.callableName.asString() !in SelectQueryFunctionNames) return false
+&nbsp;        // Only direct SELECT and JOIN results need this refinement. Pagination stages
+&nbsp;        // retain their declared PageResult or CursorResult container around Selected.
+&nbsp;        if (callableId.classId != SelectClauseClassId &amp;&amp; callableId.classId != JoinedSelectQueryClassId) return false
+&nbsp;        // A KronosRow mapper infers R from its lambda even without explicit type arguments.
+&nbsp;        // Only a terminal returning the receiver&#39;s Selected type needs projection refinement.
+&nbsp;        if (symbol.typeParameterSymbols.isNotEmpty() || callInfo.typeArguments.isNotEmpty()) return false
+&nbsp;        return callInfo.explicitReceiver?.coneTypeOrNull != null
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Reads the generated projection model back from the SelectClause receiver.
+&nbsp;     */
+&nbsp;    private fun queryProjectionModel(callInfo: CallInfo): KronosProjectionModel? {
+&nbsp;        val receiverType = callInfo.explicitReceiver?.coneTypeOrNull as? ConeClassLikeType ?: return null
+&nbsp;        val projectionType = receiverType.selectedTypeArgumentOrNull(selectFromIndex = 1) as? ConeClassLikeType
+&nbsp;            ?: return null
+&nbsp;        return KronosProjectionRegistry.find(session, projectionType.lookupTag.classId)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Preserves the refined signature for IDE analysis while allowing FIR-to-IR
+&nbsp;     * conversion to unwrap the call to the declaration that owns its generic parameters.
+&nbsp;     */
+&nbsp;    override fun transform(
+&nbsp;        call: FirFunctionCall,
+&nbsp;        originalSymbol: FirNamedFunctionSymbol
+&nbsp;    ): FirFunctionCall {
+&nbsp;        val reference = call.calleeReference as? FirResolvedNamedReference ?: return call
+&nbsp;        // Only a completed call distinguishes constructors from same-named Kotlin factories.
+&nbsp;        session.constructorProjectionCall(call, originalSymbol, sqlTransformer)?.let { return it }
+&nbsp;        if (originalSymbol.acceptsResultDescriptor()) {
+&nbsp;            call.attachResultDescriptor(session, originalSymbol)
+&nbsp;        }
+&nbsp;        if (originalSymbol.isCallbackInvoke() || originalSymbol.callableId == KotlinStdlib.to) {
+&nbsp;            (call.dispatchReceiver ?: call.explicitReceiver)?.callbackCandidates()?.forEach {
+&nbsp;                sqlTransformer.rewrite(it.lambda)
+&nbsp;            }
+&nbsp;        }
+&nbsp;        if (!originalSymbol.isCallbackInvoke()) sqlTransformer.rewrite(call, originalSymbol)
+&nbsp;        val refined = reference.resolvedSymbol as? FirNamedFunctionSymbol ?: return call
+&nbsp;        session.generatedProjectionCall(call, originalSymbol, refined)?.let { return it }
+&nbsp;        // Retain the original callable identity for FIR2IR while exposing the refined return type.
+&nbsp;        val signature = buildNamedFunctionCopy(refined.fir) {
+&nbsp;            origin = FirDeclarationOrigin.SubstitutionOverride.CallSite
+&nbsp;            symbol = FirNamedFunctionSymbol(originalSymbol.callableId)
+&nbsp;        }.apply {
+&nbsp;            originalForSubstitutionOverrideAttr = originalSymbol.fir
+&nbsp;        }
+&nbsp;        call.replaceCalleeReference(buildResolvedNamedReference {
+&nbsp;            source = reference.source
+&nbsp;            name = reference.name
+&nbsp;            resolvedSymbol = signature.symbol
+&nbsp;            resolvedSymbolOrigin = reference.resolvedSymbolOrigin
+&nbsp;        })
+&nbsp;        return call
+&nbsp;    }
+&nbsp;
+&nbsp;    override fun ownsSymbol(symbol: FirRegularClassSymbol): Boolean = false
+&nbsp;
+&nbsp;    /**
+&nbsp;     * This extension does not synthesize local classes; projection classes are top-level generated declarations.
+&nbsp;     */
+&nbsp;    override fun anchorElement(symbol: FirRegularClassSymbol) =
+&nbsp;        error(&quot;Kronos projection call refinement no longer owns local symbols: $symbol&quot;)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Local symbol restoration is unused because projection classes are generated through FIR declaration generation.
+&nbsp;     */
+&nbsp;    override fun restoreSymbol(call: FirFunctionCall, name: Name): FirRegularClassSymbol? {
+&nbsp;        return null
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Rewrites query return types to the generated projection class or list of it.
+&nbsp;     */
+&nbsp;    private fun refineQueryReturnType(symbol: FirNamedFunctionSymbol, model: KronosProjectionModel): ConeKotlinType? {
+&nbsp;        return queryReturnTypeByName[symbol.callableId.callableName.asString()]?.invoke(model)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Maps the refined projection class back to the original query-layer type.
+&nbsp;     */
+&nbsp;    private fun selectReturnType(
+&nbsp;        callInfo: CallInfo,
+&nbsp;        symbol: FirNamedFunctionSymbol,
+&nbsp;        sourceType: ConeKotlinType,
+&nbsp;        model: KronosProjectionModel
+&nbsp;    ): ConeClassLikeType {
+&nbsp;        val owner = if (isJoinSelectCall(callInfo, symbol)) JoinedSelectQueryClassId else SelectClauseClassId
+&nbsp;        return owner.constructClassLikeType(
+&nbsp;            arrayOf(sourceType, projectionType(model, isNullable = false), contextType(model, isNullable = false)),
+&nbsp;            false
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Keep the generated symbol so local projections need no package lookup. */
+&nbsp;    private fun projectionType(model: KronosProjectionModel, isNullable: Boolean): ConeClassLikeType =
+&nbsp;        ConeClassLikeLookupTagWithFixedSymbol(model.classId, model.symbol)
+&nbsp;            .constructClassType(emptyArray(), isNullable, ConeAttributes.Empty)
+&nbsp;
+&nbsp;    /** Bind the sorting scope to the context generated for this exact projection. */
+&nbsp;    private fun contextType(model: KronosProjectionModel, isNullable: Boolean): ConeClassLikeType =
+&nbsp;        ConeClassLikeLookupTagWithFixedSymbol(model.contextClassId, model.contextSymbol)
+&nbsp;            .constructClassType(emptyArray(), isNullable, ConeAttributes.Empty)
+&nbsp;
+&nbsp;    /** Wrap the projection type in List for toList(). */
+&nbsp;    private fun listType(model: KronosProjectionModel): ConeClassLikeType =
+&nbsp;        StandardClassIds.List.constructClassLikeType(arrayOf(projectionType(model, isNullable = false)), false)
+&nbsp;}
+&nbsp;
+&nbsp;private fun FirNamedFunctionSymbol.isCallbackInvoke(): Boolean =
+<b class="fc">&nbsp;    callableId == ProjectionSymbols.invokeRowCallback</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

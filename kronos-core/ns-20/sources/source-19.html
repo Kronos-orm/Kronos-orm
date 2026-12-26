@@ -1,0 +1,1184 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > SelectOrderItem</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.select</a>
+</div>
+
+<h1>Coverage Summary for Class: SelectOrderItem (com.kotlinorm.orm.select)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">SelectOrderItem</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">SelectOrderItem$ExprItem</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (13/13)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">SelectOrderItem$FieldItem</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (24/24)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">SelectOrderItem$SelectableItem</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (13/13)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (52/52)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.select
+&nbsp;
+&nbsp;import com.kotlinorm.orm.sql.importExpression
+&nbsp;import com.kotlinorm.Kronos
+&nbsp;import com.kotlinorm.beans.config.KronosCommonStrategy
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KTableIndex
+&nbsp;import com.kotlinorm.beans.dsl.KSelectable
+&nbsp;import com.kotlinorm.beans.dsl.SourceBinding
+&nbsp;import com.kotlinorm.beans.dsl.SourceIdentityScope
+&nbsp;import com.kotlinorm.beans.dsl.SqlSlotBindings
+&nbsp;import com.kotlinorm.beans.dsl.KTableForCondition
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSelect
+&nbsp;import com.kotlinorm.beans.dsl.PhysicalSelection
+&nbsp;import com.kotlinorm.beans.dsl.withUniqueOutputNames
+&nbsp;import com.kotlinorm.enums.KOperationType
+&nbsp;import com.kotlinorm.enums.IgnoreAction
+&nbsp;import com.kotlinorm.cache.fieldsMapCache
+&nbsp;import com.kotlinorm.cache.kPojoAllColumnsCache
+&nbsp;import com.kotlinorm.cache.kPojoAllFieldsCache
+&nbsp;import com.kotlinorm.cache.kPojoDefaultSelectColumnsCache
+&nbsp;import com.kotlinorm.cache.kPojoDefaultSelectFieldsCache
+&nbsp;import com.kotlinorm.cache.kPojoInstanceCache
+&nbsp;import com.kotlinorm.cache.metadataCacheKey
+&nbsp;import com.kotlinorm.cache.selectLogicDeleteStrategy
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.orm.pagination.CursorSpec
+&nbsp;import com.kotlinorm.orm.sql.BatchBindings
+&nbsp;import com.kotlinorm.orm.sql.SelectBindings
+&nbsp;import com.kotlinorm.orm.sql.SmallBindings
+&nbsp;import com.kotlinorm.orm.sql.renameNamedParameters
+&nbsp;import com.kotlinorm.orm.sql.toSqlExpr
+&nbsp;import com.kotlinorm.syntax.SqlIdentifier
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlInRightOperand
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.expr.SqlWindow
+&nbsp;import com.kotlinorm.syntax.group.SqlGroup
+&nbsp;import com.kotlinorm.syntax.limit.SqlLimit
+&nbsp;import com.kotlinorm.syntax.order.SqlOrdering
+&nbsp;import com.kotlinorm.syntax.order.SqlOrderingItem
+&nbsp;import com.kotlinorm.syntax.statement.SqlLock
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItem
+&nbsp;import com.kotlinorm.utils.LinkedHashSet
+&nbsp;import com.kotlinorm.utils.isDynamicKPojoMarker
+&nbsp;import com.kotlinorm.utils.isRuntimeType
+&nbsp;import com.kotlinorm.utils.resolveInstanceMetadata
+&nbsp;import com.kotlinorm.utils.resolvePrimaryKeyOrNull
+&nbsp;import com.kotlinorm.utils.runtimeTableIndexes
+&nbsp;import com.kotlinorm.utils.toLinkedSet
+&nbsp;import kotlin.concurrent.Volatile
+&nbsp;import kotlin.concurrent.atomics.ExperimentalAtomicApi
+&nbsp;import kotlin.concurrent.atomics.atomicArrayOfNulls
+&nbsp;import kotlin.reflect.KClass
+&nbsp;import kotlin.reflect.KType
+&nbsp;
+&nbsp;/** Aggregate FILTER callbacks bind directly to the enclosing query&#39;s parameter namespace. */
+&nbsp;private typealias AggregateFilterBinder = (SqlExpr?, Map&lt;String, Any?&gt;, Map&lt;String, Field&gt;) -&gt; SqlExpr?
+&nbsp;
+&nbsp;internal class SelectContext&lt;Source : KPojo, Selected : KPojo, Context : KPojo&gt;(
+&nbsp;    val pojo: Source,
+&nbsp;    val receiverPojo: Context,
+&nbsp;    val projectionType: KType,
+&nbsp;    snapshotSource: Boolean
+&nbsp;) : AggregateFilterBinder {
+&nbsp;    constructor(pojo: Source, receiverPojo: Context, projectionType: KType) :
+&nbsp;        this(pojo, receiverPojo, projectionType, snapshotSource = true)
+&nbsp;
+&nbsp;    // Read both instance properties once, in the same order as resolveRuntimeMetadata.
+&nbsp;    val kType = pojo.__kType
+&nbsp;    val tableName = pojo.__tableName
+&nbsp;    val allFields: LinkedHashSet&lt;Field&gt;
+&nbsp;    val allColumns: List&lt;Field&gt;
+&nbsp;    val fieldMap: Map&lt;String, Field&gt;
+&nbsp;    val primaryKey: Field?
+&nbsp;    private val tableIndexes: List&lt;KTableIndex&gt;
+&nbsp;    var logicDeleteStrategy: KronosCommonStrategy?
+&nbsp;    val defaultSelectFields: List&lt;Field&gt;
+&nbsp;    val defaultSelectColumns: List&lt;Field&gt;
+&nbsp;    private var currentBinding: SourceBinding
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Store the SELECT snapshot on the clause itself. A static query needs no
+&nbsp;     * intermediate metadata object or create/update/version references. Keep the
+&nbsp;     * observable order of cache loads and live instance getters, including failures.
+&nbsp;     */
+&nbsp;    init {
+&nbsp;        val dynamic = kType.isDynamicKPojoMarker()
+&nbsp;        if (dynamic) {
+&nbsp;            // Instance-owned fields and strategies must never enter a type cache.
+&nbsp;            val instance = pojo.resolveInstanceMetadata(kType, tableName)
+&nbsp;            allFields = instance.allFields
+&nbsp;            allColumns = instance.allColumns
+&nbsp;            fieldMap = instance.fieldMap
+&nbsp;            primaryKey = instance.primaryKey
+&nbsp;            tableIndexes = instance.tableIndexes
+&nbsp;            logicDeleteStrategy = instance.logicDeleteStrategy
+&nbsp;            defaultSelectFields = dynamicFields()
+&nbsp;            defaultSelectColumns = dynamicColumns(defaultSelectFields)
+&nbsp;        } else {
+&nbsp;            val key = kType.metadataCacheKey()
+&nbsp;            allFields = kPojoAllFieldsCache.getByCacheKey(kType, key)!!
+&nbsp;            allColumns = kPojoAllColumnsCache.getByCacheKey(kType, key)!!
+&nbsp;            fieldMap = fieldsMapCache.getByCacheKey(kType, key)!!
+&nbsp;            // A global primary-key rule or cached instance can change between calls.
+&nbsp;            primaryKey = resolvePrimaryKeyOrNull(allColumns)
+&nbsp;            tableIndexes = kPojoInstanceCache.getByCacheKey(kType, key)!!.runtimeTableIndexes()
+&nbsp;            logicDeleteStrategy = selectLogicDeleteStrategy(kType, key)
+&nbsp;            if (kType.isRuntimeType()) {
+&nbsp;                // Only a bare runtime class has no nested user-supplied projections.
+&nbsp;                val selectionKey = if (key is KClass&lt;*&gt;) key else kType.metadataCacheKey()
+&nbsp;                defaultSelectFields = kPojoDefaultSelectFieldsCache.getByCacheKey(kType, selectionKey)!!
+&nbsp;                defaultSelectColumns = kPojoDefaultSelectColumnsCache.getByCacheKey(kType, selectionKey)!!
+&nbsp;            } else {
+&nbsp;                // A forwarding KType can change between these two lookups.
+&nbsp;                defaultSelectFields = kPojoDefaultSelectFieldsCache[kType]!!
+&nbsp;                defaultSelectColumns = kPojoDefaultSelectColumnsCache[kType]!!
+&nbsp;            }
+&nbsp;        }
+&nbsp;        // Capture routing before opening the source frame or exporting property values.
+&nbsp;        currentBinding = initialBinding(dynamic)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Read dynamic ignore rules before inspecting any column flags, preserving getter order. */
+&nbsp;    private fun dynamicFields(): List&lt;Field&gt; =
+&nbsp;        allFields.filterNot { IgnoreAction.SELECT in it.ignoreRules }
+&nbsp;
+&nbsp;    /** Keep this second scan off the generated entity constructor path. */
+&nbsp;    private fun dynamicColumns(fields: List&lt;Field&gt;): List&lt;Field&gt; = fields.filter(Field::isColumn)
+&nbsp;
+&nbsp;    private val sourceIdentityFrame = SourceIdentityScope.frame(pojo)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A nested query can introduce a correlation after the first field is read.
+&nbsp;     * Refresh only this clause&#39;s binding, keeping its original routing snapshot.
+&nbsp;     */
+&nbsp;    val sourceBinding: SourceBinding
+&nbsp;        get() {
+&nbsp;            val previous = currentBinding
+&nbsp;            val alias = effectiveSourceAlias()
+&nbsp;            val derived = sourceQuery != null
+&nbsp;            if (previous.alias == alias &amp;&amp; previous.derived == derived) return previous
+&nbsp;            return rebind(previous, alias, derived).also { currentBinding = it }
+&nbsp;        }
+&nbsp;
+&nbsp;    /** Derived labels must be read from the live fields when the source changes. */
+&nbsp;    private fun rebind(previous: SourceBinding, alias: String?, derived: Boolean): SourceBinding {
+&nbsp;        val outputs = if (derived) allColumns.associate { field -&gt;
+&nbsp;            field.columnName to field.name.ifBlank { field.columnName }
+&nbsp;        } else emptyMap()
+&nbsp;        return previous.copy(alias = alias, derived = derived, derivedOutputNamesByColumn = outputs)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A static unmapped table needs only its name. When a tenant overrides the
+&nbsp;     * table, preserve the complete declaration set, including any relation fields.
+&nbsp;     * Dynamic rows also accept the compiler&#39;s anonymous and inferred table names.
+&nbsp;     */
+&nbsp;    private fun initialBinding(dynamic: Boolean): SourceBinding {
+&nbsp;        val table = tableName
+&nbsp;        if (!dynamic &amp;&amp; allFields.all { it.tableName == table || it.tableName.isEmpty() }) {
+&nbsp;            return PhysicalSources.binding(table)
+&nbsp;        }
+&nbsp;        val aliases = buildSet {
+&nbsp;            if (dynamic) {
+&nbsp;                pojo::class.simpleName?.let(Kronos.naming.table::k2db)?.let(::add)
+&nbsp;                add(Kronos.naming.table.k2db(&quot;&lt;no name provided&gt;&quot;))
+&nbsp;            }
+&nbsp;            allFields.mapTo(this) { it.tableName }
+&nbsp;            remove(table)
+&nbsp;            remove(&quot;&quot;)
+&nbsp;        }
+&nbsp;        // Read column names only for a redirected source, in declaration order.
+&nbsp;        val columns = if (aliases.isEmpty()) emptySet() else allColumns.mapTo(hashSetOf()) { it.columnName }
+&nbsp;        return SourceBinding(table, dynamicTableNames = aliases, sourceColumnNames = columns)
+&nbsp;    }
+&nbsp;
+&nbsp;    // Escaping builders and any source-dependent condition must observe the original
+&nbsp;    // values even after a mutation. A compiler-proven immediate query has no consumer.
+&nbsp;    // Never reconstruct a missing snapshot later from a potentially different entity.
+&nbsp;    private val sourceSnapshot = if (snapshotSource) pojo.toDataMap() else null
+&nbsp;    val sourceValues: MutableMap&lt;String, Any?&gt;
+&nbsp;        get() = checkNotNull(sourceSnapshot) { &quot;An immediate selection cannot read source values&quot; }
+&nbsp;    private var patches: MutableMap&lt;String, Any?&gt;? = null
+&nbsp;
+&nbsp;    /** The planner can inspect an unpatched query without creating a mutable map. */
+&nbsp;    val appliedPatches: Map&lt;String, Any?&gt; get() = patches.orEmpty()
+&nbsp;
+&nbsp;    /** Only a builder mutation asks for writable patches, which belong to this context alone. */
+&nbsp;    val patchValues: MutableMap&lt;String, Any?&gt;
+&nbsp;        get() = patches ?: linkedMapOf&lt;String, Any?&gt;().also { patches = it }
+&nbsp;
+&nbsp;    // An ordinary scalar or range uses compiled slots, so planning it should not
+&nbsp;    // materialize the independent named namespace needed by patches and subqueries.
+&nbsp;    private var namedValues: Map&lt;String, Any?&gt;? = null
+&nbsp;    private var namedFields: Map&lt;String, Field&gt;? = null
+&nbsp;    val parameterValues: MutableMap&lt;String, Any?&gt;
+&nbsp;        get() = namedValues.editable().also { namedValues = it }
+&nbsp;    val parameterFields: MutableMap&lt;String, Field&gt;
+&nbsp;        get() = namedFields.editable().also { namedFields = it }
+&nbsp;    val capturedValues: Map&lt;String, Any?&gt; get() = namedValues.orEmpty()
+&nbsp;    val capturedFields: Map&lt;String, Field&gt; get() = namedFields.orEmpty()
+&nbsp;
+&nbsp;    private var capturedSlots: SqlSlotBindings? = null
+&nbsp;    private var ownsSlots = false
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A callback can retain this mutable view indefinitely. Detach a compiler-owned
+&nbsp;     * scope on first exposure so even a reentrant edit cannot affect an active render.
+&nbsp;     * Subsequent callers must see the very same writable instance.
+&nbsp;     */
+&nbsp;    val slotScope: SqlSlotBindings?
+&nbsp;        get() {
+&nbsp;            val slots = capturedSlots ?: return null
+&nbsp;            if (!ownsSlots) return slots
+&nbsp;            val writable = slots.detachedCopy()
+&nbsp;            capturedSlots = writable
+&nbsp;            ownsSlots = false
+&nbsp;            return writable
+&nbsp;        }
+&nbsp;
+&nbsp;    val compiledSqlSlots: SqlSlotBindings
+&nbsp;        get() = slotScope ?: SqlSlotBindings().also { capturedSlots = it }
+&nbsp;
+&nbsp;    /** Exported plans own their slots. Only synchronous renders may read private slots in place. */
+&nbsp;    fun snapshotBindings(forRender: Boolean): SelectBindings = SelectBindings(
+&nbsp;        capturedSlots, capturedValues, capturedFields, appliedPatches,
+&nbsp;        borrowedSlots = forRender &amp;&amp; ownsSlots
+&nbsp;    )
+&nbsp;
+&nbsp;    private var parameterNameCounter: MutableMap&lt;String, Int&gt;? = null
+&nbsp;
+&nbsp;    var databaseName: String? = null
+&nbsp;    var sourceQuery: KSelectable&lt;*&gt;? = null
+&nbsp;    var sourceTableAlias: String? = null
+&nbsp;    var cascadeEnabled = true
+&nbsp;    var cascadeAllowed: Set&lt;Field&gt;? = null
+&nbsp;    var cascadeSelectedProps: Set&lt;Field&gt;? = null
+&nbsp;    var operationType = KOperationType.SELECT
+&nbsp;
+&nbsp;    // Empty collections mean there is no explicit field. Null defers a single field
+&nbsp;    // to its closed capture until a cascade, page or mutable projection requests it.
+&nbsp;    private var selectedSet: Set&lt;Field&gt;? = emptySet()
+&nbsp;    private var outputIndex: Map&lt;String, Field&gt;? = emptyMap()
+&nbsp;    var selectedFields: Set&lt;Field&gt;
+&nbsp;        get() = selectedSet ?: checkNotNull(physicalSelection).selectedFields().also { selectedSet = it }
+&nbsp;        private set(value) { selectedSet = value }
+&nbsp;    var selectedFieldsByOutputName: Map&lt;String, Field&gt;
+&nbsp;        get() = outputIndex ?: checkNotNull(physicalSelection).fields.also { outputIndex = it }
+&nbsp;        set(value) { outputIndex = value }
+&nbsp;    val scalarOutput: PhysicalSelection? get() = if (outputIndex == null) physicalSelection else null
+&nbsp;
+&nbsp;    /** A deferred singleton contains exactly the original field. Page copies still recheck membership. */
+&nbsp;    fun matchesSelection(selection: PhysicalSelection): Boolean = selection.matchesFields(selectedSet)
+&nbsp;
+&nbsp;    var cascadeFields: Set&lt;Field&gt; = emptySet()
+&nbsp;        private set
+&nbsp;    var physicalSelection: PhysicalSelection? = null
+&nbsp;        private set
+&nbsp;
+&nbsp;    // Only a dynamic operation requests the intermediate field/subquery representation.
+&nbsp;    var projectionItems: List&lt;KTableForSelect.ProjectionItem&gt; = emptyList()
+&nbsp;        get() = physicalSelection?.records() ?: field
+&nbsp;        set(value) {
+&nbsp;            // Qualification replaces the SQL items but retains the original result labels.
+&nbsp;            if (selectedSet == null) selectedSet = checkNotNull(physicalSelection).selectedFields()
+&nbsp;            if (outputIndex == null) outputIndex = checkNotNull(physicalSelection).fields
+&nbsp;            physicalSelection = null
+&nbsp;            field = value
+&nbsp;        }
+&nbsp;    var selectAll = true
+&nbsp;    var distinct = false
+&nbsp;    var where: SqlExpr? = null
+&nbsp;    var having: SqlExpr? = null
+&nbsp;    /** GROUP BY uses only immutable lists of expression keys, shared until a source is rebound. */
+&nbsp;    var grouping: SqlGroup? = null
+&nbsp;    var orderByItems: List&lt;SelectOrderItem&gt; = emptyList()
+&nbsp;    var limit: SqlLimit? = null
+&nbsp;    var lock: SqlLock? = null
+&nbsp;    var cursorSpec: CursorSpec? = null
+&nbsp;
+&nbsp;    /** A page copy owns a separate order snapshot and must never inherit a seek predicate. */
+&nbsp;    @Volatile
+&nbsp;    var cachedCursorCondition: CursorConditionTemplate? = null
+&nbsp;
+&nbsp;    /** Keep the clause&#39;s own source active until all fields, aliases and parameters have been bound. */
+&nbsp;    inline fun &lt;T&gt; withSourceScope(block: () -&gt; T): T =
+&nbsp;        SourceIdentityScope.withQueryFrame(sourceIdentityFrame, block)
+&nbsp;
+&nbsp;    fun sourceIdentityAlias(): String? =
+&nbsp;        sourceIdentityFrame.existingAliasFor(pojo)
+&nbsp;
+&nbsp;    fun effectiveSourceAlias(): String? =
+&nbsp;        sourceTableAlias ?: sourceIdentityAlias()
+&nbsp;
+&nbsp;    var cursorOnlySelectFields: List&lt;Pair&lt;Field, String&gt;&gt; = emptyList()
+&nbsp;        private set
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Isolate the pagination builder from its source while preserving the original
+&nbsp;     * property snapshot, explicit overrides and the next free parameter suffix.
+&nbsp;     * Copy optional maps only if populated so an unpatched query stays allocation-free there.
+&nbsp;     */
+&nbsp;    fun copyStateFrom(source: SelectContext&lt;Source, Selected, Context&gt;) {
+&nbsp;        sourceValues.clear()
+&nbsp;        sourceValues.putAll(source.sourceValues)
+&nbsp;        // Preserve any existing mutable view on the destination without sharing the source map.
+&nbsp;        patches?.clear()
+&nbsp;        if (source.appliedPatches.isNotEmpty()) patchValues.putAll(source.appliedPatches)
+&nbsp;        namedValues = namedValues.copyBindings(source.namedValues)
+&nbsp;        namedFields = namedFields.copyBindings(source.namedFields)
+&nbsp;        slotScope?.clear()
+&nbsp;        source.capturedSlots?.let { compiledSqlSlots.merge(it) }
+&nbsp;        parameterNameCounter = source.parameterNameCounter?.toMutableMap()
+&nbsp;        databaseName = source.databaseName
+&nbsp;        sourceQuery = source.sourceQuery
+&nbsp;        sourceTableAlias = source.sourceTableAlias
+&nbsp;        logicDeleteStrategy = source.logicDeleteStrategy
+&nbsp;        cascadeEnabled = source.cascadeEnabled
+&nbsp;        cascadeAllowed = source.cascadeAllowed?.toSet()
+&nbsp;        cascadeSelectedProps = source.cascadeSelectedProps?.toSet()
+&nbsp;        operationType = source.operationType
+&nbsp;        selectedFields = source.selectedFields.snapshotFields()
+&nbsp;        selectedFieldsByOutputName = source.selectedFieldsByOutputName.toMap(linkedMapOf())
+&nbsp;        cascadeFields = source.cascadeFields.snapshotFields()
+&nbsp;        // Final SQL columns are read-only after the callback and can survive a page copy.
+&nbsp;        projectionItems = if (source.physicalSelection == null) source.projectionItems.toList() else emptyList()
+&nbsp;        physicalSelection = source.physicalSelection
+&nbsp;        selectAll = source.selectAll
+&nbsp;        distinct = source.distinct
+&nbsp;        where = source.where
+&nbsp;        having = source.having
+&nbsp;        grouping = source.grouping
+&nbsp;        orderByItems = source.orderByItems.toList()
+&nbsp;        limit = source.limit
+&nbsp;        lock = source.lock
+&nbsp;        cachedCursorCondition = null
+&nbsp;        cursorSpec = source.cursorSpec?.copy(values = source.cursorSpec?.values.orEmpty().toMap())
+&nbsp;        cursorOnlySelectFields = source.cursorOnlySelectFields.toList()
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A direct projection already has unique output labels and contains no relations.
+&nbsp;     * Adopt its field index for cursor mapping and its SQL list for all subsequent plans.
+&nbsp;     */
+&nbsp;    fun adoptPhysicalSelection(selection: PhysicalSelection) {
+&nbsp;        selection.close()
+&nbsp;        projectionItems = emptyList()
+&nbsp;        physicalSelection = selection
+&nbsp;        val scalar = selection.singleField
+&nbsp;        // A custom descriptor may override equality. Keep its original set semantics.
+&nbsp;        if (scalar != null &amp;&amp; scalar::class == Field::class) {
+&nbsp;            outputIndex = null
+&nbsp;            selectedSet = null
+&nbsp;        } else {
+&nbsp;            selectedFieldsByOutputName = selection.fields
+&nbsp;            selectedFields = selection.selectedFields()
+&nbsp;        }
+&nbsp;        cascadeFields = emptySet()
+&nbsp;        selectAll = false
+&nbsp;    }
+&nbsp;
+&nbsp;    fun setSelectedFields(fields: Iterable&lt;Field&gt;) {
+&nbsp;        partitionFields(fields, sourceBinding, deduplicateAcrossKinds = false) { it }
+&nbsp;        projectionItems = selectedFields
+&nbsp;            .map { KTableForSelect.ProjectionItem.FieldItem(it) }
+&nbsp;            .withUniqueOutputNames()
+&nbsp;        selectedFieldsByOutputName = projectionItems.fieldItemsByOutputName()
+&nbsp;        selectAll = selectedFields.isEmpty()
+&nbsp;        distinct = false
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Route each field once, retaining encounter order in each collection.
+&nbsp;     * Compiled projections originally deduplicated across both kinds before splitting.
+&nbsp;     * Direct field replacement instead allows equal descriptors in different sets.
+&nbsp;     */
+&nbsp;    private inline fun &lt;T&gt; partitionFields(
+&nbsp;        fields: Iterable&lt;T&gt;,
+&nbsp;        binding: SourceBinding,
+&nbsp;        deduplicateAcrossKinds: Boolean,
+&nbsp;        fieldOf: (T) -&gt; Field?
+&nbsp;    ) {
+&nbsp;        // A function-only projection has neither set. Plain columns need no relation set.
+&nbsp;        var columns: LinkedHashSet&lt;Field&gt;? = null
+&nbsp;        var relations: LinkedHashSet&lt;Field&gt;? = null
+&nbsp;        for (item in fields) {
+&nbsp;            val bound = binding.bindField(fieldOf(item) ?: continue)
+&nbsp;            // Field equality excludes isColumn. Keep the first descriptor even
+&nbsp;            // when a dynamic source also supplies an equal field of the other kind.
+&nbsp;            if (bound.isColumn) {
+&nbsp;                if (deduplicateAcrossKinds &amp;&amp; relations?.contains(bound) == true) continue
+&nbsp;                if (columns == null) columns = LinkedHashSet()
+&nbsp;                columns.add(bound)
+&nbsp;            } else {
+&nbsp;                if (deduplicateAcrossKinds &amp;&amp; columns?.contains(bound) == true) continue
+&nbsp;                if (relations == null) relations = LinkedHashSet()
+&nbsp;                relations.add(bound)
+&nbsp;            }
+&nbsp;        }
+&nbsp;        selectedFields = columns ?: emptySet()
+&nbsp;        cascadeFields = relations ?: emptySet()
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Capture the callback&#39;s fields and output labels independently. A relation can
+&nbsp;     * request cascade loading without contributing an expression to the SQL list.
+&nbsp;     * Only aliasing and dynamic table routing require a second binding pass.
+&nbsp;     */
+&nbsp;    fun setProjectionItems(projections: List&lt;KTableForSelect.ProjectionItem&gt;, fields: Iterable&lt;Field&gt;?) {
+&nbsp;        val binding = sourceBinding
+&nbsp;        // A single descriptor cannot collide with a second field or relation.
+&nbsp;        // Snapshot just the bound descriptor, never the callback&#39;s mutable list.
+&nbsp;        val single = when {
+&nbsp;            fields == null -&gt; (projections.singleOrNull() as? KTableForSelect.ProjectionItem.FieldItem)?.field
+&nbsp;            fields is List -&gt; fields.singleOrNull()
+&nbsp;            else -&gt; null
+&nbsp;        }
+&nbsp;        if (single != null) {
+&nbsp;            val field = binding.bindField(single)
+&nbsp;            val column = field.isColumn
+&nbsp;            selectedFields = if (column) setOf(field) else emptySet()
+&nbsp;            cascadeFields = if (column) emptySet() else setOf(field)
+&nbsp;        } else if (fields != null) {
+&nbsp;            partitionFields(fields, binding, deduplicateAcrossKinds = true) { it }
+&nbsp;        } else {
+&nbsp;            partitionFields(projections, binding, deduplicateAcrossKinds = true) {
+&nbsp;                (it as? KTableForSelect.ProjectionItem.FieldItem)?.field
+&nbsp;            }
+&nbsp;        }
+&nbsp;        val qualified = projections.qualifyProjectionItems(sourceTableAlias)
+&nbsp;        val bound = if (binding.requiresRebinding) qualified.map(binding::bindProjectionItem) else qualified
+&nbsp;        // Naming always creates a fresh list, so callers need not copy the callback list.
+&nbsp;        projectionItems = bound.withUniqueOutputNames()
+&nbsp;        selectedFieldsByOutputName = projectionItems.fieldItemsByOutputName()
+&nbsp;        selectAll = selectedFields.isEmpty() &amp;&amp; projections.none {
+&nbsp;            it is KTableForSelect.ProjectionItem.SelectItemValue || it is KTableForSelect.ProjectionItem.ScalarSubqueryValue
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    fun selectExpr(field: Field): SqlExpr =
+&nbsp;        if (effectiveSourceAlias() == null) {
+&nbsp;            field.toSqlExpr(false)
+&nbsp;        } else {
+&nbsp;            SqlExpr.Column(tableName = effectiveSourceAlias(), columnName = sourceColumnName(field))
+&nbsp;        }
+&nbsp;
+&nbsp;    /** A nested query may have assigned the source an alias since the field was recorded. */
+&nbsp;    fun groupColumn(column: SqlExpr.Column?, field: Field): SqlExpr =
+&nbsp;        column?.takeIf { it.tableName == effectiveSourceAlias() &amp;&amp; it.columnName == sourceColumnName(field) }
+&nbsp;            ?: selectExpr(field)
+&nbsp;
+&nbsp;    fun sourceColumnName(field: Field): String =
+&nbsp;        if (sourceQuery == null) field.columnName else sourceBinding.columnName(field)
+&nbsp;
+&nbsp;    fun bindExpr(expr: SqlExpr): SqlExpr =
+&nbsp;        sourceBinding.bindExpr(expr)
+&nbsp;
+&nbsp;    fun bindSelectItem(item: SqlSelectItem): SqlSelectItem =
+&nbsp;        sourceBinding.bindSelectItem(item)
+&nbsp;
+&nbsp;    fun prepareCursorOrder() {
+&nbsp;        cursorOnlySelectFields = prepareCursorOrdering(tableIndexes)
+&nbsp;    }
+&nbsp;
+&nbsp;    fun cursorValueLabel(field: Field): String = resolveCursorValueLabel(field)
+&nbsp;
+&nbsp;    fun outputStableKeyCandidates(): List&lt;List&lt;String&gt;&gt; = projectStableKeys(tableIndexes)
+&nbsp;
+&nbsp;    /** Build the same left-associated conjunction directly, including an explicitly selected null. */
+&nbsp;    fun addFieldConditions(fields: Iterable&lt;Field&gt;, values: Map&lt;String, Any?&gt;) {
+&nbsp;        var predicate: SqlExpr? = null
+&nbsp;        for (field in fields) {
+&nbsp;            val name = bindParameter(field.name, values[field.name], field)
+&nbsp;            predicate = and(predicate, fieldEqualsParameter(field, name))
+&nbsp;        }
+&nbsp;        if (predicate != null) andWhere(predicate)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * WHERE with no callback uses the entity snapshot taken at SELECT construction.
+&nbsp;     * Keep the caller&#39;s column order and omit null and soft-delete fields. Only combine
+&nbsp;     * the finished conjunction with an earlier WHERE so its grouping stays unchanged.
+&nbsp;     */
+&nbsp;    fun addSourceValueConditions() {
+&nbsp;        val logicDeleteFieldName = logicDeleteStrategy?.field?.name
+&nbsp;        var predicate: SqlExpr? = null
+&nbsp;        for (field in allColumns) {
+&nbsp;            val value = sourceValues[field.name] ?: continue
+&nbsp;            if (field.name == logicDeleteFieldName) continue
+&nbsp;            val name = bindParameter(field.name, value, field)
+&nbsp;            predicate = and(predicate, fieldEqualsParameter(field, name))
+&nbsp;        }
+&nbsp;        if (predicate != null) andWhere(predicate)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** The named argument has already reserved its suffix before we resolve the field alias. */
+&nbsp;    private fun fieldEqualsParameter(field: Field, name: String): SqlExpr =
+&nbsp;        SqlExpr.Binary(selectExpr(field), SqlBinaryOperator.Equal, SqlExpr.Parameter(SqlParameter.Named(name)))
+&nbsp;
+&nbsp;    /**
+&nbsp;     * FIR passes an unexposed slot scope for exactly one completed condition. Adopt it if the
+&nbsp;     * query has not already exposed or populated its own scope. Otherwise use the normal
+&nbsp;     * import to resolve collisions, including a reentrant query built by a field getter.
+&nbsp;     * Never adopt a callback&#39;s slots, since its receiver can escape and mutate them later.
+&nbsp;     */
+&nbsp;    fun captureSlotCondition(expression: SqlExpr, slots: SqlSlotBindings) {
+&nbsp;        val qualified = expression.qualifySourceAliasIfPresent(sourceTableAlias)
+&nbsp;        if (capturedSlots == null) {
+&nbsp;            capturedSlots = slots
+&nbsp;            ownsSlots = true
+&nbsp;            where = and(where, bindExpr(qualified))
+&nbsp;        } else {
+&nbsp;            andWhere(qualified, slots = slots)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Only a fresh namespace can adopt unsuffixed names. A callback can expose
+&nbsp;     * either map while binding a source, so check again after rebinding.
+&nbsp;     */
+&nbsp;    private fun canAdoptParameters(name: String, second: KTableForCondition.CapturedParameter?): Boolean =
+&nbsp;        namedValues == null &amp;&amp; namedFields == null &amp;&amp; &#39;@&#39; !in name &amp;&amp; (second == null || &#39;@&#39; !in second.name)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Capture WHERE and HAVING only after nested queries have finalized the source alias.
+&nbsp;     * An omitted predicate contributes neither its local names nor its compiled slots.
+&nbsp;     * Preserve values and descriptors together if callbacks have edited either mutable map.
+&nbsp;     */
+&nbsp;    fun capturePredicate(table: KTableForCondition&lt;*&gt;, forHaving: Boolean) {
+&nbsp;        val expression = table.sqlExpr?.qualifySourceAliasIfPresent(sourceTableAlias) ?: return
+&nbsp;        val first = table.firstParameter
+&nbsp;        val second = table.secondParameter
+&nbsp;        if (first != null &amp;&amp; canAdoptParameters(first.name, second)) {
+&nbsp;            val slots = table.compiledSqlSlots
+&nbsp;            val scoped = if (slots.isEmpty) expression else compiledSqlSlots.importExpression(expression, slots)
+&nbsp;            captureNamedPredicate(scoped, first.name, first.value, first.field, second, forHaving)
+&nbsp;            return
+&nbsp;        }
+&nbsp;        val values = table.capturedValues
+&nbsp;        val fields = table.capturedFields
+&nbsp;        if (forHaving) andHaving(expression, values, fields, table.compiledSqlSlots)
+&nbsp;        else andWhere(expression, values, fields, table.compiledSqlSlots)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Import a direct named comparison or the first two parameters of a normal callback.
+&nbsp;     * Source rebinding may expose a writable parameter map, so check ownership only after
+&nbsp;     * the expression has been bound. Numbered keys must always advance the suffix allocator.
+&nbsp;     */
+&nbsp;    fun captureNamedPredicate(
+&nbsp;        expression: SqlExpr, name: String, value: Any?, field: Field,
+&nbsp;        second: KTableForCondition.CapturedParameter? = null, forHaving: Boolean = false
+&nbsp;    ) {
+&nbsp;        val previous = if (forHaving) having else where
+&nbsp;        val bound = bindExpr(expression)
+&nbsp;        val values = SmallBindings(name, value, second?.name, second?.value)
+&nbsp;        val fields = SmallBindings(name, field, second?.name, second?.field ?: field)
+&nbsp;        val predicate = if (canAdoptParameters(name, second)) {
+&nbsp;            namedValues = values
+&nbsp;            namedFields = fields
+&nbsp;            bound
+&nbsp;        } else mergeParameters(bound, values, fields)
+&nbsp;        if (forHaving) having = and(previous, predicate) else where = and(previous, predicate)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Named parameters alone never need a new or writable SQL slot scope. */
+&nbsp;    private fun importPredicate(expr: SqlExpr?, slots: SqlSlotBindings?): SqlExpr? =
+&nbsp;        if (expr == null || slots == null || slots.isEmpty) expr else compiledSqlSlots.importExpression(expr, slots)
+&nbsp;
+&nbsp;    fun andWhere(
+&nbsp;        expr: SqlExpr?,
+&nbsp;        parameters: Map&lt;String, Any?&gt; = emptyMap(),
+&nbsp;        fields: Map&lt;String, Field&gt; = emptyMap(),
+&nbsp;        slots: SqlSlotBindings? = null
+&nbsp;    ) {
+&nbsp;        val scoped = importPredicate(expr, slots)
+&nbsp;        where = and(where, mergeParameters(bindNullableExpr(scoped), parameters, fields))
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Build the scalar cascade predicate directly in the child query&#39;s namespace.
+&nbsp;     * A fresh query binds parent keys in encounter order (id, id@1, ...). Reserve
+&nbsp;     * the final suffix once so later predicates cannot overwrite those keys.
+&nbsp;     *
+&nbsp;     * Keep field resolution on the existing source map, just as for andWhere with
+&nbsp;     * no explicit parameter descriptors. Routed and derived sources are bound there.
+&nbsp;     */
+&nbsp;    internal fun andWhereIn(columnName: String, baseName: String, values: Collection&lt;Any&gt;) {
+&nbsp;        val column = SqlExpr.Column(columnName = columnName)
+&nbsp;        val fresh = capturedValues.isEmpty() &amp;&amp; parameterNameCounter == null &amp;&amp;
+&nbsp;            baseName.isNotEmpty() &amp;&amp; baseName.all { it in &#39; &#39;..&#39;~&#39; &amp;&amp; it != &#39;@&#39; }
+&nbsp;        val items = if (fresh) {
+&nbsp;            freshMembership(baseName, values)
+&nbsp;        } else values.mapIndexed { index, value -&gt;
+&nbsp;            val name = if (index == 0) baseName else &quot;$baseName@$index&quot;
+&nbsp;            SqlExpr.Parameter(SqlParameter.Named(bindParameter(name, value)))
+&nbsp;        }
+&nbsp;        if (fresh &amp;&amp; items.size &gt; 1) parameterNameCounter = mutableMapOf(baseName to items.lastIndex)
+&nbsp;        andWhere(SqlExpr.In(column, SqlInRightOperand.Values(items)))
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A fresh cascade query owns its generated ArrayList. Bind that batch directly
+&nbsp;     * into an immutable snapshot so planning never copies every name and key again.
+&nbsp;     * A custom iterator can inspect the query as it advances, and an escaped mutable
+&nbsp;     * map must still receive each write. Keep those cases on the live namespace.
+&nbsp;     */
+&nbsp;    private fun freshMembership(name: String, values: Collection&lt;Any&gt;): List&lt;SqlExpr.Parameter&gt; {
+&nbsp;        if (namedValues != null || values::class != ArrayList::class) {
+&nbsp;            return bindMembership(name, values, parameterValues)
+&nbsp;        }
+&nbsp;        lateinit var items: List&lt;SqlExpr.Parameter&gt;
+&nbsp;        namedValues = BatchBindings(values.size) { items = bindMembership(name, values, this) }
+&nbsp;        return items
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Keep one placeholder per key for both reusable layouts and oversized batches. */
+&nbsp;    private fun bindMembership(
+&nbsp;        name: String, values: Collection&lt;Any&gt;, target: MutableMap&lt;String, Any?&gt;
+&nbsp;    ): List&lt;SqlExpr.Parameter&gt; =
+&nbsp;        MembershipParameters.bind(name, values, target) ?: values.mapIndexed { index, value -&gt;
+&nbsp;            val key = if (index == 0) name else &quot;$name@$index&quot;
+&nbsp;            target[key] = value
+&nbsp;            SqlExpr.Parameter(SqlParameter.Named(key))
+&nbsp;        }
+&nbsp;
+&nbsp;    fun andHaving(
+&nbsp;        expr: SqlExpr?,
+&nbsp;        parameters: Map&lt;String, Any?&gt; = emptyMap(),
+&nbsp;        fields: Map&lt;String, Field&gt; = emptyMap(),
+&nbsp;        slots: SqlSlotBindings? = null
+&nbsp;    ) {
+&nbsp;        val scoped = importPredicate(expr, slots)
+&nbsp;        having = and(having, mergeParameters(bindNullableExpr(scoped), parameters, fields))
+&nbsp;    }
+&nbsp;
+&nbsp;    fun qualifySource(alias: String) {
+&nbsp;        projectionItems = projectionItems.qualifyProjectionItems(alias)
+&nbsp;        grouping = grouping?.mapGroupKeys { it.qualifySourceExpr(alias) }
+&nbsp;        orderByItems = orderByItems.map { it.qualifySource(alias) }
+&nbsp;        where = where?.qualifySourceExpr(alias)
+&nbsp;        having = having?.qualifySourceExpr(alias)
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun and(left: SqlExpr?, right: SqlExpr?): SqlExpr? =
+&nbsp;        when {
+&nbsp;            left == null -&gt; right
+&nbsp;            right == null -&gt; left
+&nbsp;            else -&gt; SqlExpr.Binary(left, SqlBinaryOperator.And, right)
+&nbsp;        }
+&nbsp;
+&nbsp;    /** Both projection and ordering receivers call this query directly for aggregate FILTER values. */
+&nbsp;    override fun invoke(
+&nbsp;        expression: SqlExpr?,
+&nbsp;        parameters: Map&lt;String, Any?&gt;,
+&nbsp;        fields: Map&lt;String, Field&gt;
+&nbsp;    ): SqlExpr? = mergeParameters(expression, parameters, fields)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Bind a local predicate into this query&#39;s namespace. Preserve its expression
+&nbsp;     * tree when all names are available, allocating a rename table only on collision.
+&nbsp;     * Keep each field beside its value so parameter codecs see the same source.
+&nbsp;     */
+&nbsp;    internal fun mergeParameters(
+&nbsp;        expr: SqlExpr?,
+&nbsp;        parameters: Map&lt;String, Any?&gt;,
+&nbsp;        fields: Map&lt;String, Field&gt;
+&nbsp;    ): SqlExpr? {
+&nbsp;        if (expr == null || parameters.isEmpty()) return expr
+&nbsp;        return bindNamedValues(expr, parameters, fields)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only callbacks with names need to reserve suffixes. Compiled slots never enter this branch. */
+&nbsp;    private fun bindNamedValues(
+&nbsp;        expr: SqlExpr,
+&nbsp;        parameters: Map&lt;String, Any?&gt;,
+&nbsp;        fields: Map&lt;String, Field&gt;
+&nbsp;    ): SqlExpr {
+&nbsp;        // A single local parameter is common for cursor comparisons. Consume its
+&nbsp;        // entry once; no rename table is needed unless its name already exists.
+&nbsp;        if (parameters.size == 1) {
+&nbsp;            val (name, value) = parameters.entries.first()
+&nbsp;            val bound = bindParameter(name, value, fields[name])
+&nbsp;            return if (name == bound) expr else expr.renameNamedParameters(mapOf(name to bound))
+&nbsp;        }
+&nbsp;        return mergeParameterGroup(expr, parameters, fields)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Resolve all conflicts in encounter order, then rename the expression in a single traversal. */
+&nbsp;    private fun mergeParameterGroup(
+&nbsp;        expr: SqlExpr,
+&nbsp;        parameters: Map&lt;String, Any?&gt;,
+&nbsp;        fields: Map&lt;String, Field&gt;
+&nbsp;    ): SqlExpr {
+&nbsp;        var renames: MutableMap&lt;String, String&gt;? = null
+&nbsp;        for ((name, value) in parameters) {
+&nbsp;            val uniqueName = bindParameter(name, value, fields[name])
+&nbsp;            if (uniqueName != name) {
+&nbsp;                if (renames == null) renames = linkedMapOf()
+&nbsp;                renames[name] = uniqueName
+&nbsp;            }
+&nbsp;        }
+&nbsp;        return if (renames == null) expr else expr.renameNamedParameters(renames)
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun bindParameter(name: String, value: Any?, field: Field? = null): String {
+&nbsp;        val uniqueName = uniqueParameterName(name)
+&nbsp;        parameterValues[uniqueName] = value
+&nbsp;        field?.let { parameterFields[uniqueName] = it }
+&nbsp;        return uniqueName
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Plain, unused names require no allocation. A nested query can already supply
+&nbsp;     * a suffix, in which case subsequent duplicates must continue from the largest
+&nbsp;     * suffix observed, even when lower numbers remain unused.
+&nbsp;     */
+&nbsp;    private fun uniqueParameterName(name: String): String {
+&nbsp;        if (&#39;@&#39; !in name &amp;&amp; name !in parameterValues) return name
+&nbsp;        return reserveParameterSuffix(name)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Honor explicit suffixes supplied by nested predicates. Even an unused
+&nbsp;     * numbered name must advance the sequence for later references to its base.
+&nbsp;     */
+&nbsp;    private fun reserveParameterSuffix(name: String): String {
+&nbsp;        // A collision or an explicit suffix is the first point at which history matters.
+&nbsp;        val counters = parameterNameCounter ?: mutableMapOf&lt;String, Int&gt;().also { parameterNameCounter = it }
+&nbsp;        val (baseName, existingSuffix) = splitParameterSuffix(name)
+&nbsp;        if (name !in parameterValues) {
+&nbsp;            counters[baseName] = maxOf((counters[baseName] ?: 0), existingSuffix ?: 0)
+&nbsp;            return name
+&nbsp;        }
+&nbsp;
+&nbsp;        var count = maxOf((counters[baseName] ?: 0), existingSuffix ?: 0)
+&nbsp;        var candidate: String
+&nbsp;        do {
+&nbsp;            count++
+&nbsp;            candidate = &quot;$baseName@$count&quot;
+&nbsp;        } while (candidate in parameterValues)
+&nbsp;        counters[baseName] = count
+&nbsp;        return candidate
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Conditions number repeated field references before returning them to the query.
+&nbsp;     * Parse ordinary names directly so a range does not create a regex matcher and
+&nbsp;     * group list. Preserve regex semantics for unusual source names and Unicode.
+&nbsp;     */
+&nbsp;    private fun splitParameterSuffix(name: String): Pair&lt;String, Int?&gt; {
+&nbsp;        val separator = name.lastIndexOf(&#39;@&#39;)
+&nbsp;        if (separator &lt; 0) return name to null
+&nbsp;        if (separator &gt; 0 &amp;&amp; separator &lt; name.lastIndex &amp;&amp; name.isSimpleNumberedParameter(separator)) {
+&nbsp;            // Keep integer overflow visible just as it is for explicit nested names.
+&nbsp;            return name.substring(0, separator) to name.substring(separator + 1).toInt()
+&nbsp;        }
+&nbsp;        // The general parser also handles platform-specific regex digit and newline rules.
+&nbsp;        val match = ParameterSuffix.pattern.matchEntire(name) ?: return name to null
+&nbsp;        return match.groupValues[1] to match.groupValues[2].toInt()
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Accept printable ASCII names and a nonempty decimal suffix after the last separator. */
+&nbsp;    private fun String.isSimpleNumberedParameter(separator: Int): Boolean {
+&nbsp;        for (index in 0 until separator) if (this[index] !in &#39; &#39;..&#39;~&#39;) return false
+&nbsp;        for (index in separator + 1 until length) if (this[index] !in &#39;0&#39;..&#39;9&#39;) return false
+&nbsp;        return true
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun bindNullableExpr(expr: SqlExpr?): SqlExpr? =
+&nbsp;        expr?.let(::bindExpr)
+&nbsp;
+&nbsp;    /** Only unusual imported parameter names require regular expression initialization. */
+&nbsp;    private object ParameterSuffix {
+&nbsp;        val pattern = Regex(&quot;&quot;&quot;^(.+)@(\d+)$&quot;&quot;&quot;)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Keep an escaped mutable view alive. Promote a compact predicate only on the first edit. */
+&nbsp;private fun &lt;T&gt; Map&lt;String, T&gt;?.editable(): MutableMap&lt;String, T&gt; = when (this) {
+&nbsp;    null -&gt; LinkedHashMap(INITIAL_NAMED_PARAMETER_CAPACITY)
+&nbsp;    is LinkedHashMap -&gt; this
+&nbsp;    else -&gt; LinkedHashMap(this)
+&nbsp;}
+&nbsp;
+&nbsp;/** A page may share frozen references, but it must not inherit a mutable map from its source. */
+&nbsp;private fun &lt;T&gt; Map&lt;String, T&gt;?.copyBindings(source: Map&lt;String, T&gt;?): Map&lt;String, T&gt;? {
+&nbsp;    if (this is LinkedHashMap) {
+&nbsp;        clear()
+&nbsp;        if (source != null) putAll(source)
+&nbsp;        return this
+&nbsp;    }
+&nbsp;    return when (source) {
+&nbsp;        null, is SmallBindings, is BatchBindings -&gt; source
+&nbsp;        else -&gt; LinkedHashMap(source)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Rehash live field descriptors when copying a nonempty selection into a pagination builder. */
+&nbsp;private fun Set&lt;Field&gt;.snapshotFields(): Set&lt;Field&gt; = if (isEmpty()) emptySet() else toLinkedSet()
+&nbsp;
+&nbsp;/**
+&nbsp; * Plain physical sources have no row, alias, routing, or projected names. Share
+&nbsp; * just the immutable name and empty collections. Colliding readers can replace a
+&nbsp; * bucket without locking because each keeps its own immutable reference.
+&nbsp; */
+&nbsp;@OptIn(ExperimentalAtomicApi::class)
+&nbsp;private object PhysicalSources {
+&nbsp;    private const val CAPACITY = 32
+&nbsp;    private const val MAX_NAME_LENGTH = 256
+&nbsp;    private val sources = atomicArrayOfNulls&lt;SourceBinding&gt;(CAPACITY)
+&nbsp;
+&nbsp;    fun binding(table: String): SourceBinding {
+&nbsp;        if (table.length &gt; MAX_NAME_LENGTH) return SourceBinding(table)
+&nbsp;        val index = table.hashCode() and (CAPACITY - 1)
+&nbsp;        val previous = sources.loadAt(index)
+&nbsp;        if (previous != null &amp;&amp; previous.tableName == table) return previous
+&nbsp;        return SourceBinding(table).also { sources.storeAt(index, it) }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Keep the output label captured at projection time even if the descriptor is later renamed. */
+&nbsp;private fun KTableForSelect.ProjectionItem.FieldItem.label(): String =
+&nbsp;    outputName ?: field.name.ifBlank { field.columnName }
+&nbsp;
+&nbsp;/**
+&nbsp; * Only physical field items carry a descriptor. A single projection needs either
+&nbsp; * one immutable entry or none. Preserve insertion order for multi-column output
+&nbsp; * and retain the exact field references expected by cursor and mapping code.
+&nbsp; */
+&nbsp;private fun List&lt;KTableForSelect.ProjectionItem&gt;.fieldItemsByOutputName(): Map&lt;String, Field&gt; {
+&nbsp;    if (isEmpty()) return emptyMap()
+&nbsp;    if (size == 1) {
+&nbsp;        val item = first() as? KTableForSelect.ProjectionItem.FieldItem ?: return emptyMap()
+&nbsp;        return mapOf(item.label() to item.field)
+&nbsp;    }
+&nbsp;    // Computed items and scalar subqueries carry metadata separately.
+&nbsp;    return buildMap {
+&nbsp;        for (item in this@fieldItemsByOutputName) {
+&nbsp;            if (item is KTableForSelect.ProjectionItem.FieldItem) put(item.label(), item.field)
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+<b class="fc">&nbsp;internal sealed class SelectOrderItem {</b>
+&nbsp;    abstract val ordering: SqlOrdering
+&nbsp;
+&nbsp;    data class FieldItem(
+<b class="fc">&nbsp;        val field: Field,</b>
+<b class="fc">&nbsp;        override val ordering: SqlOrdering,</b>
+<b class="fc">&nbsp;        val expr: SqlExpr.Column? = null,</b>
+<b class="fc">&nbsp;        val syntax: SqlOrderingItem? = null</b>
+&nbsp;    ) : SelectOrderItem()
+&nbsp;
+<b class="fc">&nbsp;    data class ExprItem(val expr: SqlExpr, override val ordering: SqlOrdering) : SelectOrderItem()</b>
+&nbsp;
+<b class="fc">&nbsp;    data class SelectableItem(val query: KSelectable&lt;*&gt;, override val ordering: SqlOrdering) : SelectOrderItem()</b>
+&nbsp;}
+&nbsp;
+&nbsp;internal fun List&lt;KTableForSelect.ProjectionItem&gt;.qualifyProjectionItems(alias: String?): List&lt;KTableForSelect.ProjectionItem&gt; {
+&nbsp;    if (alias == null) return this
+&nbsp;    return map { item -&gt;
+&nbsp;        when (item) {
+&nbsp;            is KTableForSelect.ProjectionItem.FieldItem -&gt; item
+&nbsp;            is KTableForSelect.ProjectionItem.SelectItemValue -&gt;
+&nbsp;                item.copy(item = item.item.qualifySourceSelectItem(alias))
+&nbsp;            is KTableForSelect.ProjectionItem.ScalarSubqueryValue -&gt; item
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;internal fun SelectOrderItem.qualifySource(alias: String): SelectOrderItem =
+&nbsp;    when (this) {
+&nbsp;        is SelectOrderItem.FieldItem -&gt; this
+&nbsp;        is SelectOrderItem.ExprItem -&gt; copy(expr = expr.qualifySourceExpr(alias))
+&nbsp;        is SelectOrderItem.SelectableItem -&gt; this
+&nbsp;    }
+&nbsp;
+&nbsp;internal fun SqlSelectItem.qualifySourceSelectItem(alias: String): SqlSelectItem =
+&nbsp;    when (this) {
+&nbsp;        is SqlSelectItem.Asterisk -&gt; this
+&nbsp;        is SqlSelectItem.Expr -&gt; copy(
+&nbsp;            expr = expr.qualifySourceExpr(alias),
+&nbsp;            metadata = metadata?.let { it.copy(expression = it.expression.qualifySourceExpr(alias)) }
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;internal fun SqlExpr.qualifySourceAliasIfPresent(alias: String?): SqlExpr =
+&nbsp;    alias?.let { qualifySourceExpr(it) } ?: this
+&nbsp;
+&nbsp;internal fun SqlExpr.qualifySourceExpr(alias: String): SqlExpr =
+&nbsp;    when (this) {
+&nbsp;        is SqlExpr.Column -&gt; if (tableName != alias || qualifier != SqlIdentifier.of(alias)) {
+&nbsp;            copy(tableName = alias, qualifier = SqlIdentifier.of(alias))
+&nbsp;        } else {
+&nbsp;            this
+&nbsp;        }
+&nbsp;        is SqlExpr.Unary -&gt; copy(expr = expr.qualifySourceExpr(alias))
+&nbsp;        is SqlExpr.Binary -&gt; copy(left = left.qualifySourceExpr(alias), right = right.qualifySourceExpr(alias))
+&nbsp;        is SqlExpr.Tuple -&gt; copy(items = items.map { it.qualifySourceExpr(alias) })
+&nbsp;        is SqlExpr.Array -&gt; copy(items = items.map { it.qualifySourceExpr(alias) })
+&nbsp;        is SqlExpr.In -&gt; copy(
+&nbsp;            expr = expr.qualifySourceExpr(alias),
+&nbsp;            `in` = when (val operand = `in`) {
+&nbsp;                is SqlInRightOperand.Values -&gt; operand.copy(items = operand.items.map { it.qualifySourceExpr(alias) })
+&nbsp;                is SqlInRightOperand.Subquery -&gt; operand
+&nbsp;            }
+&nbsp;        )
+&nbsp;        is SqlExpr.Between -&gt; copy(
+&nbsp;            expr = expr.qualifySourceExpr(alias),
+&nbsp;            start = start.qualifySourceExpr(alias),
+&nbsp;            end = end.qualifySourceExpr(alias)
+&nbsp;        )
+&nbsp;        is SqlExpr.Like -&gt; copy(
+&nbsp;            expr = expr.qualifySourceExpr(alias),
+&nbsp;            pattern = pattern.qualifySourceExpr(alias),
+&nbsp;            escape = escape?.qualifySourceExpr(alias)
+&nbsp;        )
+&nbsp;        is SqlExpr.Function -&gt; copy(
+&nbsp;            args = args.map { it.qualifySourceExpr(alias) },
+&nbsp;            orderBy = orderBy.map { it.copy(expr = it.expr.qualifySourceExpr(alias)) },
+&nbsp;            withinGroup = withinGroup.map { it.copy(expr = it.expr.qualifySourceExpr(alias)) },
+&nbsp;            filter = filter?.qualifySourceExpr(alias)
+&nbsp;        )
+&nbsp;        is SqlExpr.Window -&gt; copy(expr = expr.qualifySourceExpr(alias), window = window.qualifySource(alias))
+&nbsp;        is SqlExpr.Case -&gt; copy(
+&nbsp;            branches = branches.map {
+&nbsp;                it.copy(`when` = it.`when`.qualifySourceExpr(alias), then = it.then.qualifySourceExpr(alias))
+&nbsp;            },
+&nbsp;            default = default?.qualifySourceExpr(alias)
+&nbsp;        )
+&nbsp;        is SqlExpr.SimpleCase -&gt; copy(
+&nbsp;            expr = expr.qualifySourceExpr(alias),
+&nbsp;            branches = branches.map {
+&nbsp;                it.copy(`when` = it.`when`.qualifySourceExpr(alias), then = it.then.qualifySourceExpr(alias))
+&nbsp;            },
+&nbsp;            default = default?.qualifySourceExpr(alias)
+&nbsp;        )
+&nbsp;        is SqlExpr.Coalesce -&gt; copy(items = items.map { it.qualifySourceExpr(alias) })
+&nbsp;        is SqlExpr.NullIf -&gt; copy(expr = expr.qualifySourceExpr(alias), test = test.qualifySourceExpr(alias))
+&nbsp;        is SqlExpr.Cast -&gt; copy(expr = expr.qualifySourceExpr(alias))
+&nbsp;        is SqlExpr.QuantifiedComparisonPredicate -&gt; copy(expr = expr.qualifySourceExpr(alias))
+&nbsp;        else -&gt; this
+&nbsp;    }
+&nbsp;
+&nbsp;internal fun SqlWindow.qualifySource(alias: String): SqlWindow =
+&nbsp;    copy(
+&nbsp;        partitionBy = partitionBy.map { it.qualifySourceExpr(alias) },
+&nbsp;        orderBy = orderBy.map { it.copy(expr = it.expr.qualifySourceExpr(alias)) }
+&nbsp;    )
+&nbsp;
+&nbsp;internal fun SqlExpr.numberLiteralInt(): Int? = (this as? SqlExpr.NumberLiteral)?.number?.toIntOrNull()
+&nbsp;
+&nbsp;private const val INITIAL_NAMED_PARAMETER_CAPACITY = 4
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

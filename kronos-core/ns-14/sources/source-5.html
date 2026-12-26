@@ -1,0 +1,172 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > CompiledConstructorKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.functions</a>
+</div>
+
+<h1>Coverage Summary for Class: CompiledConstructorKt (com.kotlinorm.functions)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CompiledConstructorKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (56/56)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.functions
+&nbsp;
+&nbsp;import com.kotlinorm.interfaces.KronosRow
+&nbsp;import kotlin.reflect.KType
+&nbsp;
+&nbsp;/**
+&nbsp; * Read one constructor argument by its one-based SQL position. The compiler supplies
+&nbsp; * the expression&#39;s full Kotlin type so the wrapper can apply its declared storage,
+&nbsp; * custom codecs and nullability checks before the constructor runs.
+&nbsp; */
+&nbsp;inline fun &lt;reified T&gt; compiledConstructorValue(row: KronosRow, position: Int): T =
+<b class="fc">&nbsp;    row.get(position, constructorArgumentType&lt;T&gt;()) as T</b>
+&nbsp;
+&nbsp;/** Supply the same logical type across a cursor without retaining any query or row. */
+&nbsp;@PublishedApi
+&nbsp;internal expect inline fun &lt;reified T&gt; constructorArgumentType(): KType
+&nbsp;
+&nbsp;/**
+&nbsp; * FIR can emit a concrete read for an exact scalar, for example
+&nbsp; * `Summary(compiledConstructorInt(row, 1), compiledConstructorNullableString(row, 2))`.
+&nbsp; * The logical type and JVM return type are fixed before the cursor opens.
+&nbsp; * Each read still crosses KronosRow.get so wrapper-specific conversions apply.
+&nbsp; */
+&nbsp;fun compiledConstructorInt(row: KronosRow, position: Int): Int =
+<b class="fc">&nbsp;    row.get(position, SqlValueTypes.int) as Int</b>
+&nbsp;
+&nbsp;/** A missing row on the optional side of a join can yield a null key. */
+&nbsp;fun compiledConstructorNullableInt(row: KronosRow, position: Int): Int? =
+<b class="fc">&nbsp;    row.get(position, SqlValueTypes.nullableInt) as Int?</b>
+&nbsp;
+&nbsp;/** Preserve the full width of BIGINT keys and aggregate counts. */
+&nbsp;fun compiledConstructorLong(row: KronosRow, position: Int): Long =
+<b class="fc">&nbsp;    row.get(position, SqlValueTypes.long) as Long</b>
+&nbsp;
+&nbsp;/** Let a nullable BIGINT remain null, including a null aggregate. */
+&nbsp;fun compiledConstructorNullableLong(row: KronosRow, position: Int): Long? =
+<b class="fc">&nbsp;    row.get(position, SqlValueTypes.nullableLong) as Long?</b>
+&nbsp;
+&nbsp;/** Require a non-null string after storage and codec conversion. */
+&nbsp;fun compiledConstructorString(row: KronosRow, position: Int): String =
+<b class="fc">&nbsp;    row.get(position, SqlValueTypes.string) as String</b>
+&nbsp;
+&nbsp;/** Preserve the distinction between a null value and the empty string. */
+&nbsp;fun compiledConstructorNullableString(row: KronosRow, position: Int): String? =
+<b class="fc">&nbsp;    row.get(position, SqlValueTypes.nullableString) as String?</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

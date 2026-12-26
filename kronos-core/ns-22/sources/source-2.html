@@ -1,0 +1,257 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > MutationSubqueries</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.statement</a>
+</div>
+
+<h1>Coverage Summary for Class: MutationSubqueries (com.kotlinorm.orm.statement)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">MutationSubqueries</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    80%
+  </span>
+  <span class="absValue">
+    (8/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (10/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    85.5%
+  </span>
+  <span class="absValue">
+    (53/62)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;)
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.statement
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.database.physicalSnapshot
+&nbsp;import com.kotlinorm.database.snapshotColumn
+&nbsp;import com.kotlinorm.database.snapshotIdentifier
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.orm.select.SelectQueryCache
+&nbsp;import com.kotlinorm.orm.sql.CompiledSqlAstCache
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.statement.SqlAssignmentTarget
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.syntax.statement.SqlUpdateSetPair
+&nbsp;import com.kotlinorm.syntax.table.SqlTable
+&nbsp;import com.kotlinorm.utils.databaseBooleanLiteral
+&nbsp;import kotlin.concurrent.atomics.ExperimentalAtomicApi
+&nbsp;import kotlin.concurrent.atomics.atomicArrayOfNulls
+&nbsp;
+&nbsp;/** A routed table is resolved before lookup. Never capture the entity or its metadata. */
+&nbsp;internal fun mutationTable(tableName: String): SqlTable.Ident =
+&nbsp;    CompiledSqlAstCache.getOrBuild(&quot;mutation_table&quot;, 0L, null, tableName) {
+&nbsp;        SqlTable.Ident(tableName, identifier = tableName.snapshotIdentifier())
+&nbsp;    }
+&nbsp;
+&nbsp;/** Reuse the target and parameter together. A strategy&#39;s actual value belongs to OrmContext. */
+&nbsp;internal fun Field.namedAssignment(name: String, increment: Boolean = false): SqlUpdateSetPair =
+&nbsp;    assignment(name, if (increment) SqlBinaryOperator.Plus else null)
+&nbsp;
+&nbsp;/** The same column and parameter can be used with different directions in separate updates. */
+&nbsp;internal fun Field.assignment(name: String, operation: SqlBinaryOperator?): SqlUpdateSetPair {
+&nbsp;    val shape = when (operation) {
+&nbsp;        null -&gt; 0L
+&nbsp;        SqlBinaryOperator.Plus -&gt; 1L
+&nbsp;        SqlBinaryOperator.Minus -&gt; 2L
+&nbsp;        else -&gt; error(&quot;Only += and -= are supported for a named arithmetic assignment&quot;)
+&nbsp;    }
+&nbsp;    val column = columnName
+&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;mutation_assignment&quot;, shape, name, column) {
+&nbsp;        val parameter = SqlExpr.Parameter(SqlParameter.Named(name))
+&nbsp;        val value = if (operation != null) {
+&nbsp;            SqlExpr.Binary(snapshotColumn(null, column), operation, parameter)
+&nbsp;        } else parameter
+&nbsp;        SqlUpdateSetPair(SqlAssignmentTarget.Column(column.snapshotIdentifier()), value)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Reuse the complete FIR SET target and placeholder. Binding values remain in UpdateClause. */
+&nbsp;internal fun Field.slotAssignment(parameter: SqlExpr.Parameter): SqlUpdateSetPair {
+&nbsp;    val slot = parameter.parameter as SqlParameter.SlotRef
+&nbsp;    val column = columnName
+&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;mutation_set_slot&quot;, slot.slotId.toLong(), slot.callSiteId, column) {
+&nbsp;        SqlUpdateSetPair(SqlAssignmentTarget.Column(column.snapshotIdentifier()), parameter)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Native booleans and numeric flags are different SQL, even for the same column. */
+&nbsp;internal fun Field.activeRowPredicate(wrapper: KronosDataSourceWrapper): SqlExpr.Binary {
+&nbsp;    val column = columnName
+&nbsp;    val literal = databaseBooleanLiteral(wrapper, this, false)
+&nbsp;    val shape = if (literal is SqlExpr.BooleanLiteral) 1L else 0L
+&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;mutation_active_row&quot;, shape, null, column) {
+&nbsp;        SqlExpr.Binary(snapshotColumn(null, column), SqlBinaryOperator.Equal, literal)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** The by selector keeps Kotlin parameter names independent from physical column naming. */
+&nbsp;internal fun Field.mutationKey(): SqlExpr.Binary {
+&nbsp;    val parameter = name
+&nbsp;    val column = columnName
+&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;mutation_key&quot;, 0L, parameter, column) {
+&nbsp;        SqlExpr.Binary(
+&nbsp;            snapshotColumn(null, column),
+&nbsp;            SqlBinaryOperator.Equal,
+&nbsp;            SqlExpr.Parameter(SqlParameter.Named(parameter))
+&nbsp;        )
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Keep the target reusable even when an assignment contains a runtime-dependent subquery. */
+&nbsp;internal fun Field.mutationTarget(): SqlAssignmentTarget.Column {
+&nbsp;    val column = columnName
+&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;mutation_target&quot;, 0L, null, column) {
+&nbsp;        SqlAssignmentTarget.Column(column.snapshotIdentifier())
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Insert column order is dynamic. Only the individual name placeholder is reusable. */
+&nbsp;internal fun Field.mutationParameter(): SqlExpr.Parameter {
+&nbsp;    val parameter = name
+&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;mutation_parameter&quot;, 0L, null, parameter) {
+&nbsp;        SqlExpr.Parameter(SqlParameter.Named(parameter))
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve assignment subqueries after parameter renaming and slot import. The target
+&nbsp; * column selects a bucket only. Different routing, filtering or placeholders require
+&nbsp; * an exact match of the entire SELECT. Execution-local pair identity stays independent
+&nbsp; * because a later SET on the same target can replace its slot bindings.
+&nbsp; */
+&nbsp;@OptIn(ExperimentalAtomicApi::class)
+&nbsp;internal object MutationSubqueries {
+&nbsp;    private const val SIZE = 128
+<b class="fc">&nbsp;    private val expressions = atomicArrayOfNulls&lt;SqlExpr.Subquery&gt;(SIZE)</b>
+&nbsp;
+&nbsp;    /** Reuse the planner snapshot, or freeze a renamed physical query on the first use. */
+&nbsp;    fun expression(column: String, query: SqlQuery): SqlExpr.Subquery {
+<b class="pc">&nbsp;        if (query !is SqlQuery.Select) return SqlExpr.Subquery(query)</b>
+<b class="fc">&nbsp;        val index = column.hashCode() and (SIZE - 1)</b>
+<b class="fc">&nbsp;        val previous = expressions.loadAt(index)</b>
+<b class="fc">&nbsp;        if (previous != null &amp;&amp; previous.query == query) return previous</b>
+&nbsp;
+&nbsp;        // Queries with opaque SQL, mutable extension nodes or unknown bindings stay local.
+<b class="fc">&nbsp;        val frozen = if (SelectQueryCache.owns(query)) query else {</b>
+<b class="pc">&nbsp;            query.physicalSnapshot() ?: return SqlExpr.Subquery(query)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val expression = SqlExpr.Subquery(frozen)</b>
+<b class="fc">&nbsp;        expressions.compareAndSetAt(index, previous, expression)</b>
+<b class="fc">&nbsp;        return expression</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

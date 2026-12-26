@@ -1,0 +1,433 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > FirSqlTransformer</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.transformers</a>
+</div>
+
+<h1>Coverage Summary for Class: FirSqlTransformer (com.kotlinorm.compiler.fir.transformers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">FirSqlTransformer</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.1%
+  </span>
+  <span class="absValue">
+    (16/17)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    76.7%
+  </span>
+  <span class="absValue">
+    (115/150)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.8%
+  </span>
+  <span class="absValue">
+    (90/92)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.8%
+  </span>
+  <span class="absValue">
+    (742/791)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.transformers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.FirCallbackFlow
+&nbsp;import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
+&nbsp;import com.kotlinorm.compiler.fir.ide.hasProjectionNavigationHost
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
+&nbsp;import com.kotlinorm.compiler.fir.projection.isJoinPredicate
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import com.kotlinorm.compiler.fir.utils.bindNestedCorrelatedRows
+&nbsp;import com.kotlinorm.compiler.fir.utils.correlatedRows
+&nbsp;import com.kotlinorm.compiler.fir.utils.callbackCandidates
+&nbsp;import com.kotlinorm.compiler.fir.utils.dslBody
+&nbsp;import com.kotlinorm.compiler.fir.utils.directLambda
+&nbsp;import com.kotlinorm.compiler.fir.utils.hasCompiledDslBody
+&nbsp;import com.kotlinorm.compiler.fir.utils.installDslBody
+&nbsp;import com.kotlinorm.compiler.fir.utils.isKotlinCollectionFactory
+&nbsp;import com.kotlinorm.compiler.fir.utils.isConditionCallback
+&nbsp;import com.kotlinorm.compiler.fir.utils.receiverClassId
+&nbsp;import com.kotlinorm.compiler.fir.utils.rowBindings
+&nbsp;import com.kotlinorm.compiler.utils.DslReceiverClassIds
+&nbsp;import com.kotlinorm.compiler.utils.KTableForConditionClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForInsertSelectClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForReferenceClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSelectClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSetClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSortClassId
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import com.kotlinorm.compiler.utils.UpdateFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.WhereExtensionId
+&nbsp;import com.kotlinorm.compiler.utils.isJoinSourceClassId
+&nbsp;import com.kotlinorm.compiler.utils.isOrmOperation
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirReceiverParameter
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildThisReceiverExpression
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildImplicitThisReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.receiverType
+&nbsp;import org.jetbrains.kotlin.name.CallableId
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;
+&nbsp;/**
+&nbsp; * Dispatches a resolved DSL lambda by its table receiver and installs the completed body.
+&nbsp; *
+&nbsp; * ```kotlin
+&nbsp; * User().select { [it.id] }.where { it.age &gt;= 18 }
+&nbsp; * ```
+&nbsp; *
+&nbsp; * Dispatch by resolved receiver
+&nbsp; *
+&nbsp; * ```text
+&nbsp; * where  → KTableForCondition → FirPredicateTransformer
+&nbsp; * select → KTableForSelect    → FirSelectionTransformer
+&nbsp; * ```
+&nbsp; *
+&nbsp; * Each callback is replaced as a unit. Keep the original body for source diagnostics and IDE
+&nbsp; * navigation.
+&nbsp; */
+<b class="fc">&nbsp;internal class FirSqlTransformer(private val calls: FirRuntimeCalls) {</b>
+<b class="fc">&nbsp;    private val rewrittenCallbackModes = mutableMapOf&lt;FirAnonymousFunction, CallbackMode&gt;()</b>
+<b class="fc">&nbsp;    private val correlatedRowsAtRewrite = mutableMapOf&lt;FirAnonymousFunction, Set&lt;FirValueParameterSymbol&gt;&gt;()</b>
+&nbsp;
+&nbsp;    fun accepts(lambda: FirAnonymousFunction): Boolean {
+<b class="fc">&nbsp;        val receiver = lambda.receiverClassId()</b>
+<b class="pc">&nbsp;        return receiver in DslReceiverClassIds || receiver?.isJoinSourceClassId() == true</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Intercept only calls with a resolved callback and a declared DSL receiver. The original
+&nbsp;     * return type keeps this interception transparent even for user functions accepting DSL lambdas.
+&nbsp;     */
+&nbsp;    fun returnType(symbol: FirNamedFunctionSymbol, arguments: List&lt;FirExpression&gt;): FirResolvedTypeRef? {
+<b class="fc">&nbsp;        if (arguments.isEmpty() || symbol.callableId.packageName == KotlinStdlib.root) return null</b>
+&nbsp;        // Includes type aliases and user-defined helper functions accepting the same DSL.
+<b class="fc">&nbsp;        if (symbol.fir.valueParameters.none { parameter -&gt;</b>
+<b class="pc">&nbsp;                val type = (parameter.returnTypeRef as? FirResolvedTypeRef)?.coneType</b>
+<b class="pc">&nbsp;                val receiver = type?.fullyExpandedType(calls.session)?.receiverType(calls.session) as? ConeClassLikeType</b>
+<b class="pc">&nbsp;                receiver?.lookupTag?.classId in DslReceiverClassIds ||</b>
+<b class="pc">&nbsp;                    receiver?.lookupTag?.classId?.isJoinSourceClassId() == true</b>
+<b class="fc">&nbsp;            }) return null</b>
+&nbsp;        // At candidate selection a trailing lambda may not yet have a receiver type.
+&nbsp;        // Its parameter gives us enough information to request rewriting after call completion.
+<b class="fc">&nbsp;        if (arguments.none { arg -&gt; arg.directLambda() != null || arg.callbackCandidates().any { accepts(it.lambda) } }) {</b>
+<b class="fc">&nbsp;            return null</b>
+&nbsp;        }
+<b class="pc">&nbsp;        return symbol.fir.returnTypeRef as? FirResolvedTypeRef</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A resolved callback stored in a val can leave its scope through a collection or pair.
+&nbsp;     * Request call completion for these uses so the callback is compiled before the consumer
+&nbsp;     * loses access to its declaration. The generic collection or pair keeps its declared type.
+&nbsp;     */
+&nbsp;    fun hasStoredCallbackArgument(
+&nbsp;        callable: CallableId,
+&nbsp;        receiver: FirExpression?,
+&nbsp;        arguments: List&lt;FirExpression&gt;
+&nbsp;    ): Boolean {
+<b class="fc">&nbsp;        val inputs = when {</b>
+<b class="fc">&nbsp;            callable == KotlinStdlib.to -&gt; listOfNotNull(receiver) + arguments</b>
+<b class="fc">&nbsp;            callable.isKotlinCollectionFactory() -&gt; arguments</b>
+<b class="fc">&nbsp;            else -&gt; return false</b>
+&nbsp;        }
+<b class="pc">&nbsp;        return inputs.any { it.callbackCandidates().any { candidate -&gt; candidate.reusable &amp;&amp; accepts(candidate.lambda) } }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Use the selected callable to separate source predicates and update semantics from a general callback.
+&nbsp;     * A predicate passed by reference can have multiple consumers, so preserve its declared contract.
+&nbsp;     */
+&nbsp;    fun rewrite(call: FirFunctionCall, original: FirNamedFunctionSymbol) {
+&nbsp;        // During refinement the temporary callee can still carry a named-argument
+&nbsp;        // diagnostic. Resolve the DSL operation from the selected overload.
+<b class="fc">&nbsp;        val mode = original.callableId.callbackMode()</b>
+<b class="fc">&nbsp;        for (argument in call.argumentList.arguments) {</b>
+<b class="fc">&nbsp;            for ((lambda, reusable) in argument.callbackCandidates()) {</b>
+<b class="fc">&nbsp;                val sharedPredicate = reusable &amp;&amp; lambda.isConditionCallback()</b>
+<b class="fc">&nbsp;                rewrite(lambda, if (sharedPredicate) CallbackMode.REUSABLE else mode)</b>
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A generic consumer such as `consume(user.where { it.age == age })` may finish inference
+&nbsp;     * after call refinement. Keep the owning clause&#39;s null and JOIN policy, while leaving
+&nbsp;     * other callbacks on this call (including previously lowered projections) untouched.
+&nbsp;     */
+&nbsp;    fun completePredicate(lambda: FirAnonymousFunction, reusable: Boolean, operation: CallableId) {
+<b class="pc">&nbsp;        if (lambda.hasCompiledDslBody || !lambda.isConditionCallback()) return</b>
+<b class="pc">&nbsp;        rewrite(lambda, if (reusable) CallbackMode.REUSABLE else operation.callbackMode())</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A direct invoke has no enclosing clause from which to infer predicate or update semantics. */
+<b class="fc">&nbsp;    fun rewrite(lambda: FirAnonymousFunction) = rewrite(lambda, CallbackMode.REUSABLE)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Compile just the constructor&#39;s supplied operands. For `select { Dto(it.name) }`,
+&nbsp;     * the field callback records one SQL expression and a separate mapper invokes Dto.
+&nbsp;     * Reject any other return path so a row cannot be decoded with a different layout.
+&nbsp;     */
+&nbsp;    fun rewriteConstructor(
+&nbsp;        lambda: FirAnonymousFunction,
+&nbsp;        constructor: FirFunctionCall,
+&nbsp;        arguments: List&lt;FirExpression&gt;
+&nbsp;    ): Boolean {
+<b class="fc">&nbsp;        bindNestedCallbacks(lambda, CallbackMode.CLAUSE)</b>
+<b class="pc">&nbsp;        val type = rewriteReceiverType(lambda) ?: return false</b>
+<b class="pc">&nbsp;        val receiver = lambda.receiverParameter ?: return false</b>
+<b class="pc">&nbsp;        val result = (lambda.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return false</b>
+<b class="pc">&nbsp;        val body = lambda.dslBody ?: return false</b>
+<b class="fc">&nbsp;        val scalar = FirScalarExpressionResolver(calls, lambda.rowBindings(isUpdate = false), insertSelect = false) {</b>
+<b class="nc">&nbsp;            receiver.scope(type)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val fields = FirSelectionTransformer(scalar, { receiver.scope(type) }, lambda.valueParameters.singleOrNull())</b>
+&nbsp;        // Publish only a complete rewrite, keeping the source body available to checkers.
+<b class="pc">&nbsp;        val rewritten = FirCallbackFlow(lambda, result, scalar, condition = false) { expression, _ -&gt;</b>
+<b class="pc">&nbsp;            if (expression === constructor) fields.constructorArguments(arguments) else null</b>
+<b class="fc">&nbsp;        }.rewrite(body) ?: return false</b>
+<b class="fc">&nbsp;        lambda.installDslBody(rewritten)</b>
+<b class="pc">&nbsp;        correlatedRowsAtRewrite[lambda] = lambda.correlatedRows.orEmpty()</b>
+<b class="fc">&nbsp;        return true</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Each SQL recorder call owns a fresh reference to the original extension receiver. */
+<b class="fc">&nbsp;    private fun FirReceiverParameter.scope(type: ConeClassLikeType) = buildThisReceiverExpression {</b>
+<b class="fc">&nbsp;        coneTypeOrNull = type</b>
+<b class="fc">&nbsp;        isImplicit = true</b>
+<b class="fc">&nbsp;        calleeReference = buildImplicitThisReference { boundSymbol = this@scope.symbol }</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Replace the callback after its receiver, body and complete lowering are available.
+&nbsp;     * IDE sessions can keep the original property symbols for navigation. Scoped writes still
+&nbsp;     * require lowering there because a SQL assignment can target a read-only model property.
+&nbsp;     */
+&nbsp;    private fun rewrite(lambda: FirAnonymousFunction, mode: CallbackMode) {
+<b class="fc">&nbsp;        bindNestedCallbacks(lambda, mode)</b>
+<b class="fc">&nbsp;        val type = rewriteReceiverType(lambda) ?: return</b>
+<b class="pc">&nbsp;        val receiver = lambda.receiverParameter ?: return</b>
+<b class="pc">&nbsp;        val body = lambda.dslBody ?: return</b>
+<b class="fc">&nbsp;        val rewritten = rewriteBody(lambda, type.lookupTag.classId, body, mode) { receiver.scope(type) }</b>
+&nbsp;            ?: return
+<b class="fc">&nbsp;        lambda.installDslBody(rewritten)</b>
+<b class="fc">&nbsp;        correlatedRowsAtRewrite[lambda] = lambda.correlatedRows.orEmpty()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Bind outer rows before considering whether the enclosing callback has already
+&nbsp;     * been rewritten. Nested SQL predicates can gain a correlated row independently.
+&nbsp;     */
+&nbsp;    private fun bindNestedCallbacks(lambda: FirAnonymousFunction, mode: CallbackMode) {
+<b class="fc">&nbsp;        rewrittenCallbackModes[lambda] = mode</b>
+<b class="fc">&nbsp;        for (nested in lambda.bindNestedCorrelatedRows()) {</b>
+<b class="fc">&nbsp;            rewrite(nested, rewrittenCallbackModes[nested] ?: CallbackMode.REUSABLE)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Keep navigation symbols in IDE sessions except where scoped writes require lowering. */
+&nbsp;    private fun rewriteReceiverType(lambda: FirAnonymousFunction): ConeClassLikeType? {
+<b class="fc">&nbsp;        if (lambda.valueParameters.isEmpty()) return null</b>
+<b class="fc">&nbsp;        if (lambda.hasCompiledDslBody &amp;&amp; correlatedRowsAtRewrite[lambda] == lambda.correlatedRows.orEmpty()) return null</b>
+<b class="pc">&nbsp;        val ref = lambda.receiverParameter?.typeRef as? FirResolvedTypeRef ?: return null</b>
+<b class="pc">&nbsp;        val type = ref.coneType as? ConeClassLikeType ?: return null</b>
+<b class="fc">&nbsp;        val id = type.lookupTag.classId</b>
+<b class="fc">&nbsp;        return type.takeIf { id in DslReceiverClassIds &amp;&amp; !preserveSource(id, lambda) }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun preserveSource(receiver: ClassId, lambda: FirAnonymousFunction): Boolean =
+<b class="fc">&nbsp;        receiver != KTableForSetClassId &amp;&amp; hasProjectionNavigationHost(lambda.source)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Capture row symbols once, including joined rows. Assignments need their own traversal.
+&nbsp;     * Other clauses use the shared callback walker to route each result position to its collector.
+&nbsp;     */
+&nbsp;    private fun rewriteBody(
+&nbsp;        lambda: FirAnonymousFunction,
+&nbsp;        receiver: ClassId,
+&nbsp;        body: FirBlock,
+&nbsp;        mode: CallbackMode,
+&nbsp;        scope: () -&gt; FirExpression
+&nbsp;    ): FirBlock? {
+<b class="fc">&nbsp;        val isUpdate = receiver == KTableForSetClassId &amp;&amp; mode == CallbackMode.UPDATE</b>
+<b class="fc">&nbsp;        val scalar = FirScalarExpressionResolver(</b>
+<b class="fc">&nbsp;            calls, lambda.rowBindings(isUpdate), insertSelect = receiver == KTableForInsertSelectClassId,</b>
+&nbsp;            // Outer ORDER BY can be removed from count plans. Its bindings need an independent owner.
+<b class="fc">&nbsp;            projectionScope = if (receiver == KTableForSelectClassId) scope else null</b>
+&nbsp;        )
+&nbsp;        // An assignment records a write at its original position, even when it is not a return value.
+<b class="fc">&nbsp;        if (receiver == KTableForSetClassId) {</b>
+<b class="fc">&nbsp;            return FirMutationTransformer(scalar, scope).assignments(body, isUpdate)</b>
+&nbsp;        }
+<b class="pc">&nbsp;        val type = (lambda.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return null</b>
+<b class="fc">&nbsp;        val row = lambda.valueParameters.singleOrNull()</b>
+<b class="fc">&nbsp;        val collect: (FirExpression, List&lt;FirExpression&gt;) -&gt; List&lt;FirFunctionCall&gt;? = when (receiver) {</b>
+<b class="fc">&nbsp;            KTableForInsertSelectClassId -&gt;</b>
+<b class="fc">&nbsp;                FirInsertSelectTransformer(scalar, scope, row).let { transformer -&gt;</b>
+<b class="fc">&nbsp;                    { expr, _ -&gt; transformer.collect(expr) }</b>
+&nbsp;                }
+<b class="fc">&nbsp;            KTableForReferenceClassId, KTableForSelectClassId, KTableForSortClassId -&gt;</b>
+<b class="fc">&nbsp;                FirSelectionTransformer(scalar, scope, row).let { transformer -&gt;</b>
+<b class="fc">&nbsp;                    { expr, _ -&gt; transformer.collect(receiver, expr) }</b>
+&nbsp;                }
+<b class="pc">&nbsp;            KTableForConditionClassId -&gt;</b>
+<b class="fc">&nbsp;                FirPredicateTransformer(</b>
+<b class="fc">&nbsp;                    scalar, scope,</b>
+<b class="fc">&nbsp;                    bindCapturedNull = mode == CallbackMode.SOURCE_WHERE,</b>
+<b class="fc">&nbsp;                    kotlinEquality = mode != CallbackMode.REUSABLE &amp;&amp; mode != CallbackMode.JOIN_ON</b>
+&nbsp;                )::collect
+<b class="nc">&nbsp;            else -&gt; return null</b>
+&nbsp;        }
+&nbsp;        // All result-producing callbacks share the same branch and early-return traversal.
+<b class="fc">&nbsp;        return FirCallbackFlow(</b>
+<b class="fc">&nbsp;            lambda, type, scalar,</b>
+<b class="fc">&nbsp;            condition = receiver == KTableForConditionClassId,</b>
+<b class="fc">&nbsp;            preserveDeclaredBooleanResult = mode == CallbackMode.REUSABLE,</b>
+<b class="fc">&nbsp;            emitEmptyCondition = { expr -&gt; calls.emit(expr, CompiledHelper.FILTER, scope(), expr) },</b>
+<b class="fc">&nbsp;            emit = collect</b>
+<b class="fc">&nbsp;        ).rewrite(body)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Which call-site semantics can safely be applied to a callback body? */
+&nbsp;private enum class CallbackMode {
+&nbsp;    /** Reusable predicates may run in several clause types or be called directly. Preserve their declared result. */
+&nbsp;    REUSABLE,
+&nbsp;    CLAUSE,
+&nbsp;    JOIN_ON,
+&nbsp;    /** Top-level where binds a captured null. Clause members consult the configured no-value policy. */
+&nbsp;    SOURCE_WHERE,
+&nbsp;    UPDATE
+&nbsp;}
+&nbsp;
+&nbsp;private fun CallableId.callbackMode(): CallbackMode = when {
+&nbsp;    !isOrmOperation() -&gt; CallbackMode.REUSABLE
+&nbsp;    isJoinPredicate() -&gt; CallbackMode.JOIN_ON
+&nbsp;    this == WhereExtensionId -&gt; CallbackMode.SOURCE_WHERE
+&nbsp;    callableName == UpdateFunctionName -&gt; CallbackMode.UPDATE
+&nbsp;    else -&gt; CallbackMode.CLAUSE
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

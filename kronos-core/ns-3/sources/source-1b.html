@@ -1,0 +1,639 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > UnboundCompiledSqlSlotException</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.dsl</a>
+</div>
+
+<h1>Coverage Summary for Class: UnboundCompiledSqlSlotException (com.kotlinorm.beans.dsl)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">UnboundCompiledSqlSlotException</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (32/32)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.beans.dsl
+&nbsp;
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.render.RenderedSql
+&nbsp;import com.kotlinorm.syntax.render.RenderedSqlSlotOccurrence
+&nbsp;import com.kotlinorm.utils.StaticTypeInfo
+&nbsp;import kotlin.reflect.KType
+&nbsp;
+&nbsp;/**
+&nbsp; * Execution-local metadata for one use of a compiled SQL parameter slot.
+&nbsp; *
+&nbsp; * The source type describes the Kotlin expression supplying [value]. The target type and
+&nbsp; * storage rules remain on [field]. Static descriptors are passed from FIR for erased and
+&nbsp; * value-class values instead of being inferred from a cached AST node.
+&nbsp; */
+&nbsp;data class SqlSlotBinding(
+&nbsp;    val value: Any?,
+&nbsp;    val field: Field?,
+&nbsp;    val sourceType: KType? = null,
+&nbsp;    val sourceTypeInfo: StaticTypeInfo? = null,
+&nbsp;    val elementSourceType: KType? = null,
+&nbsp;    val elementSourceTypeInfo: StaticTypeInfo? = null
+&nbsp;)
+&nbsp;
+&nbsp;/**
+&nbsp; * Values accumulated while one query is built. This object must never enter the shared AST
+&nbsp; * cache. A slot can have multiple bindings when its cached subtree is inserted repeatedly.
+&nbsp; */
+&nbsp;class SqlSlotBindings {
+&nbsp;    // A seek uses one slot and a half-open range uses two. Keep both directly in the
+&nbsp;    // scope across predicate capture, import and planning. Wider clauses append in order.
+&nbsp;    private var firstSlot: SqlParameter.SlotRef? = null
+&nbsp;    // The compiler hands us the operand parts directly. Retain them in the scope
+&nbsp;    // until a public API, nested import or repeated occurrence needs a binding record.
+&nbsp;    private var firstValue: SqlSlotBinding? = null
+&nbsp;    private var operandField: Field? = null
+&nbsp;    private var operandValue: Any? = null
+&nbsp;    private var operandType: KType? = null
+&nbsp;    private var operandInfo: StaticTypeInfo? = null
+&nbsp;    private var secondSlot: SqlParameter.SlotRef? = null
+&nbsp;    private var secondValue: SqlSlotBinding? = null
+&nbsp;    private var secondOperandField: Field? = null
+&nbsp;    private var secondOperandValue: Any? = null
+&nbsp;    private var tail: SlotOverflow? = null
+&nbsp;    private val repeats get() = tail?.repeats
+&nbsp;    private val preparedNames get() = tail?.preparedNames
+&nbsp;
+&nbsp;    private fun overflow(): SlotOverflow = tail ?: SlotOverflow().also { tail = it }
+&nbsp;
+&nbsp;    private val size: Int
+&nbsp;        get() = if (firstSlot == null) 0 else if (secondSlot == null) 1 else 2 + (tail?.size ?: 0)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Two scalar operands can share source descriptors only by identity. The fields
+&nbsp;     * and values are independent, even for SQL NULL. A different type, a reused
+&nbsp;     * subtree or a wider predicate keeps the regular distinct allocator.
+&nbsp;     */
+&nbsp;    internal fun bindOperandValue(
+&nbsp;        slot: SqlParameter.SlotRef, value: Any?, field: Field, type: KType?, info: StaticTypeInfo?
+&nbsp;    ): SqlParameter.SlotRef {
+&nbsp;        if (isEmpty) {
+&nbsp;            firstSlot = slot
+&nbsp;            operandField = field
+&nbsp;            operandValue = value
+&nbsp;            operandType = type
+&nbsp;            operandInfo = info
+&nbsp;        } else if (secondSlot == null &amp;&amp; operandField != null &amp;&amp; type === operandType &amp;&amp;
+&nbsp;            info === operandInfo &amp;&amp; slot != firstSlot
+&nbsp;        ) {
+&nbsp;            secondSlot = slot
+&nbsp;            secondOperandField = field
+&nbsp;            secondOperandValue = value
+&nbsp;        } else {
+&nbsp;            return bindDistinct(slot, SqlSlotBinding(value, field, type, info))
+&nbsp;        }
+&nbsp;        return slot
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Retained public records must stay immutable even if an assignment later replaces the operand. */
+&nbsp;    private fun firstRecord(): SqlSlotBinding = firstValue ?: SqlSlotBinding(
+&nbsp;        operandValue, checkNotNull(operandField), operandType, operandInfo
+&nbsp;    ).also { firstValue = it }
+&nbsp;
+&nbsp;    private fun secondRecord(): SqlSlotBinding = secondValue ?: SqlSlotBinding(
+&nbsp;        secondOperandValue, checkNotNull(secondOperandField), operandType, operandInfo
+&nbsp;    ).also { secondValue = it }
+&nbsp;
+&nbsp;    /** A Codec may replace either slot before the other is read. */
+&nbsp;    private fun releaseUnusedSource() {
+&nbsp;        if (operandField == null &amp;&amp; secondOperandField == null) {
+&nbsp;            operandType = null
+&nbsp;            operandInfo = null
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Check membership without forcing an immutable record for a private compiled operand. */
+&nbsp;    private fun contains(slot: SqlParameter.SlotRef): Boolean =
+&nbsp;        slot == firstSlot || slot == secondSlot || tail?.get(slot) != null
+&nbsp;
+&nbsp;    /** An explicit SQL NULL is held inside a non-null binding and never means absence. */
+&nbsp;    private fun lookup(slot: SqlParameter.SlotRef): SqlSlotBinding? = when (slot) {
+&nbsp;        firstSlot -&gt; firstRecord()
+&nbsp;        secondSlot -&gt; secondRecord()
+&nbsp;        else -&gt; tail?.get(slot)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Preserve insertion order for imports, snapshots and last-assignment wins. */
+&nbsp;    private inline fun forEachSlot(action: (SqlParameter.SlotRef, SqlSlotBinding) -&gt; Unit) {
+&nbsp;        firstSlot?.let { action(it, firstRecord()) } ?: return
+&nbsp;        secondSlot?.let { action(it, secondRecord()) } ?: return
+&nbsp;        val rest = tail ?: return
+&nbsp;        action(rest.first ?: return, checkNotNull(rest.value))
+&nbsp;        rest.others?.let { for ((slot, value) in it) action(slot, value) }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Allocate a deterministic id only when a previously inserted subtree owns this slot. */
+&nbsp;    internal fun availableSlot(slot: SqlParameter.SlotRef): SqlParameter.SlotRef {
+&nbsp;        return if (!contains(slot)) slot else nextFreeSlot(slot)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Rebase a collision within this call site, including wraparound at the largest id. */
+&nbsp;    private fun nextFreeSlot(slot: SqlParameter.SlotRef): SqlParameter.SlotRef {
+&nbsp;        var id = slot.slotId
+&nbsp;        do {
+&nbsp;            id = if (id == Int.MAX_VALUE) 0 else id + 1
+&nbsp;            val candidate = slot.copy(slotId = id)
+&nbsp;            if (!contains(candidate)) return candidate
+&nbsp;        } while (id != slot.slotId)
+&nbsp;        error(&quot;Exhausted compiled SQL slots at ${slot.callSiteId}&quot;)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A distinct assignment never represents another occurrence of a WHERE value.
+&nbsp;     * Reserve its id and install the binding without a second lookup for repeats.
+&nbsp;     */
+&nbsp;    internal fun bindDistinct(slot: SqlParameter.SlotRef, binding: SqlSlotBinding): SqlParameter.SlotRef {
+&nbsp;        if (put(slot, binding, replace = false)) return slot
+&nbsp;        val destination = nextFreeSlot(slot)
+&nbsp;        put(destination, binding, replace = false)
+&nbsp;        return destination
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Reserve child ids before the SQL planner can move one clause ahead of another.
+&nbsp;     * Only collisions require a replacement map. The child and any cached trees remain
+&nbsp;     * untouched, including when a query is inserted more than once in a UNION.
+&nbsp;     */
+&nbsp;    internal fun importSlots(source: SqlSlotBindings): Map&lt;SqlParameter.SlotRef, SqlParameter.SlotRef&gt; {
+&nbsp;        require(source !== this) { &quot;A slot scope cannot import itself&quot; }
+&nbsp;        if (isEmpty &amp;&amp; preparedNames == null) {
+&nbsp;            source.copyIntoEmpty(this)
+&nbsp;            return emptyMap()
+&nbsp;        }
+&nbsp;        var changes: MutableMap&lt;SqlParameter.SlotRef, SqlParameter.SlotRef&gt;? = null
+&nbsp;        source.forEachSlot { slot, value -&gt;
+&nbsp;            val destination = bindDistinct(slot, value)
+&nbsp;            if (destination != slot) {
+&nbsp;                val map = changes ?: mutableMapOf&lt;SqlParameter.SlotRef, SqlParameter.SlotRef&gt;().also { changes = it }
+&nbsp;                map[slot] = destination
+&nbsp;            }
+&nbsp;            source.repeats?.get(slot)?.let { repeated(destination).addAll(it) }
+&nbsp;        }
+&nbsp;        source.preparedNames?.let { names -&gt; preparedNameSet().addAll(names) }
+&nbsp;        return changes.orEmpty()
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Planning may add nested scopes, but must never append them to the reusable builder. */
+&nbsp;    internal fun detachedCopy() = SqlSlotBindings().also { copyIntoEmpty(it) }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A fresh query imports its first predicate without collision lookup or rebasing.
+&nbsp;     * Never share mutable storage with a retained callback, including repeat lists and
+&nbsp;     * prepared parameter names. Slot identifiers and binding records are immutable.
+&nbsp;     */
+&nbsp;    private fun copyIntoEmpty(copy: SqlSlotBindings) {
+&nbsp;        copy.firstSlot = firstSlot
+&nbsp;        copy.firstValue = firstValue
+&nbsp;        copy.operandField = operandField
+&nbsp;        copy.operandValue = operandValue
+&nbsp;        copy.operandType = operandType
+&nbsp;        copy.operandInfo = operandInfo
+&nbsp;        copy.secondSlot = secondSlot
+&nbsp;        copy.secondValue = secondValue
+&nbsp;        copy.secondOperandField = secondOperandField
+&nbsp;        copy.secondOperandValue = secondOperandValue
+&nbsp;        copy.tail = tail?.detachedCopy()
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Append one runtime value in source evaluation order for the referenced SQL slot. */
+&nbsp;    fun bind(slot: SqlParameter.SlotRef, binding: SqlSlotBinding) {
+&nbsp;        if (!put(slot, binding, replace = false)) repeated(slot).add(binding)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Reserve keys in insertion order, testing each occupied position once. A
+&nbsp;     * duplicate leaves the first value intact unless an assignment replaces it.
+&nbsp;     * Predicate callers use the result to append a repeat or rebase a subtree.
+&nbsp;     */
+&nbsp;    private fun put(slot: SqlParameter.SlotRef, binding: SqlSlotBinding, replace: Boolean): Boolean {
+&nbsp;        val first = firstSlot
+&nbsp;        if (first == null) {
+&nbsp;            firstSlot = slot
+&nbsp;            firstValue = binding
+&nbsp;            return true
+&nbsp;        }
+&nbsp;        if (slot == first) {
+&nbsp;            if (replace) {
+&nbsp;                operandField = null
+&nbsp;                operandValue = null
+&nbsp;                releaseUnusedSource()
+&nbsp;                firstValue = binding
+&nbsp;            }
+&nbsp;            return false
+&nbsp;        }
+&nbsp;        val second = secondSlot
+&nbsp;        if (second == null) {
+&nbsp;            secondSlot = slot
+&nbsp;            secondValue = binding
+&nbsp;            return true
+&nbsp;        }
+&nbsp;        if (slot == second) {
+&nbsp;            if (replace) {
+&nbsp;                secondOperandField = null
+&nbsp;                secondOperandValue = null
+&nbsp;                releaseUnusedSource()
+&nbsp;                secondValue = binding
+&nbsp;            }
+&nbsp;            return false
+&nbsp;        }
+&nbsp;        return overflow().put(slot, binding, replace)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A repeated call site keeps its original value at index zero. */
+&nbsp;    private fun repeated(slot: SqlParameter.SlotRef): MutableList&lt;SqlSlotBinding&gt; {
+&nbsp;        val extra = repeats ?: mutableMapOf&lt;SqlParameter.SlotRef, MutableList&lt;SqlSlotBinding&gt;&gt;()
+&nbsp;            .also { overflow().repeats = it }
+&nbsp;        return extra.getOrPut(slot) { ArrayList(1) }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A re-assignment replaces every previous occurrence of this particular target. */
+&nbsp;    fun replace(slot: SqlParameter.SlotRef, binding: SqlSlotBinding) {
+&nbsp;        put(slot, binding, replace = true)
+&nbsp;        repeats?.remove(slot)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Append all occurrences in source order, even when the destination already owns the slot. */
+&nbsp;    fun merge(other: SqlSlotBindings) {
+&nbsp;        val source = if (other === this) detachedCopy() else other
+&nbsp;        source.forEachSlot { slot, value -&gt;
+&nbsp;            bind(slot, value)
+&nbsp;            source.repeats?.get(slot)?.let { repeated(slot).addAll(it) }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Assignment uses the last value. Predicate merges keep their full occurrence sequence. */
+&nbsp;    fun replaceWith(other: SqlSlotBindings) {
+&nbsp;        other.forEachSlot { slot, value -&gt;
+&nbsp;            replace(slot, other.repeats?.get(slot)?.last() ?: value)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Remove bindings before copying a different query state into this builder. */
+&nbsp;    fun clear() {
+&nbsp;        firstSlot = null
+&nbsp;        firstValue = null
+&nbsp;        operandField = null
+&nbsp;        operandValue = null
+&nbsp;        operandType = null
+&nbsp;        operandInfo = null
+&nbsp;        secondSlot = null
+&nbsp;        secondValue = null
+&nbsp;        secondOperandField = null
+&nbsp;        secondOperandValue = null
+&nbsp;        tail = null
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Whether this scope has any compiled values to transfer to its plan. */
+&nbsp;    val isEmpty: Boolean get() = firstSlot == null
+&nbsp;
+&nbsp;    /** Names already represented by prepared slots in an atomic task parameter map. */
+&nbsp;    internal fun preparedParameterNames(): Set&lt;String&gt; = preparedNames.orEmpty()
+&nbsp;
+&nbsp;    /** Only a follow-up render needs a set of previously prepared names. */
+&nbsp;    private fun preparedNameSet(): MutableSet&lt;String&gt; =
+&nbsp;        preparedNames ?: linkedSetOf&lt;String&gt;().also { overflow().preparedNames = it }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Consume the current slot in renderer order. Keep this read adjacent to conversion:
+&nbsp;     * a previous Codec can replace a later binding, even after the layout was validated.
+&nbsp;     * Dynamic and expanding inputs retain both the scalar and element descriptors.
+&nbsp;     */
+&nbsp;    internal inline fun &lt;T&gt; readUnique(
+&nbsp;        slot: SqlParameter.SlotRef,
+&nbsp;        consume: (Any?, Field?, KType?, StaticTypeInfo?, KType?, StaticTypeInfo?) -&gt; T
+&nbsp;    ): T {
+&nbsp;        val first = slot == firstSlot
+&nbsp;        val record = when {
+&nbsp;            first -&gt; firstValue
+&nbsp;            slot == secondSlot -&gt; secondValue
+&nbsp;            else -&gt; overflowBinding(slot)
+&nbsp;        }
+&nbsp;        // A single inline call site keeps the conversion and dialect checks out
+&nbsp;        // of both branches. A record can itself contain explicit nulls.
+&nbsp;        val value: Any?
+&nbsp;        val field: Field?
+&nbsp;        val type: KType?
+&nbsp;        val info: StaticTypeInfo?
+&nbsp;        if (record == null) {
+&nbsp;            value = if (first) operandValue else secondOperandValue
+&nbsp;            field = if (first) operandField else secondOperandField
+&nbsp;            type = operandType
+&nbsp;            info = operandInfo
+&nbsp;        } else {
+&nbsp;            value = record.value
+&nbsp;            field = record.field
+&nbsp;            type = record.sourceType
+&nbsp;            info = record.sourceTypeInfo
+&nbsp;        }
+&nbsp;        return consume(value, field, type, info, record?.elementSourceType, record?.elementSourceTypeInfo)
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun overflowBinding(slot: SqlParameter.SlotRef): SqlSlotBinding =
+&nbsp;        tail?.get(slot) ?: throw UnboundCompiledSqlSlotException(slot, 0)
+&nbsp;
+&nbsp;    /** Return the binding at one final-AST occurrence, or fail before JDBC sees an unbound slot. */
+&nbsp;    fun binding(slot: SqlParameter.SlotRef, occurrenceIndex: Int): SqlSlotBinding =
+&nbsp;        (if (occurrenceIndex == 0) lookup(slot) else repeats?.get(slot)?.getOrNull(occurrenceIndex - 1))
+&nbsp;            ?: throw UnboundCompiledSqlSlotException(slot, occurrenceIndex)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Check both multiplicity and occurrence order before the first Codec callback.
+&nbsp;     * A dialect can replay a placeholder, but that replay reuses the original name
+&nbsp;     * and does not reserve another occurrence. Duplicate indexes must never reuse a
+&nbsp;     * value when a second source use was supposed to bind something different.
+&nbsp;     */
+&nbsp;    internal fun validateOccurrences(occurrences: List&lt;RenderedSqlSlotOccurrence&gt;, uniqueLayout: Boolean = false) {
+&nbsp;        if (repeats.isNullOrEmpty() &amp;&amp; occurrences.size == size) {
+&nbsp;            when (occurrences.size) {
+&nbsp;                0 -&gt; return
+&nbsp;                1 -&gt; if (occurrences[0].matches(firstSlot)) return
+&nbsp;                2 -&gt; {
+&nbsp;                    // The renderer can move a SET parameter ahead of the WHERE clause.
+&nbsp;                    val a = occurrences[0]
+&nbsp;                    val b = occurrences[1]
+&nbsp;                    if (a.matches(firstSlot) &amp;&amp; b.matches(secondSlot) ||
+&nbsp;                        a.matches(secondSlot) &amp;&amp; b.matches(firstSlot)
+&nbsp;                    ) return
+&nbsp;                }
+&nbsp;                else -&gt; if (matchesDistinctSlots(occurrences, uniqueLayout)) return
+&nbsp;            }
+&nbsp;        }
+&nbsp;        validateCounts(occurrences)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A unique slot is always consumed at ordinal zero, even for a null binding. */
+&nbsp;    private fun RenderedSqlSlotOccurrence.matches(slot: SqlParameter.SlotRef?): Boolean =
+&nbsp;        occurrenceIndex == 0 &amp;&amp; slotRef == slot
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A unique template has already proved the absence of duplicates. For other
+&nbsp;     * layouts, check a short prefix directly and use linear counting on wide rows.
+&nbsp;     * Equal cardinality and distinct members together prove exact coverage.
+&nbsp;     */
+&nbsp;    private fun matchesDistinctSlots(occurrences: List&lt;RenderedSqlSlotOccurrence&gt;, uniqueLayout: Boolean): Boolean {
+&nbsp;        if (!uniqueLayout &amp;&amp; occurrences.size &gt; MAX_DIRECT_SLOT_CHECKS) return false
+&nbsp;        for (index in occurrences.indices) {
+&nbsp;            val item = occurrences[index]
+&nbsp;            if (item.occurrenceIndex != 0 || !contains(item.slotRef)) return false
+&nbsp;            if (!uniqueLayout &amp;&amp; occurrences.hasEarlierSlot(index, item.slotRef)) return false
+&nbsp;        }
+&nbsp;        return true
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Scan only the short, unverified prefix. A duplicate requires full occurrence counting. */
+&nbsp;    private fun List&lt;RenderedSqlSlotOccurrence&gt;.hasEarlierSlot(index: Int, slot: SqlParameter.SlotRef): Boolean {
+&nbsp;        for (prior in 0 until index) {
+&nbsp;            if (this[prior].slotRef == slot) return true
+&nbsp;        }
+&nbsp;        return false
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Repeated subtrees need a full ordinal check. Keep diagnostic construction
+&nbsp;     * here as well so a stale cached layout reports the same missing or extra key.
+&nbsp;     */
+&nbsp;    private fun validateCounts(occurrences: List&lt;RenderedSqlSlotOccurrence&gt;) {
+&nbsp;        // Remove matched entries as we go. Any leftover occurrence lacks a binding.
+&nbsp;        val counts = HashMap&lt;SqlParameter.SlotRef, Int&gt;(occurrences.size)
+&nbsp;        for (item in occurrences) {
+&nbsp;            val expected = counts[item.slotRef] ?: 0
+&nbsp;            check(item.occurrenceIndex == expected) {
+&nbsp;                &quot;Expected occurrence $expected for slot ${item.slotRef}, got ${item.occurrenceIndex}.&quot;
+&nbsp;            }
+&nbsp;            counts[item.slotRef] = expected + 1
+&nbsp;        }
+&nbsp;        forEachSlot { slot, _ -&gt;
+&nbsp;            val size = 1 + (repeats?.get(slot)?.size ?: 0)
+&nbsp;            val count = counts.remove(slot) ?: 0
+&nbsp;            if (count != size) throw CompiledSqlSlotOccurrenceMismatchException(slot, count, size)
+&nbsp;        }
+&nbsp;        if (counts.isNotEmpty()) {
+&nbsp;            val (slot, count) = counts.entries.first()
+&nbsp;            throw CompiledSqlSlotOccurrenceMismatchException(slot, count, 0)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Snapshot mutable lists before the query scope is released to planning or execution. */
+&nbsp;    fun snapshot(): Map&lt;SqlParameter.SlotRef, List&lt;SqlSlotBinding&gt;&gt; {
+&nbsp;        val result = LinkedHashMap&lt;SqlParameter.SlotRef, List&lt;SqlSlotBinding&gt;&gt;(size)
+&nbsp;        forEachSlot { slot, value -&gt;
+&nbsp;            val rest = repeats?.get(slot)
+&nbsp;            result[slot] = if (rest == null) listOf(value) else buildList(rest.size + 1) {
+&nbsp;                add(value)
+&nbsp;                addAll(rest)
+&nbsp;            }
+&nbsp;        }
+&nbsp;        return result
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Rebind already-prepared values in final renderer order for a later SQL wrapper render.
+&nbsp;     * The first render has already performed each Codec conversion. These detached bindings
+&nbsp;     * therefore intentionally omit Fields and source types so a prepared value is not encoded twice.
+&nbsp;     */
+&nbsp;    fun preparedFor(rendered: RenderedSql): SqlSlotBindings {
+&nbsp;        val prepared = SqlSlotBindings()
+&nbsp;        for (occurrence in rendered.slotOccurrences) {
+&nbsp;            check(occurrence.parameterName in rendered.parameters) {
+&nbsp;                &quot;Rendered SQL has no prepared value for compiled slot &#39;${occurrence.parameterName}&#39;.&quot;
+&nbsp;            }
+&nbsp;            prepared.bind(
+&nbsp;                occurrence.slotRef,
+&nbsp;                SqlSlotBinding(value = rendered.parameters[occurrence.parameterName], field = null)
+&nbsp;            )
+&nbsp;            prepared.preparedNameSet().add(occurrence.parameterName)
+&nbsp;        }
+&nbsp;        return prepared
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Repeats and prepared names are uncommon on a direct render. Store their references
+&nbsp; * here to make room for a second scalar without growing every empty or single-slot
+&nbsp; * scope. The third distinct slot still needs no hash table.
+&nbsp; */
+&nbsp;private class SlotOverflow {
+&nbsp;    var repeats: MutableMap&lt;SqlParameter.SlotRef, MutableList&lt;SqlSlotBinding&gt;&gt;? = null
+&nbsp;    var preparedNames: MutableSet&lt;String&gt;? = null
+&nbsp;    var first: SqlParameter.SlotRef? = null
+&nbsp;        private set
+&nbsp;    var value: SqlSlotBinding? = null
+&nbsp;        private set
+&nbsp;    var others: LinkedHashMap&lt;SqlParameter.SlotRef, SqlSlotBinding&gt;? = null
+&nbsp;        private set
+&nbsp;
+&nbsp;    val size: Int get() = if (first == null) 0 else 1 + (others?.size ?: 0)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Return true only for newly reserved slots. Replacements preserve insertion
+&nbsp;     * order, and a repeated predicate must leave the initial binding untouched.
+&nbsp;     */
+&nbsp;    fun put(slot: SqlParameter.SlotRef, binding: SqlSlotBinding, replace: Boolean): Boolean {
+&nbsp;        if (first == null) {
+&nbsp;            first = slot
+&nbsp;            value = binding
+&nbsp;            return true
+&nbsp;        }
+&nbsp;        if (slot == first) {
+&nbsp;            if (replace) value = binding
+&nbsp;            return false
+&nbsp;        }
+&nbsp;        // The first overflow slot needs no map. Allocate one only for later keys.
+&nbsp;        val rest = others ?: LinkedHashMap&lt;SqlParameter.SlotRef, SqlSlotBinding&gt;(INITIAL_SLOT_OVERFLOW_CAPACITY)
+&nbsp;            .also { others = it }
+&nbsp;        if (!replace &amp;&amp; slot in rest) return false
+&nbsp;        return rest.put(slot, binding) == null
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A nullable SQL argument still has a non-null binding. */
+&nbsp;    operator fun get(slot: SqlParameter.SlotRef): SqlSlotBinding? =
+&nbsp;        if (slot == first) value else others?.get(slot)
+&nbsp;
+&nbsp;    /** A retained builder may replace any binding after its plan has been captured. */
+&nbsp;    fun detachedCopy() = SlotOverflow().also { copy -&gt;
+&nbsp;        copy.first = first
+&nbsp;        copy.value = value
+&nbsp;        copy.others = others?.let { LinkedHashMap(it) }
+&nbsp;        copy.repeats = repeats?.mapValuesTo(mutableMapOf()) { it.value.toMutableList() }
+&nbsp;        copy.preparedNames = preparedNames?.toMutableSet()
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Reports a syntax-tree slot whose execution-local value was not registered. */
+<b class="fc">&nbsp;class UnboundCompiledSqlSlotException(</b>
+<b class="fc">&nbsp;    val slot: SqlParameter.SlotRef,</b>
+<b class="fc">&nbsp;    val occurrenceIndex: Int</b>
+&nbsp;) : IllegalStateException(
+<b class="fc">&nbsp;    &quot;No runtime binding for compiled SQL slot ${slot.callSiteId}/${slot.slotId} occurrence $occurrenceIndex.&quot;</b>
+&nbsp;)
+&nbsp;
+&nbsp;/** Reports a binding scope whose merged values do not match the final rendered SQL. */
+&nbsp;class CompiledSqlSlotOccurrenceMismatchException(
+&nbsp;    val slot: SqlParameter.SlotRef,
+&nbsp;    val occurrenceCount: Int,
+&nbsp;    val bindingCount: Int
+&nbsp;) : IllegalStateException(
+&nbsp;    &quot;Compiled SQL slot ${slot.callSiteId}/${slot.slotId} has $occurrenceCount rendered occurrence(s) and $bindingCount runtime binding(s).&quot;
+&nbsp;)
+&nbsp;
+&nbsp;private const val INITIAL_SLOT_OVERFLOW_CAPACITY = 4
+&nbsp;private const val MAX_DIRECT_SLOT_CHECKS = 4
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

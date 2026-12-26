@@ -1,0 +1,247 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ProjectionColumnTypes</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: ProjectionColumnTypes (com.kotlinorm.compiler.backend.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProjectionColumnTypes</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    66.7%
+  </span>
+  <span class="absValue">
+    (4/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (27/27)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.6%
+  </span>
+  <span class="absValue">
+    (207/212)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.symbols.typeOfFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
+&nbsp;import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
+&nbsp;import org.jetbrains.kotlin.ir.builders.declarations.buildField
+&nbsp;import org.jetbrains.kotlin.ir.builders.irCall
+&nbsp;import org.jetbrains.kotlin.ir.builders.irExprBody
+&nbsp;import org.jetbrains.kotlin.ir.builders.irGetField
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrField
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrExpression
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.types.IrSimpleType
+&nbsp;import org.jetbrains.kotlin.ir.types.IrType
+&nbsp;import org.jetbrains.kotlin.ir.types.classOrNull
+&nbsp;import org.jetbrains.kotlin.ir.util.properties
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;
+&nbsp;/**
+&nbsp; * For a JVM projection such as `[it.id, it.parentId]`, emit one private static final
+&nbsp; * descriptor for each distinct field type. The class initializer publishes the graph
+&nbsp; * safely to every constructor. The optional column template owns private seeds
+&nbsp; * and exposes only new lists, never a shared mutable Field or instance data.
+&nbsp; */
+<b class="fc">&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)</b>
+<b class="fc">&nbsp;internal class ProjectionColumnTypes(private val context: IrPluginContext, private val owner: IrClass) {</b>
+<b class="fc">&nbsp;    private val kotlinTypes = mutableMapOf&lt;IrType, IrField&gt;()</b>
+<b class="fc">&nbsp;    private val descriptors = mutableMapOf&lt;IrType, IrField&gt;()</b>
+&nbsp;    private var columnTemplate: IrField? = null
+<b class="fc">&nbsp;    private val names = owner.properties.mapTo(mutableSetOf()) { it.name }</b>
+&nbsp;    private var nextIndex = 0
+&nbsp;
+&nbsp;    /** Resolve each type within this class only, retaining nullability, variance and type arguments. */
+&nbsp;    context(builder: IrBuilderWithScope)
+&nbsp;    fun readKotlinType(type: IrType, value: IrExpression): IrExpression =
+<b class="fc">&nbsp;        builder.irGetField(null, kotlinTypes.getOrPut(type) { newField(value) })</b>
+&nbsp;
+&nbsp;    /** Each use needs its own IR read node, even when several columns have the same descriptor. */
+&nbsp;    context(builder: IrBuilderWithScope)
+&nbsp;    fun readDescriptor(type: IrType, value: IrExpression): IrExpression =
+<b class="fc">&nbsp;        builder.irGetField(null, descriptors.getOrPut(type) { newField(value) })</b>
+&nbsp;
+&nbsp;    /** The seeds reference static type fields, so their initializer must follow those fields. */
+&nbsp;    context(builder: IrBuilderWithScope)
+&nbsp;    fun readTemplate(value: IrExpression): IrExpression {
+<b class="pc">&nbsp;        check(columnTemplate == null)</b>
+<b class="fc">&nbsp;        val field = newField(value)</b>
+<b class="fc">&nbsp;        columnTemplate = field</b>
+<b class="fc">&nbsp;        return builder.irGetField(null, field)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Keep generated fields out of property enumeration and serialized Kotlin declarations.
+&nbsp;     * Only type literals, immutable descriptors and a private column template
+&nbsp;     * may enter this path. None require a row receiver or constructor arguments.
+&nbsp;     */
+&nbsp;    context(builder: IrBuilderWithScope)
+&nbsp;    private fun newField(value: IrExpression): IrField {
+&nbsp;        // A user can still choose a backtick-escaped alias that resembles a compiler field.
+<b class="fc">&nbsp;        var candidate: Name</b>
+&nbsp;        do {
+<b class="fc">&nbsp;            candidate = Name.identifier(&quot;\$kronosType\$${nextIndex++}&quot;)</b>
+<b class="pc">&nbsp;        } while (!names.add(candidate))</b>
+<b class="fc">&nbsp;        return context.irFactory.buildField {</b>
+<b class="fc">&nbsp;            name = candidate</b>
+<b class="fc">&nbsp;            type = value.type</b>
+<b class="fc">&nbsp;            visibility = DescriptorVisibilities.PRIVATE</b>
+<b class="fc">&nbsp;            isFinal = true</b>
+<b class="fc">&nbsp;            isStatic = true</b>
+<b class="fc">&nbsp;        }.apply {</b>
+<b class="fc">&nbsp;            parent = owner</b>
+<b class="fc">&nbsp;            initializer = builder.irExprBody(value)</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Publish after the generator has visited the original declarations to avoid mutating its iterator. */
+&nbsp;    fun publish() {
+<b class="fc">&nbsp;        owner.declarations.addAll(kotlinTypes.values)</b>
+<b class="fc">&nbsp;        owner.declarations.addAll(descriptors.values)</b>
+<b class="fc">&nbsp;        columnTemplate?.let { owner.declarations.add(it) }</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Kotlin/JVM typeOf with multiple arguments can expose an array-backed arguments list,
+&nbsp; * even below a single outer argument. Share only concrete argument-free KTypes.
+&nbsp; */
+&nbsp;context(_: IrPluginContext, builder: IrBuilderWithScope)
+&nbsp;internal fun ProjectionColumnTypes?.kotlinType(type: IrType): IrExpression {
+&nbsp;    val value = builder.irCall(typeOfFunctionSymbol).apply { typeArguments[0] = type }
+&nbsp;    if (this == null || type !is IrSimpleType) return value
+&nbsp;    if (type.classOrNull == null || type.arguments.isNotEmpty()) return value
+&nbsp;    return readKotlinType(type, value)
+&nbsp;}
+&nbsp;
+&nbsp;/** Every list in the static descriptor is protected, so even generic graphs can be shared. */
+&nbsp;context(_: IrPluginContext, _: IrBuilderWithScope)
+&nbsp;internal fun ProjectionColumnTypes?.staticInfo(type: IrType): IrExpression? {
+&nbsp;    val value = buildStaticTypeInfo(type) ?: return null
+&nbsp;    return this?.readDescriptor(type, value) ?: value
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

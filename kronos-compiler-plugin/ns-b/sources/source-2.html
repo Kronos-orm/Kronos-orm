@@ -1,0 +1,431 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ColumnVisitor</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.dsl.function</a>
+</div>
+
+<h1>Coverage Summary for Class: ColumnVisitor (com.kotlinorm.compiler.fir.dsl.function)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ColumnVisitor</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    87.5%
+  </span>
+  <span class="absValue">
+    (21/24)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (17/17)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.5%
+  </span>
+  <span class="absValue">
+    (135/137)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.dsl.function
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.ProjectionSourceValueAccessors
+&nbsp;import com.kotlinorm.compiler.fir.utils.callback
+&nbsp;import com.kotlinorm.compiler.fir.utils.dslBody
+&nbsp;import com.kotlinorm.compiler.fir.utils.hasCompiledDslBody
+&nbsp;import com.kotlinorm.compiler.fir.utils.lastExpression
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionSourceValueAccessors
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionAliasValue
+&nbsp;import com.kotlinorm.compiler.utils.FilteredRowsClassId
+&nbsp;import com.kotlinorm.compiler.utils.PostgresFunctionsClassId
+&nbsp;import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
+&nbsp;import com.kotlinorm.compiler.utils.SqlCallChain
+&nbsp;import com.kotlinorm.compiler.utils.SqlModifier
+&nbsp;import com.kotlinorm.compiler.utils.UpdateFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.UpsertClauseClassId
+&nbsp;import com.kotlinorm.compiler.utils.isOrmOperation
+&nbsp;import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
+&nbsp;import org.jetbrains.kotlin.diagnostics.KtDiagnosticFactory0
+&nbsp;import org.jetbrains.kotlin.diagnostics.reportOn
+&nbsp;import org.jetbrains.kotlin.fir.FirElement
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirFunctionCallChecker
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.references.FirResolvedErrorReference
+&nbsp;import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.resolvedType
+&nbsp;import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
+&nbsp;import com.kotlinorm.compiler.fir.dsl.condition.KronosConditionDiagnostics as Diagnostics
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;/**
+&nbsp; * Check uniqueness and source order before validating which modifiers the base function accepts.
+&nbsp; * Report a missing required modifier separately so a window or ordered-set function can point
+&nbsp; * to the operation that would make it valid.
+&nbsp; */
+&nbsp;private fun SqlCallChain&lt;FirFunctionCall&gt;.invalidCombination(): KtDiagnosticFactory0? {
+&nbsp;    val kind = base.sqlFunctionKind()
+&nbsp;    val keys = parts.keys
+&nbsp;    if (duplicate != null || keys.zipWithNext().any { (outer, inner) -&gt; outer.ordinal &lt;= inner.ordinal })
+&nbsp;        return Diagnostics.MODIFIER_ORDER
+&nbsp;    if (SqlModifier.OVER in keys &amp;&amp; SqlModifier.OVER !in kind.allowed) return Diagnostics.INVALID_OVER
+&nbsp;    if (!kind.allowed.containsAll(keys)) return Diagnostics.INVALID_MODIFIER
+&nbsp;    return when (kind.required?.takeUnless { it in keys }) {
+&nbsp;        SqlModifier.OVER -&gt; Diagnostics.WINDOW_REQUIRES_OVER
+&nbsp;        SqlModifier.WITHIN -&gt; Diagnostics.MISSING_WITHIN
+&nbsp;        else -&gt; null
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;private fun FirFunctionCall.isOrmCall() =
+&nbsp;    functionSymbol?.callableId?.isOrmOperation() == true
+&nbsp;
+&nbsp;/** A clause is identified from its resolved function, including calls made through import aliases. */
+&nbsp;private fun FirFunctionCall.clause(): SqlClause =
+&nbsp;    SqlClause.resolve(functionSymbol?.callableId?.callableName)
+&nbsp;
+&nbsp;internal object SqlFunctionChecker : FirFunctionCallChecker(MppCheckerKind.Common) {
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Validate recognized ORM calls using the original callback bodies. At the query terminal
+&nbsp;     * the entire contiguous clause chain is available for cross-clause checks.
+&nbsp;     */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    override fun check(expression: FirFunctionCall) {
+&nbsp;        if (!expression.isOrmCall()) return
+&nbsp;        val clause = expression.clause()
+&nbsp;        val report: (FirElement, KtDiagnosticFactory0) -&gt; Unit = { element, diagnostic -&gt;
+&nbsp;            reporter.reportOn(element.source, diagnostic)
+&nbsp;        }
+&nbsp;        if (clause == SqlClause.TERMINAL) checkQueryShape(expression, report)
+&nbsp;        checkAssignmentLowering(expression, report)
+&nbsp;        expression.argumentList.arguments.filterIsInstance&lt;FirAnonymousFunctionExpression&gt;().forEach {
+&nbsp;            it.anonymousFunction.dslBody?.accept(FunctionVisitor(clause, report))
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** These update overloads permit scoped assignments to immutable entity fields.
+&nbsp;     * Executing an untransformed setter would mutate the entity instead of recording SQL.
+&nbsp;     */
+&nbsp;    private fun checkAssignmentLowering(
+&nbsp;        expression: FirFunctionCall,
+&nbsp;        report: (FirElement, KtDiagnosticFactory0) -&gt; Unit
+&nbsp;    ) {
+&nbsp;        val id = expression.functionSymbol?.callableId ?: return
+&nbsp;        if (id.callableName != UpdateFunctionName) return
+&nbsp;        val diagnostic = when (id.classId) {
+&nbsp;            FilteredRowsClassId -&gt; Diagnostics.INVALID_FILTERED_UPDATE
+&nbsp;            UpsertClauseClassId -&gt; Diagnostics.INVALID_CONFLICT_UPDATE
+&nbsp;            else -&gt; return
+&nbsp;        }
+&nbsp;        val argument = expression.argumentList.arguments.singleOrNull()
+&nbsp;        if (argument?.callback()?.hasCompiledDslBody != true) report(argument ?: expression, diagnostic)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** A derived SELECT gets its own visitor. An OVER consumes its direct function as
+&nbsp; * a window operation, so SUM(COUNT(...)) OVER (...) has one ordinary aggregate. */
+&nbsp;private class FunctionVisitor(
+&nbsp;    private val clause: SqlClause,
+&nbsp;    private val report: (FirElement, KtDiagnosticFactory0) -&gt; Unit,
+&nbsp;) : FirDefaultVisitorVoid() {
+&nbsp;    private var aggregateDepth = 0
+&nbsp;    private var windowDepth = 0
+&nbsp;
+&nbsp;    override fun visitElement(element: FirElement) = element.acceptChildren(this)
+&nbsp;
+&nbsp;    override fun visitAnonymousFunctionExpression(anonymousFunctionExpression: FirAnonymousFunctionExpression) {
+&nbsp;        // A nested query owns its lambdas. Do not inherit the outer aggregate depth.
+&nbsp;    }
+&nbsp;
+&nbsp;    override fun visitFunctionCall(functionCall: FirFunctionCall) {
+&nbsp;        if (functionCall.sqlModifier() != null || functionCall.sqlFunctionKind().allowed.isNotEmpty()) {
+&nbsp;            visitChain(functionCall)
+&nbsp;            return
+&nbsp;        }
+&nbsp;        if (functionCall.functionSymbol?.callableId?.classId == PostgresFunctionsClassId) {
+&nbsp;            report(functionCall, Diagnostics.POSTGRES_FUNCTION)
+&nbsp;        }
+&nbsp;        functionCall.acceptChildren(this)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Check the modifier chain as one operation. OVER makes its direct operand a window
+&nbsp;     * operation, so ordinary aggregates in that operand can still run over grouped rows.
+&nbsp;     * Arguments of other modifiers run in aggregate context.
+&nbsp;     */
+&nbsp;    private fun visitChain(call: FirFunctionCall) {
+&nbsp;        val chain = call.sqlCallChain()
+&nbsp;        if (chain.base.calleeReference is FirResolvedErrorReference) return
+&nbsp;        chain.invalidCombination()?.let {
+&nbsp;            report(call, it)
+&nbsp;            return
+&nbsp;        }
+&nbsp;        // A grouped aggregate can feed a window, but a window cannot contain another window.
+&nbsp;        val window = SqlModifier.OVER in chain.parts
+&nbsp;        if (window) {
+&nbsp;            checkWindowPosition(call)
+&nbsp;            windowDepth++
+&nbsp;            chain.base.acceptChildren(this)
+&nbsp;        } else {
+&nbsp;            visitAggregate(chain.base)
+&nbsp;        }
+&nbsp;        for ((kind, part) in chain.parts) {
+&nbsp;            if (kind != SqlModifier.OVER) aggregateDepth++
+&nbsp;            visitArguments(part)
+&nbsp;            if (kind != SqlModifier.OVER) aggregateDepth--
+&nbsp;        }
+&nbsp;        if (window) windowDepth--
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun visitArguments(call: FirFunctionCall) {
+&nbsp;        for (argument in call.argumentList.arguments) {
+&nbsp;            if (argument is FirAnonymousFunctionExpression) argument.anonymousFunction.dslBody?.accept(this)
+&nbsp;            else argument.accept(this)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Check whether the clause permits an aggregate and whether another aggregate encloses it.
+&nbsp;     * Also flag projection counts over nullable columns, whose NULL rows SQL skips.
+&nbsp;     */
+&nbsp;    private fun visitAggregate(call: FirFunctionCall) {
+&nbsp;        when {
+&nbsp;            aggregateDepth &gt; 0 -&gt; report(call, Diagnostics.NESTED_AGGREGATE)
+&nbsp;            !clause.allowsAggregates -&gt; report(call, Diagnostics.AGGREGATE_POSITION)
+&nbsp;        }
+&nbsp;        val column = call.argumentList.arguments.singleOrNull() as? FirPropertyAccessExpression
+&nbsp;        if (call.calleeReference.name.asString() == &quot;count&quot; &amp;&amp; column != null &amp;&amp;
+&nbsp;            (column.resolvedType as? ConeClassLikeType)?.isMarkedNullable == true &amp;&amp; clause == SqlClause.SELECT) {
+&nbsp;            report(call, Diagnostics.NULLABLE_COUNT)
+&nbsp;        }
+&nbsp;        aggregateDepth++
+&nbsp;        call.acceptChildren(this)
+&nbsp;        aggregateDepth--
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun checkWindowPosition(call: FirFunctionCall) {
+&nbsp;        when {
+&nbsp;            windowDepth &gt; 0 || aggregateDepth &gt; 0 -&gt; report(call, Diagnostics.NESTED_WINDOW)
+&nbsp;            !clause.allowsWindows -&gt; report(call, Diagnostics.WINDOW_POSITION)
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Check only an uninterrupted chain at consumption. A stored or mutated query may
+&nbsp; * acquire GROUP BY later. Derived SELECTs start a fresh column namespace. */
+&nbsp;private fun queryClauses(terminal: FirFunctionCall): Map&lt;SqlClause, FirFunctionCall&gt; {
+&nbsp;    val clauses = mutableMapOf&lt;SqlClause, FirFunctionCall&gt;()
+&nbsp;    var current = terminal.explicitReceiver as? FirFunctionCall
+&nbsp;    while (current != null) {
+&nbsp;        if (!current.isOrmCall()) break
+&nbsp;        val name = current.clause()
+&nbsp;        clauses[name] = current
+&nbsp;        if (name == SqlClause.SELECT) break
+&nbsp;        current = current.explicitReceiver as? FirFunctionCall
+&nbsp;    }
+&nbsp;    return clauses
+&nbsp;}
+&nbsp;
+&nbsp;private fun checkQueryShape(terminal: FirFunctionCall, report: (FirElement, KtDiagnosticFactory0) -&gt; Unit) {
+&nbsp;    val clauses = queryClauses(terminal)
+&nbsp;    val selected = clauses[SqlClause.SELECT]?.columns() ?: return
+&nbsp;    selected.checkGrouping(clauses[SqlClause.GROUP_BY]?.columns(), clauses[SqlClause.HAVING]?.columns(), report)
+&nbsp;    if (SqlClause.DISTINCT in clauses) {
+&nbsp;        val ordering = clauses[SqlClause.ORDER_BY]?.columns() ?: return
+&nbsp;        selected.checkDistinctOrder(ordering, report)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Require bare fields referenced by SELECT or HAVING to appear in GROUP BY when the query groups or
+&nbsp; * aggregates. A plain non-aggregate projection has no such restriction.
+&nbsp; */
+&nbsp;private fun ColumnVisitor.checkGrouping(
+&nbsp;    grouped: ColumnVisitor?,
+&nbsp;    having: ColumnVisitor?,
+&nbsp;    report: (FirElement, KtDiagnosticFactory0) -&gt; Unit,
+&nbsp;) {
+&nbsp;    if (grouped == null &amp;&amp; !aggregate &amp;&amp; having?.aggregate != true) return
+&nbsp;    val keys = grouped?.references?.keys.orEmpty()
+&nbsp;    for ((name, element) in references + having?.references.orEmpty()) {
+&nbsp;        if (name !in keys) report(element, Diagnostics.UNGROUPED_COLUMN)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;private fun ColumnVisitor.checkDistinctOrder(
+&nbsp;    ordering: ColumnVisitor,
+&nbsp;    report: (FirElement, KtDiagnosticFactory0) -&gt; Unit,
+&nbsp;) {
+&nbsp;    val visible = outputs + references.keys
+&nbsp;    for ((name, element) in ordering.references) {
+&nbsp;        if (name !in visible) report(element, Diagnostics.DISTINCT_ORDER)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;private fun FirFunctionCall.columns(): ColumnVisitor? {
+&nbsp;    val body = argumentList.arguments.filterIsInstance&lt;FirAnonymousFunctionExpression&gt;()
+&nbsp;        .singleOrNull()?.anonymousFunction ?: return null
+&nbsp;    val expression = body.dslBody?.lastExpression() ?: return null
+&nbsp;    val visitor = ColumnVisitor(body.valueParameters.projectionSourceValueAccessors())
+&nbsp;    expression.accept(visitor)
+&nbsp;    return visitor
+&nbsp;}
+&nbsp;
+<b class="fc">&nbsp;private class ColumnVisitor(private val source: ProjectionSourceValueAccessors) : FirDefaultVisitorVoid() {</b>
+<b class="fc">&nbsp;    val references = linkedMapOf&lt;String, FirPropertyAccessExpression&gt;()</b>
+<b class="fc">&nbsp;    val outputs = mutableSetOf&lt;String&gt;()</b>
+<b class="fc">&nbsp;    var aggregate = false</b>
+&nbsp;
+<b class="fc">&nbsp;    override fun visitElement(element: FirElement) = element.acceptChildren(this)</b>
+&nbsp;
+<b class="fc">&nbsp;    override fun visitAnonymousFunctionExpression(anonymousFunctionExpression: FirAnonymousFunctionExpression) = Unit</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Record aggregate presence and explicit output aliases for grouping and DISTINCT checks.
+&nbsp;     * Do not count columns consumed by a window or aggregate as bare projected references.
+&nbsp;     */
+&nbsp;    override fun visitFunctionCall(functionCall: FirFunctionCall) {
+<b class="fc">&nbsp;        if (functionCall.isSqlOver()) return</b>
+<b class="fc">&nbsp;        if (functionCall.isSqlAggregate()) {</b>
+<b class="fc">&nbsp;            aggregate = true</b>
+&nbsp;            return
+&nbsp;        }
+<b class="fc">&nbsp;        if (functionCall.functionSymbol?.name == SelectAliasFunctionNameIdentifier) {</b>
+<b class="pc">&nbsp;            functionCall.argumentList.arguments.firstOrNull()?.projectionAliasValue()?.let(outputs::add)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        functionCall.acceptChildren(this)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    override fun visitPropertyAccessExpression(propertyAccessExpression: FirPropertyAccessExpression) {
+<b class="fc">&nbsp;        val receiver = propertyAccessExpression.explicitReceiver as? FirPropertyAccessExpression</b>
+<b class="fc">&nbsp;        val symbol = (receiver?.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol</b>
+<b class="pc">&nbsp;        if (symbol != null &amp;&amp; source.symbols.any { it == symbol }) {</b>
+<b class="fc">&nbsp;            references[propertyAccessExpression.calleeReference.name.asString()] = propertyAccessExpression</b>
+&nbsp;        }
+<b class="fc">&nbsp;        propertyAccessExpression.acceptChildren(this)</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

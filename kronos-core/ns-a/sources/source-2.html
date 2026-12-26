@@ -1,0 +1,313 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > BoundedSqlTemplatesKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.database</a>
+</div>
+
+<h1>Coverage Summary for Class: BoundedSqlTemplatesKt (com.kotlinorm.database)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">BoundedSqlTemplatesKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (12/12)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (116/116)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.database
+&nbsp;
+&nbsp;import com.kotlinorm.syntax.render.RenderedSql
+&nbsp;import com.kotlinorm.syntax.render.SqlDialect
+&nbsp;import com.kotlinorm.syntax.render.SqlRenderContext
+&nbsp;import com.kotlinorm.syntax.render.toRenderedSql
+&nbsp;import com.kotlinorm.syntax.statement.SqlDmlStatement
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.syntax.statement.SqlStatement
+&nbsp;import kotlin.concurrent.Volatile
+&nbsp;
+&nbsp;private const val MAX_SQL_LENGTH = 16384
+&nbsp;
+<b class="fc">&nbsp;private val selectTemplates = SelectSqlTemplates()</b>
+<b class="fc">&nbsp;private val updateTemplates = UpdateSqlTemplates()</b>
+&nbsp;
+&nbsp;// Custom quoting strings belong to the caller. Only retain built-in dialect configurations.
+<b class="fc">&nbsp;private val templateDialects = setOf(</b>
+<b class="fc">&nbsp;    SqlDialect.Standard, SqlDialect.H2, SqlDialect.MySql, SqlDialect.PostgreSql,</b>
+<b class="fc">&nbsp;    SqlDialect.SQLite, SqlDialect.Oracle, SqlDialect.SqlServer</b>
+&nbsp;)
+&nbsp;
+&nbsp;/** Only Core can finish binding a named SELECT directly into a fresh, converted row. */
+&nbsp;internal fun SqlStatement.renderWithDefaultContext(
+&nbsp;    dialect: SqlDialect,
+&nbsp;    values: Map&lt;String, Any?&gt;,
+<b class="fc">&nbsp;    deferNamedInputs: Boolean = false</b>
+&nbsp;): RenderedSql =
+<b class="fc">&nbsp;    when (this) {</b>
+<b class="fc">&nbsp;        is SqlQuery.Select -&gt; selectTemplates.render(this, dialect, values, deferNamedInputs)</b>
+<b class="fc">&nbsp;        is SqlDmlStatement.Update -&gt; updateTemplates.render(this, dialect, values)</b>
+<b class="fc">&nbsp;        is SqlDmlStatement.Delete -&gt; renderDelete(dialect, values)</b>
+<b class="fc">&nbsp;        else -&gt; toRenderedSql(SqlRenderContext(dialect, values))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;/**
+&nbsp; * Two hot entries cover alternating parent and child operations. SELECT can also
+&nbsp; * retain displaced shapes. Mutations use only the original two entries.
+&nbsp; */
+&nbsp;internal abstract class BoundedSqlTemplates&lt;S : SqlStatement&gt;(private val historyCapacity: Int = 0) {
+&nbsp;    /** Reject unsupported syntax before publishing a template to other callers. */
+&nbsp;    protected abstract fun S.templateSnapshot(): S?
+&nbsp;
+&nbsp;    @Volatile
+&nbsp;    private var latest: SqlTemplate? = null
+&nbsp;
+&nbsp;    @Volatile
+&nbsp;    private var precedingTemplate: SqlTemplate? = null
+&nbsp;
+&nbsp;    // Publish an immutable array only after a third cacheable SELECT. Hits never
+&nbsp;    // promote entries, so readers need no locks, counters or allocation.
+&nbsp;    @Volatile
+&nbsp;    private var history: Array&lt;SqlTemplate&gt;? = null
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Reuse the default Core renderer&#39;s output only after matching the complete statement.
+&nbsp;     * The public syntax API, custom planners, lowerers, validators and DDL literal inlining
+&nbsp;     * never enter this cache. Core resolves the dialect and applies codecs on every call.
+&nbsp;     */
+&nbsp;    fun render(
+&nbsp;        query: S,
+&nbsp;        dialect: SqlDialect,
+&nbsp;        values: Map&lt;String, Any?&gt;,
+&nbsp;        deferNamedInputs: Boolean = false
+&nbsp;    ): RenderedSql {
+&nbsp;        val previous = latest
+&nbsp;        if (previous != null &amp;&amp; previous.matches(query, dialect, values)) return previous.bind(values, deferNamedInputs)
+&nbsp;
+&nbsp;        // Do not promote hits. Concurrent parent/child readers never need to write
+&nbsp;        // either slot once warm. Each candidate is checked in full even during replacement.
+&nbsp;        val preceding = precedingTemplate
+&nbsp;        if (preceding != null &amp;&amp; preceding.matches(query, dialect, values)) return preceding.bind(values, deferNamedInputs)
+&nbsp;        if (historyCapacity &gt; 0) {
+&nbsp;            val older = findOlder(query, dialect, values)
+&nbsp;            if (older != null) return older.bind(values, deferNamedInputs)
+&nbsp;        }
+&nbsp;        return renderMiss(query, dialect, values, previous)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A planner hit returns the very same immutable query. Try identity first so
+&nbsp;     * mixed workloads need no tree hash or scans of unrelated projection lists.
+&nbsp;     * Equivalent fresh trees still qualify by full equality. Both paths enforce
+&nbsp;     * the dialect and the current invocation&#39;s reserved placeholder names.
+&nbsp;     */
+&nbsp;    private fun findOlder(query: S, dialect: SqlDialect, values: Map&lt;String, Any?&gt;): SqlTemplate? {
+&nbsp;        val entries = history ?: return null
+&nbsp;        for (entry in entries) {
+&nbsp;            if (entry.query === query &amp;&amp; entry.matches(query, dialect, values)) return entry
+&nbsp;        }
+&nbsp;        // Skip identities already checked, including those rejected due to a reserved name.
+&nbsp;        for (entry in entries) {
+&nbsp;            if (entry.query !== query &amp;&amp; entry.matches(query, dialect, values)) return entry
+&nbsp;        }
+&nbsp;        return null
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Copy only references to already frozen templates, newest first. A racing
+&nbsp;     * publication can evict a useful entry but never mutate an in-flight lookup.
+&nbsp;     */
+&nbsp;    private fun remember(displaced: SqlTemplate) {
+&nbsp;        val older = history
+&nbsp;        history = if (older == null) arrayOf(displaced) else {
+&nbsp;            Array(minOf(historyCapacity, older.size + 1)) { if (it == 0) displaced else older[it - 1] }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Keep snapshot creation and dialect rendering off the cache-hit path. A miss
+&nbsp;     * has already read all named arguments, so return that snapshot instead of
+&nbsp;     * asking Core to read the caller&#39;s map a second time.
+&nbsp;     */
+&nbsp;    private fun renderMiss(query: S, dialect: SqlDialect, values: Map&lt;String, Any?&gt;, previous: SqlTemplate?): RenderedSql {
+&nbsp;        // Snapshot before binding. A user-supplied Map.get may edit the original AST.
+&nbsp;        val snapshot = if (dialect in templateDialects) query.templateSnapshot() else null
+&nbsp;        val source: SqlStatement = snapshot ?: query
+&nbsp;        val rendered = source.toRenderedSql(SqlRenderContext(dialect, values))
+&nbsp;        if (snapshot == null || !rendered.canShareLayout(values)) return rendered
+&nbsp;
+&nbsp;        val template = SqlTemplate(snapshot, dialect, rendered)
+&nbsp;        publish(template, previous)
+&nbsp;        // The cold render already proved the logical binding order. Use this local
+&nbsp;        // template even if another miss replaced the volatile head immediately.
+&nbsp;        return if (rendered.parameters.isEmpty() &amp;&amp; template.layout.parameterNames is UniqueParameterOrder) {
+&nbsp;            template.layout
+&nbsp;        } else rendered
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Even an unused input name can force a generated placeholder to take a suffix. */
+&nbsp;    private fun RenderedSql.canShareLayout(values: Map&lt;String, Any?&gt;): Boolean =
+&nbsp;        sql.length &lt;= MAX_SQL_LENGTH &amp;&amp; (slotOccurrences.isEmpty() || !values.reservesSlotNames())
+&nbsp;
+&nbsp;    /** Keep each published template immutable. A racing miss can only evict an older entry. */
+&nbsp;    private fun publish(template: SqlTemplate, previous: SqlTemplate?) {
+&nbsp;        if (historyCapacity &gt; 0) precedingTemplate?.let { remember(it) }
+&nbsp;        precedingTemplate = previous
+&nbsp;        latest = template
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Store syntax only. Never keep the rendered parameter map, wrapper or field descriptors.
+&nbsp; * Copy occurrence names before returning the cold render because a caller can own that list.
+&nbsp; */
+&nbsp;private class SqlTemplate(
+&nbsp;    val query: SqlStatement,
+&nbsp;    private val dialect: SqlDialect,
+&nbsp;    rendered: RenderedSql
+&nbsp;) {
+&nbsp;    // Drop every captured value before publishing. A slot-only statement needs no
+&nbsp;    // ordinary binding map. Its immutable layout is the complete renderer result.
+&nbsp;    private val keys = rendered.parameters.keys.toList()
+&nbsp;    val layout = RenderedSql(
+&nbsp;        sql = rendered.sql,
+&nbsp;        parameterNames = rendered.snapshotUniqueParameterOrder(if (query is SqlQuery.Select) keys else null),
+&nbsp;        listParameterOccurrences = if (rendered.listParameterOccurrences.isEmpty()) emptySet()
+&nbsp;            else buildSet { addAll(rendered.listParameterOccurrences) },
+&nbsp;        slotOccurrences = buildList { addAll(rendered.slotOccurrences) },
+&nbsp;        parameterLayoutComplete = rendered.parameterLayoutComplete
+&nbsp;    )
+&nbsp;
+&nbsp;    /** Compare from the frozen side so nested lists use indexed equality, even for caller-owned lists. */
+&nbsp;    fun matches(candidate: SqlStatement, current: SqlDialect, values: Map&lt;String, Any?&gt;): Boolean =
+&nbsp;        dialect == current &amp;&amp; query == candidate &amp;&amp; (layout.slotOccurrences.isEmpty() || !values.reservesSlotNames())
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A warm unambiguous SELECT can go straight to the Core conversion loop. Raw syntax
+&nbsp;     * callers still receive all values, and mixed layouts retain ordinary binding.
+&nbsp;     */
+&nbsp;    fun bind(values: Map&lt;String, Any?&gt;, deferNamedInputs: Boolean): RenderedSql =
+&nbsp;        if (keys.isEmpty() || (deferNamedInputs &amp;&amp; layout.parameterNames is UniqueParameterOrder)) layout
+&nbsp;        else layout.copy(parameters = keys.associateWith { values[it] })
+&nbsp;}
+&nbsp;
+&nbsp;
+&nbsp;/** Re-render when execution-local keys can collide with compiler-generated placeholders. */
+&nbsp;private fun Map&lt;String, Any?&gt;.reservesSlotNames(): Boolean =
+<b class="fc">&nbsp;    isNotEmpty() &amp;&amp; keys.any { it.startsWith(&quot;__kronos_bound_&quot;) }</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

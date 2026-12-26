@@ -1,0 +1,149 @@
+{
+  "failed" : false,
+  "baselineDir" : "/home/runner/work/Kronos-orm/Kronos-orm/.coverage-baseline",
+  "modules" : [ {
+    "module" : "kronos-core",
+    "baseline" : {
+      "line" : {
+        "percent" : 94.23133886255924170616113744075829,
+        "covered" : 12725,
+        "missed" : 779,
+        "total" : 13504
+      },
+      "branch" : {
+        "percent" : 81.10327590823886458984200660537356,
+        "covered" : 9086,
+        "missed" : 2117,
+        "total" : 11203
+      }
+    },
+    "current" : {
+      "line" : {
+        "percent" : 94.52933151432469304229195088676671,
+        "covered" : 13858,
+        "missed" : 802,
+        "total" : 14660
+      },
+      "branch" : {
+        "percent" : 82.38974038160775727244291523303097,
+        "covered" : 10536,
+        "missed" : 2252,
+        "total" : 12788
+      }
+    },
+    "delta" : {
+      "line" : 0.29799265176545133613081344600842,
+      "branch" : 1.28646447336889268260090862765741
+    },
+    "status" : "PASS",
+    "errors" : [ ]
+  }, {
+    "module" : "kronos-syntax",
+    "baseline" : {
+      "line" : {
+        "percent" : 95.29708167121562040730631954650430,
+        "covered" : 4539,
+        "missed" : 224,
+        "total" : 4763
+      },
+      "branch" : {
+        "percent" : 75.79196217494089834515366430260047,
+        "covered" : 3206,
+        "missed" : 1024,
+        "total" : 4230
+      }
+    },
+    "current" : {
+      "line" : {
+        "percent" : 95.29708167121562040730631954650430,
+        "covered" : 4539,
+        "missed" : 224,
+        "total" : 4763
+      },
+      "branch" : {
+        "percent" : 75.79196217494089834515366430260047,
+        "covered" : 3206,
+        "missed" : 1024,
+        "total" : 4230
+      }
+    },
+    "delta" : {
+      "line" : 0E-32,
+      "branch" : 0E-32
+    },
+    "status" : "PASS",
+    "errors" : [ ]
+  }, {
+    "module" : "kronos-compiler-plugin",
+    "baseline" : {
+      "line" : {
+        "percent" : 97.58348512446873102610807528840316,
+        "covered" : 8036,
+        "missed" : 199,
+        "total" : 8235
+      },
+      "branch" : {
+        "percent" : 76.11710323574730354391371340523883,
+        "covered" : 6916,
+        "missed" : 2170,
+        "total" : 9086
+      }
+    },
+    "current" : {
+      "line" : {
+        "percent" : 97.69434809222607631095694756172210,
+        "covered" : 9576,
+        "missed" : 226,
+        "total" : 9802
+      },
+      "branch" : {
+        "percent" : 76.57760590613464580769906837757075,
+        "covered" : 8713,
+        "missed" : 2665,
+        "total" : 11378
+      }
+    },
+    "delta" : {
+      "line" : 0.11086296775734528484887227331894,
+      "branch" : 0.46050267038734226378535497233192
+    },
+    "status" : "PASS",
+    "errors" : [ ]
+  }, {
+    "module" : "kronos-codegen",
+    "baseline" : {
+      "line" : {
+        "percent" : 98.12332439678284182305630026809651,
+        "covered" : 366,
+        "missed" : 7,
+        "total" : 373
+      },
+      "branch" : {
+        "percent" : 87.54578754578754578754578754578755,
+        "covered" : 239,
+        "missed" : 34,
+        "total" : 273
+      }
+    },
+    "current" : {
+      "line" : {
+        "percent" : 98.12332439678284182305630026809651,
+        "covered" : 366,
+        "missed" : 7,
+        "total" : 373
+      },
+      "branch" : {
+        "percent" : 87.54578754578754578754578754578755,
+        "covered" : 239,
+        "missed" : 34,
+        "total" : 273
+      }
+    },
+    "delta" : {
+      "line" : 0E-32,
+      "branch" : 0E-32
+    },
+    "status" : "PASS",
+    "errors" : [ ]
+  } ]
+}

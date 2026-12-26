@@ -1,0 +1,247 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > CompiledColumnOperand</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.functions</a>
+</div>
+
+<h1>Coverage Summary for Class: CompiledColumnOperand (com.kotlinorm.functions)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CompiledColumnOperand</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (22/22)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.functions
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KTableForCondition
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSelect
+&nbsp;import com.kotlinorm.beans.dsl.bindScalarComparison
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.orm.sql.CompiledSqlAstCache
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import kotlin.reflect.KType
+&nbsp;
+&nbsp;/** Generated calls share only the declared Kotlin type, never the Codec selected for a value. */
+&nbsp;fun compiledIntSource(): KType = SqlValueTypes.int
+&nbsp;fun compiledLongSource(): KType = SqlValueTypes.long
+&nbsp;fun compiledStringSource(): KType = SqlValueTypes.string
+&nbsp;fun compiledBooleanSource(): KType = SqlValueTypes.boolean
+&nbsp;
+&nbsp;/** A direct comparison has one slot and no SQL function or static value-class descriptor. */
+&nbsp;fun compiledColumnComparison(
+&nbsp;    scope: KTableForCondition&lt;*&gt;, site: String, operator: SqlBinaryOperator,
+&nbsp;    owner: KPojo, name: String, value: Any?, source: KType
+&nbsp;): SqlExpr {
+&nbsp;    val slots = scope.compiledSqlSlots
+&nbsp;    val binding = scope.sourceBinding
+&nbsp;    require(operator !is SqlBinaryOperator.UnsafeCustom)
+&nbsp;    return slots.bindScalarComparison(
+&nbsp;        binding, site, COMPARISON_SHAPE, operator, compiledColumn(owner, name), value, source, sourceTypeInfo = null
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/** A single comparison captured for an execution. Only the value-free SQL node can be cached. */
+<b class="fc">&nbsp;class CompiledColumnOperand internal constructor(</b>
+<b class="fc">&nbsp;    internal val site: String,</b>
+<b class="fc">&nbsp;    internal val operator: SqlBinaryOperator,</b>
+<b class="fc">&nbsp;    internal val name: String,</b>
+<b class="fc">&nbsp;    internal val value: Any?</b>
+&nbsp;)
+&nbsp;
+&nbsp;/** Static query lowering consumes this call directly. Dynamic callbacks retain the operand until binding. */
+&nbsp;fun compiledColumnOperand(site: String, operator: SqlBinaryOperator, name: String, value: Any?): CompiledColumnOperand {
+&nbsp;    require(operator !is SqlBinaryOperator.UnsafeCustom)
+&nbsp;    return CompiledColumnOperand(site, operator, name, value)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Record both comparisons as a single callback condition, even for a shared call site.
+&nbsp; * FIR passes stable inputs, but each field lookup must happen in source order because
+&nbsp; * a custom provider can return different metadata on the second read.
+&nbsp; */
+&nbsp;fun compiledColumnPairFilter(
+&nbsp;    scope: KTableForCondition&lt;*&gt;, site: String, connective: SqlBinaryOperator, owner: KPojo,
+&nbsp;    left: CompiledColumnOperand, source: KType, right: CompiledColumnOperand
+&nbsp;): Boolean? {
+&nbsp;    val slots = scope.compiledSqlSlots
+&nbsp;    val binding = scope.sourceBinding
+&nbsp;    require(connective === SqlBinaryOperator.And || connective === SqlBinaryOperator.Or)
+&nbsp;    val pair = CompiledSqlAstCache.scalarPairCandidate(site, connective)
+&nbsp;    val first = slots.bindScalarComparison(
+&nbsp;        binding, left.site, COMPARISON_SHAPE, left.operator, compiledColumn(owner, left.name), left.value, source,
+&nbsp;        sourceTypeInfo = null, functionName = null, paired = true, candidate = pair?.left
+&nbsp;    )
+&nbsp;    val second = slots.bindScalarComparison(
+&nbsp;        binding, right.site, COMPARISON_SHAPE, right.operator, compiledColumn(owner, right.name), right.value, source,
+&nbsp;        sourceTypeInfo = null, functionName = null, paired = true, candidate = pair?.right
+&nbsp;    )
+&nbsp;    // Publish only after both operands have resolved their actual slots and columns.
+&nbsp;    val predicate = if (pair != null &amp;&amp; pair.left === first &amp;&amp; pair.right === second) {
+&nbsp;        pair
+&nbsp;    } else {
+&nbsp;        CompiledSqlAstCache.storeScalarPair(site, connective, first, second)
+&nbsp;    }
+&nbsp;    scope.addCondition(predicate)
+&nbsp;    return null
+&nbsp;}
+&nbsp;
+&nbsp;/** Only the complete callback result is recorded. Nested comparisons return their own SQL node. */
+&nbsp;fun compiledColumnFilter(
+&nbsp;    scope: KTableForCondition&lt;*&gt;, site: String, operator: SqlBinaryOperator,
+&nbsp;    owner: KPojo, name: String, value: Any?, source: KType
+&nbsp;): Boolean? {
+&nbsp;    scope.addCondition(compiledColumnComparison(scope, site, operator, owner, name, value, source))
+&nbsp;    return null
+&nbsp;}
+&nbsp;
+&nbsp;/** Keep the field argument before the RHS, including a getter that edits the live model. */
+&nbsp;fun compiledFieldFilter(
+&nbsp;    scope: KTableForCondition&lt;*&gt;, site: String, operator: SqlBinaryOperator, field: Field, value: Any
+&nbsp;): Boolean? {
+&nbsp;    scope.addCondition(compiledFieldComparison(scope, site, operator, field, value))
+&nbsp;    return null
+&nbsp;}
+&nbsp;
+&nbsp;/** Range endpoints and gated predicates have already bound their parameters in source order. */
+&nbsp;fun compiledLogicalFilter(
+&nbsp;    scope: KTableForCondition&lt;*&gt;, site: String, operator: SqlBinaryOperator, left: SqlExpr?, right: SqlExpr?
+&nbsp;): Boolean? {
+&nbsp;    scope.addCondition(compiledLogicalPredicate(site, operator, left, right))
+&nbsp;    return null
+&nbsp;}
+&nbsp;
+&nbsp;/** A single unaliased projection needs only its source property and fallback column site. */
+&nbsp;fun compiledProjectField(scope: KTableForSelect&lt;*&gt;, owner: KPojo, name: String, site: String): Any? {
+&nbsp;    scope.addCompiledColumn(owner, name, &quot;&quot;, site, COLUMN_SHAPE)
+&nbsp;    return null
+&nbsp;}
+&nbsp;
+&nbsp;/** Reuse the callback row, resolving each field independently even for repeated constructor arguments. */
+&nbsp;fun compiledProjectPair(
+&nbsp;    scope: KTableForSelect&lt;*&gt;, owner: KPojo,
+&nbsp;    first: String, firstLabel: String, firstSite: String,
+&nbsp;    second: String, secondLabel: String, secondSite: String
+&nbsp;): Any? {
+&nbsp;    scope.addCompiledColumn(owner, first, firstLabel, firstSite, COLUMN_SHAPE)
+&nbsp;    scope.addCompiledColumn(owner, second, secondLabel, secondSite, COLUMN_SHAPE)
+&nbsp;    return null
+&nbsp;}
+&nbsp;
+&nbsp;private const val COLUMN_SHAPE = 0x0001_0002L
+&nbsp;private const val COMPARISON_SHAPE = 0x0001_0001L
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

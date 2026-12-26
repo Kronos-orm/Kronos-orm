@@ -1,0 +1,253 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ProjectionDeclarationSourcesKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.ide</a>
+</div>
+
+<h1>Coverage Summary for Class: ProjectionDeclarationSourcesKt (com.kotlinorm.compiler.fir.ide)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProjectionDeclarationSourcesKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    88.5%
+  </span>
+  <span class="absValue">
+    (23/26)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (40/40)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.7%
+  </span>
+  <span class="absValue">
+    (382/387)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;@file:Suppress(&quot;INVISIBLE_MEMBER&quot;, &quot;INVISIBLE_REFERENCE&quot;)
+&nbsp;
+&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.ide
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.projection.KronosProjectionField
+&nbsp;import com.kotlinorm.compiler.fir.projection.KronosProjectionModel
+&nbsp;import com.kotlinorm.compiler.fir.projection.fieldsFor
+&nbsp;import com.kotlinorm.compiler.fir.projection.nameFor
+&nbsp;import org.jetbrains.kotlin.KtFakeSourceElementKind
+&nbsp;import org.jetbrains.kotlin.KtPsiSourceElement
+&nbsp;import org.jetbrains.kotlin.KtRealPsiSourceElement
+&nbsp;import org.jetbrains.kotlin.KtSourceElement
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.renderer.ConeFullyQualifiedIdRenderer
+&nbsp;import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.fir.renderer.ConeTypeRendererForReadability
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;import org.jetbrains.kotlin.psi.KtClass
+&nbsp;import org.jetbrains.kotlin.psi.KtElement
+&nbsp;
+&nbsp;/**
+&nbsp; * Give IDE navigation a readable projection declaration without adding a second source
+&nbsp; * declaration to the compiled package. CLI compilation only needs synthetic source anchors.
+&nbsp; */
+&nbsp;private fun KronosProjectionModel.generatedDeclarationSource(): KtSourceElement? =
+<b class="fc">&nbsp;    sourceDeclaration.fakeElement(KtFakeSourceElementKind.PluginGenerated.Custom(classId))</b>
+&nbsp;
+&nbsp;internal fun KronosProjectionModel.generatedClassSource(session: FirSession, ownerClassId: ClassId): KtSourceElement? =
+<b class="fc">&nbsp;    if (session.lazyDeclarationResolver !== FirDummyCompilerLazyDeclarationResolver) {</b>
+&nbsp;        // Analysis sessions may have no project for a detached file. Never fabricate CLI sources there.
+<b class="fc">&nbsp;        generatedNavigationClass(ownerClassId)?.declarationSource()</b>
+&nbsp;    } else {
+<b class="fc">&nbsp;        generatedDeclarationSource()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;/** Supplies stock editor navigation and documentation with a readable generated declaration. */
+&nbsp;private fun KronosProjectionModel.generatedNavigationClass(ownerClassId: ClassId): KtClass? {
+<b class="fc">&nbsp;    val fields = fieldsFor(ownerClassId)</b>
+<b class="fc">&nbsp;    val original = anchor as? KtPsiSourceElement ?: return null</b>
+<b class="pc">&nbsp;    if (!hasProjectionNavigationHost(anchor)) return null</b>
+<b class="fc">&nbsp;    val text = buildString {</b>
+<b class="fc">&nbsp;        appendLine(&quot;// IDE view of ${ownerClassId.asSingleFqName().asString()}; not a compiled source file.&quot;)</b>
+<b class="fc">&nbsp;        appendLine(&quot;package ${ownerClassId.packageFqName.asString()}.navigation&quot;)</b>
+<b class="fc">&nbsp;        appendLine(&quot;class ${nameFor(ownerClassId).asString()} {&quot;)</b>
+<b class="fc">&nbsp;        fields.forEach { field -&gt;</b>
+<b class="fc">&nbsp;            val owner = field.sourceClassId?.asFqNameString()</b>
+<b class="fc">&nbsp;            if (owner != null) {</b>
+<b class="fc">&nbsp;                val origin = &quot;$owner.${field.sourceName.asString()}&quot;.replace(&quot;*/&quot;, &quot;* /&quot;).replace(&quot;/*&quot;, &quot;/ *&quot;)</b>
+<b class="fc">&nbsp;                appendLine(&quot;    /** Source: `$origin` */&quot;)</b>
+&nbsp;            }
+<b class="fc">&nbsp;            appendLine(&quot;    var `${field.name.asString()}`: ${field.type.declarationTypeText()}&quot;)</b>
+<b class="fc">&nbsp;            appendLine(&quot;        get() = error(\&quot;Compiler-generated projection\&quot;)&quot;)</b>
+<b class="fc">&nbsp;            appendLine(&quot;        set(value) {}&quot;)</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;        appendLine(&quot;}&quot;)</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;    val file = original.generatedNavigationFile(</b>
+<b class="fc">&nbsp;        &quot;${nameFor(ownerClassId).asString()}.kt&quot;, text, ownerClassId == contextClassId,</b>
+<b class="fc">&nbsp;        ownerClassId.asSingleFqName().asString()</b>
+&nbsp;    )
+<b class="fc">&nbsp;    return file.declarations.single() as KtClass</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Members can be requested before the owning FIR class symbol is bound. */
+&nbsp;internal class ProjectionMemberSources(
+&nbsp;    val constructorSource: KtSourceElement?,
+&nbsp;    val fields: Map&lt;Name, KtSourceElement?&gt;
+&nbsp;)
+&nbsp;
+&nbsp;/**
+&nbsp; * Share one source per visible field between the constructor parameter and its property.
+&nbsp; * The compiler needs distinct synthetic anchors for diagnostics. In the editor each
+&nbsp; * field points at its readable declaration, if the project can provide navigation.
+&nbsp; */
+&nbsp;internal fun KronosProjectionModel.generatedMemberSources(
+&nbsp;    session: FirSession,
+&nbsp;    ownerClassId: ClassId
+&nbsp;): ProjectionMemberSources {
+<b class="fc">&nbsp;    if (session.lazyDeclarationResolver === FirDummyCompilerLazyDeclarationResolver) {</b>
+<b class="fc">&nbsp;        val fields = fieldsFor(ownerClassId).associate { field -&gt;</b>
+<b class="fc">&nbsp;            field.name to generatedMemberAnchor(field, ownerClassId)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return ProjectionMemberSources(generatedDeclarationSource(), fields)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    // Obtain both targets from one PSI file without reading the unbound class symbol.
+<b class="fc">&nbsp;    val declaration = generatedNavigationClass(ownerClassId)</b>
+<b class="fc">&nbsp;    val fields = declaration?.getProperties().orEmpty().associate { property -&gt;</b>
+<b class="fc">&nbsp;        property.nameAsName!! to property.declarationSource()</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return ProjectionMemberSources(declaration?.declarationSource(), fields)</b>
+&nbsp;}
+&nbsp;
+&nbsp;private fun KronosProjectionModel.generatedMemberAnchor(
+&nbsp;    field: KronosProjectionField,
+&nbsp;    ownerClassId: ClassId,
+&nbsp;): KtSourceElement? =
+<b class="pc">&nbsp;    (field.source ?: anchor).fakeElement(KtFakeSourceElementKind.PluginGenerated.Custom(ownerClassId to field.name))</b>
+&nbsp;
+<b class="fc">&nbsp;private fun ConeKotlinType.declarationTypeText(): String = StringBuilder().also { result -&gt;</b>
+<b class="fc">&nbsp;    ConeTypeRendererForReadability(result, idRendererCreator = ::ConeFullyQualifiedIdRenderer).render(this)</b>
+<b class="fc">&nbsp;}.toString()</b>
+&nbsp;
+&nbsp;private fun KtElement.declarationSource(): KtSourceElement =
+<b class="pc">&nbsp;    KtRealPsiSourceElement::class.java.constructors.single { it.parameterCount == 1 }</b>
+<b class="fc">&nbsp;        .newInstance(this) as KtSourceElement</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

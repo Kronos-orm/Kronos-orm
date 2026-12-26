@@ -1,0 +1,204 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityStrategyResolverKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityStrategyResolverKt (com.kotlinorm.compiler.fir.resolvers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityStrategyResolverKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    70%
+  </span>
+  <span class="absValue">
+    (28/40)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (20/20)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90.5%
+  </span>
+  <span class="absValue">
+    (181/200)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.utils.MappingAnnotations
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
+&nbsp;import org.jetbrains.kotlin.fir.declarations.toAnnotationClassIdSafe
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnnotation
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;import org.jetbrains.kotlin.name.FqName
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve strategy precedence without inventing a fallback for unresolved annotation values.
+&nbsp; * Return null until the annotation identity or enable argument is known.
+&nbsp; */
+&nbsp;internal fun ResolvedEntity.resolveEntityStrategy(annotationName: FqName): EntityStrategySelection? {
+<b class="fc">&nbsp;    val annotationId = ClassId.topLevel(annotationName)</b>
+<b class="pc">&nbsp;    if (!(allowsStrategy(annotationId) ?: return null)) return EntityStrategySelection.Disabled</b>
+&nbsp;
+&nbsp;    // Local declarations precede all inherited fields. Once a local winner is
+&nbsp;    // known, neither a later inferred property nor an unresolved parent can change it.
+<b class="fc">&nbsp;    for (property in localProperties) {</b>
+<b class="pc">&nbsp;        if (property.annotations.any { it.toAnnotationClassIdSafe(session) == null }) return null</b>
+<b class="fc">&nbsp;        val annotation = property.getAnnotationByClassId(annotationId, session) ?: continue</b>
+<b class="fc">&nbsp;        return EntityStrategySelection.Property(</b>
+<b class="pc">&nbsp;            property.asEntityProperty(owner) ?: return null, annotation.strategyEnabled(session) ?: return null</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    return resolveInheritedStrategy(annotationId)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** An omitted class policy allows a field strategy. An unresolved annotation cannot imply permission. */
+&nbsp;private fun ResolvedEntity.allowsStrategy(annotationId: ClassId): Boolean? {
+<b class="pc">&nbsp;    if (declaration.annotations.any { it.toAnnotationClassIdSafe(session) == null }) return null</b>
+<b class="fc">&nbsp;    val annotation = declaration.getAnnotationByClassId(annotationId, session) ?: return true</b>
+<b class="fc">&nbsp;    return annotation.strategyEnabled(session)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Consult the inherited fields only after checking local declarations. The
+&nbsp; * resolved list already applies override precedence and type substitution.
+&nbsp; * An unresolved parent can still supply the winning strategy, so only select
+&nbsp; * the global default after all inherited fields have been inspected.
+&nbsp; */
+&nbsp;private fun ResolvedEntity.resolveInheritedStrategy(annotationId: ClassId): EntityStrategySelection? {
+<b class="pc">&nbsp;    for (field in properties ?: return null) {</b>
+&nbsp;        // Local declarations have already been considered without resolving any parents.
+<b class="fc">&nbsp;        if (field.owner == owner) continue</b>
+<b class="fc">&nbsp;        val property = field.declaration</b>
+<b class="pc">&nbsp;        if (property.annotations.any { it.toAnnotationClassIdSafe(session) == null }) return null</b>
+<b class="fc">&nbsp;        val annotation = property.getAnnotationByClassId(annotationId, session) ?: continue</b>
+<b class="pc">&nbsp;        return EntityStrategySelection.Property(field, annotation.strategyEnabled(session) ?: return null)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return EntityStrategySelection.Global</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** All four strategy annotations default to true only when enable was omitted. */
+&nbsp;private fun FirAnnotation.strategyEnabled(session: FirSession): Boolean? =
+<b class="pc">&nbsp;    if (hasResolvedArgumentMapping() &amp;&amp; argumentMapping.mapping.isEmpty()) true</b>
+<b class="fc">&nbsp;    else constantBoolean(session, MappingAnnotations.enable)</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

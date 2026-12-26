@@ -1,0 +1,225 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > CascadeKeyRangeKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.cascade</a>
+</div>
+
+<h1>Coverage Summary for Class: CascadeKeyRangeKt (com.kotlinorm.orm.cascade)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CascadeKeyRangeKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    67.7%
+  </span>
+  <span class="absValue">
+    (65/96)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (35/35)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94%
+  </span>
+  <span class="absValue">
+    (362/385)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
+&nbsp;
+&nbsp;package com.kotlinorm.orm.cascade
+&nbsp;
+&nbsp;import com.kotlinorm.Kronos
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.task.KronosQueryTask
+&nbsp;import com.kotlinorm.beans.task.QueryEvent
+&nbsp;import com.kotlinorm.database.renderPreparedForCore
+&nbsp;import com.kotlinorm.enums.DBType
+&nbsp;import com.kotlinorm.enums.KColumnType
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.interfaces.KronosValueCodecs
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlInRightOperand
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.render.SqlDialect
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.syntax.table.SqlTable
+&nbsp;import kotlin.reflect.typeOf
+&nbsp;
+&nbsp;/**
+&nbsp; * Replace a single MySQL integer membership test with an inclusive index range.
+&nbsp; * The caller has already collected a complete page of ascending, distinct parent
+&nbsp; * keys. Verify the actual child bindings too: Kotlin integers alone cannot prove
+&nbsp; * the database stores the same keys. Keep the original plan for filters, hooks
+&nbsp; * and custom conversions, including any installed during query construction.
+&nbsp; */
+&nbsp;internal fun KronosQueryTask.compactCascadeRange(
+&nbsp;    wrapper: KronosDataSourceWrapper,
+&nbsp;    field: Field,
+&nbsp;    keys: List&lt;Int&gt;
+&nbsp;): KronosQueryTask {
+<b class="fc">&nbsp;    if (keys.size &lt;= 2 || !field.supportsIntegerRange(wrapper)) return this</b>
+<b class="pc">&nbsp;    if (beforeQuery != null || afterQuery != null || preparedSqlSlots != null ||</b>
+<b class="pc">&nbsp;        QueryEvent.beforeQueryEvents.isNotEmpty() || QueryEvent.afterQueryEvents.isNotEmpty()</b>
+<b class="fc">&nbsp;    ) return this</b>
+<b class="pc">&nbsp;    val query = atomicTask.statement as? SqlQuery.Select ?: return this</b>
+<b class="fc">&nbsp;    val membership = query.singleMembership(field) ?: return this</b>
+<b class="pc">&nbsp;    val items = (membership.`in` as? SqlInRightOperand.Values)?.items ?: return this</b>
+<b class="fc">&nbsp;    val endpoints = items.validatedEndpoints(keys, atomicTask.paramMap) ?: return this</b>
+&nbsp;
+&nbsp;    // Reuse the resolved column and both original placeholders. Rendering prepared
+&nbsp;    // values preserves the routing and result metadata without running a codec twice.
+<b class="fc">&nbsp;    val range = query.copy(where = SqlExpr.Between(membership.expr, items.first(), items.last()))</b>
+<b class="fc">&nbsp;    val rendered = range.renderPreparedForCore(wrapper, endpoints)</b>
+<b class="fc">&nbsp;    return KronosQueryTask(</b>
+<b class="fc">&nbsp;        atomicTask.copy(</b>
+<b class="fc">&nbsp;            statement = range,</b>
+<b class="fc">&nbsp;            sql = rendered.sql,</b>
+<b class="fc">&nbsp;            paramMap = rendered.parameters,</b>
+<b class="fc">&nbsp;            listParameterOccurrences = rendered.listParameterOccurrences</b>
+&nbsp;        )
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/** Only a native integer column with unmodified integer binding has no values between adjacent keys. */
+&nbsp;private fun Field.supportsIntegerRange(wrapper: KronosDataSourceWrapper): Boolean =
+<b class="pc">&nbsp;    this::class == Field::class &amp;&amp; isColumn &amp;&amp; type == KColumnType.INT &amp;&amp; kType == typeOf&lt;Int&gt;() &amp;&amp;</b>
+<b class="pc">&nbsp;        !serializable &amp;&amp; dateFormat == null &amp;&amp; wrapper.dbType == DBType.Mysql &amp;&amp;</b>
+<b class="pc">&nbsp;        wrapper.sqlDialect == SqlDialect.MySql &amp;&amp; Kronos.codec.mode.useBuiltIns &amp;&amp; !KronosValueCodecs.hasUserCodecs()</b>
+&nbsp;
+&nbsp;/** Restrict rewriting to the physical child table with a single unmodified predicate. */
+&nbsp;private fun SqlQuery.Select.singleMembership(field: Field): SqlExpr.In? {
+<b class="pc">&nbsp;    val table = from.singleOrNull() as? SqlTable.Ident ?: return null</b>
+<b class="pc">&nbsp;    if (table.name != field.tableName || table.alias != null) return null</b>
+<b class="fc">&nbsp;    val membership = where as? SqlExpr.In ?: return null</b>
+<b class="pc">&nbsp;    val column = membership.expr as? SqlExpr.Column ?: return null</b>
+<b class="pc">&nbsp;    return membership.takeIf { !it.withNot &amp;&amp; column.columnName == field.columnName }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Validate every bound value in AST order, independent of map iteration order.
+&nbsp; * A range covers exactly this set only if every original binding remains an Int
+&nbsp; * and no gap, duplicate or wrap-around is introduced by a conversion.
+&nbsp; */
+&nbsp;private fun List&lt;SqlExpr&gt;.validatedEndpoints(keys: List&lt;Int&gt;, parameters: Map&lt;String, Any?&gt;): Map&lt;String, Int&gt;? {
+<b class="pc">&nbsp;    if (size != keys.size || parameters.size != size) return null</b>
+<b class="fc">&nbsp;    val start = keys.first().toLong()</b>
+<b class="fc">&nbsp;    val endpoints = linkedMapOf&lt;String, Int&gt;()</b>
+<b class="fc">&nbsp;    for (index in indices) {</b>
+<b class="pc">&nbsp;        val item = this[index] as? SqlExpr.Parameter ?: return null</b>
+<b class="pc">&nbsp;        if (item.expandAsList) return null</b>
+<b class="pc">&nbsp;        val name = (item.parameter as? SqlParameter.Named)?.name ?: return null</b>
+<b class="fc">&nbsp;        val value = parameters[name] as? Int ?: return null</b>
+&nbsp;        // Widen before addition, so MAX_VALUE followed by MIN_VALUE cannot match.
+<b class="pc">&nbsp;        if (value != keys[index] || value.toLong() != start + index) return null</b>
+<b class="fc">&nbsp;        if (index == 0 || index == lastIndex) endpoints[name] = value</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return endpoints</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

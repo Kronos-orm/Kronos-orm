@@ -1,0 +1,210 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > QueryRegistrationTypeResolverKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: QueryRegistrationTypeResolverKt (com.kotlinorm.compiler.backend.resolvers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">QueryRegistrationTypeResolverKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    73.3%
+  </span>
+  <span class="absValue">
+    (22/30)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.8%
+  </span>
+  <span class="absValue">
+    (23/24)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.2%
+  </span>
+  <span class="absValue">
+    (151/162)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.symbols.typeOfFunctionSymbol
+&nbsp;import com.kotlinorm.compiler.utils.resolveQueryTarget
+&nbsp;import com.kotlinorm.compiler.utils.targetTypeInfoParameter
+&nbsp;import com.kotlinorm.compiler.utils.targetTypeParameter
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrFunction
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrParameterKind
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrCall
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrExpression
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.types.IrSimpleType
+&nbsp;import org.jetbrains.kotlin.ir.types.IrType
+&nbsp;import org.jetbrains.kotlin.ir.types.IrTypeProjection
+&nbsp;import org.jetbrains.kotlin.ir.types.makeNullable
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind the target selected by the FIR descriptor rules to the platform&#39;s own type symbols.
+&nbsp; * A query can refer to a lazy projection or a class in another compilation unit, so preserve
+&nbsp; * the original IrType and its file ownership instead of rebuilding it from a classifier name.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;internal fun IrFunctionAccessExpression.registrationType(pluginContext: IrPluginContext): IrType? {
+<b class="fc">&nbsp;    val call = this</b>
+<b class="fc">&nbsp;    val function = call.symbol.owner</b>
+<b class="fc">&nbsp;    val index = function.regularParameterIndex(targetTypeInfoParameter)</b>
+<b class="fc">&nbsp;    if (index &lt; 0) return null</b>
+<b class="fc">&nbsp;    val descriptor = call.arguments[index] ?: return null</b>
+&nbsp;    // Direct tasks contribute only for constructed descriptors, not arbitrary user values.
+<b class="fc">&nbsp;    if (call is IrConstructorCall &amp;&amp; descriptor !is IrConstructorCall) return null</b>
+<b class="fc">&nbsp;    val targetIndex = function.regularParameterIndex(targetTypeParameter)</b>
+<b class="pc">&nbsp;    val type: IrType = resolveQueryTarget(</b>
+<b class="fc">&nbsp;        terminal = if (call is IrCall) function.name else null,</b>
+<b class="fc">&nbsp;        explicit = if (targetIndex &lt; 0) null else call.arguments[targetIndex],</b>
+<b class="fc">&nbsp;        typeOfTarget = { it.explicitTypeOfTarget(pluginContext) },</b>
+&nbsp;        resultArgument = { name -&gt;
+<b class="fc">&nbsp;            call.typeArguments.getOrNull(function.typeParameters.indexOfFirst { it.name == name })</b>
+&nbsp;        },
+<b class="fc">&nbsp;        nullable = { it.makeNullable() },</b>
+<b class="nc">&nbsp;    ) ?: return null</b>
+&nbsp;    // An inline facade&#39;s T has no concrete registration owner before inlining.
+<b class="pc">&nbsp;    return type.takeUnless { it.containsTypeParameter() }</b>
+&nbsp;}
+&nbsp;
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;private fun IrExpression.explicitTypeOfTarget(pluginContext: IrPluginContext): IrType? {
+<b class="pc">&nbsp;    val call = this as? IrCall ?: return null</b>
+<b class="pc">&nbsp;    if (call.symbol != with(pluginContext) { typeOfFunctionSymbol }) return null</b>
+<b class="fc">&nbsp;    return call.typeArguments.singleOrNull()</b>
+&nbsp;}
+&nbsp;
+&nbsp;private fun IrType.containsTypeParameter(): Boolean {
+<b class="pc">&nbsp;    val simpleType = this as? IrSimpleType ?: return true</b>
+<b class="pc">&nbsp;    if (simpleType.classifier is IrTypeParameterSymbol) return true</b>
+<b class="fc">&nbsp;    return simpleType.arguments</b>
+<b class="fc">&nbsp;        .filterIsInstance&lt;IrTypeProjection&gt;()</b>
+<b class="fc">&nbsp;        .any { it.type.containsTypeParameter() }</b>
+&nbsp;}
+&nbsp;
+&nbsp;private fun IrFunction.regularParameterIndex(name: Name): Int =
+<b class="fc">&nbsp;    parameters.indexOfFirst { it.kind == IrParameterKind.Regular &amp;&amp; it.name == name }</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

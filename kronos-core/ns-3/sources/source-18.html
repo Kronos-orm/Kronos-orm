@@ -1,0 +1,512 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > SourceIdentityScope</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.dsl</a>
+</div>
+
+<h1>Coverage Summary for Class: SourceIdentityScope (com.kotlinorm.beans.dsl)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">SourceIdentityScope</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (11/11)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    87.9%
+  </span>
+  <span class="absValue">
+    (51/58)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (42/42)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.8%
+  </span>
+  <span class="absValue">
+    (342/346)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">SourceIdentityScope$Frame</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (17/17)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90.6%
+  </span>
+  <span class="absValue">
+    (58/64)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (45/45)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.6%
+  </span>
+  <span class="absValue">
+    (363/372)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">SourceIdentityScope$Frame$special$$inlined$groupingBy$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/3)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+  <tr>
+    <td class="name">SourceIdentityScope$ScopeStack</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (16/16)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (77/77)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">SourceIdentityScope$Source</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (17/17)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    91.9%
+  </span>
+  <span class="absValue">
+    (34/37)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90%
+  </span>
+  <span class="absValue">
+    (117/130)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (107/107)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.4%
+  </span>
+  <span class="absValue">
+    (799/812)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.beans.dsl
+&nbsp;
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.utils.IdentityHashMap
+&nbsp;import com.kotlinorm.utils.PlatformThreadLocal
+&nbsp;
+&nbsp;/**
+&nbsp; * Runtime source-identity scope used by compiler-lowered DSL field access.
+&nbsp; *
+&nbsp; * The public methods are runtime plumbing for generated code; applications should
+&nbsp; * not call them directly.
+&nbsp; */
+&nbsp;object SourceIdentityScope {
+<b class="fc">&nbsp;    private val frames = PlatformThreadLocal { ScopeStack() }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * The outer query only needs a reference. Correlated queries also need the
+&nbsp;     * ordered path, including the root, to allocate non-shadowing aliases.
+&nbsp;     * Release that path on unwind so pool threads retain no rows or large arrays.
+&nbsp;     */
+<b class="fc">&nbsp;    internal class ScopeStack {</b>
+<b class="fc">&nbsp;        var root: Frame? = null</b>
+<b class="fc">&nbsp;        var path: ArrayList&lt;Frame&gt;? = null</b>
+&nbsp;
+&nbsp;        fun push(frame: Frame) {
+<b class="fc">&nbsp;            val outer = root</b>
+<b class="fc">&nbsp;            if (outer == null) {</b>
+<b class="fc">&nbsp;                root = frame</b>
+&nbsp;                return
+&nbsp;            }
+<b class="fc">&nbsp;            val active = path ?: ArrayList&lt;Frame&gt;(2).also {</b>
+<b class="fc">&nbsp;                it.add(outer)</b>
+<b class="fc">&nbsp;                path = it</b>
+<b class="fc">&nbsp;            }</b>
+<b class="fc">&nbsp;            active.add(frame)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        fun pop() {
+<b class="fc">&nbsp;            val active = path</b>
+<b class="fc">&nbsp;            when {</b>
+<b class="fc">&nbsp;                active == null -&gt; root = null</b>
+<b class="fc">&nbsp;                active.size == 2 -&gt; path = null</b>
+<b class="fc">&nbsp;                else -&gt; active.removeAt(active.lastIndex)</b>
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A plain select captures one table without constructing and mapping an input list. */
+&nbsp;    internal fun frame(source: KPojo): Frame =
+<b class="fc">&nbsp;        Frame(Source(source, source.__tableName, 0))</b>
+&nbsp;
+&nbsp;    fun frame(sources: List&lt;KPojo&gt;): Frame =
+<b class="fc">&nbsp;        Frame(sources.mapIndexed { index, source -&gt; Source(source, source.__tableName, index) })</b>
+&nbsp;
+&nbsp;    /** Compiled callbacks and query builders share the same stack, including nested queries. */
+<b class="fc">&nbsp;    fun &lt;T&gt; withFrame(frame: Frame, block: () -&gt; T): T = withQueryFrame(frame, block)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Inline the scope around each clause&#39;s own code. A predicate followed by sorting
+&nbsp;     * need not allocate two capturing callbacks or dispatch both through one call site.
+&nbsp;     * Keep the stack operations out of line so only the try/finally surrounds each body.
+&nbsp;     */
+&nbsp;    internal inline fun &lt;T&gt; withQueryFrame(frame: Frame, block: () -&gt; T): T {
+<b class="fc">&nbsp;        val stack = enter(frame)</b>
+&nbsp;        return try {
+<b class="fc">&nbsp;            block()</b>
+&nbsp;        } finally {
+<b class="fc">&nbsp;            leave(stack)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Return the exact stack that owns the frame, avoiding a second thread-local lookup. */
+<b class="fc">&nbsp;    private fun enter(frame: Frame): ScopeStack = frames.get().also { it.push(frame) }</b>
+&nbsp;
+&nbsp;    /** Keep stack internals outside the bytecode copied into a clause. */
+<b class="fc">&nbsp;    private fun leave(stack: ScopeStack) = stack.pop()</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve a field by the identity of the row that supplied it. For a predicate
+&nbsp;     * like inner.amount &gt; outer.amount the inner read can happen before the outer
+&nbsp;     * read reveals the correlation. Record both aliases at that point so planning
+&nbsp;     * can rebind earlier fields without relying on another access to the inner row.
+&nbsp;     */
+&nbsp;    fun resolveTableName(receiver: Any?, declaredTableName: String): String {
+<b class="fc">&nbsp;        val source = receiver as? KPojo ?: return declaredTableName</b>
+<b class="fc">&nbsp;        val stack = frames.get()</b>
+<b class="fc">&nbsp;        val root = stack.root ?: return declaredTableName</b>
+&nbsp;
+&nbsp;        // A top-level JOIN cannot shadow an outer row. A self-join still needs its
+&nbsp;        // occurrence alias, and an earlier nested predicate may already have assigned one.
+<b class="fc">&nbsp;        val path = stack.path ?: return root.topLevelName(source, declaredTableName)</b>
+<b class="fc">&nbsp;        return resolveNestedName(path, source, declaredTableName)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Lookup by row identity before consulting the physical name, including for blank names. */
+&nbsp;    private fun Frame.topLevelName(source: KPojo, declared: String): String {
+<b class="fc">&nbsp;        val single = singleSource</b>
+<b class="fc">&nbsp;        if (single != null) {</b>
+<b class="fc">&nbsp;            if (single.pojo !== source) return declared</b>
+<b class="fc">&nbsp;            return existingAliasFor(source) ?: single.tableName.ifBlank { declared }</b>
+&nbsp;        }
+<b class="pc">&nbsp;        val physical = sourceOf(source)?.tableName?.ifBlank { declared } ?: return declared</b>
+<b class="fc">&nbsp;        return if (hasDuplicatePhysicalTable(physical)) aliasFor(source) else existingAliasFor(source) ?: physical</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve against the innermost matching frame. A child can refer to an outer row
+&nbsp;     * even after its own columns have been captured. Reserve both names in that case.
+&nbsp;     */
+&nbsp;    private fun resolveNestedName(stack: List&lt;Frame&gt;, source: KPojo, declaredTableName: String): String {
+<b class="fc">&nbsp;        var index = stack.lastIndex</b>
+<b class="fc">&nbsp;        var matched = stack[index].sourceOf(source)</b>
+<b class="fc">&nbsp;        while (matched == null &amp;&amp; index &gt; 0) matched = stack[--index].sourceOf(source)</b>
+<b class="pc">&nbsp;        val physicalTableName = matched?.tableName?.ifBlank { declaredTableName } ?: return declaredTableName</b>
+<b class="fc">&nbsp;        val frame = stack[index]</b>
+<b class="fc">&nbsp;        val currentFrame = stack.last()</b>
+<b class="fc">&nbsp;        if (frame !== currentFrame &amp;&amp; currentFrame.hasPhysicalTable(physicalTableName)) {</b>
+<b class="fc">&nbsp;            val outerAlias = frame.aliasFor(source)</b>
+&nbsp;            // Self-joins already qualify every outer occurrence. The inner table
+&nbsp;            // can keep its physical name when there is no unique outer occurrence.
+<b class="fc">&nbsp;            if (!frame.hasDuplicatePhysicalTable(physicalTableName)) {</b>
+<b class="fc">&nbsp;                currentFrame.aliasSingleSource(physicalTableName, stack.parentAliases())</b>
+&nbsp;            }
+<b class="fc">&nbsp;            return outerAlias</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        // A previous correlation may also shadow a later sibling subquery.
+<b class="fc">&nbsp;        val shadowsParent = frame === currentFrame &amp;&amp; (0 until stack.lastIndex).any { position -&gt;</b>
+<b class="fc">&nbsp;            val parent = stack[position]</b>
+<b class="fc">&nbsp;            parent.hasAliasForPhysicalTable(physicalTableName) &amp;&amp;</b>
+<b class="fc">&nbsp;                !parent.hasDuplicatePhysicalTable(physicalTableName)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return when {</b>
+<b class="fc">&nbsp;            shadowsParent -&gt; frame.aliasFor(source, stack.parentAliases())</b>
+<b class="fc">&nbsp;            frame.hasDuplicatePhysicalTable(physicalTableName) -&gt; frame.aliasFor(source)</b>
+<b class="pc">&nbsp;            else -&gt; frame.existingAliasFor(source) ?: physicalTableName</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Avoid every visible outer alias when assigning a nested table name. */
+<b class="fc">&nbsp;    private fun List&lt;Frame&gt;.parentAliases(): Set&lt;String&gt; = buildSet {</b>
+<b class="fc">&nbsp;        for (index in 0 until this@parentAliases.lastIndex) addAll(this@parentAliases[index].allAliases())</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+<b class="fc">&nbsp;    class Frame private constructor(</b>
+<b class="fc">&nbsp;        internal val singleSource: Source?,</b>
+<b class="fc">&nbsp;        private val joined: List&lt;Source&gt;</b>
+&nbsp;    ) {
+<b class="fc">&nbsp;        internal constructor(sources: List&lt;Source&gt;) : this(sources.singleOrNull(), sources)</b>
+<b class="fc">&nbsp;        internal constructor(source: Source) : this(source, emptyList())</b>
+&nbsp;
+&nbsp;        // Only correlation and alias enumeration need a list for a plain select.
+&nbsp;        private val sources: List&lt;Source&gt;
+<b class="fc">&nbsp;            get() = if (singleSource != null &amp;&amp; joined.isEmpty()) listOf(singleSource) else joined</b>
+&nbsp;
+&nbsp;        private var assignedAliases: IdentityHashMap&lt;KPojo, String&gt;? = null
+&nbsp;        private fun aliases(): IdentityHashMap&lt;KPojo, String&gt; =
+<b class="fc">&nbsp;            assignedAliases ?: IdentityHashMap&lt;KPojo, String&gt;().also { assignedAliases = it }</b>
+&nbsp;
+&nbsp;        // A two-source frame has at most one duplicated name. Build a count index only
+&nbsp;        // for wider joins, where repeated lookups would otherwise scan the whole tree.
+<b class="fc">&nbsp;        private val duplicatePair = if (joined.size == 2 &amp;&amp; joined[0].tableName == joined[1].tableName) {</b>
+<b class="fc">&nbsp;            joined[0].tableName</b>
+<b class="fc">&nbsp;        } else null</b>
+<b class="fc">&nbsp;        private val sourceTableCounts = if (joined.size &gt; 2) joined.groupingBy { it.tableName }.eachCount() else null</b>
+&nbsp;
+<b class="fc">&nbsp;        fun contains(source: KPojo): Boolean = sourceOf(source) != null</b>
+&nbsp;
+&nbsp;        /** The first matching occurrence owns the alias index, even for a repeated reference. */
+&nbsp;        fun sourceOf(source: KPojo): Source? {
+<b class="fc">&nbsp;            singleSource?.let { return if (it.pojo === source) it else null }</b>
+<b class="fc">&nbsp;            for (index in joined.indices) {</b>
+<b class="fc">&nbsp;                val candidate = joined[index]</b>
+<b class="fc">&nbsp;                if (candidate.pojo === source) return candidate</b>
+&nbsp;            }
+<b class="fc">&nbsp;            return null</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        fun hasPhysicalTable(tableName: String): Boolean =
+<b class="fc">&nbsp;            singleSource?.let { it.tableName == tableName } ?: joined.any { it.tableName == tableName }</b>
+&nbsp;
+&nbsp;        fun hasDuplicatePhysicalTable(tableName: String): Boolean =
+<b class="pc">&nbsp;            duplicatePair == tableName || (sourceTableCounts?.get(tableName) ?: 0) &gt; 1</b>
+&nbsp;
+&nbsp;        /** A unique inner table can be rebound by physical name, unlike a self-join. */
+&nbsp;        internal fun aliasSingleSource(tableName: String, reservedAliases: Set&lt;String&gt;) {
+<b class="pc">&nbsp;            val source = sources.singleOrNull { it.tableName == tableName } ?: return</b>
+<b class="fc">&nbsp;            aliasFor(source.pojo, reservedAliases)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        /**
+&nbsp;         * Allocate the identity map only when correlation or a self-join actually
+&nbsp;         * needs it. Identity keys distinguish equal data-class rows, while the
+&nbsp;         * source index keeps aliases stable when a later sibling is visited first.
+&nbsp;         */
+<b class="fc">&nbsp;        fun aliasFor(source: KPojo, reservedAliases: Set&lt;String&gt; = emptySet()): String {</b>
+<b class="fc">&nbsp;            val aliases = aliases()</b>
+<b class="fc">&nbsp;            return aliases.getOrPut(source) {</b>
+<b class="fc">&nbsp;                val sourceInfo = sourceOf(source)</b>
+<b class="pc">&nbsp;                val base = sourceInfo?.tableName?.takeIf { it.isNotBlank() } ?: source.__tableName</b>
+<b class="fc">&nbsp;                var index = sourceInfo?.index ?: aliases.size</b>
+<b class="fc">&nbsp;                var alias: String</b>
+&nbsp;                do {
+<b class="fc">&nbsp;                    alias = &quot;${base}__k${index + 1}&quot;</b>
+<b class="fc">&nbsp;                    index++</b>
+<b class="fc">&nbsp;                } while (alias in reservedAliases)</b>
+<b class="fc">&nbsp;                alias</b>
+&nbsp;            }
+&nbsp;        }
+&nbsp;
+&nbsp;        fun aliasForSource(source: KPojo): String? {
+<b class="fc">&nbsp;            val sourceInfo = sourceOf(source) ?: return null</b>
+<b class="fc">&nbsp;            return if (hasDuplicatePhysicalTable(sourceInfo.tableName) || existingAliasFor(source) != null) {</b>
+<b class="fc">&nbsp;                aliasFor(source)</b>
+&nbsp;            } else {
+<b class="fc">&nbsp;                null</b>
+&nbsp;            }
+&nbsp;        }
+&nbsp;
+&nbsp;        fun existingAliasFor(source: KPojo): String? =
+<b class="fc">&nbsp;            assignedAliases?.get(source)</b>
+&nbsp;
+&nbsp;        fun hasAliasForPhysicalTable(tableName: String): Boolean =
+<b class="pc">&nbsp;            assignedAliases != null &amp;&amp; sources.any { source -&gt; source.tableName == tableName &amp;&amp; existingAliasFor(source.pojo) != null }</b>
+&nbsp;
+&nbsp;        fun allAliases(): Collection&lt;String&gt; =
+<b class="fc">&nbsp;            aliases().values</b>
+&nbsp;
+&nbsp;        fun aliasesByTableName(): Map&lt;String, String&gt; =
+<b class="fc">&nbsp;            sources.mapNotNull { source -&gt;</b>
+<b class="fc">&nbsp;                if (hasDuplicatePhysicalTable(source.tableName)) {</b>
+<b class="fc">&nbsp;                    null</b>
+&nbsp;                } else {
+<b class="pc">&nbsp;                    existingAliasFor(source.pojo)?.let { alias -&gt; source.tableName to alias }</b>
+<b class="fc">&nbsp;                }</b>
+<b class="fc">&nbsp;            }.toMap()</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    class Source internal constructor(</b>
+<b class="fc">&nbsp;        val pojo: KPojo,</b>
+<b class="fc">&nbsp;        val tableName: String,</b>
+<b class="fc">&nbsp;        val index: Int</b>
+&nbsp;    )
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

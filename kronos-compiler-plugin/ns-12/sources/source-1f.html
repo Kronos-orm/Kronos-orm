@@ -1,0 +1,488 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > MappingKey</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: MappingKey (com.kotlinorm.compiler.fir.resolvers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">MappingKey</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
+&nbsp;import com.kotlinorm.compiler.model.EntityPropertyMapping
+&nbsp;import com.kotlinorm.compiler.model.MappingAction
+&nbsp;import com.kotlinorm.compiler.utils.CascadeAnnotationClassId
+&nbsp;import com.kotlinorm.compiler.utils.IgnoreAnnotationClassId
+&nbsp;import com.kotlinorm.compiler.utils.KPojoClassId
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import com.kotlinorm.compiler.utils.MappingAnnotations
+&nbsp;import com.kotlinorm.compiler.utils.SerializeAnnotationClassId
+&nbsp;import com.kotlinorm.compiler.utils.entityMetadataNames
+&nbsp;import org.jetbrains.kotlin.descriptors.Modality
+&nbsp;import org.jetbrains.kotlin.descriptors.Visibilities
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.canSeeInternalsOf
+&nbsp;import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirClass
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataKey
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataRegistry
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirProperty
+&nbsp;import org.jetbrains.kotlin.fir.declarations.extractEnumValueArgumentInfo
+&nbsp;import org.jetbrains.kotlin.fir.declarations.findArgumentByName
+&nbsp;import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
+&nbsp;import org.jetbrains.kotlin.fir.declarations.hasAnnotation
+&nbsp;import org.jetbrains.kotlin.fir.declarations.toAnnotationClassIdSafe
+&nbsp;import org.jetbrains.kotlin.fir.declarations.utils.hasExplicitBackingField
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.moduleData
+&nbsp;import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
+&nbsp;import org.jetbrains.kotlin.fir.resolve.isSubclassOf
+&nbsp;import org.jetbrains.kotlin.fir.resolve.toSymbol
+&nbsp;import org.jetbrains.kotlin.fir.resolve.substitution.substitutorByMap
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeErrorType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeStarProjection
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.constructClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.isSubtypeOf
+&nbsp;import org.jetbrains.kotlin.name.ClassIdBasedLocality
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;import org.jetbrains.kotlin.name.StandardClassIds
+&nbsp;
+<b class="fc">&nbsp;private object MappingKey : FirDeclarationDataKey()</b>
+&nbsp;internal var FirProperty.entityMapping: EntityPropertyMapping? by FirDeclarationDataRegistry.data(MappingKey)
+&nbsp;    private set
+&nbsp;
+&nbsp;/** Carry resolved annotations into IR so binary and source properties use one mapping contract. */
+&nbsp;internal fun FirProperty.captureEntityMapping(session: FirSession) {
+&nbsp;    // Never publish a partially decoded @Ignore as a complete mapping for IR.
+&nbsp;    entityMapping = resolvedEntityMapping(session)
+&nbsp;}
+&nbsp;
+&nbsp;/** Projection resolution can run before property checkers publish their mapping. */
+&nbsp;private fun FirProperty.readMapping(session: FirSession) = EntityPropertyMapping(
+&nbsp;    ignored = ignoredActions(session),
+&nbsp;    serialized = hasAnnotation(SerializeAnnotationClassId, session),
+&nbsp;    cascade = hasAnnotation(CascadeAnnotationClassId, session),
+&nbsp;)
+&nbsp;
+&nbsp;/** Field references can read row metadata only when that property is present in the generated field list. */
+&nbsp;internal fun FirProperty.isStoredInEntityMetadata(session: FirSession): Boolean =
+&nbsp;    name !in entityMetadataNames &amp;&amp; !(entityMapping ?: readMapping(session)).ignores(MappingAction.ALL)
+&nbsp;
+&nbsp;/** Exclude compiler metadata and unresolved declarations before exposing source fields in a projection. */
+&nbsp;internal fun FirProperty.isKronosColumn(session: FirSession): Boolean {
+&nbsp;    if (name in entityMetadataNames) return false
+&nbsp;    val type = resolvedPublicType() ?: return false
+&nbsp;    return (entityMapping ?: readMapping(session)).isColumn(type.representsKPojoRelation(session))
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * For typealias Users = List&lt;User?&gt;, fullyExpandedType exposes List and its element.
+&nbsp; * Core loads one element level. A Map key or the inner User in List&lt;List&lt;User&gt;&gt; is not a target.
+&nbsp; */
+&nbsp;internal fun ConeKotlinType.representsKPojoRelation(session: FirSession): Boolean {
+&nbsp;    val type = fullyExpandedType(session)
+&nbsp;    if (type.isKPojoLikeType(session)) return true
+&nbsp;    val element = (type.typeArguments.singleOrNull() as? ConeKotlinTypeProjection)?.type ?: return false
+&nbsp;    val iterable = KotlinStdlib.iterable.constructClassLikeType(arrayOf(ConeStarProjection), true)
+&nbsp;    val array = KotlinStdlib.array.constructClassLikeType(arrayOf(ConeStarProjection), true)
+&nbsp;    return (type.isSubtypeOf(iterable, session) || type.isSubtypeOf(array, session)) &amp;&amp;
+&nbsp;        element.isKPojoLikeType(session)
+&nbsp;}
+&nbsp;
+&nbsp;/** A bare @Ignore applies to all operations. Unknown future targets remain preserved as names. */
+&nbsp;private fun FirProperty.ignoredActions(session: FirSession): Set&lt;String&gt; {
+&nbsp;    val ignore = getAnnotationByClassId(IgnoreAnnotationClassId, session) ?: return emptySet()
+&nbsp;    val targets = ignore.findArgumentByName(MappingAnnotations.ignoreTargets)
+&nbsp;        ?: return setOf(MappingAction.ALL.name)
+&nbsp;    return buildSet { collectIgnoredActions(targets) }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve the mapping at declaration generation without asking FIR to advance
+&nbsp; * the property&#39;s phase. Null means an annotation type or explicit ignore
+&nbsp; * target is not resolved yet. Default @Ignore targets ALL, while @Ignore([])
+&nbsp; * is an explicit empty set and leaves the property mapped.
+&nbsp; */
+&nbsp;internal fun FirProperty.resolvedEntityMapping(session: FirSession): EntityPropertyMapping? {
+&nbsp;    // A completed property checker already validated every annotation argument.
+&nbsp;    // Earlier lookups and binary properties still need the full resolution below.
+&nbsp;    entityMapping?.let { return it }
+&nbsp;    val ignored = linkedSetOf&lt;String&gt;()
+&nbsp;    var serialized = false
+&nbsp;    var cascade = false
+&nbsp;    for (annotation in annotations) {
+&nbsp;        when (annotation.toAnnotationClassIdSafe(session) ?: return null) {
+&nbsp;            SerializeAnnotationClassId -&gt; serialized = true
+&nbsp;            CascadeAnnotationClassId -&gt; cascade = true
+&nbsp;            IgnoreAnnotationClassId -&gt; {
+&nbsp;                val argument = annotation.findArgumentByName(MappingAnnotations.ignoreTargets, true)
+&nbsp;                if (argument != null) {
+&nbsp;                    if (!ignored.collectIgnoredActions(argument)) return null
+&nbsp;                } else {
+&nbsp;                    // Binary annotations only carry the resolved mapping, without a source call.
+&nbsp;                    if (!annotation.hasResolvedArgumentMapping() || annotation.argumentMapping.mapping.isNotEmpty()) return null
+&nbsp;                    ignored.add(MappingAction.ALL.name)
+&nbsp;                }
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;    return EntityPropertyMapping(ignored, serialized, cascade)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Keep known targets for early projection lookups, but report incomplete arrays
+&nbsp; * to declaration generation so unresolved targets cannot alter read/write rules.
+&nbsp; */
+&nbsp;private fun MutableSet&lt;String&gt;.collectIgnoredActions(value: FirExpression): Boolean {
+&nbsp;    val values = value.annotationArrayElements() ?: return false
+&nbsp;    var complete = true
+&nbsp;    for (element in values) {
+&nbsp;        val action = element.extractEnumValueArgumentInfo()?.enumEntryName
+&nbsp;        if (action == null) complete = false else add(action.asString())
+&nbsp;    }
+&nbsp;    return complete
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Enumerate user properties in declaration order. A computed or delegated
+&nbsp; * property can contribute column metadata even though dynamic writes have
+&nbsp; * no corresponding raw storage. Directional ignore rules are applied later.
+&nbsp; */
+&nbsp;@OptIn(DirectDeclarationsAccess::class)
+&nbsp;internal fun FirClass.declaredEntityProperties(): List&lt;FirProperty&gt; =
+&nbsp;    declarations.filterIsInstance&lt;FirProperty&gt;().filter {
+&nbsp;        it.name !in entityMetadataNames &amp;&amp; it.receiverParameter == null &amp;&amp;
+&nbsp;            it.status.modality != Modality.ABSTRACT &amp;&amp; !it.status.isExpect
+&nbsp;    }
+&nbsp;
+&nbsp;/**
+&nbsp; * Keep annotations on the declaring property. The getter type determines
+&nbsp; * relation semantics, while the value stored in the field determines the
+&nbsp; * database type, type token and codec used for hydration.
+&nbsp; */
+&nbsp;internal data class EntityProperty(
+&nbsp;    val declaration: FirProperty,
+&nbsp;    val publicType: ConeKotlinType,
+&nbsp;    val storageType: ConeKotlinType,
+&nbsp;    val owner: FirClassSymbol&lt;*&gt;,
+&nbsp;)
+&nbsp;
+&nbsp;/**
+&nbsp; * A getter can already have its resolved signature while the inferred property
+&nbsp; * type is still being published. Never derive that signature from the initializer:
+&nbsp; * inference may approximate a local, anonymous or more specific implementation type.
+&nbsp; */
+&nbsp;private fun FirProperty.resolvedPublicType(): ConeKotlinType? =
+&nbsp;    (returnTypeRef as? FirResolvedTypeRef)?.coneType ?: (getter?.returnTypeRef as? FirResolvedTypeRef)?.coneType
+&nbsp;
+&nbsp;/**
+&nbsp; * A method-local type has a usable KType but no stable key for the module-wide
+&nbsp; * static type registry. This also applies to List&lt;LocalRow&gt; and nested aliases.
+&nbsp; * Check only after descriptor generation failed, avoiding an extra traversal
+&nbsp; * for normal fields and preserving failures unrelated to local classifiers.
+&nbsp; */
+&nbsp;@OptIn(ClassIdBasedLocality::class)
+&nbsp;internal fun ConeKotlinType.containsLocalEntityClassifier(session: FirSession): Boolean {
+&nbsp;    val type = fullyExpandedType(session) as? ConeClassLikeType ?: return false
+&nbsp;    if (type is ConeErrorType) return false
+&nbsp;    return type.lookupTag.classId.isLocal || type.typeArguments.any { argument -&gt;
+&nbsp;        (argument as? ConeKotlinTypeProjection)?.type?.containsLocalEntityClassifier(session) == true
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * An explicit backing field can narrow the getter&#39;s type, e.g. a Number
+&nbsp; * exposing a stored Long. Never use the wider type while that field is
+&nbsp; * unresolved. Computed properties have only their declared value type.
+&nbsp; */
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;internal fun FirProperty.resolvedEntityStorageType(): ConeKotlinType? {
+&nbsp;    if (!hasExplicitBackingField) return resolvedPublicType()
+&nbsp;    return (symbol.backingFieldSymbol?.fir?.returnTypeRef as? FirResolvedTypeRef)?.coneType
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve both sides of a property in the consuming entity. For a Number
+&nbsp; * backed by T on Base&lt;T&gt;, a derived Base&lt;Long&gt; must still expose Number
+&nbsp; * but generate Long metadata. Ordinary properties need only one substitution.
+&nbsp; */
+&nbsp;internal fun FirProperty.asEntityProperty(
+&nbsp;    owner: FirClassSymbol&lt;*&gt;,
+&nbsp;    substitute: (ConeKotlinType) -&gt; ConeKotlinType = { it },
+&nbsp;): EntityProperty? {
+&nbsp;    val publicType = resolvedPublicType() ?: return null
+&nbsp;    val storageType = resolvedEntityStorageType() ?: return null
+&nbsp;    val exposed = substitute(publicType)
+&nbsp;    val stored = if (storageType === publicType) exposed else substitute(storageType)
+&nbsp;    return EntityProperty(this, exposed, stored, owner)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * For Left : Base and Right : Base, an override declared by Right takes precedence
+&nbsp; * over a declaration inherited unchanged through Left, regardless of parent order.
+&nbsp; * A shared declaration must agree on its substituted type along both paths.
+&nbsp; * Do not invent a winner for unrelated declarations or incompatible substitutions.
+&nbsp; */
+&nbsp;private fun EntityProperty.mergeInherited(other: EntityProperty, session: FirSession): EntityProperty? {
+&nbsp;    if (declaration === other.declaration) {
+&nbsp;        return takeIf { publicType == other.publicType &amp;&amp; storageType == other.storageType }
+&nbsp;    }
+&nbsp;    // Compare declaration owners, since the direct parents may be siblings.
+&nbsp;    fun FirClassSymbol&lt;*&gt;.specializes(base: FirClassSymbol&lt;*&gt;) =
+&nbsp;        isSubclassOf(base.toLookupTag(), session, isStrict = true, lookupInterfaces = true)
+&nbsp;    return when {
+&nbsp;        owner.specializes(other.owner) -&gt; this
+&nbsp;        other.owner.specializes(owner) -&gt; other
+&nbsp;        else -&gt; null
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Collect the model&#39;s declarations first, then the inherited properties of
+&nbsp; * each parent in supertype order. A local override owns its name even when
+&nbsp; * ignored. Never query the model&#39;s generated scope during member generation.
+&nbsp; */
+&nbsp;internal fun FirClass.completeEntityProperties(session: FirSession): List&lt;EntityProperty&gt;? =
+&nbsp;    collectEntityProperties(session, emptySet(), emptySet()) { it }
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve all property types in the current class and pass its type arguments
+&nbsp; * into every inheritance edge. For Middle&lt;Long&gt; extending Base&lt;List&lt;U?&gt;&gt;,
+&nbsp; * the recursive call sees Base&lt;List&lt;Long?&gt;&gt; before it visits Base&#39;s fields.
+&nbsp; *
+&nbsp; * Preserve separate paths through a diamond until competing declarations
+&nbsp; * have been checked. Only an unambiguous override can replace the first
+&nbsp; * occurrence, and it keeps that occurrence&#39;s position in the column list.
+&nbsp; */
+&nbsp;private fun FirClass.collectEntityProperties(
+&nbsp;    session: FirSession,
+&nbsp;    hidden: Set&lt;Name&gt;,
+&nbsp;    path: Set&lt;FirClassSymbol&lt;*&gt;&gt;,
+&nbsp;    substitute: (ConeKotlinType) -&gt; ConeKotlinType,
+&nbsp;): List&lt;EntityProperty&gt;? {
+&nbsp;    val fields = localEntityFields(session, hidden, path.isNotEmpty(), substitute) ?: return null
+&nbsp;    // Freeze local overrides before merging siblings. A property discovered on
+&nbsp;    // the first inheritance path does not hide an override on the second path.
+&nbsp;    val overridden = hidden + fields.keys
+&nbsp;    val ancestors = path + symbol
+&nbsp;    for (reference in superTypeRefs) {
+&nbsp;        val declared = (reference as? FirResolvedTypeRef)?.coneType ?: return null
+&nbsp;        val type = substitute(declared).fullyExpandedType(session) as? ConeClassLikeType ?: return null
+&nbsp;        val inherited = type.inheritedFields(session, overridden, ancestors) ?: return null
+&nbsp;        if (!fields.mergeInheritedFields(inherited, session)) return null
+&nbsp;    }
+&nbsp;    return fields.values.toList()
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Select declared properties in source order. Only inherited fields have a
+&nbsp; * visibility boundary, so a private field of the entity itself is still mapped.
+&nbsp; * An unknown visibility leaves the entire list unresolved.
+&nbsp; */
+&nbsp;private fun FirClass.localEntityFields(
+&nbsp;    session: FirSession,
+&nbsp;    hidden: Set&lt;Name&gt;,
+&nbsp;    inherited: Boolean,
+&nbsp;    substitute: (ConeKotlinType) -&gt; ConeKotlinType,
+&nbsp;): MutableMap&lt;Name, EntityProperty&gt;? {
+&nbsp;    val fields = linkedMapOf&lt;Name, EntityProperty&gt;()
+&nbsp;    for (property in declaredEntityProperties()) {
+&nbsp;        if (property.name in hidden) continue
+&nbsp;        // A source override owns the name before annotations are interpreted.
+&nbsp;        if (inherited &amp;&amp; !(property.inheritableFrom(session) ?: return null)) continue
+&nbsp;        fields[property.name] = property.asEntityProperty(symbol, substitute) ?: return null
+&nbsp;    }
+&nbsp;    return fields
+&nbsp;}
+&nbsp;
+&nbsp;/** Internal declarations can cross a Kotlin module boundary only through an allowed dependency or friend. */
+&nbsp;private fun FirProperty.inheritableFrom(session: FirSession): Boolean? {
+&nbsp;    val visibility = status.visibility
+&nbsp;    if (Visibilities.isPrivate(visibility)) return false
+&nbsp;    return when (visibility) {
+&nbsp;        Visibilities.Internal -&gt; session.moduleData.canSeeInternalsOf(moduleData)
+&nbsp;        Visibilities.Public, Visibilities.Protected -&gt; true
+&nbsp;        else -&gt; null
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind a single inheritance edge. A local parent can share its class ID with
+&nbsp; * another declaration, so only a repeated symbol on this path proves a cycle.
+&nbsp; * Keep a missing parent distinct from the two known roots with no entity fields.
+&nbsp; */
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;private fun ConeClassLikeType.inheritedFields(
+&nbsp;    session: FirSession,
+&nbsp;    hidden: Set&lt;Name&gt;,
+&nbsp;    ancestors: Set&lt;FirClassSymbol&lt;*&gt;&gt;,
+&nbsp;): List&lt;EntityProperty&gt;? {
+&nbsp;    val id = lookupTag.classId
+&nbsp;    if (id == KPojoClassId || id == StandardClassIds.Any) return emptyList()
+&nbsp;    val parent = toSymbol(session) as? FirRegularClassSymbol ?: return null
+&nbsp;    if (parent in ancestors) return null
+&nbsp;    // Bind type arguments at this edge before recursing into the parent&#39;s own hierarchy.
+&nbsp;    val substitution = parent.propertySubstitution(session, this) ?: return null
+&nbsp;    return parent.fir.collectEntityProperties(session, hidden, ancestors, substitution)
+&nbsp;}
+&nbsp;
+&nbsp;/** Keep the first column position even when a more specific override wins a later diamond path. */
+&nbsp;private fun MutableMap&lt;Name, EntityProperty&gt;.mergeInheritedFields(
+&nbsp;    inherited: List&lt;EntityProperty&gt;,
+&nbsp;    session: FirSession,
+&nbsp;): Boolean {
+&nbsp;    for (field in inherited) {
+&nbsp;        val name = field.declaration.name
+&nbsp;        val previous = putIfAbsent(name, field) ?: continue
+&nbsp;        this[name] = previous.mergeInherited(field, session) ?: return false
+&nbsp;    }
+&nbsp;    return true
+&nbsp;}
+&nbsp;
+&nbsp;/** Bind class parameters by symbol. A raw or star parent cannot supply a concrete property type. */
+&nbsp;private fun FirRegularClassSymbol.propertySubstitution(
+&nbsp;    session: FirSession,
+&nbsp;    type: ConeClassLikeType,
+&nbsp;): ((ConeKotlinType) -&gt; ConeKotlinType)? {
+&nbsp;    if (typeParameterSymbols.size != type.typeArguments.size) return null
+&nbsp;    val replacements = typeParameterSymbols.zip(type.typeArguments).associate { (parameter, argument) -&gt;
+&nbsp;        parameter to ((argument as? ConeKotlinTypeProjection)?.type ?: return null)
+&nbsp;    }
+&nbsp;    return substitutorByMap(replacements, session)::substituteOrSelf
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

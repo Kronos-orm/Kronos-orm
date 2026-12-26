@@ -1,0 +1,366 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > StaticQueryFields</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: StaticQueryFields (com.kotlinorm.compiler.backend.generators)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">StaticQueryFields</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    89.7%
+  </span>
+  <span class="absValue">
+    (52/58)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (75/75)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.3%
+  </span>
+  <span class="absValue">
+    (582/586)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">StaticQueryFields$Companion</td>
+    <td class="coverageStat"/>
+  </tr>
+  <tr>
+    <td class="name">StaticQueryFields$FileHolders</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (15/15)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (10/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    89.7%
+  </span>
+  <span class="absValue">
+    (52/58)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (78/78)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.3%
+  </span>
+  <span class="absValue">
+    (597/601)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.generators
+&nbsp;
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
+&nbsp;import org.jetbrains.kotlin.descriptors.ClassKind
+&nbsp;import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
+&nbsp;import org.jetbrains.kotlin.descriptors.Modality
+&nbsp;import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
+&nbsp;import org.jetbrains.kotlin.ir.builders.declarations.buildClass
+&nbsp;import org.jetbrains.kotlin.ir.builders.declarations.buildField
+&nbsp;import org.jetbrains.kotlin.ir.builders.declarations.buildFun
+&nbsp;import org.jetbrains.kotlin.ir.builders.irBlockBody
+&nbsp;import org.jetbrains.kotlin.ir.builders.irCall
+&nbsp;import org.jetbrains.kotlin.ir.builders.irExprBody
+&nbsp;import org.jetbrains.kotlin.ir.builders.irGetField
+&nbsp;import org.jetbrains.kotlin.ir.builders.irReturn
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrField
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrFile
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrCall
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrExpression
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.util.createThisReceiverParameter
+&nbsp;import org.jetbrains.kotlin.ir.util.hasAnnotation
+&nbsp;import org.jetbrains.kotlin.name.FqName
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;import org.jetbrains.kotlin.platform.jvm.isJvm
+&nbsp;
+&nbsp;/**
+&nbsp; * Keep each file&#39;s syntax constants in a private JVM class with no references back
+&nbsp; * to the user&#39;s class or file initializer. For example, a top-level property calling
+&nbsp; * findUsers() during initialization must not see a partially initialized WHERE tree.
+&nbsp; * The JVM initializes this holder on first use and publishes its final fields once.
+&nbsp; */
+<b class="fc">&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)</b>
+&nbsp;internal class StaticQueryFields(
+<b class="fc">&nbsp;    private val context: IrPluginContext,</b>
+<b class="fc">&nbsp;    private val holderPrefix: String = &quot;\$KronosSql\$&quot;</b>
+&nbsp;) {
+<b class="fc">&nbsp;    private class FileHolders {</b>
+<b class="fc">&nbsp;        val classes = mutableListOf&lt;IrClass&gt;()</b>
+<b class="fc">&nbsp;        var used = 0</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private val pending = mutableMapOf&lt;IrFile, FileHolders&gt;()</b>
+&nbsp;    private var reservedNames: MutableSet&lt;FqName&gt;? = null
+<b class="fc">&nbsp;    private val multiFile = FqName(&quot;kotlin.jvm.JvmMultifileClass&quot;)</b>
+<b class="fc">&nbsp;    private val customFacade = FqName(&quot;kotlin.jvm.JvmName&quot;)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Publish a private field only after the entire initializer can be emitted.
+&nbsp;     * The reader lives on the same class so private field access is legal on JVM 8
+&nbsp;     * even when the call comes from a nested class or a generated lambda.
+&nbsp;     */
+&nbsp;    fun read(
+&nbsp;        file: IrFile,
+&nbsp;        call: IrCall,
+&nbsp;        weight: Int,
+&nbsp;        initializer: (IrBuilderWithScope) -&gt; IrExpression?
+&nbsp;    ): IrCall? {
+<b class="fc">&nbsp;        if (!supportsHolder(file, weight)) return null</b>
+<b class="fc">&nbsp;        val owners = pending.getOrPut(file) { FileHolders() }</b>
+<b class="fc">&nbsp;        val current = owners.classes.lastOrNull()</b>
+&nbsp;        // A range costs two leaves. A larger tree gets a fresh holder rather
+&nbsp;        // than exhausting the bytecode budget for subsequent sites in this file.
+<b class="fc">&nbsp;        val holder = if (current == null || owners.used + weight &gt; MAX_INITIALIZER_UNITS) {</b>
+<b class="fc">&nbsp;            newHolder(file, owners.classes.size) ?: return null</b>
+<b class="fc">&nbsp;        } else current</b>
+<b class="fc">&nbsp;        val index = holder.declarations.size / 2</b>
+<b class="fc">&nbsp;        val field = context.irFactory.buildField {</b>
+<b class="fc">&nbsp;            name = Name.identifier(&quot;site$index&quot;)</b>
+<b class="fc">&nbsp;            type = context.irBuiltIns.anyType</b>
+<b class="fc">&nbsp;            visibility = DescriptorVisibilities.PRIVATE</b>
+<b class="fc">&nbsp;            isStatic = true</b>
+<b class="fc">&nbsp;            isFinal = true</b>
+<b class="fc">&nbsp;        }.apply { parent = holder }</b>
+<b class="fc">&nbsp;        val builder = DeclarationIrBuilder(context, field.symbol, call.startOffset, call.endOffset)</b>
+<b class="fc">&nbsp;        val value = initializer(builder) ?: return null</b>
+<b class="fc">&nbsp;        field.type = value.type</b>
+<b class="fc">&nbsp;        field.initializer = builder.irExprBody(value)</b>
+&nbsp;
+<b class="fc">&nbsp;        val reader = holder.staticReader(field, index)</b>
+<b class="fc">&nbsp;        holder.declarations.add(field)</b>
+<b class="fc">&nbsp;        holder.declarations.add(reader)</b>
+<b class="fc">&nbsp;        if (holder !== current) {</b>
+<b class="fc">&nbsp;            owners.classes.add(holder)</b>
+<b class="fc">&nbsp;            owners.used = 0</b>
+<b class="pc">&nbsp;            reservedNames?.add(file.packageFqName.child(holder.name))</b>
+&nbsp;        }
+<b class="fc">&nbsp;        owners.used += weight</b>
+<b class="fc">&nbsp;        return builder.irCall(reader.symbol)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only JVM source files with their own facade can own a bounded initializer. */
+&nbsp;    private fun supportsHolder(file: IrFile, weight: Int): Boolean =
+<b class="pc">&nbsp;        context.platform?.isJvm() == true &amp;&amp; file.fileEntry.name.endsWith(&quot;.kt&quot;) &amp;&amp;</b>
+<b class="fc">&nbsp;            !file.hasAnnotation(multiFile) &amp;&amp; weight in 1..MAX_INITIALIZER_UNITS</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A private field has no generated Kotlin property. Emit the read in its owner
+&nbsp;     * so the VM needs neither nestmate access nor a class instance. The resulting
+&nbsp;     * method is a single GETSTATIC followed by ARETURN.
+&nbsp;     */
+&nbsp;    private fun IrClass.staticReader(field: IrField, index: Int): IrSimpleFunction {
+<b class="fc">&nbsp;        val reader = context.irFactory.buildFun {</b>
+<b class="fc">&nbsp;            name = Name.identifier(&quot;read$index&quot;)</b>
+<b class="fc">&nbsp;            origin = IrDeclarationOrigin.DEFINED</b>
+<b class="fc">&nbsp;            visibility = DescriptorVisibilities.PUBLIC</b>
+<b class="fc">&nbsp;            modality = Modality.FINAL</b>
+<b class="fc">&nbsp;            returnType = field.type</b>
+<b class="fc">&nbsp;        }.apply { parent = this@staticReader }</b>
+<b class="fc">&nbsp;        reader.body = DeclarationIrBuilder(context, reader.symbol).irBlockBody {</b>
+<b class="fc">&nbsp;            +irReturn(irGetField(null, field))</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;        return reader</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Anchor names to a real class when available, including class-only files that
+&nbsp;     * can legally share a file name. Top-level-only files already have a unique
+&nbsp;     * JVM file facade. Reject collisions rather than changing a user&#39;s declarations.
+&nbsp;     */
+&nbsp;    private fun newHolder(file: IrFile, part: Int): IrClass? {
+<b class="fc">&nbsp;        val anchor = holderAnchor(file) ?: return null</b>
+<b class="fc">&nbsp;        val suffix = if (part == 0) &quot;&quot; else &quot;\$Part$part&quot;</b>
+<b class="fc">&nbsp;        val holderName = Name.identifier(holderPrefix + anchor + suffix)</b>
+<b class="fc">&nbsp;        val names = reservedNames ?: existingHolderNames(file).also { reservedNames = it }</b>
+<b class="fc">&nbsp;        if (file.packageFqName.child(holderName) in names) return null</b>
+<b class="fc">&nbsp;        return context.irFactory.buildClass {</b>
+<b class="fc">&nbsp;            origin = IrDeclarationOrigin.DEFINED</b>
+<b class="fc">&nbsp;            visibility = DescriptorVisibilities.PRIVATE</b>
+<b class="fc">&nbsp;            kind = ClassKind.CLASS</b>
+<b class="fc">&nbsp;            modality = Modality.FINAL</b>
+<b class="fc">&nbsp;            name = holderName</b>
+<b class="fc">&nbsp;        }.apply {</b>
+<b class="fc">&nbsp;            parent = file</b>
+<b class="fc">&nbsp;            superTypes = listOf(context.irBuiltIns.anyType)</b>
+<b class="fc">&nbsp;            createThisReceiverParameter()</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A custom facade can let two source files of the same name share a package. */
+&nbsp;    private fun holderAnchor(file: IrFile): String? {
+<b class="fc">&nbsp;        val firstClass = file.declarations.firstOrNull { it is IrClass } as? IrClass</b>
+<b class="fc">&nbsp;        if (firstClass != null) return firstClass.name.asString()</b>
+<b class="fc">&nbsp;        if (file.hasAnnotation(customFacade)) return null</b>
+<b class="fc">&nbsp;        val stem = file.fileEntry.name.substringAfterLast(&#39;/&#39;).substringAfterLast(&#39;\\&#39;).removeSuffix(&quot;.kt&quot;)</b>
+<b class="pc">&nbsp;        if (stem.isEmpty() || !stem.all { it.isLetterOrDigit() || it == &#39;_&#39; }) return null</b>
+<b class="fc">&nbsp;        return &quot;File\$$stem&quot;</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A source can backtick-escape a generated-looking class name. Scan the module once. */
+<b class="fc">&nbsp;    private fun existingHolderNames(file: IrFile): MutableSet&lt;FqName&gt; = mutableSetOf&lt;FqName&gt;().apply {</b>
+<b class="fc">&nbsp;        for (source in file.module.files) {</b>
+<b class="fc">&nbsp;            for (declaration in source.declarations) {</b>
+<b class="fc">&nbsp;                if (declaration is IrClass &amp;&amp; declaration.name.asString().startsWith(holderPrefix)) {</b>
+<b class="fc">&nbsp;                    add(source.packageFqName.child(declaration.name))</b>
+&nbsp;                }
+&nbsp;            }
+&nbsp;        }
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    /** Finish traversal before adding declarations to the file&#39;s live iterator. */
+&nbsp;    fun finish(file: IrFile) {
+<b class="fc">&nbsp;        pending.remove(file)?.let { file.declarations.addAll(it.classes) }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    companion object {
+&nbsp;        // Reserve up to 256 bytecode bytes per leaf (including its connective,
+&nbsp;        // construction of frozen identifiers and PUTSTATIC). This leaves a quarter
+&nbsp;        // of the JVM&#39;s 64 KiB method limit for lowering and wider instructions.
+&nbsp;        const val MAX_INITIALIZER_UNITS = 192
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

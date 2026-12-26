@@ -1,0 +1,400 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > KPojoRuntimeMetadataKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.utils</a>
+</div>
+
+<h1>Coverage Summary for Class: KPojoRuntimeMetadataKt (com.kotlinorm.utils)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">KPojoRuntimeMetadataKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.8%
+  </span>
+  <span class="absValue">
+    (15/16)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.3%
+  </span>
+  <span class="absValue">
+    (40/48)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.4%
+  </span>
+  <span class="absValue">
+    (74/76)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.4%
+  </span>
+  <span class="absValue">
+    (464/502)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.utils
+&nbsp;
+&nbsp;import com.kotlinorm.Kronos.primaryKeyStrategy
+&nbsp;import com.kotlinorm.beans.config.KronosCommonStrategy
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KTableIndex
+&nbsp;import com.kotlinorm.cache.fieldsMapCache
+&nbsp;import com.kotlinorm.cache.kPojoAllColumnsCache
+&nbsp;import com.kotlinorm.cache.kPojoAllFieldsCache
+&nbsp;import com.kotlinorm.cache.kPojoCreateTimeCache
+&nbsp;import com.kotlinorm.cache.kPojoInstanceCache
+&nbsp;import com.kotlinorm.cache.kPojoLogicDeleteCache
+&nbsp;import com.kotlinorm.cache.kPojoOptimisticLockCache
+&nbsp;import com.kotlinorm.cache.kPojoUpdateTimeCache
+&nbsp;import com.kotlinorm.cache.metadataCacheKey
+&nbsp;import com.kotlinorm.enums.PrimaryKeyType
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import kotlin.reflect.KType
+&nbsp;
+&nbsp;/**
+&nbsp; * Fully resolved runtime view consumed by ORM planners for one KPojo type.
+&nbsp; *
+&nbsp; * Static models reuse KType-keyed caches populated from generated metadata.
+&nbsp; * Dynamic models are bound to the instance table name and are never inserted
+&nbsp; * into those static caches.
+&nbsp; *
+&nbsp; * @property kType complete runtime type used as the cache/factory identity
+&nbsp; * @property tableName physical table name after dynamic binding
+&nbsp; * @property allFields ordered mapped fields, including non-column DSL fields
+&nbsp; * @property allColumns database-backed subset of [allFields]
+&nbsp; * @property fieldMap case-tolerant lookup by property and column name
+&nbsp; * @property primaryKey resolved explicit or global-strategy primary key
+&nbsp; * @property tableIndexes table indexes visible to DDL operations
+&nbsp; * @property createTimeStrategy enabled creation-time strategy bound to a real column
+&nbsp; * @property updateTimeStrategy enabled update-time strategy bound to a real column
+&nbsp; * @property logicDeleteStrategy enabled logical-delete strategy bound to a real column
+&nbsp; * @property optimisticLockStrategy enabled optimistic-lock strategy bound to a real column
+&nbsp; * @property dynamic whether metadata came from the current object rather than static caches
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;internal data class KPojoRuntimeMetadata(
+&nbsp;    val kType: KType,
+&nbsp;    val tableName: String,
+&nbsp;    val allFields: LinkedHashSet&lt;Field&gt;,
+&nbsp;    val allColumns: List&lt;Field&gt;,
+&nbsp;    val fieldMap: Map&lt;String, Field&gt;,
+&nbsp;    val primaryKey: Field?,
+&nbsp;    val tableIndexes: List&lt;KTableIndex&gt;,
+&nbsp;    val createTimeStrategy: KronosCommonStrategy?,
+&nbsp;    val updateTimeStrategy: KronosCommonStrategy?,
+&nbsp;    val logicDeleteStrategy: KronosCommonStrategy?,
+&nbsp;    val optimisticLockStrategy: KronosCommonStrategy?,
+&nbsp;    val dynamic: Boolean
+&nbsp;)
+&nbsp;
+&nbsp;/** Check the instance metadata marker without allocating keys for either root nullability. */
+<b class="fc">&nbsp;internal fun KType.isDynamicKPojoMarker(): Boolean = classifier == KPojo::class &amp;&amp; arguments.isEmpty()</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve the fields used by a cascade loader from the type and table captured at
+&nbsp; * task build time. Static relation discovery needs no indexes or write strategies.
+&nbsp; * Keep the ordinary instance snapshot for dynamic tables, including custom getters.
+&nbsp; */
+&nbsp;internal fun KPojo.resolveRuntimeFields(resolvedType: KType, tableName: String): Set&lt;Field&gt; =
+<b class="fc">&nbsp;    if (resolvedType.isDynamicKPojoMarker()) resolveInstanceMetadata(resolvedType, tableName).allFields</b>
+<b class="fc">&nbsp;    else kPojoAllFieldsCache[resolvedType]!!</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolves generated or dynamic metadata for this KPojo exactly once per call.
+&nbsp; *
+&nbsp; * Static metadata reads the KType-keyed caches and therefore requires compiler-
+&nbsp; * generated factory/column metadata to be available. A `typeOf&lt;KPojo&gt;()` marker
+&nbsp; * selects instance-owned dynamic metadata instead.
+&nbsp; *
+&nbsp; * @receiver KPojo whose runtime table metadata is required
+&nbsp; * @return a coherent metadata snapshot with strategies bound to actual columns
+&nbsp; * @throws IllegalStateException when generated static metadata is unavailable
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;internal fun KPojo.resolveRuntimeMetadata(): KPojoRuntimeMetadata {
+<b class="fc">&nbsp;    val resolvedType = __kType</b>
+<b class="fc">&nbsp;    val tableName = __tableName</b>
+&nbsp;    // The dynamic marker has no type arguments. Both KPojo and KPojo? identify live rows.
+<b class="fc">&nbsp;    if (resolvedType.isDynamicKPojoMarker()) {</b>
+<b class="fc">&nbsp;        return resolveInstanceMetadata(resolvedType, tableName)</b>
+&nbsp;    }
+&nbsp;    // All caches below use metadataCacheKey. Keep the original type for a loader on a miss.
+<b class="fc">&nbsp;    val key = resolvedType.metadataCacheKey()</b>
+<b class="fc">&nbsp;    val fields = kPojoAllFieldsCache.getByCacheKey(resolvedType, key)!!</b>
+<b class="fc">&nbsp;    val columns = kPojoAllColumnsCache.getByCacheKey(resolvedType, key)!!</b>
+&nbsp;    // A global primary-key strategy may change between operations. Reuse only the column list.
+<b class="fc">&nbsp;    return KPojoRuntimeMetadata(</b>
+<b class="fc">&nbsp;        kType = resolvedType,</b>
+<b class="fc">&nbsp;        tableName = tableName,</b>
+<b class="fc">&nbsp;        allFields = fields,</b>
+<b class="fc">&nbsp;        allColumns = columns,</b>
+<b class="fc">&nbsp;        fieldMap = fieldsMapCache.getByCacheKey(resolvedType, key)!!,</b>
+<b class="fc">&nbsp;        primaryKey = resolvePrimaryKeyOrNull(columns),</b>
+<b class="fc">&nbsp;        tableIndexes = kPojoInstanceCache.getByCacheKey(resolvedType, key)!!.runtimeTableIndexes(),</b>
+<b class="fc">&nbsp;        createTimeStrategy = kPojoCreateTimeCache.getByCacheKey(resolvedType, key),</b>
+<b class="fc">&nbsp;        updateTimeStrategy = kPojoUpdateTimeCache.getByCacheKey(resolvedType, key),</b>
+<b class="fc">&nbsp;        logicDeleteStrategy = kPojoLogicDeleteCache.getByCacheKey(resolvedType, key),</b>
+<b class="fc">&nbsp;        optimisticLockStrategy = kPojoOptimisticLockCache.getByCacheKey(resolvedType, key),</b>
+<b class="fc">&nbsp;        dynamic = false</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Returns the generated or explicitly supplied mutable field metadata list.
+&nbsp; * Dynamic metadata binds copies later and does not mutate this source list.
+&nbsp; */
+&nbsp;internal fun KPojo.runtimeColumns(): MutableList&lt;Field&gt; =
+<b class="fc">&nbsp;    __columns</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Returns table indexes from generated or explicitly supplied runtime metadata.
+&nbsp; * Callers snapshot the list before exposing it through resolved metadata.
+&nbsp; */
+&nbsp;internal fun KPojo.runtimeTableIndexes(): MutableList&lt;KTableIndex&gt; =
+<b class="fc">&nbsp;    __tableIndexes</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Returns the raw creation-time strategy before its field is bound to the
+&nbsp; * runtime table and actual column metadata.
+&nbsp; */
+&nbsp;internal fun KPojo.runtimeCreateTimeStrategy(): KronosCommonStrategy =
+<b class="fc">&nbsp;    __createTime</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Returns the raw update-time strategy before its field is bound to the
+&nbsp; * runtime table and actual column metadata.
+&nbsp; */
+&nbsp;internal fun KPojo.runtimeUpdateTimeStrategy(): KronosCommonStrategy =
+<b class="fc">&nbsp;    __updateTime</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Returns the raw logical-delete strategy before its field is bound to the
+&nbsp; * runtime table and actual column metadata.
+&nbsp; */
+&nbsp;internal fun KPojo.runtimeLogicDeleteStrategy(): KronosCommonStrategy =
+<b class="fc">&nbsp;    __logicDelete</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Returns the raw optimistic-lock strategy before its field is bound to the
+&nbsp; * runtime table and actual column metadata.
+&nbsp; */
+&nbsp;internal fun KPojo.runtimeOptimisticLockStrategy(): KronosCommonStrategy =
+<b class="fc">&nbsp;    __optimisticLock</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Builds a case-tolerant property/column lookup without mutating field metadata.
+&nbsp; * Exact, upper-case and lower-case aliases map to the same [Field].
+&nbsp; *
+&nbsp; * @param fields mapped fields to index
+&nbsp; * @return lookup map keyed by property and column aliases
+&nbsp; */
+&nbsp;internal fun buildRuntimeFieldMap(fields: Iterable&lt;Field&gt;): Map&lt;String, Field&gt; {
+<b class="fc">&nbsp;    val aliases = linkedMapOf&lt;String, Field&gt;()</b>
+<b class="fc">&nbsp;    for (field in fields) {</b>
+&nbsp;        // Keep encounter order and last-field precedence even for case-folded collisions.
+<b class="fc">&nbsp;        val name = field.name</b>
+<b class="fc">&nbsp;        val column = field.columnName</b>
+<b class="fc">&nbsp;        aliases[name] = field</b>
+<b class="fc">&nbsp;        aliases[column] = field</b>
+<b class="fc">&nbsp;        aliases[name.uppercase()] = field</b>
+<b class="fc">&nbsp;        if (name != column) aliases[column.uppercase()] = field</b>
+<b class="fc">&nbsp;        aliases[name.lowercase()] = field</b>
+<b class="fc">&nbsp;        if (name != column) aliases[column.lowercase()] = field</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return aliases</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve metadata from a live row. A joined source already supplies an instance, so its
+&nbsp; * fields and strategy configuration need no additional factory-created object.
+&nbsp; */
+&nbsp;internal fun KPojo.resolveInstanceMetadata(): KPojoRuntimeMetadata =
+<b class="fc">&nbsp;    resolveInstanceMetadata(__kType, __tableName)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind one live row to the type and table already read for this operation.
+&nbsp; * Every field belongs to this snapshot, even when the row supplies an explicit table.
+&nbsp; * Never retain these copies or a row&#39;s strategies in the static type caches.
+&nbsp; */
+&nbsp;internal fun KPojo.resolveInstanceMetadata(resolvedType: KType, tableName: String): KPojoRuntimeMetadata {
+<b class="fc">&nbsp;    val allFields = LinkedHashSet&lt;Field&gt;()</b>
+<b class="fc">&nbsp;    val allColumns = mutableListOf&lt;Field&gt;()</b>
+<b class="fc">&nbsp;    for (field in runtimeColumns()) {</b>
+&nbsp;        // Deduplicate before filtering so equal fields retain their first declaration.
+<b class="fc">&nbsp;        val bound = field.bindDynamicTableName(tableName)</b>
+<b class="pc">&nbsp;        if (allFields.add(bound) &amp;&amp; bound.isColumn) allColumns.add(bound)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    val fieldMap = buildRuntimeFieldMap(allFields)</b>
+<b class="fc">&nbsp;    return KPojoRuntimeMetadata(</b>
+<b class="fc">&nbsp;        kType = resolvedType,</b>
+<b class="fc">&nbsp;        tableName = tableName,</b>
+<b class="fc">&nbsp;        allFields = allFields,</b>
+<b class="fc">&nbsp;        allColumns = allColumns,</b>
+<b class="fc">&nbsp;        fieldMap = fieldMap,</b>
+<b class="fc">&nbsp;        primaryKey = resolvePrimaryKeyOrNull(allColumns),</b>
+<b class="fc">&nbsp;        tableIndexes = runtimeTableIndexes().toList(),</b>
+<b class="fc">&nbsp;        createTimeStrategy = runtimeCreateTimeStrategy().runtimeBind(tableName, allColumns),</b>
+<b class="fc">&nbsp;        updateTimeStrategy = runtimeUpdateTimeStrategy().runtimeBind(tableName, allColumns),</b>
+<b class="fc">&nbsp;        logicDeleteStrategy = runtimeLogicDeleteStrategy().runtimeBind(tableName, allColumns),</b>
+<b class="fc">&nbsp;        optimisticLockStrategy = runtimeOptimisticLockStrategy().runtimeBind(tableName, allColumns),</b>
+<b class="fc">&nbsp;        dynamic = true</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;private fun Field.bindDynamicTableName(tableName: String): Field =
+<b class="fc">&nbsp;    if (this.tableName.isBlank()) copy(tableName = tableName) else copy()</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolves a required primary key from explicit column metadata first and the
+&nbsp; * enabled global primary-key strategy second.
+&nbsp; *
+&nbsp; * @param type complete KPojo type included in a missing-key failure
+&nbsp; * @param columns database-backed columns eligible for key selection
+&nbsp; * @return the resolved primary-key field
+&nbsp; * @throws IllegalStateException when neither explicit nor strategy metadata matches
+&nbsp; */
+&nbsp;internal fun resolvePrimaryKey(type: KType, columns: List&lt;Field&gt;): Field =
+<b class="nc">&nbsp;    resolvePrimaryKeyOrNull(columns) ?: error(&quot;No primary key found for $type!&quot;)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Returns the first explicit primary key, otherwise a matching enabled global
+&nbsp; * strategy field. A global strategy that does not correspond to a real column
+&nbsp; * is ignored.
+&nbsp; */
+&nbsp;internal fun resolvePrimaryKeyOrNull(columns: List&lt;Field&gt;): Field? =
+<b class="fc">&nbsp;    columns.firstOrNull { it.primaryKey != PrimaryKeyType.NOT } ?: primaryKeyStrategy</b>
+<b class="fc">&nbsp;        .takeIf { it.enabled }</b>
+<b class="fc">&nbsp;        ?.field</b>
+<b class="pc">&nbsp;        ?.takeIf { strategyField -&gt;</b>
+<b class="pc">&nbsp;            columns.any { it.name == strategyField.name || it.columnName == strategyField.columnName }</b>
+&nbsp;        }
+&nbsp;
+&nbsp;/**
+&nbsp; * Binds an enabled strategy to the actual runtime column and table name.
+&nbsp; *
+&nbsp; * The strategy-specific date format overrides the column format; an absent
+&nbsp; * format inherits the column metadata. Disabled or unmatched strategies return
+&nbsp; * `null` so planners cannot emit writes for a nonexistent column.
+&nbsp; *
+&nbsp; * @receiver optional generated/global strategy
+&nbsp; * @param tableName runtime physical table name
+&nbsp; * @param columns database-backed fields eligible for binding
+&nbsp; * @return a bound enabled strategy, or `null` when disabled/unmatched
+&nbsp; */
+&nbsp;internal fun KronosCommonStrategy?.runtimeBind(
+&nbsp;    tableName: String,
+&nbsp;    columns: List&lt;Field&gt;
+&nbsp;): KronosCommonStrategy? {
+<b class="pc">&nbsp;    val strategy = this?.takeIf { it.enabled } ?: return null</b>
+<b class="pc">&nbsp;    val column = columns.firstOrNull {</b>
+<b class="fc">&nbsp;        it.name == strategy.field.name || it.columnName == strategy.field.columnName</b>
+<b class="nc">&nbsp;    } ?: return null</b>
+<b class="fc">&nbsp;    return KronosCommonStrategy(</b>
+<b class="fc">&nbsp;        enabled = true,</b>
+<b class="fc">&nbsp;        field = column.copy(</b>
+<b class="fc">&nbsp;            dateFormat = strategy.field.dateFormat ?: column.dateFormat,</b>
+<b class="fc">&nbsp;            tableName = tableName</b>
+&nbsp;        )
+&nbsp;    )
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

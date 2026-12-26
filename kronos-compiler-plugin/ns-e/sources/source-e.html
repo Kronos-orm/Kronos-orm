@@ -1,0 +1,343 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityTypeDescriptors</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityTypeDescriptors (com.kotlinorm.compiler.fir.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityTypeDescriptors</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.3%
+  </span>
+  <span class="absValue">
+    (14/15)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    71.1%
+  </span>
+  <span class="absValue">
+    (27/38)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.5%
+  </span>
+  <span class="absValue">
+    (65/66)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.2%
+  </span>
+  <span class="absValue">
+    (477/501)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(DirectDeclarationsAccess::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.entity.EntityDescriptorKey
+&nbsp;import com.kotlinorm.compiler.fir.entity.KronosEntityDeclarationGenerationExtension
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.containsLocalEntityClassifier
+&nbsp;import com.kotlinorm.compiler.fir.utils.isConcreteRuntimeType
+&nbsp;import com.kotlinorm.compiler.fir.utils.registerGenerator
+&nbsp;import com.kotlinorm.compiler.fir.utils.runtimeMetadataType
+&nbsp;import org.jetbrains.kotlin.descriptors.ClassKind
+&nbsp;import org.jetbrains.kotlin.descriptors.Modality
+&nbsp;import org.jetbrains.kotlin.descriptors.Visibilities
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirCallableDeclaration
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirClassLikeDeclaration
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirProperty
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirRegularClass
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildThisReceiverExpression
+&nbsp;import org.jetbrains.kotlin.fir.extensions.declarationGenerators
+&nbsp;import org.jetbrains.kotlin.fir.extensions.extensionService
+&nbsp;import org.jetbrains.kotlin.fir.extensions.generatedNestedClassifiers
+&nbsp;import org.jetbrains.kotlin.fir.plugin.createMemberProperty
+&nbsp;import org.jetbrains.kotlin.fir.plugin.createNestedClass
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildImplicitThisReference
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.bindSymbolToLookupTag
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.ConeClassLikeLookupTagImpl
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.LookupTagInternals
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.constructType
+&nbsp;import org.jetbrains.kotlin.name.ClassIdBasedLocality
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;
+&nbsp;/**
+&nbsp; * Emit the equivalent of a private nested object with one val per distinct field type.
+&nbsp; * For example, two List&lt;Long?&gt; fields read the same descriptor, while List&lt;Long&gt;
+&nbsp; * gets a separate val. The map exists only while checking a single source class.
+&nbsp; *
+&nbsp; * Descriptor initializers contain literals, enum entries and structural type references.
+&nbsp; * They never instantiate another entity or consult its holder, even for recursive
+&nbsp; * cascades. Only scalar KTypes are shared. The private template stores fixed
+&nbsp; * metadata and raw names. Runtime callbacks and mutable columns stay on the instance.
+&nbsp; */
+<b class="fc">&nbsp;internal class EntityTypeDescriptors(private val owner: FirRegularClass, private val session: FirSession) {</b>
+<b class="fc">&nbsp;    private val descriptors = linkedMapOf&lt;ConeKotlinType, FirProperty&gt;()</b>
+<b class="fc">&nbsp;    private val runtimeTypes = linkedMapOf&lt;ConeKotlinType, FirProperty&gt;()</b>
+&nbsp;    private var relationFactories: FirProperty? = null
+&nbsp;    private var columns: FirProperty? = null
+<b class="fc">&nbsp;    private val generator = session.extensionService.declarationGenerators</b>
+<b class="fc">&nbsp;        .filterIsInstance&lt;KronosEntityDeclarationGenerationExtension&gt;().single()</b>
+<b class="fc">&nbsp;    private val holder by lazy(LazyThreadSafetyMode.NONE) { createHolder() }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * JVM reflection can expose array-backed argument lists for parameterized types.
+&nbsp;     * Keep those KTypes local to each field, independent of the immutable static graph.
+&nbsp;     */
+<b class="fc">&nbsp;    fun runtimeType(type: ConeKotlinType, insideHolder: Boolean = false): FirExpression? =</b>
+<b class="fc">&nbsp;        if (type.hasShareableRuntimeType(session)) {</b>
+<b class="fc">&nbsp;            property(type, runtimeTypes, &quot;kType&quot;, insideHolder) { typeOfExpression(session, type) }</b>
+&nbsp;        } else {
+<b class="fc">&nbsp;            typeOfExpression(session, type)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;    /** The descriptor retains structural information beyond the runtime KType. */
+<b class="nc">&nbsp;    fun read(type: ConeKotlinType, insideHolder: Boolean = false): FirExpression? =</b>
+<b class="fc">&nbsp;        property(type, descriptors, &quot;type&quot;, insideHolder) { entityStaticTypeInfo(session, type) }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Never move a local classifier or captured parameter outside its declaration.
+&nbsp;     * Deduplicate by the full substituted FIR type, including variance and nested
+&nbsp;     * nullability. Use a fresh access expression for each initializer.
+&nbsp;     */
+&nbsp;    @OptIn(ClassIdBasedLocality::class)
+&nbsp;    private fun property(
+&nbsp;        type: ConeKotlinType,
+&nbsp;        slots: MutableMap&lt;ConeKotlinType, FirProperty&gt;,
+&nbsp;        prefix: String,
+&nbsp;        insideHolder: Boolean,
+&nbsp;        build: () -&gt; FirExpression?
+&nbsp;    ): FirExpression? {
+<b class="fc">&nbsp;        if (owner.symbol.classId.isLocal || owner.status.isInner ||</b>
+<b class="pc">&nbsp;            !type.isConcreteRuntimeType(session) || type.containsLocalEntityClassifier(session)</b>
+<b class="fc">&nbsp;        ) return build()</b>
+&nbsp;
+<b class="fc">&nbsp;        val property = slots.getOrPut(type) {</b>
+<b class="pc">&nbsp;            val initializer = build() ?: return null</b>
+<b class="pc">&nbsp;            holderProperty(&quot;$prefix${slots.size}&quot;, initializer) ?: return null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return access(property, insideHolder)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Store factories once in the private holder. Their reflective results stay on the entity. */
+&nbsp;    fun relationFactories(initializer: FirExpression): FirExpression? {
+<b class="pc">&nbsp;        val property = holderProperty(&quot;relationTypes&quot;, initializer) ?: return null</b>
+<b class="fc">&nbsp;        relationFactories = property</b>
+<b class="fc">&nbsp;        return access(property, insideHolder = false)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** The template is initialized after every KType and descriptor it references. */
+&nbsp;    fun columnTemplate(initializer: FirExpression): FirExpression? {
+<b class="pc">&nbsp;        val property = holderProperty(&quot;columns&quot;, initializer) ?: return null</b>
+<b class="fc">&nbsp;        columns = property</b>
+<b class="fc">&nbsp;        return access(property, insideHolder = false)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** The enclosing object is private. Its owner can read the final property directly. */
+&nbsp;    private fun holderProperty(name: String, initializer: FirExpression): FirProperty? =
+<b class="pc">&nbsp;        initializer.coneTypeOrNull?.let { type -&gt;</b>
+<b class="fc">&nbsp;            generator.createMemberProperty(</b>
+<b class="fc">&nbsp;                holder.symbol, EntityDescriptorKey, Name.identifier(name),</b>
+<b class="fc">&nbsp;                type, isVal = true, hasBackingField = true</b>
+&nbsp;            ) {
+<b class="fc">&nbsp;                modality = Modality.FINAL</b>
+<b class="fc">&nbsp;            }.also { it.replaceInitializer(initializer) }</b>
+&nbsp;        }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A template initializer runs while its singleton is being constructed.
+&nbsp;     * Use this for earlier properties to avoid recursively requesting the object
+&nbsp;     * from JVM or Native singleton initialization.
+&nbsp;     */
+&nbsp;    private fun access(property: FirProperty, insideHolder: Boolean): FirExpression {
+<b class="fc">&nbsp;        val receiver = if (insideHolder) {</b>
+<b class="fc">&nbsp;            buildThisReceiverExpression {</b>
+<b class="fc">&nbsp;                isImplicit = true</b>
+<b class="fc">&nbsp;                coneTypeOrNull = holder.symbol.constructType(emptyArray(), false)</b>
+<b class="fc">&nbsp;                calleeReference = buildImplicitThisReference { boundSymbol = holder.symbol }</b>
+<b class="fc">&nbsp;            }</b>
+&nbsp;        } else {
+<b class="fc">&nbsp;            objectQualifier(holder.symbol)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return buildPropertyAccessExpression {</b>
+<b class="fc">&nbsp;            coneTypeOrNull = property.symbol.resolvedReturnType</b>
+<b class="fc">&nbsp;            if (!insideHolder) explicitReceiver = receiver</b>
+<b class="fc">&nbsp;            dispatchReceiver = receiver</b>
+<b class="fc">&nbsp;            calleeReference = buildResolvedNamedReference {</b>
+<b class="fc">&nbsp;                name = property.name</b>
+<b class="fc">&nbsp;                resolvedSymbol = property.symbol</b>
+<b class="fc">&nbsp;            }</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A class checker runs after member lookup. Bind the new nested class to its
+&nbsp;     * own lookup tag for this FIR session so FIR2IR can resolve the receiver
+&nbsp;     * without asking a previously cached scope to rediscover a private symbol.
+&nbsp;     */
+&nbsp;    @OptIn(LookupTagInternals::class)
+&nbsp;    private fun createHolder(): FirRegularClass {
+<b class="fc">&nbsp;        val declaration = generator.createNestedClass(owner.symbol, availableName(), EntityDescriptorKey, ClassKind.OBJECT) {</b>
+<b class="fc">&nbsp;            visibility = Visibilities.Private</b>
+<b class="fc">&nbsp;            modality = Modality.FINAL</b>
+&nbsp;        }
+&nbsp;        // The checker attaches this object directly, bypassing the normal nested-class
+&nbsp;        // lookup that records its generator. FIR consults it when opening static scopes.
+<b class="fc">&nbsp;        declaration.registerGenerator(generator)</b>
+&nbsp;        // Generated receiver types and the constructor use this exact class symbol.
+<b class="pc">&nbsp;        val tag = declaration.symbol.toLookupTag() as? ConeClassLikeLookupTagImpl</b>
+<b class="pc">&nbsp;        tag?.bindSymbolToLookupTag(session, declaration.symbol)</b>
+<b class="fc">&nbsp;        return declaration</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Reserve source names, including enum entries and property names, plus nested
+&nbsp;     * classifiers from other plugins. Never hide a user&#39;s existing nested object.
+&nbsp;     */
+&nbsp;    private fun availableName(): Name {
+<b class="fc">&nbsp;        val nested = owner.declarations.filterIsInstance&lt;FirClassLikeDeclaration&gt;() +</b>
+<b class="fc">&nbsp;            owner.generatedNestedClassifiers(session)</b>
+<b class="fc">&nbsp;        val names = nested.mapTo(mutableSetOf()) { it.symbol.classId.shortClassName }</b>
+&nbsp;        // An object occupies the value namespace as well as the classifier namespace.
+<b class="pc">&nbsp;        owner.declarations.filterIsInstance&lt;FirCallableDeclaration&gt;().mapNotNullTo(names) { it.symbol.callableId?.callableName }</b>
+<b class="fc">&nbsp;        val base = &quot;KronosColumnTypes&quot;</b>
+<b class="fc">&nbsp;        var candidate = Name.identifier(base)</b>
+<b class="fc">&nbsp;        var suffix = 0</b>
+<b class="fc">&nbsp;        while (candidate in names) candidate = Name.identifier(base + ++suffix)</b>
+<b class="fc">&nbsp;        return candidate</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Attach just the initialized properties. The registered declaration generator
+&nbsp;     * supplies the private constructor through Kotlin&#39;s generated member scope.
+&nbsp;     * Attaching another constructor here would give the two FIR2IR phases different symbols.
+&nbsp;     */
+&nbsp;    fun publish() {
+<b class="pc">&nbsp;        if (descriptors.isEmpty() &amp;&amp; runtimeTypes.isEmpty() &amp;&amp; columns == null) return</b>
+<b class="fc">&nbsp;        holder.replaceDeclarations(runtimeTypes.values + descriptors.values + listOfNotNull(relationFactories, columns))</b>
+<b class="fc">&nbsp;        owner.replaceDeclarations(owner.declarations + holder)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Expand aliases before deciding whether a reflective argument list could be shared. */
+&nbsp;internal fun ConeKotlinType.hasShareableRuntimeType(session: FirSession): Boolean =
+&nbsp;    runtimeMetadataType(session).typeArguments.isEmpty()
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

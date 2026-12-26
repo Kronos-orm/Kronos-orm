@@ -1,0 +1,221 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > SourceLines</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: SourceLines (com.kotlinorm.compiler.fir.resolvers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">SourceLines</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.utils.extractDeclarationComment
+&nbsp;import com.kotlinorm.compiler.utils.realStartOffset
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirClass
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataKey
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataRegistry
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirFile
+&nbsp;import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirFileSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.text
+&nbsp;
+&nbsp;/**
+&nbsp; * Captures the entity table comment from the compiler&#39;s current source snapshot.
+&nbsp; *
+&nbsp; * ```kotlin
+&nbsp; * // KDoc on User reads “Customer accounts”.
+&nbsp; * data class User(val id: Long) : KPojo
+&nbsp; * ```
+&nbsp; *
+&nbsp; * Resolved result
+&nbsp; *
+&nbsp; * ```text
+&nbsp; * User.__tableComment → &quot;Customer accounts&quot;
+&nbsp; * ```
+&nbsp; *
+&nbsp; * An unsaved editor document may differ from the file on disk. Use the FIR file and declaration offsets
+&nbsp; * from the same compilation.
+&nbsp; */
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;internal fun FirClass.captureTableComment(session: FirSession, file: FirFileSymbol?) {
+&nbsp;    // Table comments are emitted only in compiled metadata. IDE diagnostics must not
+&nbsp;    // read and cache an entire editor snapshot for each partially resolved class.
+&nbsp;    if (session.lazyDeclarationResolver !== FirDummyCompilerLazyDeclarationResolver) return
+&nbsp;    tableComment = readTableComment(file?.fir)
+&nbsp;}
+&nbsp;
+&nbsp;private object EntityComment : FirDeclarationDataKey()
+<b class="fc">&nbsp;private object SourceLines : FirDeclarationDataKey()</b>
+&nbsp;private var FirClass.tableComment: String? by FirDeclarationDataRegistry.data(EntityComment)
+&nbsp;private var FirFile.commentSource: EntityCommentResolver? by FirDeclarationDataRegistry.data(SourceLines)
+&nbsp;
+&nbsp;/** Some compilations omit declaration checkers. Reuse the same FIR source in that case. */
+&nbsp;internal fun FirClass.resolvedTableComment(file: FirFile? = null): String = tableComment ?: readTableComment(file)
+&nbsp;
+&nbsp;/**
+&nbsp; * Cache the source once per FIR file. If the file is missing or has no text,
+&nbsp; * declaration text starts at offset zero, independent of its offset in the file.
+&nbsp; */
+&nbsp;private fun FirClass.readTableComment(file: FirFile?): String {
+&nbsp;    val declaration = source ?: return &quot;&quot;
+&nbsp;    val snapshot = file?.commentSnapshot()
+&nbsp;        ?: return EntityCommentResolver(declaration.text).commentAt(0)
+&nbsp;    val offset = declaration.startOffset
+&nbsp;    if (offset &lt; 0) return &quot;&quot;
+&nbsp;    return snapshot.commentAt(offset, file.sourceFileLinesMapping?.getLineByOffset(offset))
+&nbsp;}
+&nbsp;
+&nbsp;/** Avoid re-reading a PSI document and re-splitting the same file for every entity. */
+&nbsp;private fun FirFile.commentSnapshot(): EntityCommentResolver? {
+&nbsp;    commentSource?.let { return it }
+&nbsp;    val text = source?.text ?: return null
+&nbsp;    return EntityCommentResolver(text).also { commentSource = it }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve a table&#39;s comment from the same text snapshot as its declaration.
+&nbsp; * Compiler line numbers take precedence. Without a line map use the same
+&nbsp; * CR, LF and CRLF rules as lines() so classic Mac source offsets also work.
+&nbsp; */
+&nbsp;internal class EntityCommentResolver(private val text: CharSequence) {
+&nbsp;    private val lines = text.lines()
+&nbsp;
+&nbsp;    /** Invalid source positions cannot be associated with a nearby entity&#39;s comment. */
+&nbsp;    fun commentAt(offset: Int, mappedLine: Int? = null): String {
+&nbsp;        if (offset !in 0..text.length) return &quot;&quot;
+&nbsp;        val line = mappedLine ?: text.subSequence(0, offset).lineSequence().count() - 1
+&nbsp;        if (line !in lines.indices) return &quot;&quot;
+&nbsp;        return extractDeclarationComment(lines, line..realStartOffset(lines, line)).orEmpty()
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,536 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ContainerShape</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: ContainerShape (com.kotlinorm.compiler.fir.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ContainerShape</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (22/22)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class, DirectDeclarationsAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.isConcreteRuntimeType
+&nbsp;import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
+&nbsp;import com.kotlinorm.compiler.fir.utils.runtimeMetadataType
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedScalarTypeInfoId
+&nbsp;import com.kotlinorm.compiler.utils.ScalarDescriptorShape
+&nbsp;import com.kotlinorm.compiler.utils.scalarDescriptorShape
+&nbsp;import com.kotlinorm.compiler.utils.StaticContainerKindClassId
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeArgumentClassId
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeInfoClassId
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeRefClassId
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeVarianceClassId
+&nbsp;import org.jetbrains.kotlin.descriptors.ClassKind
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+&nbsp;import org.jetbrains.kotlin.fir.resolve.substitution.substitutorByMap
+&nbsp;import org.jetbrains.kotlin.fir.resolve.toSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirClassifierSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirTypeParameterSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeErrorType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjectionIn
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjectionOut
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeStarProjection
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeTypeParameterLookupTag
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeTypeParameterType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeTypeProjection
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.classId
+&nbsp;import org.jetbrains.kotlin.fir.types.coneType
+&nbsp;import org.jetbrains.kotlin.fir.types.constructClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.isMarkedNullable
+&nbsp;import org.jetbrains.kotlin.fir.types.isSubtypeOf
+&nbsp;import org.jetbrains.kotlin.fir.types.withArguments
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;import org.jetbrains.kotlin.name.ClassIdBasedLocality
+&nbsp;import org.jetbrains.kotlin.name.StandardClassIds
+&nbsp;import org.jetbrains.kotlin.types.Variance
+&nbsp;
+&nbsp;private const val SCALAR_FACTORY_ARITY = 3
+&nbsp;
+&nbsp;/**
+&nbsp; * Typed query terminals need a concrete runtime target. In generic code even List&lt;T&gt; may
+&nbsp; * describe different result types on successive invocations, so leave its descriptor absent.
+&nbsp; */
+&nbsp;internal fun staticTypeInfo(session: FirSession, type: ConeKotlinType): FirExpression? {
+&nbsp;    if (!type.isConcreteRuntimeType(session)) return null
+&nbsp;    return entityStaticTypeInfo(session, type)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Fields retain their declaration identities. For Box&lt;T : Comparable&lt;T&gt;&gt;, a field of type T
+&nbsp; * records the parameter key and its direct Comparable&lt;T&gt; bound. Emit only references for
+&nbsp; * bounds so self-referential constraints do not recurse into another full descriptor.
+&nbsp; */
+&nbsp;internal fun entityStaticTypeInfo(session: FirSession, type: ConeKotlinType): FirExpression? {
+&nbsp;    val declared = type.runtimeMetadataType(session)
+&nbsp;    val classifier = declared.toSymbol(session) ?: return null
+&nbsp;    val parents = declared.metadataParents(session, classifier) ?: return null
+&nbsp;    val shape = (if (declared is ConeClassLikeType) {
+&nbsp;        declared.containerShape(session)
+&nbsp;    } else {
+&nbsp;        parameterShape(session, parents)
+&nbsp;    }) ?: return null
+&nbsp;    val regularClass = classifier as? FirRegularClassSymbol
+&nbsp;    return scalarTypeInfo(session, declared, regularClass, parents, shape)
+&nbsp;        ?: buildTypeInfo(session, declared, regularClass, parents, shape)
+&nbsp;}
+&nbsp;
+&nbsp;/** A field&#39;s immediate parents come from either its instantiated class or its declared parameter bounds. */
+&nbsp;private fun ConeKotlinType.metadataParents(
+&nbsp;    session: FirSession,
+&nbsp;    classifier: FirClassifierSymbol&lt;*&gt;,
+&nbsp;): List&lt;ConeKotlinType&gt;? = when {
+&nbsp;    this is ConeErrorType -&gt; null
+&nbsp;    this is ConeClassLikeType &amp;&amp; classifier is FirRegularClassSymbol -&gt; directParents(session, classifier)
+&nbsp;    this is ConeTypeParameterType &amp;&amp; classifier is FirTypeParameterSymbol -&gt; classifier.expandedBounds(session)
+&nbsp;    else -&gt; null
+&nbsp;}
+&nbsp;
+&nbsp;/** Resolve the complete bound list before following a container or emitting its static references. */
+&nbsp;private fun FirTypeParameterSymbol.expandedBounds(session: FirSession): List&lt;ConeKotlinType&gt;? {
+&nbsp;    return fir.bounds.map { bound -&gt;
+&nbsp;        (bound as? FirResolvedTypeRef)?.coneType?.runtimeMetadataType(session) ?: return null
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Keep the entire parent list or defer the descriptor if any reference is unresolved. */
+&nbsp;private fun directParentReferences(session: FirSession, parents: List&lt;ConeKotlinType&gt;): FirExpression? {
+&nbsp;    val references = parents.map { staticTypeRef(session, it) ?: return null }
+&nbsp;    return metadataList(session, StaticTypeRefClassId, references)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Materialize one Core descriptor from the resolved parent list and container shape.
+&nbsp; * Preserve the absence of an element type for a star projection. Enum keys belong
+&nbsp; * to concrete enum declarations only, never to a parameter bounded by an enum.
+&nbsp; */
+&nbsp;private fun buildTypeInfo(
+&nbsp;    session: FirSession,
+&nbsp;    declared: ConeKotlinType,
+&nbsp;    classifier: FirRegularClassSymbol?,
+&nbsp;    parents: List&lt;ConeKotlinType&gt;,
+&nbsp;    shape: ContainerShape,
+&nbsp;): FirExpression? {
+&nbsp;    // Only references are nested, so recursive bounds cannot cause infinite descriptor expansion.
+&nbsp;    val references = directParentReferences(session, parents) ?: return null
+&nbsp;    val arguments = linkedMapOf&lt;String, FirExpression&gt;(
+&nbsp;        &quot;type&quot; to (staticTypeRef(session, declared) ?: return null),
+&nbsp;        &quot;directSupertypes&quot; to references,
+&nbsp;        &quot;containerKind&quot; to (enumEntry(session, StaticContainerKindClassId, shape.kind) ?: return null),
+&nbsp;        &quot;isKPojo&quot; to booleanLiteral(declared.isKPojoLikeType(session)),
+&nbsp;        &quot;declarationVariances&quot; to (classifier.declarationVariances(session) ?: return null),
+&nbsp;    )
+&nbsp;    shape.element?.let { arguments[&quot;elementType&quot;] = staticTypeRef(session, it) ?: return null }
+&nbsp;    if (classifier?.classKind == ClassKind.ENUM_CLASS) {
+&nbsp;        arguments[&quot;enumKey&quot;] = stringLiteral(classifier.classId.asFqNameString())
+&nbsp;    }
+&nbsp;    return construct(session, StaticTypeInfoClassId, arguments)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Replace a fixed descriptor, such as the Long result of count(), with a read of Core&#39;s
+&nbsp; * immutable graph. Older libraries without this helper still receive the full constructor
+&nbsp; * expression. The same check applies to fields, direct tasks and typed query terminals.
+&nbsp; */
+&nbsp;private fun scalarTypeInfo(
+&nbsp;    session: FirSession,
+&nbsp;    declared: ConeKotlinType,
+&nbsp;    classifier: FirRegularClassSymbol?,
+&nbsp;    parents: List&lt;ConeKotlinType&gt;,
+&nbsp;    container: ContainerShape
+&nbsp;): FirExpression? {
+&nbsp;    if (container.kind != &quot;NONE&quot; || classifier == null || declared !is ConeClassLikeType) return null
+&nbsp;    if (!declared.isScalarCandidate(classifier)) return null
+&nbsp;    val key = declared.classifierKey(session) ?: return null
+&nbsp;    val shape = scalarDescriptorShape(key, parents, ConeKotlinType::matchesScalarParent) ?: return null
+&nbsp;    return session.scalarFactoryCall(key, declared, shape)
+&nbsp;}
+&nbsp;
+&nbsp;private fun ConeClassLikeType.isScalarCandidate(classifier: FirRegularClassSymbol): Boolean =
+&nbsp;    classifier.classKind == ClassKind.CLASS &amp;&amp; classifier.typeParameterSymbols.isEmpty() &amp;&amp;
+&nbsp;        typeArguments.isEmpty() &amp;&amp; lookupTag.classId == classifier.classId
+&nbsp;
+&nbsp;/** Only a matching runtime entry can replace the original descriptor constructor. */
+&nbsp;private fun FirSession.scalarFactoryCall(
+&nbsp;    key: String, declared: ConeClassLikeType, shape: ScalarDescriptorShape
+&nbsp;): FirExpression? {
+&nbsp;    val factory = topLevelFunctions(GeneratedScalarTypeInfoId).singleOrNull() ?: return null
+&nbsp;    if (!factory.matchesScalarFactory()) return null
+&nbsp;    return factory.call(factory.resolvedReturnType, listOf(
+&nbsp;        stringLiteral(key), booleanLiteral(declared.isMarkedNullable),
+&nbsp;        booleanLiteral(shape == ScalarDescriptorShape.SERIALIZABLE)
+&nbsp;    ))
+&nbsp;}
+&nbsp;
+&nbsp;/** Check the declaration before resolving parameter types from a potentially older Core. */
+&nbsp;private fun FirNamedFunctionSymbol.matchesScalarFactory(): Boolean {
+&nbsp;    val parameters = fir.valueParameters
+&nbsp;    if (fir.status.isSuspend || fir.receiverParameter != null ||
+&nbsp;        fir.contextParameters.isNotEmpty() || typeParameterSymbols.isNotEmpty()
+&nbsp;    ) return false
+&nbsp;    return parameters.size == SCALAR_FACTORY_ARITY &amp;&amp; !resolvedReturnType.isMarkedNullable &amp;&amp;
+&nbsp;        resolvedReturnType.classId == StaticTypeInfoClassId &amp;&amp; hasScalarParameters()
+&nbsp;}
+&nbsp;
+&nbsp;private fun FirNamedFunctionSymbol.hasScalarParameters(): Boolean {
+&nbsp;    val parameters = fir.valueParameters
+&nbsp;    return parameters[0].symbol.resolvedReturnType.classId == StandardClassIds.String &amp;&amp;
+&nbsp;        parameters[1].symbol.resolvedReturnType.classId == StandardClassIds.Boolean &amp;&amp;
+&nbsp;        parameters[2].symbol.resolvedReturnType.classId == StandardClassIds.Boolean
+&nbsp;}
+&nbsp;
+&nbsp;/** A bare ConeClassLikeType argument is invariant. Reject stars, projections and flexible types. */
+&nbsp;private fun ConeKotlinType.matchesScalarParent(key: String, argument: String?): Boolean {
+&nbsp;    if (this !is ConeClassLikeType || this is ConeErrorType || isMarkedNullable ||
+&nbsp;        lookupTag.classId.asFqNameString() != key
+&nbsp;    ) return false
+&nbsp;    if (argument == null) return typeArguments.isEmpty()
+&nbsp;    val child = typeArguments.singleOrNull() as? ConeClassLikeType ?: return false
+&nbsp;    return child.matchesScalarArgument(argument)
+&nbsp;}
+&nbsp;
+&nbsp;private fun ConeClassLikeType.matchesScalarArgument(argument: String): Boolean =
+&nbsp;    this !is ConeErrorType &amp;&amp; !isMarkedNullable &amp;&amp; typeArguments.isEmpty() &amp;&amp; lookupTag.classId.asFqNameString() == argument
+&nbsp;
+&nbsp;/** Descriptor lists have a fixed Core element type. Only columns and indexes require mutable storage. */
+&nbsp;private fun metadataList(session: FirSession, elementId: ClassId, values: List&lt;FirExpression&gt;): FirExpression? =
+&nbsp;    listExpression(session, elementId.constructClassLikeType(emptyArray(), false), values, mutable = false)
+&nbsp;
+&nbsp;/**
+&nbsp; * Keep declaration-site variance distinct from projections at the use site.
+&nbsp; * A type parameter has no parameters of its own and therefore emits an empty list.
+&nbsp; */
+&nbsp;private fun FirRegularClassSymbol?.declarationVariances(session: FirSession): FirExpression? {
+&nbsp;    val entries = this?.fir?.typeParameters.orEmpty().map { parameter -&gt;
+&nbsp;        val name = parameter.symbol.fir.variance.metadataName()
+&nbsp;        enumEntry(session, StaticTypeVarianceClassId, name) ?: return null
+&nbsp;    }
+&nbsp;    return metadataList(session, StaticTypeVarianceClassId, entries)
+&nbsp;}
+&nbsp;
+&nbsp;/** Translate FIR declaration variance into the corresponding Core metadata enum name. */
+&nbsp;private fun Variance.metadataName(): String = when (this) {
+&nbsp;    Variance.INVARIANT -&gt; &quot;INVARIANT&quot;
+&nbsp;    Variance.IN_VARIANCE -&gt; &quot;IN&quot;
+&nbsp;    Variance.OUT_VARIANCE -&gt; &quot;OUT&quot;
+&nbsp;}
+&nbsp;
+&nbsp;/** A named class nested inside a local declaration also lacks a stable metadata key. */
+&nbsp;@OptIn(ClassIdBasedLocality::class)
+&nbsp;private fun ConeKotlinType.classifierKey(session: FirSession): String? = when (this) {
+&nbsp;    is ConeErrorType -&gt; null
+&nbsp;    is ConeClassLikeType -&gt; lookupTag.classId.takeUnless { it.isLocal }?.asFqNameString()
+&nbsp;    is ConeTypeParameterType -&gt; (toSymbol(session) as? FirTypeParameterSymbol)?.staticKey()
+&nbsp;    else -&gt; null
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Encode the stable classifier key and every projected argument. Reject the whole
+&nbsp; * descriptor when a nested reference cannot be represented by Core.
+&nbsp; */
+&nbsp;private fun staticTypeRef(session: FirSession, type: ConeKotlinType): FirExpression? {
+&nbsp;    val key = type.classifierKey(session) ?: return null
+&nbsp;    val parameters = linkedMapOf&lt;String, FirExpression&gt;(
+&nbsp;        &quot;key&quot; to stringLiteral(key),
+&nbsp;        &quot;nullable&quot; to booleanLiteral(type.isMarkedNullable),
+&nbsp;    )
+&nbsp;    // Leaves dominate both scalar fields and their parent references. Core already
+&nbsp;    // supplies an immutable empty list, so emit no list construction at these sites.
+&nbsp;    if (type.typeArguments.isNotEmpty()) {
+&nbsp;        val arguments = type.typeArguments.map { staticTypeArgument(session, it) ?: return null }
+&nbsp;        parameters[&quot;arguments&quot;] = metadataList(session, StaticTypeArgumentClassId, arguments) ?: return null
+&nbsp;    }
+&nbsp;    return construct(session, StaticTypeRefClassId, parameters)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Preserve each use-site projection, including a star without a child reference.
+&nbsp; * A failed nested type lookup invalidates the descriptor instead of dropping
+&nbsp; * the argument, which would change the meaning of every following position.
+&nbsp; */
+&nbsp;private fun staticTypeArgument(session: FirSession, projection: ConeTypeProjection): FirExpression? {
+&nbsp;    val variance = enumEntry(session, StaticTypeVarianceClassId, projection.kind.name) ?: return null
+&nbsp;    val arguments = linkedMapOf&lt;String, FirExpression&gt;(&quot;variance&quot; to variance)
+&nbsp;    // Only a star may omit the actual type from the Core constructor.
+&nbsp;    if (projection != ConeStarProjection) {
+&nbsp;        val value = (projection as? ConeKotlinTypeProjection)?.type?.runtimeMetadataType(session) ?: return null
+&nbsp;        arguments[&quot;type&quot;] = staticTypeRef(session, value) ?: return null
+&nbsp;    }
+&nbsp;    return construct(session, StaticTypeArgumentClassId, arguments)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Match the registry key emitted by StaticTypeResolver. The qualified owner separates two
+&nbsp; * unrelated T declarations, while the index identifies the slot in declaration order.
+&nbsp; */
+&nbsp;@OptIn(ClassIdBasedLocality::class)
+&nbsp;private fun FirTypeParameterSymbol.staticKey(): String? {
+&nbsp;    val owner = containingDeclarationSymbol
+&nbsp;    val (ownerKey, parameters) = when (owner) {
+&nbsp;        is FirRegularClassSymbol -&gt; {
+&nbsp;            if (owner.classId.isLocal) return null
+&nbsp;            owner.classId.asFqNameString() to owner.typeParameterSymbols
+&nbsp;        }
+&nbsp;        is FirNamedFunctionSymbol -&gt; {
+&nbsp;            if (owner.callableId.isLocal) return null
+&nbsp;            owner.callableId.asSingleFqName().asString() to owner.typeParameterSymbols
+&nbsp;        }
+&nbsp;        else -&gt; return null
+&nbsp;    }
+&nbsp;    // Match by symbol rather than name when nested scopes shadow a type parameter.
+&nbsp;    val index = parameters.indexOf(this)
+&nbsp;    if (index &lt; 0) return null
+&nbsp;    return &quot;type-parameter:$ownerKey:${name.asString()}:$index&quot;
+&nbsp;}
+&nbsp;
+<b class="fc">&nbsp;private data class ContainerShape(val kind: String, val element: ConeKotlinType? = null)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * A type parameter can be bounded by an iterable or a map, including via another parameter.
+&nbsp; * Inspect bounds by symbol and stop at concrete classes, preserving map precedence across bounds.
+&nbsp; */
+&nbsp;private fun parameterShape(
+&nbsp;    session: FirSession,
+&nbsp;    bounds: List&lt;ConeKotlinType&gt;,
+&nbsp;    seen: MutableSet&lt;ConeTypeParameterLookupTag&gt; = mutableSetOf(),
+&nbsp;): ContainerShape? {
+&nbsp;    var result = ContainerShape(&quot;NONE&quot;)
+&nbsp;    for (bound in bounds) {
+&nbsp;        // Repeated parameter bounds contribute no new container information.
+&nbsp;        if (bound is ConeTypeParameterType &amp;&amp; !seen.add(bound.lookupTag)) continue
+&nbsp;        val shape = bound.boundShape(session, seen) ?: return null
+&nbsp;        if (shape.kind == &quot;MAP&quot;) return shape
+&nbsp;        if (shape.kind == &quot;ITERABLE&quot;) result = shape
+&nbsp;    }
+&nbsp;    return result
+&nbsp;}
+&nbsp;
+&nbsp;/** Follow a parameter bound recursively, stopping once its concrete container is known. */
+&nbsp;private fun ConeKotlinType.boundShape(
+&nbsp;    session: FirSession,
+&nbsp;    seen: MutableSet&lt;ConeTypeParameterLookupTag&gt;,
+&nbsp;): ContainerShape? {
+&nbsp;    if (this is ConeClassLikeType) return containerShape(session)
+&nbsp;    if (this !is ConeTypeParameterType) return null
+&nbsp;    val symbol = toSymbol(session) as? FirTypeParameterSymbol ?: return null
+&nbsp;    val bounds = symbol.expandedBounds(session) ?: return null
+&nbsp;    return parameterShape(session, bounds, seen)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Prefer maps over iterable supertypes when a custom class implements both contracts.
+&nbsp; * Primitive arrays have no type argument, so obtain their element from the compiler.
+&nbsp; */
+&nbsp;private fun ConeClassLikeType.containerShape(session: FirSession): ContainerShape? {
+&nbsp;    val id = lookupTag.classId
+&nbsp;    val primitive = StandardClassIds.elementTypeByPrimitiveArrayType[id]
+&nbsp;        ?: StandardClassIds.elementTypeByUnsignedArrayType[id]
+&nbsp;    if (primitive != null) return ContainerShape(&quot;PRIMITIVE_ARRAY&quot;, primitive.constructClassLikeType(emptyArray(), false))
+&nbsp;    if (id == StandardClassIds.Array) return ContainerShape(&quot;ARRAY&quot;, elementType(session))
+&nbsp;
+&nbsp;    // Nullability belongs to the field, not to the classifier being matched.
+&nbsp;    val map = StandardClassIds.Map.constructClassLikeType(arrayOf(ConeStarProjection, ConeStarProjection), true)
+&nbsp;    if (isSubtypeOf(map, session)) return ContainerShape(&quot;MAP&quot;)
+&nbsp;    val iterable = StandardClassIds.Iterable.constructClassLikeType(arrayOf(ConeStarProjection), true)
+&nbsp;    if (!isSubtypeOf(iterable, session)) return ContainerShape(&quot;NONE&quot;)
+&nbsp;    val parent = findIterable(session, mutableSetOf()) ?: return null
+&nbsp;    return ContainerShape(&quot;ITERABLE&quot;, parent.elementType(session))
+&nbsp;}
+&nbsp;
+&nbsp;/** Read both projected and invariant elements. A star has no explicit value type. */
+&nbsp;private fun ConeClassLikeType.elementType(session: FirSession): ConeKotlinType? =
+&nbsp;    (typeArguments.singleOrNull() as? ConeKotlinTypeProjection)?.type?.runtimeMetadataType(session)
+&nbsp;
+&nbsp;/**
+&nbsp; * Follow instantiated parents so a class such as Rows&lt;K,V&gt; : Iterable&lt;V&gt; exposes V.
+&nbsp; * A diamond may reach the same classifier twice, but Kotlin permits only one Iterable element.
+&nbsp; */
+&nbsp;private fun ConeClassLikeType.findIterable(session: FirSession, visited: MutableSet&lt;ClassId&gt;): ConeClassLikeType? {
+&nbsp;    val id = lookupTag.classId
+&nbsp;    if (id == StandardClassIds.Iterable) return this
+&nbsp;    if (!visited.add(id)) return null
+&nbsp;    val classifier = session.symbolProvider.getClassLikeSymbolByClassId(id) as? FirRegularClassSymbol ?: return null
+&nbsp;    return directParents(session, classifier)?.firstNotNullOfOrNull { it.findIterable(session, visited) }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Substitute the owner&#39;s arguments at each inheritance edge. If a parent is still unresolved
+&nbsp; * return null for the complete list so a missing edge cannot become a false negative in a codec.
+&nbsp; */
+&nbsp;private fun ConeClassLikeType.directParents(
+&nbsp;    session: FirSession,
+&nbsp;    classifier: FirRegularClassSymbol,
+&nbsp;): List&lt;ConeClassLikeType&gt;? {
+&nbsp;    val stars = mutableSetOf&lt;ConeTypeParameterLookupTag&gt;()
+&nbsp;    val substitution = classifier.typeParameterSymbols.zip(typeArguments).mapNotNull { (parameter, argument) -&gt;
+&nbsp;        if (argument == ConeStarProjection) stars += parameter.toLookupTag()
+&nbsp;        (argument as? ConeKotlinTypeProjection)?.type?.let { parameter to it }
+&nbsp;    }.toMap()
+&nbsp;    val substitutor = substitutorByMap(substitution, session)
+&nbsp;    // A typealias may expose a different classifier and arguments after substitution.
+&nbsp;    return classifier.fir.superTypeRefs.map { ref -&gt;
+&nbsp;        val parent = (ref as? FirResolvedTypeRef)?.coneType?.runtimeMetadataType(session)
+&nbsp;            as? ConeClassLikeType ?: return null
+&nbsp;        // A star is a projection, so the ordinary type substitutor cannot represent it.
+&nbsp;        val projected = if (stars.isEmpty()) parent else parent.projectStars(stars)
+&nbsp;        substitutor.substituteOrSelf(projected).runtimeMetadataType(session) as? ConeClassLikeType ?: return null
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Carry stars through an inheritance edge before substituting concrete types.
+&nbsp; * For Box&lt;T&gt; implementing Iterable&lt;List&lt;T&gt;&gt;, Box&lt;*&gt; exposes Iterable&lt;List&lt;*&gt;&gt;.
+&nbsp; * Match by parameter identity so a nested declaration&#39;s own T stays untouched.
+&nbsp; */
+&nbsp;private fun ConeClassLikeType.projectStars(stars: Set&lt;ConeTypeParameterLookupTag&gt;): ConeClassLikeType =
+&nbsp;    withArguments { argument -&gt;
+&nbsp;        val nested = (argument as? ConeKotlinTypeProjection)?.type
+&nbsp;        when {
+&nbsp;            nested is ConeTypeParameterType &amp;&amp; nested.lookupTag in stars -&gt; ConeStarProjection
+&nbsp;            nested !is ConeClassLikeType || nested.typeArguments.isEmpty() -&gt; argument
+&nbsp;            // Rebuild nested arguments without losing their use-site variance.
+&nbsp;            argument is ConeKotlinTypeProjectionIn -&gt; ConeKotlinTypeProjectionIn(nested.projectStars(stars))
+&nbsp;            argument is ConeKotlinTypeProjectionOut -&gt; ConeKotlinTypeProjectionOut(nested.projectStars(stars))
+&nbsp;            else -&gt; nested.projectStars(stars)
+&nbsp;        }
+&nbsp;    }
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

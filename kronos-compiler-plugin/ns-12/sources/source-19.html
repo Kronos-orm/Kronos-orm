@@ -1,0 +1,554 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > FirScalarExpressionResolverKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: FirScalarExpressionResolverKt (com.kotlinorm.compiler.fir.resolvers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">FirScalarExpressionResolverKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    58.3%
+  </span>
+  <span class="absValue">
+    (7/12)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.1%
+  </span>
+  <span class="absValue">
+    (82/89)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
+&nbsp;import com.kotlinorm.compiler.fir.dsl.RowBindings
+&nbsp;import com.kotlinorm.compiler.fir.dsl.compiledCallSiteId
+&nbsp;import com.kotlinorm.compiler.fir.dsl.referencesRow
+&nbsp;import com.kotlinorm.compiler.fir.generators.typeOfExpression
+&nbsp;import org.jetbrains.kotlin.name.StandardClassIds
+&nbsp;import com.kotlinorm.compiler.fir.utils.Comparison
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.closedRangeReceiver
+&nbsp;import com.kotlinorm.compiler.fir.utils.comparison
+&nbsp;import com.kotlinorm.compiler.fir.utils.isBooleanNot
+&nbsp;import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
+&nbsp;import com.kotlinorm.compiler.fir.utils.lastExpression
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionStatementOrNull
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirElvisExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirSafeCallExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirSmartCastExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirWhenBranch
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirWhenExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirWhenSubjectExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirWrappedExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.impl.FirElseIfTrueCondition
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.resolvedType
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolves a single SQL value while preserving the difference between a column and a captured value.
+&nbsp; *
+&nbsp; * ```kotlin
+&nbsp; * User().select { [(it.username ?: &quot;guest&quot;).alias(&quot;display&quot;)] }
+&nbsp; * ```
+&nbsp; *
+&nbsp; * Scalar-call representation of the Elvis expression
+&nbsp; *
+&nbsp; * ```kotlin
+&nbsp; * compiledBinary(&quot;COALESCE&quot;, compiledColumn(it, &quot;username&quot;), &quot;guest&quot;)
+&nbsp; * ```
+&nbsp; *
+&nbsp; * The projection transformer records the alias on the result of this operand. This resolver also reports
+&nbsp; * whether an operand contains a column so callers can identify values that can be evaluated in Kotlin.
+&nbsp; */
+&nbsp;internal class FirScalarExpressionResolver(
+&nbsp;    val calls: FirRuntimeCalls,
+&nbsp;    val rows: RowBindings,
+&nbsp;    private val insertSelect: Boolean,
+&nbsp;    private val projectionScope: (() -&gt; FirExpression)? = null
+&nbsp;) {
+&nbsp;    private val functions = FirSqlFunctionResolver(this)
+&nbsp;
+&nbsp;    /** Independent condition collectors and repeated SQL operands cannot consume projection slots. */
+&nbsp;    fun withoutProjectionSlots() = FirScalarExpressionResolver(calls, rows, insertSelect)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Bind only an independent, statically typed Kotlin operand after its parent is known to
+&nbsp;     * produce SQL. A plain Kotlin branch or standalone captured result remains untouched.
+&nbsp;     * Erased, complex and value-class operands keep their existing conversion path.
+&nbsp;     */
+&nbsp;    fun capture(value: Scalar): Scalar {
+&nbsp;        val scope = projectionScope ?: return value
+&nbsp;        if (value.column || value.cacheable) return value
+&nbsp;        val slot = projectionSlot(value.expression, scope) ?: return value
+&nbsp;        return Scalar(slot, column = false, cacheable = true, requiresBindings = true)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A slot needs an independent operand, its exact Kotlin type and a stable source location. */
+&nbsp;    private fun projectionSlot(expression: FirExpression, scope: () -&gt; FirExpression): FirExpression? {
+&nbsp;        val type = expression.bindableProjectionType() ?: return null
+&nbsp;        if (expression.referencesRow(rows)) return null
+&nbsp;        val site = expression.compiledCallSiteId(&quot;capture&quot;) ?: return null
+&nbsp;        val sourceType = typeOfExpression(calls.session, type) ?: return null
+&nbsp;        return calls.emit(
+&nbsp;            expression, CompiledHelper.PROJECTION_SLOT, scope(), calls.text(site), expression, sourceType
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only types with a known scalar binder can bypass ordinary Kotlin conversion. */
+&nbsp;    private fun FirExpression.bindableProjectionType(): ConeClassLikeType? {
+&nbsp;        val type = coneTypeOrNull as? ConeClassLikeType ?: return null
+&nbsp;        return type.takeIf { it.lookupTag.classId in bindableProjectionTypes }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Standalone collectors such as afterSelect have no query-local slot owner. Guard every
+&nbsp;     * parent of a capture so even deeply nested standalone values stay outside shared caches.
+&nbsp;     */
+&nbsp;    fun cacheSite(origin: FirExpression, prefix: String, requiresBindings: Boolean): FirExpression? {
+&nbsp;        val id = origin.compiledCallSiteId(prefix) ?: return null
+&nbsp;        val site = calls.text(id)
+&nbsp;        if (!requiresBindings) return site
+&nbsp;        val scope = projectionScope ?: return null
+&nbsp;        return calls.emit(origin, CompiledHelper.PROJECTION_SITE, scope(), site)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Only consumers that require logical field metadata receive a named function.
+&nbsp;     * Nested calls and SELECT expressions use readOperand directly and keep plain SQL nodes.
+&nbsp;     */
+&nbsp;    fun read(expr: FirExpression, subject: Scalar? = null): Scalar? {
+&nbsp;        val value = readOperand(expr, subject) ?: return null
+&nbsp;        val name = value.sqlName ?: return value
+&nbsp;        val named = calls.emit(expr, CompiledHelper.NAMED_EXPRESSION, value.expression, calls.text(name))
+&nbsp;            ?: return null
+&nbsp;        return value.copy(expression = named, sqlName = null)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Keep purely Kotlin operands out of operations that require a SQL dependency. */
+&nbsp;    private fun readColumnOperand(expr: FirExpression, subject: Scalar? = null): Scalar? =
+&nbsp;        readOperand(expr, subject)?.takeIf { it.column }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Interpret a Kotlin expression as a SQL operand. A result can contain an emitted SQL call or a
+&nbsp;     * Kotlin value to bind at runtime. Null means this expression shape cannot be resolved here.
+&nbsp;     * The optional subject is already resolved so a subject-based when can reuse the same SQL operand.
+&nbsp;     */
+&nbsp;    fun readOperand(expr: FirExpression, subject: Scalar? = null): Scalar? {
+&nbsp;        return when (expr) {
+&nbsp;            is FirSmartCastExpression -&gt; readOperand(expr.originalExpression, subject)
+&nbsp;            is FirWrappedExpression -&gt; readOperand(expr.expression, subject)
+&nbsp;            is FirWhenSubjectExpression -&gt; subject
+&nbsp;            // Source literals are stable SQL syntax. Captured properties remain non-cacheable.
+&nbsp;            is FirLiteralExpression -&gt; Scalar(expr, false, cacheable = true)
+&nbsp;            is FirPropertyAccessExpression -&gt; property(expr)
+&nbsp;            else -&gt; operation(expr, subject)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Resolve native FIR syntax first and then look up any recognized function by its callable symbol. */
+&nbsp;    private fun operation(expr: FirExpression, subject: Scalar?): Scalar? = when (expr) {
+&nbsp;        is FirElvisExpression -&gt; binary(expr, Comparison(&quot;COALESCE&quot;, expr.lhs, expr.rhs), subject)
+&nbsp;        is FirSafeCallExpression -&gt; safeCall(expr)
+&nbsp;        is FirWhenExpression -&gt; conditional(expr)
+&nbsp;        else -&gt; {
+&nbsp;            val result = expr.comparison()?.let { binary(expr, it, subject) }
+&nbsp;            if (result == null &amp;&amp; expr is FirFunctionCall) {
+&nbsp;                rangeTest(expr, subject) ?: functions.resolve(expr)
+&nbsp;            } else result
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve both `if (row.age in 18..65)` and `when (row.age) { !in 18..65 -&gt; ... }`.
+&nbsp;     * A subject reference is meaningful only in its enclosing when. Keep the tested value
+&nbsp;     * as one SQL operand so a computed column is not repeated in two comparisons.
+&nbsp;     */
+&nbsp;    private fun rangeTest(expr: FirFunctionCall, subject: Scalar?): Scalar? {
+&nbsp;        val negated = expr.callable()?.callableId?.isBooleanNot() == true
+&nbsp;        val membership = if (negated) expr.explicitReceiver as? FirFunctionCall ?: return null else expr
+&nbsp;        val range = membership.closedRangeReceiver() ?: return null
+&nbsp;        val operand = membership.argumentList.arguments.singleOrNull() ?: return null
+&nbsp;        // Leave ordinary Kotlin membership to the caller. Only row-dependent tests become SQL.
+&nbsp;        val value = readColumnOperand(operand, subject) ?: return null
+&nbsp;        return range.emitBetween(expr, value, negated)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Resolve each bound independently so a column can supply either inclusive endpoint. */
+&nbsp;    private fun FirFunctionCall.emitBetween(origin: FirExpression, value: Scalar, negated: Boolean): Scalar? {
+&nbsp;        val start = capture(readOperand(explicitReceiver ?: return null) ?: return null)
+&nbsp;        val end = capture(readOperand(argumentList.arguments.singleOrNull() ?: return null) ?: return null)
+&nbsp;        val bound = value.requiresBindings || start.requiresBindings || end.requiresBindings
+&nbsp;        val kind = if (negated) &quot;NOT_BETWEEN&quot; else &quot;BETWEEN&quot;
+&nbsp;        val callSite = if (value.cacheable &amp;&amp; start.cacheable &amp;&amp; end.cacheable) {
+&nbsp;            cacheSite(origin, &quot;range&quot;, bound)
+&nbsp;        } else null
+&nbsp;        val test = calls.emit(
+&nbsp;            origin, CompiledHelper.CACHED_BETWEEN, callSite ?: calls.text(&quot;&quot;), calls.text(kind),
+&nbsp;            value.expression, start.expression, end.expression
+&nbsp;        )
+&nbsp;        return test?.let { Scalar(it, true, callSite != null, bound, kind) }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Translate supported safe calls on a SQL column while keeping the result nullable. Standard
+&nbsp;     * let comparisons use a separate helper because a null receiver skips the lambda entirely.
+&nbsp;     * A recognized string or SQL function can otherwise consume the resolved nullable receiver.
+&nbsp;     */
+&nbsp;    private fun safeCall(expr: FirSafeCallExpression): Scalar? {
+&nbsp;        val receiver = readColumnOperand(expr.receiver) ?: return null
+&nbsp;        val selector = expr.selector as? FirQualifiedAccessExpression ?: return null
+&nbsp;        if (selector is FirFunctionCall &amp;&amp; selector.isStandardLet()) {
+&nbsp;            val (kind, other) = letComparison(selector, false) ?: return null
+&nbsp;            val value = calls.emit(expr, CompiledHelper.LET_COMPARISON, calls.text(kind), receiver.expression, other)
+&nbsp;            return value?.let { Scalar(it, true) }
+&nbsp;        }
+&nbsp;        return functions.kotlin(selector, receiver)
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun FirFunctionCall.isStandardLet() = callable()?.callableId == KotlinStdlib.letFunction
+&nbsp;
+&nbsp;    /** Record a standard let comparison in a filter while preserving the safe call&#39;s null result. */
+&nbsp;    fun safeLetPredicate(expr: FirSafeCallExpression, negated: Boolean, scope: FirExpression): FirExpression? {
+&nbsp;        val call = expr.selector as? FirFunctionCall ?: return null
+&nbsp;        if (!call.isStandardLet()) return null
+&nbsp;        val receiver = readColumnOperand(expr.receiver) ?: return null
+&nbsp;        val (kind, other) = letComparison(call, negated) ?: return null
+&nbsp;        return calls.emit(expr, CompiledHelper.LET_PREDICATE, scope, calls.text(kind), receiver.expression, other)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Extract the single comparison from a standard let body. Resolve the lambda parameter by
+&nbsp;     * symbol so a nested receiver or shadowed parameter cannot escape into the outer query.
+&nbsp;     * A longer body may contain local declarations or effects and cannot be moved.
+&nbsp;     */
+&nbsp;    private fun letComparison(call: FirFunctionCall, negated: Boolean): Pair&lt;String, FirExpression&gt;? {
+&nbsp;        val argument = call.argumentList.arguments.singleOrNull()?.projectionStatementOrNull()
+&nbsp;            as? FirAnonymousFunctionExpression ?: return null
+&nbsp;        val lambda = argument.anonymousFunction
+&nbsp;        val body = lambda.body ?: return null
+&nbsp;        if (body.statements.size != 1) return null
+&nbsp;        val result = body.lastExpression() as? FirExpression ?: return null
+&nbsp;        val parameter = lambda.valueParameters.singleOrNull()?.symbol ?: return null
+&nbsp;        return letOperand(result.comparison() ?: return null, parameter, negated)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Move the let parameter to the receiver side of an equality or inequality. Only literals
+&nbsp;     * and property accesses that can be resolved outside the lambda are valid opposite operands.
+&nbsp;     * Keep the comparison&#39;s polarity when the outer filter negates it.
+&nbsp;     */
+&nbsp;    private fun letOperand(op: Comparison, parameter: FirValueParameterSymbol, negated: Boolean): Pair&lt;String, FirExpression&gt;? {
+&nbsp;        if (op.kind != &quot;EQ&quot; &amp;&amp; op.kind != &quot;NOT_EQ&quot;) return null
+&nbsp;        // Equality and inequality are symmetric, so the parameter can appear on either side.
+&nbsp;        val value = when (parameter) {
+&nbsp;            (op.left as? FirPropertyAccessExpression)?.callable() -&gt; op.right
+&nbsp;            (op.right as? FirPropertyAccessExpression)?.callable() -&gt; op.left
+&nbsp;            else -&gt; return null
+&nbsp;        }
+&nbsp;        val other = letComparisonValue(value, parameter) ?: return null
+&nbsp;        val equal = (op.kind == &quot;EQ&quot;) != negated
+&nbsp;        return (if (equal) &quot;EQ&quot; else &quot;NOT_EQ&quot;) to other
+&nbsp;    }
+&nbsp;
+&nbsp;    /** The opposite operand survives outside let, so it cannot be the lambda parameter itself. */
+&nbsp;    private fun letComparisonValue(value: FirExpression, parameter: FirValueParameterSymbol): FirExpression? =
+&nbsp;        when (value) {
+&nbsp;            is FirLiteralExpression -&gt; value
+&nbsp;            is FirPropertyAccessExpression -&gt; if (value.callable() == parameter) null else readOperand(value)?.expression
+&nbsp;            else -&gt; null
+&nbsp;        }
+&nbsp;
+&nbsp;    /** Translate the standard String.length property&#39;s receiver before resolving entity columns. */
+&nbsp;    private fun property(expr: FirPropertyAccessExpression): Scalar? {
+&nbsp;        val owner = expr.explicitReceiver ?: return Scalar(expr, false)
+&nbsp;        if (expr.callable()?.callableId == KotlinStdlib.stringLength) {
+&nbsp;            return functions.kotlin(expr, readOperand(owner) ?: return null)
+&nbsp;        }
+&nbsp;        return column(expr, owner)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Generated projections use their output name when the INSERT SELECT planner rebuilds a branch. */
+&nbsp;    fun columnReader(owner: FirExpression): CompiledHelper {
+&nbsp;        val type = owner.resolvedType as? ConeClassLikeType
+&nbsp;        return if (insertSelect &amp;&amp; type?.lookupTag?.classId?.packageFqName == GeneratedProjectionPackageFqName) {
+&nbsp;            // A generated projection exposes output aliases, which may differ from source columns.
+&nbsp;            CompiledHelper.INSERT_OUTPUT
+&nbsp;        } else CompiledHelper.COLUMN
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve the owning row and the property symbol before building a column read. INSERT SELECT
+&nbsp;     * also accepts a qualified source entity such as other.code in an arithmetic expression.
+&nbsp;     * Conflict updates preserve the distinction between the current target and the incoming row.
+&nbsp;     */
+&nbsp;    private fun column(expr: FirPropertyAccessExpression, owner: FirExpression): Scalar? {
+&nbsp;        if (!isColumnOwner(owner)) return null
+&nbsp;        val name = (expr.callable() as? FirPropertySymbol)?.name?.asString() ?: return null
+&nbsp;        val reader = when {
+&nbsp;            !rows.isConflict -&gt; columnReader(owner)
+&nbsp;            rows.ownsTarget(expr) -&gt; CompiledHelper.CURRENT
+&nbsp;            else -&gt; CompiledHelper.INCOMING
+&nbsp;        }
+&nbsp;        return Scalar(calls.emit(expr, reader, owner, calls.text(name)) ?: return null, true, cacheable = true)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** INSERT SELECT can capture another entity, but evaluating a nested row getter would lose SQL identity. */
+&nbsp;    private fun isColumnOwner(owner: FirExpression): Boolean {
+&nbsp;        val bound = owner is FirPropertyAccessExpression &amp;&amp; rows.contains(owner)
+&nbsp;        if (!bound &amp;&amp; (!insertSelect || owner.referencesRow(rows))) return false
+&nbsp;        return owner.resolvedType.isKPojoLikeType(calls.session)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Emit SQL for column-dependent binary operations. A captured left Elvis operand keeps Kotlin evaluation. */
+&nbsp;    private fun binary(expr: FirExpression, op: Comparison, subject: Scalar?): Scalar? {
+&nbsp;        val lhs = readOperand(op.left, subject) ?: return null
+&nbsp;        val rhs = readOperand(op.right, subject) ?: return null
+&nbsp;        if (!lhs.column &amp;&amp; (!rhs.column || op.kind == &quot;COALESCE&quot;)) return null
+&nbsp;        return emitBinary(expr, op, capture(lhs), capture(rhs))
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Preserve the resolved comparison&#39;s null semantics. A binary expression can reuse
+&nbsp;     * its syntax only when both operands are stable and any slots have a binding owner.
+&nbsp;     */
+&nbsp;    private fun emitBinary(expr: FirExpression, op: Comparison, left: Scalar, right: Scalar): Scalar? {
+&nbsp;        val bound = left.requiresBindings || right.requiresBindings
+&nbsp;        val callSiteId = if (left.cacheable &amp;&amp; right.cacheable) {
+&nbsp;            cacheSite(expr, &quot;binary&quot;, bound)
+&nbsp;        } else null
+&nbsp;        val kind = op.sqlKind(rows, predicate = false)
+&nbsp;        val emitted = calls.emit(
+&nbsp;            expr, CompiledHelper.CACHED_BINARY, callSiteId ?: calls.text(&quot;&quot;), calls.text(kind),
+&nbsp;            left.expression, right.expression
+&nbsp;        )
+&nbsp;        return Scalar(emitted ?: return null, true, callSiteId != null, bound, kind)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Lower a Kotlin if or when to CASE by resolving the default and building each preceding branch
+&nbsp;     * against it. A subject-based when shares one resolved column operand across its comparisons.
+&nbsp;     * Every non-default branch needs a SQL condition and a resolvable result.
+&nbsp;     */
+&nbsp;    private fun conditional(expr: FirWhenExpression): Scalar? {
+&nbsp;        val subject = expr.subjectVariable?.initializer?.let { readOperand(it) ?: return null }
+&nbsp;        var fallback: Scalar? = null
+&nbsp;        // Each branch needs the expression for the remaining alternatives.
+&nbsp;        for (branch in expr.branches.asReversed()) {
+&nbsp;            fallback = caseBranch(expr, branch, subject, fallback) ?: return null
+&nbsp;        }
+&nbsp;        return fallback
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Add one CASE branch when it has a single result and no guard. A guard or a multi-statement
+&nbsp;     * body can have Kotlin evaluation rules this SQL representation cannot preserve.
+&nbsp;     * The else branch supplies the default value used by all preceding branches.
+&nbsp;     */
+&nbsp;    private fun caseBranch(
+&nbsp;        expr: FirWhenExpression,
+&nbsp;        branch: FirWhenBranch,
+&nbsp;        subject: Scalar?,
+&nbsp;        fallback: Scalar?
+&nbsp;    ): Scalar? {
+&nbsp;        val result = branch.singleCaseResult() ?: return null
+&nbsp;        val value = capture(readOperand(result) ?: return null)
+&nbsp;        if (branch.condition is FirElseIfTrueCondition) return value
+&nbsp;        val test = readColumnOperand(branch.condition, subject) ?: return null
+&nbsp;        if (fallback == null) return null
+&nbsp;        return emitCase(expr, result, test, value, fallback)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only an unguarded single expression is safe to use as a SQL branch result. */
+&nbsp;    private fun FirWhenBranch.singleCaseResult(): FirExpression? {
+&nbsp;        if (hasGuard || result.statements.size != 1) return null
+&nbsp;        return result.lastExpression() as? FirExpression
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Identify each branch by its original result location, even after capture. Propagate
+&nbsp;     * slot ownership and cache eligibility across the condition and both possible results.
+&nbsp;     */
+&nbsp;    private fun emitCase(
+&nbsp;        expr: FirWhenExpression,
+&nbsp;        result: FirExpression,
+&nbsp;        test: Scalar,
+&nbsp;        value: Scalar,
+&nbsp;        remaining: Scalar
+&nbsp;    ): Scalar? {
+&nbsp;        val operands = listOf(test, value, remaining)
+&nbsp;        val bound = operands.any(Scalar::requiresBindings)
+&nbsp;        val callSiteId = if (operands.all(Scalar::cacheable)) {
+&nbsp;            cacheSite(result, &quot;case&quot;, bound)
+&nbsp;        } else null
+&nbsp;        val emitted = calls.emit(
+&nbsp;            expr, CompiledHelper.CACHED_CASE, callSiteId ?: calls.text(&quot;&quot;),
+&nbsp;            test.expression, value.expression, remaining.expression
+&nbsp;        )
+&nbsp;        return emitted?.let { Scalar(it, true, callSiteId != null, bound, &quot;CASE&quot;) }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Recover the inner expression for fast paths that already know their own field metadata. */
+&nbsp;internal fun FirExpression.unwrapNamedExpression(): FirExpression {
+<b class="pc">&nbsp;    val call = this as? FirFunctionCall ?: return this</b>
+<b class="pc">&nbsp;    if (call.callable()?.callableId?.asSingleFqName() != CompiledHelper.NAMED_EXPRESSION.fqName) return this</b>
+<b class="pc">&nbsp;    return call.argumentList.arguments.firstOrNull() ?: this</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Whether the operand depends on a SQL column determines which branches can stay in Kotlin. */
+&nbsp;internal data class Scalar(
+&nbsp;    val expression: FirExpression,
+&nbsp;    val column: Boolean,
+&nbsp;    /** True only when the generated SQL subtree contains no captured runtime values. */
+&nbsp;    val cacheable: Boolean = false,
+&nbsp;    /** A descendant uses the query&#39;s slot owner, which is absent for standalone collectors. */
+&nbsp;    val requiresBindings: Boolean = false,
+&nbsp;    /** The default label is compiler metadata, never part of a nested runtime SQL node. */
+&nbsp;    val sqlName: String? = null
+&nbsp;)
+&nbsp;
+<b class="fc">&nbsp;private val bindableProjectionTypes = setOf(</b>
+<b class="fc">&nbsp;    StandardClassIds.Boolean, StandardClassIds.Byte, StandardClassIds.Short,</b>
+<b class="fc">&nbsp;    StandardClassIds.Int, StandardClassIds.Long, StandardClassIds.Float,</b>
+<b class="fc">&nbsp;    StandardClassIds.Double, StandardClassIds.Char, StandardClassIds.String</b>
+&nbsp;)
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

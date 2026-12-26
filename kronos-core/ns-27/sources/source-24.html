@@ -1,0 +1,353 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > LRUCache</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.utils</a>
+</div>
+
+<h1>Coverage Summary for Class: LRUCache (com.kotlinorm.utils)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">LRUCache</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (14/14)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (22/22)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (59/59)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (309/309)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">LRUCache$Companion</td>
+    <td class="coverageStat"/>
+  </tr>
+  <tr>
+    <td class="name">LRUCache$Node</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.3%
+  </span>
+  <span class="absValue">
+    (5/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    87.5%
+  </span>
+  <span class="absValue">
+    (7/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.8%
+  </span>
+  <span class="absValue">
+    (45/46)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (18/18)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.4%
+  </span>
+  <span class="absValue">
+    (27/28)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.5%
+  </span>
+  <span class="absValue">
+    (66/67)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.7%
+  </span>
+  <span class="absValue">
+    (354/355)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.utils
+&nbsp;
+&nbsp;import kotlin.concurrent.Volatile
+&nbsp;import kotlin.reflect.KClass
+&nbsp;
+&nbsp;class LRUCache&lt;T, R&gt;(
+<b class="fc">&nbsp;    private val capacity: Int = DEFAULT_LRU_CACHE_CAPACITY,</b>
+<b class="fc">&nbsp;    private val keySelector: (T) -&gt; Any? = { it },</b>
+<b class="fc">&nbsp;    val defaultValue: ((T) -&gt; R?)? = null</b>
+&nbsp;) {
+&nbsp;
+<b class="fc">&nbsp;    private val lock = RuntimeReentrantLock()</b>
+<b class="fc">&nbsp;    private val map = hashMapOf&lt;Any?, Node&lt;R&gt;&gt;()</b>
+<b class="fc">&nbsp;    private val head: Node&lt;R&gt; = Node()</b>
+<b class="fc">&nbsp;    private val tail: Node&lt;R&gt; = Node()</b>
+&nbsp;
+<b class="fc">&nbsp;    init {</b>
+<b class="fc">&nbsp;        head.next = tail</b>
+<b class="fc">&nbsp;        tail.prev = head</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+<b class="fc">&nbsp;    operator fun get(key: T): R? = lock.withLock { lookup(key, keySelector(key)) }</b>
+&nbsp;
+&nbsp;    // Publish only immutable class and SQL keys. Readers may inspect the immutable key/value pair,
+&nbsp;    // never the links. An absent entry and a cached null must stay distinguishable.
+&nbsp;    @Volatile private var recentNode: Node&lt;R&gt;? = null
+&nbsp;
+&nbsp;    /**
+&nbsp;     * SQL text uses value equality. Class metadata requires the same class identity.
+&nbsp;     * The most recent node is already at the tail, so reading it changes no LRU state.
+&nbsp;     * A volatile read orders this hit before any concurrent invalidation. All mutations
+&nbsp;     * invalidate the reference before relinking, including promotions by ordinary get().
+&nbsp;     * Misses, loaders and any key that could run custom equality retain normal locking.
+&nbsp;     */
+&nbsp;    internal fun getByCacheKey(key: T, cacheKey: Any?): R? {
+<b class="fc">&nbsp;        val recent = recentNode</b>
+<b class="fc">&nbsp;        if (recent != null &amp;&amp; recent.matches(cacheKey)) return recent.value</b>
+<b class="fc">&nbsp;        return lock.withLock {</b>
+<b class="fc">&nbsp;            val value = lookup(key, cacheKey)</b>
+&nbsp;            // Check the actual tail after a potentially reentrant loader or zero-capacity eviction.
+<b class="fc">&nbsp;            val last = tail.prev!!</b>
+<b class="fc">&nbsp;            if (last.matches(cacheKey)) recentNode = last</b>
+<b class="fc">&nbsp;            value</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Avoid a volatile write on every mutation in caches that never publish nodes. */
+&nbsp;    private fun invalidateRecentNode() {
+<b class="fc">&nbsp;        if (recentNode != null) recentNode = null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Called under the reentrant lock. A node with a null value is still a hit.
+&nbsp;     * Run the loader under the same lock so concurrent misses cannot initialize twice.
+&nbsp;     */
+&nbsp;    private fun lookup(key: T, cacheKey: Any?): R? {
+<b class="fc">&nbsp;        map[cacheKey]?.let { node -&gt;</b>
+<b class="fc">&nbsp;            promote(node)</b>
+<b class="fc">&nbsp;            return node.value</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val loader = defaultValue ?: return null</b>
+<b class="fc">&nbsp;        val value = loader(key)</b>
+<b class="fc">&nbsp;        put(cacheKey, value)</b>
+<b class="fc">&nbsp;        return value</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Use the caller&#39;s loader only for a missing node. It must provide a non-null value
+&nbsp;     * before insertion. An existing nullable entry retains the cache&#39;s declared type.
+&nbsp;     */
+&nbsp;    @Suppress(&quot;UNCHECKED_CAST&quot;)
+&nbsp;    operator fun get(key: T, defaultValue: ((T) -&gt; R?)): R {
+<b class="fc">&nbsp;        return lock.withLock {</b>
+<b class="fc">&nbsp;            val cacheKey = keySelector(key)</b>
+<b class="fc">&nbsp;            map[cacheKey]?.let { node -&gt;</b>
+<b class="fc">&nbsp;                promote(node)</b>
+<b class="fc">&nbsp;                return@withLock node.value as R</b>
+&nbsp;            }
+&nbsp;
+<b class="fc">&nbsp;            val value = defaultValue(key) ?: error(&quot;default value not found&quot;)</b>
+<b class="fc">&nbsp;            put(cacheKey, value)</b>
+<b class="fc">&nbsp;            value</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    operator fun set(key: T, value: R) {
+<b class="fc">&nbsp;        lock.withLock {</b>
+<b class="fc">&nbsp;            put(keySelector(key), value)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Replace the old node before enforcing capacity. Only the selected key is retained. */
+&nbsp;    private fun put(cacheKey: Any?, value: R?) {
+<b class="fc">&nbsp;        map.remove(cacheKey)?.let(::remove)</b>
+<b class="fc">&nbsp;        val node = Node(cacheKey, value)</b>
+<b class="fc">&nbsp;        addAtEnd(node)</b>
+<b class="fc">&nbsp;        map[cacheKey] = node</b>
+<b class="fc">&nbsp;        if (map.size &gt; capacity) {</b>
+<b class="fc">&nbsp;            val first = head.next!!</b>
+<b class="fc">&nbsp;            remove(first)</b>
+<b class="fc">&nbsp;            map.remove(first.cacheKey)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun promote(node: Node&lt;R&gt;) {
+&nbsp;        // Repeated lookups of the same statement already have the desired order.
+<b class="fc">&nbsp;        if (node.next === tail) return</b>
+<b class="fc">&nbsp;        remove(node)</b>
+<b class="fc">&nbsp;        addAtEnd(node)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun remove(node: Node&lt;R&gt;) {
+<b class="fc">&nbsp;        invalidateRecentNode()</b>
+<b class="fc">&nbsp;        val next = node.next!!</b>
+<b class="fc">&nbsp;        val prev = node.prev!!</b>
+<b class="fc">&nbsp;        prev.next = next</b>
+<b class="fc">&nbsp;        next.prev = prev</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun addAtEnd(node: Node&lt;R&gt;) {
+<b class="fc">&nbsp;        invalidateRecentNode()</b>
+<b class="fc">&nbsp;        val prev = tail.prev!!</b>
+<b class="fc">&nbsp;        prev.next = node</b>
+<b class="fc">&nbsp;        node.prev = prev</b>
+<b class="fc">&nbsp;        node.next = tail</b>
+<b class="fc">&nbsp;        tail.prev = node</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private class Node&lt;R&gt;(
+<b class="fc">&nbsp;        val cacheKey: Any? = null,</b>
+<b class="fc">&nbsp;        val value: R? = null</b>
+&nbsp;    ) {
+&nbsp;        /** Only final String equality is safe here. A custom key may mutate or re-enter the cache. */
+<b class="fc">&nbsp;        fun matches(key: Any?): Boolean = when (key) {</b>
+<b class="fc">&nbsp;            is String -&gt; key == cacheKey</b>
+<b class="pc">&nbsp;            is KClass&lt;*&gt; -&gt; key === cacheKey</b>
+<b class="nc">&nbsp;            else -&gt; false</b>
+&nbsp;        }
+&nbsp;
+<b class="fc">&nbsp;        var next: Node&lt;R&gt;? = null</b>
+<b class="fc">&nbsp;        var prev: Node&lt;R&gt;? = null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    companion object {
+&nbsp;        const val DEFAULT_LRU_CACHE_CAPACITY = 128
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

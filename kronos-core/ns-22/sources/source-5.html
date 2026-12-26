@@ -1,0 +1,360 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > ParameterBinding</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.statement</a>
+</div>
+
+<h1>Coverage Summary for Class: ParameterBinding (com.kotlinorm.orm.statement)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ParameterBinding</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (22/22)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.statement
+&nbsp;
+&nbsp;import com.kotlinorm.orm.sql.importExpression
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KTableForCondition
+&nbsp;import com.kotlinorm.beans.dsl.SqlSlotBindings
+&nbsp;import com.kotlinorm.beans.dsl.KronosFunctionExpr
+&nbsp;import com.kotlinorm.beans.dsl.SourceBinding
+&nbsp;import com.kotlinorm.beans.config.KronosCommonStrategy
+&nbsp;import com.kotlinorm.beans.task.jdbcNullType
+&nbsp;import com.kotlinorm.enums.KOperationType
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.orm.sql.CompiledSqlAstCache
+&nbsp;import com.kotlinorm.syntax.SqlIdentifier
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.statement.SqlAssignmentTarget
+&nbsp;import com.kotlinorm.syntax.statement.SqlUpdateSetPair
+&nbsp;import com.kotlinorm.types.ToFilter
+&nbsp;import com.kotlinorm.utils.copySourceValues
+&nbsp;import com.kotlinorm.utils.fieldForParameter
+&nbsp;import kotlin.reflect.KType
+&nbsp;
+&nbsp;internal class OrmContext&lt;T : KPojo&gt;(
+&nbsp;    val pojo: T,
+&nbsp;    val kType: KType,
+&nbsp;    val tableName: String,
+&nbsp;    val declaredTableName: String = tableName,
+&nbsp;    val operationType: KOperationType,
+&nbsp;    val fields: List&lt;Field&gt;,
+&nbsp;    val allFields: List&lt;Field&gt; = fields,
+&nbsp;    val fieldMap: Map&lt;String, Field&gt;,
+&nbsp;    val createTimeStrategy: KronosCommonStrategy? = null,
+&nbsp;    val updateTimeStrategy: KronosCommonStrategy? = null,
+&nbsp;    val logicDeleteStrategy: KronosCommonStrategy? = null,
+&nbsp;    val optimisticLockStrategy: KronosCommonStrategy? = null,
+&nbsp;    val sourceValues: Map&lt;String, Any?&gt; = pojo.toDataMap()
+&nbsp;) {
+&nbsp;    // A slot-only predicate needs no named bindings and DELETE never needs a SET list.
+&nbsp;    private var named: MutableMap&lt;String, ParameterBinding&gt;? = null
+&nbsp;    val parameterBindings: MutableMap&lt;String, ParameterBinding&gt;
+&nbsp;        get() = named ?: LinkedHashMap&lt;String, ParameterBinding&gt;(INITIAL_BINDING_CAPACITY).also { named = it }
+&nbsp;    /** FIR-compiled WHERE slots remain execution-local for this one DML operation. */
+&nbsp;    internal val compiledSqlSlots = SqlSlotBindings()
+&nbsp;    val sourceBinding = SourceBinding(
+&nbsp;        tableName = tableName,
+&nbsp;        dynamicTableNames = if (declaredTableName.isNotBlank() &amp;&amp; declaredTableName != tableName) {
+&nbsp;            setOf(declaredTableName)
+&nbsp;        } else emptySet(),
+&nbsp;        // Callbacks can inspect the complete snapshot even when the physical table is unchanged.
+&nbsp;        sourceColumnNames = buildSet(fields.size) {
+&nbsp;            for (field in fields) if (field.isColumn) add(field.columnName)
+&nbsp;        }
+&nbsp;    )
+&nbsp;    var cascadeEnabled: Boolean = true
+&nbsp;    var cascadeAllowed: Set&lt;Field&gt;? = null
+&nbsp;    var logicEnabled: Boolean? = null
+&nbsp;    var restoreLogicDeleteOnUpdate: Boolean = false
+&nbsp;    var where: SqlExpr? = null
+&nbsp;    private var assignments: MutableList&lt;SqlUpdateSetPair&gt;? = null
+&nbsp;    val setPairs: MutableList&lt;SqlUpdateSetPair&gt;
+&nbsp;        get() = assignments ?: ArrayList&lt;SqlUpdateSetPair&gt;(1).also { assignments = it }
+&nbsp;
+&nbsp;    fun bind(name: String, value: Any?, field: Field?, source: ParameterSource) {
+&nbsp;        parameterBindings[name] = ParameterBinding(name, value, field, source)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Capture one write filter on a fresh receiver, independent of earlier by/where calls.
+&nbsp;     * The callback can change its own source values without mutating the entity snapshot.
+&nbsp;     * Only a successfully captured predicate contributes parameters to this operation.
+&nbsp;     */
+&nbsp;    fun captureCondition(condition: ToFilter&lt;T, Boolean?&gt;) {
+&nbsp;        val filter = KTableForCondition&lt;T&gt;(sourceBinding)
+&nbsp;        filter.sourceValues = sourceValues.copySourceValues()
+&nbsp;        filter.operationType = operationType
+&nbsp;        condition(filter, pojo)
+&nbsp;
+&nbsp;        // Distinguish an invalid callback from a compiled, deliberately omitted predicate.
+&nbsp;        filter.requireMutationCondition()
+&nbsp;        val expression = filter.sqlExpr ?: return
+&nbsp;        // Copy slot values only after a predicate was accepted. A deliberately omitted or
+&nbsp;        // rejected callback must not leak a compiled value into the eventual DML task.
+&nbsp;        andWhere(compiledSqlSlots.importExpression(expression, filter.compiledSqlSlots))
+&nbsp;        // Slot-only ranges never need to instantiate the public mutable named maps.
+&nbsp;        for ((name, value) in filter.capturedValues) {
+&nbsp;            bind(name, value, filter.capturedFields[name], ParameterSource.Condition)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Slot-only mutations carry all values in the slot scope and need no named map. */
+&nbsp;    fun parameterValues(): Map&lt;String, Any?&gt; {
+&nbsp;        if (named.isNullOrEmpty()) return emptyMap()
+&nbsp;        return buildMap(parameterBindings.size) {
+&nbsp;            for (binding in parameterBindings.values) put(binding.name, binding.value)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Subqueries and cascades append parameters, so create their writable copy only once. */
+&nbsp;    fun mutableParameterValues(): MutableMap&lt;String, Any?&gt; {
+&nbsp;        val result = LinkedHashMap&lt;String, Any?&gt;(parameterBindings.size)
+&nbsp;        for (binding in parameterBindings.values) result[binding.name] = binding.value
+&nbsp;        return result
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Snapshot bindings in declaration order without allocating a Pair per SQL parameter. */
+&nbsp;    fun parameterValues(vararg sources: ParameterSource): Map&lt;String, Any?&gt; =
+&nbsp;        buildMap(parameterBindings.size) {
+&nbsp;            for (binding in parameterBindings.values) {
+&nbsp;                if (sources.isEmpty() || binding.source in sources) put(binding.name, binding.value)
+&nbsp;            }
+&nbsp;        }
+&nbsp;
+&nbsp;    /** Preserve aliases from metadata while giving explicit assignment and range fields precedence. */
+&nbsp;    fun parameterFields(): Map&lt;String, Field&gt; {
+&nbsp;        if (named.isNullOrEmpty()) return fieldMap
+&nbsp;        // A by() condition often uses the metadata&#39;s exact field instance. Copy only
+&nbsp;        // when a synthetic parameter or an override actually adds a different mapping.
+&nbsp;        if (parameterBindings.values.none { it.field != null &amp;&amp; fieldMap[it.name] !== it.field }) return fieldMap
+&nbsp;        return buildMap(fieldMap.size + parameterBindings.size) {
+&nbsp;            putAll(fieldMap)
+&nbsp;            for (binding in parameterBindings.values) {
+&nbsp;                binding.field?.let { put(binding.name, it) }
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Bind a setter or patch under the public property name. Only the immutable
+&nbsp;     * assignment is shared. A column or SQL expression has no scalar value to bind.
+&nbsp;     * Subqueries need their own scope and are materialized by UpdateClause.
+&nbsp;     */
+&nbsp;    fun assignValue(field: Field, value: Any?, parameterName: String, source: ParameterSource) {
+&nbsp;        when (value) {
+&nbsp;            is SqlExpr -&gt; set(field, value)
+&nbsp;            is KronosFunctionExpr -&gt; set(field, value.expr)
+&nbsp;            is Field -&gt; set(field, CompiledSqlAstCache.column(&quot;mutation_operand&quot;, 0L, null, value.columnName))
+&nbsp;            else -&gt; {
+&nbsp;                addOrReplaceSetPair(field.namedAssignment(parameterName))
+&nbsp;                bind(parameterName, value, field, source)
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    fun addOrReplaceSetPair(pair: SqlUpdateSetPair) {
+&nbsp;        val target = pair.target
+&nbsp;        if (setPairs.isNotEmpty() &amp;&amp; target is SqlAssignmentTarget.Column) {
+&nbsp;            setPairs.removeAll { existing -&gt;
+&nbsp;                (existing.target as? SqlAssignmentTarget.Column)
+&nbsp;                    ?.identifier
+&nbsp;                    ?.canonical == target.identifier.canonical
+&nbsp;            }
+&nbsp;        }
+&nbsp;        setPairs += pair
+&nbsp;    }
+&nbsp;
+&nbsp;    fun andWhere(expr: SqlExpr?) {
+&nbsp;        if (expr == null) return
+&nbsp;        where = where?.let { SqlExpr.Binary(it, SqlBinaryOperator.And, expr) } ?: expr
+&nbsp;    }
+&nbsp;
+&nbsp;    fun andWhereAll(expressions: Iterable&lt;SqlExpr&gt;) {
+&nbsp;        val items = expressions.iterator()
+&nbsp;        if (!items.hasNext()) return
+&nbsp;        var combined = items.next()
+&nbsp;        while (items.hasNext()) combined = SqlExpr.Binary(combined, SqlBinaryOperator.And, items.next())
+&nbsp;        andWhere(combined)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Bind composite keys in selector order, keeping them grouped under any prior predicate. */
+&nbsp;    fun bindKeys(keys: Iterable&lt;Field&gt;) {
+&nbsp;        var combined: SqlExpr? = null
+&nbsp;        for (field in keys) {
+&nbsp;            bind(field.name, sourceValues[field.name], field, ParameterSource.Condition)
+&nbsp;            val key = field.mutationKey()
+&nbsp;            combined = if (combined == null) key else SqlExpr.Binary(combined, SqlBinaryOperator.And, key)
+&nbsp;        }
+&nbsp;        andWhere(combined)
+&nbsp;    }
+&nbsp;
+&nbsp;    fun set(field: Field, value: SqlExpr) {
+&nbsp;        addOrReplaceSetPair(
+&nbsp;            SqlUpdateSetPair(
+&nbsp;                target = field.mutationTarget(),
+&nbsp;                value = value
+&nbsp;            )
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    fun removeSetPair(columnName: String) {
+&nbsp;        val canonical = SqlIdentifier.of(columnName).canonical
+&nbsp;        setPairs.removeAll { existing -&gt;
+&nbsp;            (existing.target as? SqlAssignmentTarget.Column)
+&nbsp;                ?.identifier
+&nbsp;                ?.canonical == canonical
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Allocate type hints only when a rendered null binding has a known JDBC type.
+&nbsp;     * Parameters dropped by dialect rendering must not trigger type lookup or leak hints.
+&nbsp;     */
+&nbsp;    fun jdbcNullParameterTypeHints(rendered: Map&lt;String, Any?&gt;): Map&lt;String, Int&gt; {
+&nbsp;        if (named.isNullOrEmpty()) return emptyMap()
+&nbsp;        var hints: MutableMap&lt;String, Int&gt;? = null
+&nbsp;        for (binding in parameterBindings.values) {
+&nbsp;            if (binding.value != null || binding.name !in rendered) continue
+&nbsp;            val field = binding.field ?: fieldMap.fieldForParameter(binding.name)
+&nbsp;            val type = field?.jdbcNullType() ?: continue
+&nbsp;            if (hints == null) hints = linkedMapOf()
+&nbsp;            hints[binding.name] = type
+&nbsp;        }
+&nbsp;        return hints ?: emptyMap()
+&nbsp;    }
+&nbsp;}
+&nbsp;
+<b class="fc">&nbsp;internal data class ParameterBinding(</b>
+<b class="fc">&nbsp;    val name: String,</b>
+<b class="fc">&nbsp;    val value: Any?,</b>
+<b class="fc">&nbsp;    val field: Field?,</b>
+<b class="fc">&nbsp;    val source: ParameterSource</b>
+&nbsp;)
+&nbsp;
+&nbsp;internal enum class ParameterSource {
+&nbsp;    Condition,
+&nbsp;    Assignment,
+&nbsp;    Strategy,
+&nbsp;    Patch,
+&nbsp;    Renderer
+&nbsp;}
+&nbsp;
+&nbsp;private const val INITIAL_BINDING_CAPACITY = 4
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

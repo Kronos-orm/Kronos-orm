@@ -1,0 +1,368 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > FieldParameter</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: FieldParameter (com.kotlinorm.compiler.backend.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+</tr>
+<tr>
+  <td class="name">FieldParameter</td>
+    <td class="coverageStat"/>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:Suppress(&quot;DEPRECATION&quot;)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.symbols.fieldConstructorSymbol
+&nbsp;import com.kotlinorm.compiler.backend.symbols.ignoreRulesCompanionSymbol
+&nbsp;import com.kotlinorm.compiler.backend.symbols.ignoreRulesFactorySymbol
+&nbsp;import com.kotlinorm.compiler.backend.symbols.kCascadeConstructorSymbol
+&nbsp;import com.kotlinorm.compiler.backend.symbols.kColumnTypeSymbol
+&nbsp;import com.kotlinorm.compiler.backend.utils.findAnnotation
+&nbsp;import com.kotlinorm.compiler.backend.utils.isColumnType
+&nbsp;import com.kotlinorm.compiler.model.columnTypeForClassifier
+&nbsp;import com.kotlinorm.compiler.utils.MappingAnnotations
+&nbsp;import com.kotlinorm.compiler.utils.PrimaryKeyTypeClassId
+&nbsp;import com.kotlinorm.compiler.utils.CascadeAnnotationFqName
+&nbsp;import com.kotlinorm.compiler.utils.ColumnTypeAnnotationFqName
+&nbsp;import com.kotlinorm.compiler.utils.DateTimeFormatAnnotationFqName
+&nbsp;import com.kotlinorm.compiler.utils.DefaultValueAnnotationFqName
+&nbsp;import com.kotlinorm.compiler.utils.IgnoreAnnotationFqName
+&nbsp;import com.kotlinorm.compiler.utils.NonNullAnnotationFqName
+&nbsp;import com.kotlinorm.compiler.utils.PrimaryKeyAnnotationFqName
+&nbsp;import com.kotlinorm.compiler.utils.SerializeAnnotationFqName
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
+&nbsp;import org.jetbrains.kotlin.ir.builders.irBoolean
+&nbsp;import org.jetbrains.kotlin.ir.builders.irCall
+&nbsp;import org.jetbrains.kotlin.ir.builders.irGetObject
+&nbsp;import org.jetbrains.kotlin.ir.builders.irInt
+&nbsp;import org.jetbrains.kotlin.ir.builders.irNull
+&nbsp;import org.jetbrains.kotlin.ir.builders.irString
+&nbsp;import org.jetbrains.kotlin.ir.builders.irVararg
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrEnumEntry
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrProperty
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrConst
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrExpression
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrGetEnumValue
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrVararg
+&nbsp;import org.jetbrains.kotlin.ir.expressions.impl.IrGetEnumValueImpl
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.types.IrType
+&nbsp;import org.jetbrains.kotlin.ir.types.classFqName
+&nbsp;import org.jetbrains.kotlin.ir.types.defaultType
+&nbsp;
+&nbsp;/** Core Field constructor slots. The optional kDoc slot before typeInfo retains its default. */
+&nbsp;private object FieldParameter {
+&nbsp;    const val COLUMN_NAME = 0
+&nbsp;    const val NAME = 1
+&nbsp;    const val TYPE = 2
+&nbsp;    const val PRIMARY_KEY = 3
+&nbsp;    const val DATE_FORMAT = 4
+&nbsp;    const val TABLE_NAME = 5
+&nbsp;    const val CASCADE = 6
+&nbsp;    const val K_TYPE = 7
+&nbsp;    const val IGNORE_RULES = 8
+&nbsp;    const val IS_COLUMN = 9
+&nbsp;    const val LENGTH = 10
+&nbsp;    const val SCALE = 11
+&nbsp;    const val DEFAULT_VALUE = 12
+&nbsp;    const val NULLABLE = 13
+&nbsp;    const val SERIALIZABLE = 14
+&nbsp;    const val TYPE_INFO = 16
+&nbsp;}
+&nbsp;
+&nbsp;/** The annotation and the KCascade constructor have the same parameter order and defaults. */
+&nbsp;private object CascadeParameter {
+&nbsp;    const val PROPERTIES = 0
+&nbsp;    const val TARGET_PROPERTIES = 1
+&nbsp;    const val ON_DELETE = 2
+&nbsp;    const val DEFAULT_VALUE = 3
+&nbsp;    const val USAGE = 4
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Build the metadata for one IR-backed property, shared by the columns list and field strategies.
+&nbsp; * Resolve inherited fields against the concrete entity. Projections use the same source table,
+&nbsp; * but the planner has already chosen their output labels, including aliases and duplicate suffixes.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext, builder: IrBuilderWithScope)
+&nbsp;internal fun buildFieldFromProperty(
+&nbsp;    irProperty: IrProperty,
+&nbsp;    metadataClass: IrClass,
+&nbsp;    projection: ProjectionColumns? = null,
+&nbsp;    sourceColumn: IrExpression? = null
+&nbsp;): IrExpression {
+&nbsp;    val propertyName = irProperty.name.asString()
+&nbsp;    val propertyType = irProperty.backingField?.type ?: context.irBuiltIns.anyNType
+&nbsp;    val key = irProperty.findAnnotation(PrimaryKeyAnnotationFqName)
+&nbsp;    // Result fields and aliases have SQL labels. A context-only source field has no such label.
+&nbsp;    val column = when {
+&nbsp;        projection == null -&gt; builder.getColumnNameExpr(metadataClass, irProperty)
+&nbsp;        sourceColumn != null -&gt; sourceColumn
+&nbsp;        else -&gt; builder.irString(propertyName)
+&nbsp;    }
+&nbsp;    return builder.irCall(fieldConstructorSymbol).apply {
+&nbsp;        arguments[FieldParameter.COLUMN_NAME] = column
+&nbsp;        arguments[FieldParameter.NAME] = builder.irString(propertyName)
+&nbsp;        arguments[FieldParameter.TABLE_NAME] = projection?.template?.tableName?.let { builder.irString(it) }
+&nbsp;            ?: builder.getTableNameExpr(metadataClass)
+&nbsp;        arguments[FieldParameter.PRIMARY_KEY] = buildPrimaryKeyType(key)
+&nbsp;        arguments[FieldParameter.NULLABLE] = builder.irBoolean(
+&nbsp;            key == null &amp;&amp; irProperty.findAnnotation(NonNullAnnotationFqName) == null
+&nbsp;        )
+&nbsp;        bindColumnDefinition(irProperty, propertyType)
+&nbsp;        bindPropertyStorage(irProperty, propertyType, projection?.types)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Apply SQL annotations independently of Kotlin storage. An omitted length, scale or default
+&nbsp; * must remain an omitted constructor argument so that Core owns the default values.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext, builder: IrBuilderWithScope)
+&nbsp;private fun IrFunctionAccessExpression.bindColumnDefinition(property: IrProperty, propertyType: IrType) {
+&nbsp;    val column = property.findAnnotation(ColumnTypeAnnotationFqName)
+&nbsp;    // Only infer the SQL type when the annotation has no explicit enum value.
+&nbsp;    arguments[FieldParameter.TYPE] = cloneEnumValue(column.arg(0)) {
+&nbsp;        buildKColumnTypeEnum(columnTypeForClassifier(propertyType.classFqName?.asString()))
+&nbsp;    }
+&nbsp;    arguments[FieldParameter.LENGTH] = column.intArg(1)?.let { builder.irInt(it) }
+&nbsp;    arguments[FieldParameter.SCALE] = column.intArg(2)?.let { builder.irInt(it) }
+&nbsp;    arguments[FieldParameter.DEFAULT_VALUE] = property.findAnnotation(DefaultValueAnnotationFqName)
+&nbsp;        .stringArg(0)?.let { builder.irString(it) }
+&nbsp;    arguments[FieldParameter.DATE_FORMAT] = property.findAnnotation(DateTimeFormatAnnotationFqName)
+&nbsp;        .stringArg(0)?.let { builder.irString(it) }
+&nbsp;    arguments[FieldParameter.IS_COLUMN] = builder.irBoolean(property.isColumnType())
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Attach the mapper&#39;s policy and storage type. A delegated property&#39;s backing field stores
+&nbsp; * the delegate itself, so exposing that type to the codec would decode the wrong object.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext, builder: IrBuilderWithScope)
+&nbsp;private fun IrFunctionAccessExpression.bindPropertyStorage(
+&nbsp;    property: IrProperty,
+&nbsp;    propertyType: IrType,
+&nbsp;    projectionTypes: ProjectionColumnTypes?
+&nbsp;) {
+&nbsp;    arguments[FieldParameter.SERIALIZABLE] = builder.irBoolean(property.findAnnotation(SerializeAnnotationFqName) != null)
+&nbsp;    arguments[FieldParameter.CASCADE] = buildCascade(property.findAnnotation(CascadeAnnotationFqName))
+&nbsp;    // Unannotated properties share the immutable Core default.
+&nbsp;    property.findAnnotation(IgnoreAnnotationFqName)?.let { annotation -&gt;
+&nbsp;        arguments[FieldParameter.IGNORE_RULES] = builder.irCall(ignoreRulesFactorySymbol).apply {
+&nbsp;            dispatchReceiver = builder.irGetObject(ignoreRulesCompanionSymbol)
+&nbsp;            arguments[1] = cloneEnumVararg(annotation.arg(0)) ?: builder.irNull()
+&nbsp;        }
+&nbsp;    }
+&nbsp;    if (property.isDelegated) {
+&nbsp;        arguments[FieldParameter.K_TYPE] = builder.irNull()
+&nbsp;        return
+&nbsp;    }
+&nbsp;    // Field instances, mapping hints and table conventions still belong to the row.
+&nbsp;    arguments[FieldParameter.K_TYPE] = projectionTypes.kotlinType(propertyType)
+&nbsp;    arguments[FieldParameter.TYPE_INFO] = projectionTypes.staticInfo(propertyType)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Copy @Cascade arguments into a fresh KCascade expression without reparenting annotation nodes.
+&nbsp; * A missing argument uses the matching constructor default, including the full usage list.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext, builder: IrBuilderWithScope)
+&nbsp;private fun buildCascade(annotation: IrConstructorCall?): IrExpression {
+&nbsp;    if (annotation == null) return builder.irNull()
+&nbsp;    return builder.irCall(kCascadeConstructorSymbol).apply {
+&nbsp;        arguments[CascadeParameter.PROPERTIES] = cloneStringVararg(annotation.arg(CascadeParameter.PROPERTIES))
+&nbsp;        arguments[CascadeParameter.TARGET_PROPERTIES] = cloneStringVararg(annotation.arg(CascadeParameter.TARGET_PROPERTIES))
+&nbsp;        arguments[CascadeParameter.ON_DELETE] = cloneEnumValue(annotation.arg(CascadeParameter.ON_DELETE)) { null }
+&nbsp;        arguments[CascadeParameter.DEFAULT_VALUE] = cloneStringVararg(annotation.arg(CascadeParameter.DEFAULT_VALUE))
+&nbsp;        arguments[CascadeParameter.USAGE] = cloneEnumVararg(annotation.arg(CascadeParameter.USAGE))
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;private fun IrConstructorCall?.arg(index: Int): IrExpression? =
+&nbsp;    this?.arguments?.getOrNull(index)
+&nbsp;
+&nbsp;private fun IrConstructorCall?.stringArg(index: Int): String? =
+&nbsp;    arg(index)?.stringValueOrNull()
+&nbsp;
+&nbsp;private fun IrConstructorCall?.intArg(index: Int): Int? =
+&nbsp;    arg(index)?.intValueOrNull()
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve an inferred column type against the enum from the active Core dependency.
+&nbsp; * Use its IR symbol so the generated field points to the same enum as the entity&#39;s module.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext, builder: IrBuilderWithScope)
+&nbsp;private fun buildKColumnTypeEnum(columnTypeName: String): IrExpression {
+&nbsp;    val kColumnTypeEnumSymbol = kColumnTypeSymbol
+&nbsp;    val kColumnTypeEnum = kColumnTypeEnumSymbol.owner
+&nbsp;    // Search only enum entries, excluding generated methods and the companion object.
+&nbsp;    val enumEntry = kColumnTypeEnum.declarations
+&nbsp;        .filterIsInstance&lt;IrEnumEntry&gt;()
+&nbsp;        .first { it.name.asString() == columnTypeName }
+&nbsp;    return IrGetEnumValueImpl(
+&nbsp;        builder.startOffset, builder.endOffset,
+&nbsp;        kColumnTypeEnumSymbol.defaultType,
+&nbsp;        enumEntry.symbol
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve the Core key strategy. An absent annotation means a regular property, while a bare
+&nbsp; * `@PrimaryKey` uses DEFAULT. Explicit flags follow the order defined by the annotation.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext, builder: IrBuilderWithScope)
+&nbsp;private fun buildPrimaryKeyType(primaryKeyAnnotation: IrConstructorCall?): IrExpression {
+&nbsp;    val primaryKeyTypeSymbol = context.referenceClass(PrimaryKeyTypeClassId) ?: error(&quot;PrimaryKeyType not found&quot;)
+&nbsp;    val entries = primaryKeyTypeSymbol.owner.declarations
+&nbsp;        .filterIsInstance&lt;IrEnumEntry&gt;()
+&nbsp;
+&nbsp;    val entryName = if (primaryKeyAnnotation == null) {
+&nbsp;        &quot;NOT&quot;
+&nbsp;    } else {
+&nbsp;        // Only literal true selects an option. Omitted arguments retain their false defaults.
+&nbsp;        val enabledIndex = primaryKeyAnnotation.arguments
+&nbsp;            .indexOfFirst { it is IrConst &amp;&amp; it.value == true }
+&nbsp;        when {
+&nbsp;            enabledIndex &lt; 0 -&gt; &quot;DEFAULT&quot;
+&nbsp;            else -&gt; MappingAnnotations.primaryKeyOptions[enabledIndex].second
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    val entry = entries.first { it.name.asString() == entryName }
+&nbsp;    return IrGetEnumValueImpl(
+&nbsp;        builder.startOffset, builder.endOffset,
+&nbsp;        primaryKeyTypeSymbol.defaultType,
+&nbsp;        entry.symbol
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext, builder: IrBuilderWithScope)
+&nbsp;private fun cloneEnumValue(expression: IrExpression?, fallback: () -&gt; IrExpression?): IrExpression? {
+&nbsp;    val enumValue = expression as? IrGetEnumValue ?: return fallback()
+&nbsp;    return IrGetEnumValueImpl(
+&nbsp;        builder.startOffset,
+&nbsp;        builder.endOffset,
+&nbsp;        enumValue.type,
+&nbsp;        enumValue.symbol
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext, builder: IrBuilderWithScope)
+&nbsp;private fun cloneStringVararg(expression: IrExpression?): IrExpression? {
+&nbsp;    val vararg = expression as? IrVararg ?: return null
+&nbsp;    return builder.irVararg(
+&nbsp;        vararg.varargElementType,
+&nbsp;        vararg.elements.mapNotNull { element -&gt;
+&nbsp;            (element as? IrConst)?.value?.toString()?.let { builder.irString(it) }
+&nbsp;        }
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext, builder: IrBuilderWithScope)
+&nbsp;private fun cloneEnumVararg(expression: IrExpression?): IrExpression? {
+&nbsp;    val vararg = expression as? IrVararg ?: return null
+&nbsp;    return builder.irVararg(
+&nbsp;        vararg.varargElementType,
+&nbsp;        vararg.elements.mapNotNull { element -&gt;
+&nbsp;            cloneEnumValue(element as? IrExpression) { null }
+&nbsp;        }
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;private fun IrExpression?.stringValueOrNull(): String? = (this as? IrConst)?.value as? String
+&nbsp;
+&nbsp;private fun IrExpression?.intValueOrNull(): Int? {
+&nbsp;    return (this as? IrConst)?.value as? Int
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

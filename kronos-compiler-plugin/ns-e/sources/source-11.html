@@ -1,0 +1,309 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > MetadataExpressionsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: MetadataExpressionsKt (com.kotlinorm.compiler.fir.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">MetadataExpressionsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    71.4%
+  </span>
+  <span class="absValue">
+    (30/42)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.6%
+  </span>
+  <span class="absValue">
+    (65/68)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.4%
+  </span>
+  <span class="absValue">
+    (461/478)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class, DirectDeclarationsAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedTypeListId
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirConstructor
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirEnumEntry
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirValueParameter
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildVarargArgumentsExpression
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjectionOut
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildTypeProjectionWithVariance
+&nbsp;import org.jetbrains.kotlin.fir.types.constructClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.constructType
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;import org.jetbrains.kotlin.name.SpecialNames
+&nbsp;import org.jetbrains.kotlin.name.StandardClassIds
+&nbsp;import org.jetbrains.kotlin.types.ConstantValueKind
+&nbsp;import org.jetbrains.kotlin.types.Variance
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind each generated argument to its actual Core constructor parameter. Names may skip
+&nbsp; * optional parameters, for example Field(name = ..., columnName = ..., typeInfo = ...).
+&nbsp; * Leave omitted arguments to the constructor so their defaults stay owned by Core.
+&nbsp; */
+&nbsp;internal fun construct(
+&nbsp;    session: FirSession,
+&nbsp;    classId: ClassId,
+&nbsp;    namedArguments: Map&lt;String, FirExpression&gt;,
+&nbsp;): FirExpression? {
+<b class="pc">&nbsp;    val classifier = session.symbolProvider.getClassLikeSymbolByClassId(classId) as? FirRegularClassSymbol</b>
+<b class="nc">&nbsp;        ?: return null</b>
+<b class="pc">&nbsp;    val constructor = classifier.fir.declarations.filterIsInstance&lt;FirConstructor&gt;().singleOrNull() ?: return null</b>
+&nbsp;    // Preserve constructor order even when arguments were collected by annotation kind.
+<b class="fc">&nbsp;    val bindings = constructor.valueParameters.mapNotNull { parameter -&gt;</b>
+<b class="fc">&nbsp;        namedArguments[parameter.name.asString()]?.let { it to parameter }</b>
+<b class="fc">&nbsp;    }.toMap(linkedMapOf())</b>
+<b class="pc">&nbsp;    if (bindings.size != namedArguments.size) return null</b>
+<b class="fc">&nbsp;    return buildFunctionCall {</b>
+<b class="fc">&nbsp;        coneTypeOrNull = classifier.constructType(emptyArray(), false)</b>
+<b class="fc">&nbsp;        argumentList = buildResolvedArgumentList(</b>
+<b class="fc">&nbsp;            buildArgumentList { arguments += bindings.keys },</b>
+<b class="fc">&nbsp;            bindings,</b>
+&nbsp;        )
+<b class="fc">&nbsp;        calleeReference = buildResolvedNamedReference {</b>
+<b class="fc">&nbsp;            name = SpecialNames.INIT</b>
+<b class="fc">&nbsp;            resolvedSymbol = constructor.symbol</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Entity columns and indexes need independent mutable lists, even when empty.
+&nbsp; * Empty descriptors use the standard empty list. Non-empty descriptor lists
+&nbsp; * must reject indexed mutation, including calls from Java and mutable casts.
+&nbsp; */
+&nbsp;internal fun listExpression(
+&nbsp;    session: FirSession,
+&nbsp;    elementType: ConeKotlinType,
+&nbsp;    values: List&lt;FirExpression&gt;,
+&nbsp;    mutable: Boolean,
+&nbsp;): FirExpression? {
+<b class="fc">&nbsp;    val factory = when {</b>
+<b class="fc">&nbsp;        mutable -&gt; KotlinStdlib.mutableListOf</b>
+<b class="fc">&nbsp;        values.isEmpty() -&gt; KotlinStdlib.listOfFunction</b>
+<b class="fc">&nbsp;        else -&gt; GeneratedTypeListId</b>
+&nbsp;    }
+<b class="fc">&nbsp;    val listType = if (mutable) StandardClassIds.MutableList else StandardClassIds.List</b>
+&nbsp;    // Resolve the overload before constructing the argument array.
+<b class="pc">&nbsp;    val function = session.topLevelFunctions(factory).singleOrNull { candidate -&gt;</b>
+<b class="fc">&nbsp;        val parameters = candidate.fir.valueParameters</b>
+<b class="pc">&nbsp;        if (values.isEmpty()) parameters.isEmpty() else parameters.singleOrNull()?.isVararg == true</b>
+<b class="nc">&nbsp;    } ?: return null</b>
+<b class="fc">&nbsp;    val arguments = if (values.isEmpty()) emptyList() else listOf(metadataVararg(elementType, values))</b>
+<b class="fc">&nbsp;    return function.call(listType.constructClassLikeType(arrayOf(elementType), false), arguments, typeArgument = elementType)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** The vararg array is covariant even when the returned mutable list is invariant. */
+&nbsp;internal fun metadataVararg(elementType: ConeKotlinType, values: List&lt;FirExpression&gt;) =
+<b class="fc">&nbsp;    buildVarargArgumentsExpression {</b>
+<b class="fc">&nbsp;        coneElementTypeOrNull = elementType</b>
+<b class="fc">&nbsp;        coneTypeOrNull = KotlinStdlib.array.constructClassLikeType(</b>
+<b class="fc">&nbsp;            arrayOf(ConeKotlinTypeProjectionOut(elementType)), false</b>
+&nbsp;        )
+<b class="fc">&nbsp;        arguments += values</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Build a fully resolved call with the original parameter symbols. Calls to
+&nbsp; * generic Map members carry the substituted output type from the caller, and
+&nbsp; * typeOf receives the exact field type as its explicit type argument.
+&nbsp; */
+&nbsp;internal fun FirNamedFunctionSymbol.call(
+&nbsp;    returnType: ConeKotlinType,
+&nbsp;    arguments: List&lt;FirExpression&gt;,
+<b class="fc">&nbsp;    receiver: FirExpression? = null,</b>
+<b class="fc">&nbsp;    typeArgument: ConeKotlinType? = null,</b>
+<b class="fc">&nbsp;) = buildFunctionCall {</b>
+<b class="fc">&nbsp;    coneTypeOrNull = returnType</b>
+<b class="fc">&nbsp;    dispatchReceiver = receiver</b>
+<b class="fc">&nbsp;    explicitReceiver = receiver</b>
+<b class="fc">&nbsp;    if (typeArgument != null) typeArguments += buildTypeProjectionWithVariance {</b>
+<b class="fc">&nbsp;        variance = Variance.INVARIANT</b>
+<b class="fc">&nbsp;        typeRef = buildResolvedTypeRef { coneType = typeArgument }</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;    // Every call here supplies all parameters (a vararg array occupies one slot).
+&nbsp;    // Bind directly to avoid a temporary list of pairs for each metadata node.
+<b class="fc">&nbsp;    val parameters = this@call.fir.valueParameters</b>
+<b class="fc">&nbsp;    val bindings = linkedMapOf&lt;FirExpression, FirValueParameter&gt;()</b>
+<b class="fc">&nbsp;    for (index in arguments.indices) bindings[arguments[index]] = parameters[index]</b>
+<b class="fc">&nbsp;    argumentList = buildResolvedArgumentList(buildArgumentList { this.arguments.addAll(arguments) }, bindings)</b>
+<b class="fc">&nbsp;    calleeReference = buildResolvedNamedReference {</b>
+<b class="fc">&nbsp;        name = this@call.name</b>
+<b class="fc">&nbsp;        resolvedSymbol = this@call</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;}</b>
+&nbsp;
+&nbsp;/** Resolve an enum singleton by declaration identity for a generated constructor argument. */
+&nbsp;internal fun enumEntry(session: FirSession, classId: ClassId, name: String): FirExpression? {
+<b class="pc">&nbsp;    val enumClass = session.symbolProvider.getClassLikeSymbolByClassId(classId) as? FirRegularClassSymbol ?: return null</b>
+<b class="pc">&nbsp;    val entry = enumClass.fir.declarations.filterIsInstance&lt;FirEnumEntry&gt;().singleOrNull { it.name.asString() == name }</b>
+<b class="nc">&nbsp;        ?: return null</b>
+&nbsp;    // Enum entries are singleton values, with the enclosing enum as their expression type.
+<b class="fc">&nbsp;    return buildPropertyAccessExpression {</b>
+<b class="fc">&nbsp;        coneTypeOrNull = enumClass.constructType(emptyArray(), false)</b>
+<b class="fc">&nbsp;        calleeReference = buildResolvedNamedReference {</b>
+<b class="fc">&nbsp;            this.name = entry.name</b>
+<b class="fc">&nbsp;            resolvedSymbol = entry.symbol</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Preserve the expected Int type for dimensions and precomputed collection capacities. */
+&nbsp;internal fun intLiteral(value: Int) =
+<b class="fc">&nbsp;    buildLiteralExpression(null, ConstantValueKind.Int, value, setType = true)</b>
+&nbsp;
+&nbsp;internal fun booleanLiteral(value: Boolean) =
+<b class="fc">&nbsp;    buildLiteralExpression(null, ConstantValueKind.Boolean, value, setType = true)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind typeOf once for both the entity and its stored property types. Preserve
+&nbsp; * the supplied type arguments and nullability exactly as declared in FIR.
+&nbsp; */
+&nbsp;internal fun typeOfExpression(session: FirSession, type: ConeKotlinType): FirExpression? {
+&nbsp;    // Bind the unique reified overload before emitting a resolved call without arguments.
+<b class="pc">&nbsp;    val function = session.topLevelFunctions(KotlinStdlib.typeOf)</b>
+<b class="pc">&nbsp;        .singleOrNull { it.fir.valueParameters.isEmpty() &amp;&amp; it.fir.typeParameters.size == 1 } ?: return null</b>
+<b class="fc">&nbsp;    return function.call(function.resolvedReturnType, emptyList(), typeArgument = type)</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

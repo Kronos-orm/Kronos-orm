@@ -1,0 +1,566 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-syntax Coverage Report > RenderedSqlSlotOccurrence</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-syntax<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.syntax.render</a>
+</div>
+
+<h1>Coverage Summary for Class: RenderedSqlSlotOccurrence (com.kotlinorm.syntax.render)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">RenderedSqlSlotOccurrence</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (17/17)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.syntax.render
+&nbsp;
+&nbsp;import com.kotlinorm.syntax.SqlNode
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.inspect.SqlNodeRewriter
+&nbsp;import com.kotlinorm.syntax.inspect.SqlNodeWalker
+&nbsp;import com.kotlinorm.syntax.token.SqlUnsafeToken
+&nbsp;import com.kotlinorm.syntax.validate.SqlDialectValidator
+&nbsp;import com.kotlinorm.syntax.validate.SqlValidationSeverity
+&nbsp;
+&nbsp;data class RenderedSql(
+&nbsp;    val sql: String,
+&nbsp;    val parameters: Map&lt;String, Any?&gt; = emptyMap(),
+&nbsp;    val parameterNames: List&lt;String&gt; = parameters.keys.toList(),
+&nbsp;    val listParameterOccurrences: Set&lt;Int&gt; = emptySet(),
+&nbsp;    val slotOccurrences: List&lt;RenderedSqlSlotOccurrence&gt; = emptyList(),
+&nbsp;    /** True when [parameterNames] is the complete final SQL occurrence order. */
+&nbsp;    val parameterLayoutComplete: Boolean = false
+&nbsp;) {
+&nbsp;    val orderedParameters: List&lt;Any?&gt;
+&nbsp;        get() = parameterNames.map { parameters[it] }
+&nbsp;}
+&nbsp;
+&nbsp;/** A rendered placeholder linked to its immutable AST slot and occurrence within that slot. */
+<b class="fc">&nbsp;data class RenderedSqlSlotOccurrence(</b>
+<b class="fc">&nbsp;    val parameterName: String,</b>
+<b class="fc">&nbsp;    val slotRef: SqlParameter.SlotRef,</b>
+<b class="fc">&nbsp;    val occurrenceIndex: Int</b>
+&nbsp;)
+&nbsp;
+&nbsp;/**
+&nbsp; * One collector owns the final layout for one render. Ordinary names are inserted into
+&nbsp; * the output map in encounter order. Read their values only once SQL generation finishes,
+&nbsp; * so callbacks on caller-supplied maps cannot mutate the tree during rendering.
+&nbsp; */
+&nbsp;internal class SqlRenderParameterCollector(private val dialect: SqlDialect) {
+&nbsp;    private val names = ArrayList&lt;String&gt;(4)
+&nbsp;    private var ordinary: LinkedHashMap&lt;String, Any?&gt;? = null
+&nbsp;    private var expansions: MutableSet&lt;Int&gt;? = null
+&nbsp;    private var slots: MutableList&lt;RenderedSqlSlotOccurrence&gt;? = null
+&nbsp;    private var counts: MutableMap&lt;SqlParameter.SlotRef, Int&gt;? = null
+&nbsp;    private var userSlotPositions: MutableSet&lt;Int&gt;? = null
+&nbsp;    private var containsRawSql = false
+&nbsp;    val size: Int get() = names.size
+&nbsp;
+&nbsp;    private class RepeatedOperand(val reference: SqlParameter.SlotRef, var name: String? = null)
+&nbsp;    private var repeatedOperands: MutableList&lt;RepeatedOperand&gt;? = null
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A dialect can expand one source argument into several AST positions. Give each source
+&nbsp;     * use a private reference so expanding it replays that occurrence, while two arguments
+&nbsp;     * containing the very same cached node still obtain separate bindings. A nested expansion
+&nbsp;     * inherits any identity already established by its parent.
+&nbsp;     */
+&nbsp;    fun repeatableOperand(source: SqlExpr): SqlExpr {
+&nbsp;        if (source is SqlExpr.Column || source is SqlExpr.StringLiteral || source is SqlExpr.NumberLiteral) return source
+&nbsp;        return object : SqlNodeRewriter {
+&nbsp;            override fun rewriteExpr(expr: SqlExpr): SqlExpr {
+&nbsp;                val parameter = expr as? SqlExpr.Parameter ?: return super.rewriteExpr(expr)
+&nbsp;                val slot = parameter.parameter as? SqlParameter.SlotRef ?: return expr
+&nbsp;                val repeated = repeatedOperands ?: mutableListOf&lt;RepeatedOperand&gt;().also { repeatedOperands = it }
+&nbsp;                // Identity is local to this render. Structural equality still keys the binding map.
+&nbsp;                if (repeated.any { it.reference === slot }) return expr
+&nbsp;                val detached = slot.copy()
+&nbsp;                repeated.add(RepeatedOperand(detached))
+&nbsp;                return parameter.copy(parameter = detached)
+&nbsp;            }
+&nbsp;        }.rewriteExpr(source)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Record raw names at their actual position, including repetitions of a structured name. */
+&nbsp;    fun recordRaw(fragment: String) {
+&nbsp;        containsRawSql = true
+&nbsp;        SqlRenderedParameterScanner.visit(fragment, dialect) { name, _, _ -&gt; recordName(name) }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Repeat lexical positions without allocating a second binding for a dialect replay. */
+&nbsp;    fun repeatFrom(start: Int) {
+&nbsp;        for (index in start until names.size) {
+&nbsp;            if (expansions?.contains(index) == true) expansions?.add(names.size)
+&nbsp;            if (userSlotPositions?.contains(index) == true) userSlotPositions?.add(names.size)
+&nbsp;            names.add(names[index])
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Positional placeholders do not advance the indexes used by JDBC list expansion. */
+&nbsp;    fun renderParameter(parameter: SqlParameter, expandAsList: Boolean): String =
+&nbsp;        if (parameter is SqlParameter.Positional) &quot;?&quot; else &quot;:${record(parameter, expandAsList)}&quot;
+&nbsp;
+&nbsp;    /** The custom renderer also uses this path after it recovers placeholders from SQL. */
+&nbsp;    fun record(parameter: SqlParameter, expandAsList: Boolean): String {
+&nbsp;        if (expandAsList) {
+&nbsp;            val indexes = expansions ?: mutableSetOf&lt;Int&gt;().also { expansions = it }
+&nbsp;            indexes.add(names.size)
+&nbsp;        }
+&nbsp;        return when (parameter) {
+&nbsp;            is SqlParameter.Named -&gt; recordName(parameter.name)
+&nbsp;            is SqlParameter.SlotRef -&gt; recordSlot(parameter).also { names.add(it) }
+&nbsp;            is SqlParameter.Positional -&gt; error(&quot;Positional parameters have no name&quot;)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only user names in the generated namespace need positions for a possible collision. */
+&nbsp;    private fun recordName(name: String): String {
+&nbsp;        val bindings = ordinary ?: LinkedHashMap&lt;String, Any?&gt;(4).also { ordinary = it }
+&nbsp;        bindings[name] = null
+&nbsp;        if (name.startsWith(BOUND_PREFIX)) {
+&nbsp;            val positions = userSlotPositions ?: mutableSetOf&lt;Int&gt;().also { userSlotPositions = it }
+&nbsp;            positions.add(names.size)
+&nbsp;        }
+&nbsp;        names.add(name)
+&nbsp;        return name
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A single compiled comparison needs no count map. Allocate one only when another
+&nbsp;     * distinct source occurrence appears, seeding it with the first occurrence.
+&nbsp;     */
+&nbsp;    private fun recordSlot(slot: SqlParameter.SlotRef): String {
+&nbsp;        val operand = repeatedOperands?.firstOrNull { it.reference === slot }
+&nbsp;        operand?.name?.let { return it }
+&nbsp;        val bindings = slots ?: ArrayList&lt;RenderedSqlSlotOccurrence&gt;(2).also { slots = it }
+&nbsp;        val index = if (bindings.isEmpty()) 0 else {
+&nbsp;            val next = counts ?: mutableMapOf(bindings.first().slotRef to 1).also { counts = it }
+&nbsp;            val count = next[slot] ?: 0
+&nbsp;            next[slot] = count + 1
+&nbsp;            count
+&nbsp;        }
+&nbsp;        val name = slot.renderedBoundName(index)
+&nbsp;        bindings.add(RenderedSqlSlotOccurrence(name, slot, index))
+&nbsp;        operand?.name = name
+&nbsp;        return name
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Transfer the layout directly to the result. An untracked renderer prints base names
+&nbsp;     * and needs a rewrite. Tracked renderers only rewrite when a user reserved a slot name.
+&nbsp;     */
+&nbsp;    fun finish(sql: String, context: SqlRenderContext, tracked: Boolean = true): RenderedSql {
+&nbsp;        val bindings = slots
+&nbsp;        var output = sql
+&nbsp;        if (bindings != null) {
+&nbsp;            val renamed = resolveCollisions(bindings, context.parameterValues)
+&nbsp;            if (!tracked || renamed) output = rewritePlaceholders(sql, names, dialect)
+&nbsp;        }
+&nbsp;        val values = ordinary
+&nbsp;        if (values != null) {
+&nbsp;            // Strict validation must report every missing key before reading even one value.
+&nbsp;            if (context.strictParameterBinding) {
+&nbsp;                val missing = values.keys.filterNot { it in context.parameterValues }
+&nbsp;                if (missing.isNotEmpty()) throw UnboundSqlParameterException(missing)
+&nbsp;            }
+&nbsp;            for (entry in values.entries) entry.setValue(context.parameterValues[entry.key])
+&nbsp;        }
+&nbsp;        return RenderedSql(output, values.orEmpty(), names, expansions.orEmpty(), bindings.orEmpty(), tracked &amp;&amp; !containsRawSql)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A user name may appear after its colliding slot. Reserve all ordinary names first,
+&nbsp;     * then update slot positions and their dialect replays together. The length-prefixed
+&nbsp;     * generated names cannot collide with each other&#39;s suffixed variants.
+&nbsp;     */
+&nbsp;    private fun resolveCollisions(
+&nbsp;        bindings: MutableList&lt;RenderedSqlSlotOccurrence&gt;,
+&nbsp;        values: Map&lt;String, Any?&gt;
+&nbsp;    ): Boolean {
+&nbsp;        if (userSlotPositions == null &amp;&amp; values.isEmpty()) return false
+&nbsp;        var changed = false
+&nbsp;        for (i in bindings.indices) {
+&nbsp;            val slot = bindings[i]
+&nbsp;            val original = slot.parameterName
+&nbsp;            if (original !in values &amp;&amp; ordinary?.containsKey(original) != true) continue
+&nbsp;            var suffix = 1
+&nbsp;            var replacement = &quot;${original}_$suffix&quot;
+&nbsp;            while (replacement in values || ordinary?.containsKey(replacement) == true) {
+&nbsp;                replacement = &quot;${original}_${++suffix}&quot;
+&nbsp;            }
+&nbsp;            for (position in names.indices) {
+&nbsp;                if (names[position] == original &amp;&amp; userSlotPositions?.contains(position) != true) {
+&nbsp;                    names[position] = replacement
+&nbsp;                }
+&nbsp;            }
+&nbsp;            bindings[i] = slot.copy(parameterName = replacement)
+&nbsp;            changed = true
+&nbsp;        }
+&nbsp;        return changed
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;data class SqlRenderContext(
+&nbsp;    val dialect: SqlDialect = SqlDialect.Standard,
+&nbsp;    val parameterValues: Map&lt;String, Any?&gt; = emptyMap(),
+&nbsp;    val strictParameterBinding: Boolean = false,
+&nbsp;    val lowerer: SqlDialectLowerer = SqlDialectLowerer.None,
+&nbsp;    @ExperimentalKronosSyntaxApi
+&nbsp;    val planner: SqlDialectPlanner = SqlDialectPlanner.None,
+&nbsp;    val validator: SqlDialectValidator = SqlDialectValidator.None,
+&nbsp;    val validateBeforeRender: Boolean = true
+&nbsp;) {
+&nbsp;    fun bind(name: String, value: Any?): SqlRenderContext =
+&nbsp;        copy(parameterValues = parameterValues + (name to value))
+&nbsp;
+&nbsp;    fun bindAll(values: Map&lt;String, Any?&gt;): SqlRenderContext =
+&nbsp;        copy(parameterValues = parameterValues + values)
+&nbsp;}
+&nbsp;
+&nbsp;class UnboundSqlParameterException(
+&nbsp;    val parameterNames: List&lt;String&gt;
+&nbsp;) : IllegalArgumentException(&quot;Unbound SQL parameter(s): ${parameterNames.joinToString(&quot;, &quot;)}&quot;)
+&nbsp;
+&nbsp;/**
+&nbsp; * A renderer without event tracking emits base placeholder names. Recover repeated slots
+&nbsp; * from their lexical occurrences, preserving occurrence-specific list expansion. Reject
+&nbsp; * ambiguous raw aliases because guessing which instance is a slot can silently swap values.
+&nbsp; */
+&nbsp;internal fun renderedSql(sql: String, context: SqlRenderContext, node: SqlNode): RenderedSql {
+&nbsp;    val byName = mutableMapOf&lt;String, ArrayDeque&lt;SqlExpr.Parameter&gt;&gt;()
+&nbsp;    val ordinaryNames = mutableSetOf&lt;String&gt;()
+&nbsp;    val slotNames = mutableSetOf&lt;String&gt;()
+&nbsp;
+&nbsp;    // A raw occurrence is scalar even if a later AST node with the same name expands.
+&nbsp;    fun recordRawNames(text: String) {
+&nbsp;        SqlRenderedParameterScanner.visit(text, context.dialect) { name, _, _ -&gt;
+&nbsp;            ordinaryNames += name
+&nbsp;            byName.getOrPut(name) { ArrayDeque() }.addLast(SqlExpr.Parameter(SqlParameter.Named(name)))
+&nbsp;        }
+&nbsp;    }
+&nbsp;    SqlNodeWalker.walk(node) { current -&gt;
+&nbsp;        when (current) {
+&nbsp;            is SqlExpr.Parameter -&gt; {
+&nbsp;                val name = when (val parameter = current.parameter) {
+&nbsp;                    is SqlParameter.Named -&gt; parameter.name.also { ordinaryNames += it }
+&nbsp;                    is SqlParameter.SlotRef -&gt; parameter.renderedBaseName().also { slotNames += it }
+&nbsp;                    is SqlParameter.Positional -&gt; return@walk
+&nbsp;                }
+&nbsp;                byName.getOrPut(name) { ArrayDeque() }.addLast(current)
+&nbsp;            }
+&nbsp;            is SqlExpr.UnsafeRaw -&gt; recordRawNames(current.sql)
+&nbsp;            is SqlUnsafeToken.Text -&gt; recordRawNames(current.value)
+&nbsp;            else -&gt; Unit
+&nbsp;        }
+&nbsp;    }
+&nbsp;    require(slotNames.none { it in ordinaryNames }) { &quot;Ambiguous compiled SQL slot placeholder&quot; }
+&nbsp;    val collector = SqlRenderParameterCollector(context.dialect)
+&nbsp;    SqlRenderedParameterScanner.visit(sql, context.dialect) { name, _, _ -&gt;
+&nbsp;        val source = byName[name]?.removeFirstOrNull()
+&nbsp;        require(source != null || name !in slotNames) { &quot;Custom renderer repeated an untracked SQL slot&quot; }
+&nbsp;        collector.record(source?.parameter ?: SqlParameter.Named(name), source?.expandAsList == true)
+&nbsp;    }
+&nbsp;    return collector.finish(sql, context, tracked = false)
+&nbsp;}
+&nbsp;
+&nbsp;private const val BOUND_PREFIX = &quot;__kronos_bound_&quot;
+&nbsp;
+&nbsp;/** Internal named-placeholder spelling emitted by the SQL renderer for a reusable AST slot. */
+&nbsp;internal fun SqlParameter.SlotRef.renderedBaseName(): String =
+&nbsp;    &quot;__kronos_slot_${callSiteId.length}_${callSiteId}_${slotId}&quot;
+&nbsp;
+&nbsp;/** Produce the distinct placeholder name for one occurrence of a reusable syntax slot. */
+&nbsp;internal fun SqlParameter.SlotRef.renderedBoundName(occurrenceIndex: Int): String =
+&nbsp;    &quot;$BOUND_PREFIX${callSiteId.length}_${callSiteId}_${slotId}_$occurrenceIndex&quot;
+&nbsp;
+&nbsp;/** Rewrite only exact token ranges. Quoted text, comments and ordinary names stay intact. */
+&nbsp;private fun rewritePlaceholders(sql: String, names: List&lt;String&gt;, dialect: SqlDialect): String {
+&nbsp;    return buildString(sql.length) {
+&nbsp;        var copiedThrough = 0
+&nbsp;        var position = 0
+&nbsp;        SqlRenderedParameterScanner.visit(sql, dialect) { name, start, end -&gt;
+&nbsp;            val replacement = checkNotNull(names.getOrNull(position++)) { &quot;Unexpected named parameter&quot; }
+&nbsp;            if (replacement != name) {
+&nbsp;                check(replacement.startsWith(BOUND_PREFIX)) { &quot;Cannot rewrite a non-slot SQL parameter&quot; }
+&nbsp;                append(sql, copiedThrough, start)
+&nbsp;                append(&#39;:&#39;)
+&nbsp;                append(replacement)
+&nbsp;                copiedThrough = end
+&nbsp;            }
+&nbsp;        }
+&nbsp;        check(position == names.size) { &quot;Renderer and scanner disagree about named parameter count&quot; }
+&nbsp;        append(sql, copiedThrough, sql.length)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;internal fun throwOnDialectErrors(context: SqlRenderContext, diagnostics: List&lt;com.kotlinorm.syntax.validate.SqlValidationDiagnostic&gt;) {
+&nbsp;    if (!context.validateBeforeRender || diagnostics.isEmpty()) return
+&nbsp;    val errors = diagnostics.filter { it.severity == SqlValidationSeverity.Error }
+&nbsp;    if (errors.isNotEmpty()) {
+&nbsp;        throw com.kotlinorm.syntax.validate.SqlValidationException(errors)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;internal object SqlRenderedParameterScanner {
+&nbsp;    /** Use the same token rules for binding, collision resolution and raw fragments. */
+&nbsp;    fun collectNamedParameters(sql: String): List&lt;String&gt; = buildList {
+&nbsp;        visit(sql) { name, _, _ -&gt; add(name) }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Capture parameter ranges outside literals and comments. Match Core&#39;s named-parameter
+&nbsp;     * grammar, including numeric suffixes such as id@1, casts, escaped colons and braced names.
+&nbsp;     * Positional &#39;?&#39; placeholders never consume a named parameter index.
+&nbsp;     */
+&nbsp;    fun visit(sql: String, dialect: SqlDialect = SqlDialect.Standard, consume: (String, Int, Int) -&gt; Unit) {
+&nbsp;        if (&#39;:&#39; !in sql &amp;&amp; &#39;&amp;&#39; !in sql) return
+&nbsp;        var index = 0
+&nbsp;        while (index &lt; sql.length) {
+&nbsp;            val next = sql.getOrNull(index + 1)
+&nbsp;            val char = sql[index]
+&nbsp;            val quoted = sqlQuotedEnd(sql, index, dialect)
+&nbsp;            when {
+&nbsp;                quoted &gt; index -&gt; index = quoted
+&nbsp;                (char == &#39;:&#39; || char == &#39;\\&#39;) &amp;&amp; next == &#39;:&#39; -&gt; index += 2
+&nbsp;                char == &#39;:&#39; &amp;&amp; next == &#39;{&#39; -&gt; {
+&nbsp;                    val end = sql.indexOf(&#39;}&#39;, index + 2)
+&nbsp;                    require(end &gt;= 0) { &quot;Unclosed SQL parameter at offset $index&quot; }
+&nbsp;                    if (end &gt; index + 2) consume(sql.substring(index + 2, end), index, end + 1)
+&nbsp;                    index = end + 1
+&nbsp;                }
+&nbsp;                // Array slices such as a[1:2] and a[2:] do not introduce a binding.
+&nbsp;                (char == &#39;:&#39; || char == &#39;&amp;&#39;) &amp;&amp; (next == &#39;_&#39; || next?.isLetter() == true) -&gt; {
+&nbsp;                    val end = parameterEnd(sql, index + 1)
+&nbsp;                    if (end &gt; index + 1) consume(sql.substring(index + 1, end), index, end)
+&nbsp;                    index = end
+&nbsp;                }
+&nbsp;                else -&gt; index++
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Preserve indexed names like ids[0] while leaving an enclosing SQL array bracket intact. */
+&nbsp;    private fun parameterEnd(sql: String, start: Int): Int {
+&nbsp;        var index = start
+&nbsp;        var bracket = false
+&nbsp;        while (index &lt; sql.length) {
+&nbsp;            when (val char = sql[index]) {
+&nbsp;                &#39;[&#39; -&gt; bracket = true
+&nbsp;                &#39;]&#39; -&gt; if (bracket) bracket = false else break
+&nbsp;                else -&gt; if (char.isWhitespace() || char in &quot;\&quot;&#39;:&amp;,;()|=+-*%/\\&lt;&gt;^&quot;) break
+&nbsp;            }
+&nbsp;            index++
+&nbsp;        }
+&nbsp;        return index
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Skip a quoted token or comment while scanning named parameters. Return the exclusive end or [start]
+&nbsp; * if the character does not open either. Pass the renderer dialect whenever it is known.
+&nbsp; * Dialect-free JDBC text can contain either dollar literals or bracketed identifiers.
+&nbsp; */
+&nbsp;public fun sqlQuotedEnd(sql: String, start: Int, dialect: SqlDialect? = null): Int {
+&nbsp;    val char = sql.getOrNull(start) ?: return start
+&nbsp;    return when (char) {
+&nbsp;        &#39;-&#39; -&gt; if (sql.getOrNull(start + 1) == &#39;-&#39;) lineCommentEnd(sql, start) else start
+&nbsp;        &#39;#&#39; -&gt; if (dialect?.family == SqlDialectFamily.MySql) lineCommentEnd(sql, start) else start
+&nbsp;        &#39;/&#39; -&gt; if (sql.getOrNull(start + 1) == &#39;*&#39;) blockCommentEnd(sql, start, dialect) else start
+&nbsp;        &#39;\&#39;&#39;, &#39;&quot;&#39;, &#39;`&#39; -&gt; {
+&nbsp;            // PostgreSQL E&#39;...&#39; permits escapes even when plain strings are standard-conforming.
+&nbsp;            val escapeString = char == &#39;\&#39;&#39; &amp;&amp; dialect?.family == SqlDialectFamily.PostgreSql &amp;&amp;
+&nbsp;                sql.getOrNull(start - 1)?.uppercaseChar() == &#39;E&#39; &amp;&amp;
+&nbsp;                sql.getOrNull(start - 2)?.isLetterOrDigit() != true &amp;&amp; sql.getOrNull(start - 2) != &#39;_&#39;
+&nbsp;            quotedEnd(sql, start, char, dialect?.standardEscapeStrings == false || escapeString)
+&nbsp;        }
+&nbsp;        &#39;$&#39; -&gt; if (dialect == null || dialect.family == SqlDialectFamily.PostgreSql) {
+&nbsp;            dollarQuotedEnd(sql, start)
+&nbsp;        } else start
+&nbsp;        &#39;[&#39; -&gt; when {
+&nbsp;            dialect?.family == SqlDialectFamily.SqlServer -&gt; quotedEnd(sql, start, &#39;]&#39;, false)
+&nbsp;            // Keep array indexes such as ids[:id] and ARRAY[:id] visible to the binder.
+&nbsp;            dialect == null &amp;&amp; !isArraySubscript(sql, start) -&gt; quotedEnd(sql, start, &#39;]&#39;, false)
+&nbsp;            else -&gt; start
+&nbsp;        }
+&nbsp;        else -&gt; start
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** End a line comment on LF, CRLF or a bare carriage return. */
+&nbsp;private fun lineCommentEnd(sql: String, start: Int): Int {
+&nbsp;    var index = start + 1
+&nbsp;    while (index &lt; sql.length &amp;&amp; sql[index] != &#39;\n&#39; &amp;&amp; sql[index] != &#39;\r&#39;) index++
+&nbsp;    return index
+&nbsp;}
+&nbsp;
+&nbsp;/** PostgreSQL and SQL Server both allow nested block comments. */
+&nbsp;private fun blockCommentEnd(sql: String, start: Int, dialect: SqlDialect?): Int {
+&nbsp;    val nested = dialect?.family == SqlDialectFamily.PostgreSql || dialect?.family == SqlDialectFamily.SqlServer
+&nbsp;    var depth = 1
+&nbsp;    var index = start + 2
+&nbsp;    while (index + 1 &lt; sql.length) {
+&nbsp;        // Consume both delimiters together so overlapping pairs cannot close the wrong block.
+&nbsp;        when {
+&nbsp;            sql[index] == &#39;*&#39; &amp;&amp; sql[index + 1] == &#39;/&#39; -&gt; {
+&nbsp;                index += 2
+&nbsp;                if (--depth == 0) return index
+&nbsp;            }
+&nbsp;            nested &amp;&amp; sql[index] == &#39;/&#39; &amp;&amp; sql[index + 1] == &#39;*&#39; -&gt; {
+&nbsp;                depth++
+&nbsp;                index += 2
+&nbsp;            }
+&nbsp;            else -&gt; index++
+&nbsp;        }
+&nbsp;    }
+&nbsp;    return sql.length
+&nbsp;}
+&nbsp;
+&nbsp;/** Distinguish an attached subscript from an identifier when no SQL dialect is available. */
+&nbsp;private fun isArraySubscript(sql: String, start: Int): Boolean {
+&nbsp;    val previous = sql.getOrNull(start - 1)
+&nbsp;    return previous?.isLetterOrDigit() == true || previous == &#39;_&#39; || previous == &#39;]&#39; ||
+&nbsp;        previous == &#39;)&#39; || previous == &#39;&quot;&#39; || sql.getOrNull(start + 1) == &#39;:&#39;
+&nbsp;}
+&nbsp;
+&nbsp;/** Doubled closing delimiters escape a quote, including the SQL Server closing bracket. */
+&nbsp;private fun quotedEnd(sql: String, start: Int, close: Char, backslashEscapes: Boolean): Int {
+&nbsp;    var index = start + 1
+&nbsp;    while (index &lt; sql.length) {
+&nbsp;        when {
+&nbsp;            backslashEscapes &amp;&amp; sql[index] == &#39;\\&#39; -&gt; index += 2
+&nbsp;            sql[index] != close -&gt; index++
+&nbsp;            sql.getOrNull(index + 1) == close -&gt; index += 2
+&nbsp;            else -&gt; return index + 1
+&nbsp;        }
+&nbsp;    }
+&nbsp;    return sql.length
+&nbsp;}
+&nbsp;
+&nbsp;/** PostgreSQL allows both dollar pairs and tagged delimiters around arbitrary literal text. */
+&nbsp;private fun dollarQuotedEnd(sql: String, start: Int): Int {
+&nbsp;    val prior = sql.getOrNull(start - 1)
+&nbsp;    if (prior == &#39;_&#39; || prior?.isLetterOrDigit() == true) return start
+&nbsp;    var cursor = start + 1
+&nbsp;    if (sql.getOrNull(cursor)?.isDigit() == true) return start
+&nbsp;    while (cursor &lt; sql.length &amp;&amp; (sql[cursor] == &#39;_&#39; || sql[cursor].isLetterOrDigit())) cursor++
+&nbsp;    if (sql.getOrNull(cursor) != &#39;$&#39;) return start
+&nbsp;    val marker = sql.substring(start, cursor + 1)
+&nbsp;    val end = sql.indexOf(marker, cursor + 1)
+&nbsp;    return if (end &lt; 0) sql.length else end + marker.length
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

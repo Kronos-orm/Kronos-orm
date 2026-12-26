@@ -1,0 +1,225 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > TableAlteration</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.ddl</a>
+</div>
+
+<h1>Coverage Summary for Class: TableAlteration (com.kotlinorm.orm.ddl)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">TableAlteration</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (10/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.4%
+  </span>
+  <span class="absValue">
+    (27/28)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (31/31)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (384/384)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.ddl
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.database.SqlManager.statementsOf
+&nbsp;import com.kotlinorm.database.toColumnDefinition
+&nbsp;import com.kotlinorm.enums.DBType
+&nbsp;import com.kotlinorm.enums.KOperationType
+&nbsp;import com.kotlinorm.enums.PrimaryKeyType
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.syntax.SqlIdentifier
+&nbsp;import com.kotlinorm.syntax.statement.SqlDdlStatement
+&nbsp;import kotlin.reflect.KProperty1
+&nbsp;
+&nbsp;/** An explicit, ordered set of column operations on a single mapped table. */
+<b class="fc">&nbsp;class TableAlteration&lt;T : KPojo&gt; @PublishedApi internal constructor(</b>
+<b class="fc">&nbsp;    private val owner: TableOperation,</b>
+<b class="fc">&nbsp;    private val table: String,</b>
+<b class="fc">&nbsp;    private val columns: List&lt;Field&gt;,</b>
+<b class="fc">&nbsp;    private val primaryKey: Field?</b>
+&nbsp;) {
+<b class="fc">&nbsp;    private val dialect = statementsOf(owner.dataSource.dbType)</b>
+<b class="fc">&nbsp;    private val tableName = dialect.table(table)</b>
+<b class="fc">&nbsp;    private val changes = linkedMapOf&lt;String, SqlDdlStatement.AlterTable&gt;()</b>
+&nbsp;
+<b class="fc">&nbsp;    fun addColumn(property: KProperty1&lt;T, *&gt;) = change(property) { field -&gt;</b>
+<b class="fc">&nbsp;        SqlDdlStatement.AlterTable.AddColumn(tableName, field.toColumnDefinition(dialect::getColumnType))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    fun modifyColumn(property: KProperty1&lt;T, *&gt;) {
+<b class="fc">&nbsp;        change(property) { field -&gt;</b>
+<b class="fc">&nbsp;            require(owner.dataSource.dbType != DBType.SQLite) {</b>
+<b class="fc">&nbsp;                &quot;SQLite cannot modify $table.${field.columnName} in place&quot;</b>
+&nbsp;            }
+&nbsp;            // SQL Server stores defaults as separate constraints. ALTER COLUMN retains them.
+<b class="fc">&nbsp;            val column = if (owner.dataSource.dbType == DBType.Mssql) field.copy(defaultValue = null) else field</b>
+<b class="fc">&nbsp;            SqlDdlStatement.AlterTable.ModifyColumn(tableName, column.toColumnDefinition(dialect::getColumnType))</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    fun dropColumn(property: KProperty1&lt;T, *&gt;) = change(property) { field -&gt;</b>
+<b class="fc">&nbsp;        SqlDdlStatement.AlterTable.DropColumn(tableName, SqlIdentifier.of(field.columnName))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A typed reference guarantees the Kotlin property exists, but ignored properties and
+&nbsp;     * relationships have no physical column. Manual mappings may also assign two columns
+&nbsp;     * to the same property. Diagnose these separately before checking dialect capabilities.
+&nbsp;     */
+&nbsp;    private fun mappedColumn(property: KProperty1&lt;T, *&gt;): Field {
+<b class="pc">&nbsp;        val matches = columns.filter { it.isColumn &amp;&amp; it.name == property.name }</b>
+<b class="fc">&nbsp;        require(matches.isNotEmpty()) { &quot;No mapped column for $table.${property.name}&quot; }</b>
+<b class="fc">&nbsp;        require(matches.size == 1) {</b>
+<b class="fc">&nbsp;            &quot;Ambiguous column mapping for $table.${property.name}: ${matches.joinToString { it.columnName }}&quot;</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return matches.single()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve a Kotlin property to one mapped column before adding the statement to the plan.
+&nbsp;     * Match the key by both property and SQL name because the runtime strategy can override
+&nbsp;     * the key annotation. Reject duplicate changes before any DDL reaches the database.
+&nbsp;     */
+&nbsp;    private fun change(property: KProperty1&lt;T, *&gt;, statement: (Field) -&gt; SqlDdlStatement.AlterTable) {
+<b class="fc">&nbsp;        val field = mappedColumn(property)</b>
+&nbsp;        // The property and the physical name can differ after applying the naming strategy.
+<b class="fc">&nbsp;        require(</b>
+<b class="fc">&nbsp;            field.primaryKey == PrimaryKeyType.NOT &amp;&amp; field.name != primaryKey?.name &amp;&amp;</b>
+<b class="fc">&nbsp;                !field.columnName.equals(primaryKey?.columnName, ignoreCase = true)</b>
+&nbsp;        ) {
+<b class="fc">&nbsp;            &quot;Cannot alter primary key $table.${field.columnName}&quot;</b>
+&nbsp;        }
+<b class="fc">&nbsp;        require(field.columnName !in changes) { &quot;Duplicate alteration for $table.${field.columnName}&quot; }</b>
+<b class="fc">&nbsp;        changes[field.columnName] = statement(field)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    @PublishedApi
+&nbsp;    internal fun plan(): SchemaChange {
+<b class="fc">&nbsp;        require(changes.isNotEmpty()) { &quot;No column alterations for $table&quot; }</b>
+<b class="fc">&nbsp;        return SchemaChange(owner, changes.values.toList(), KOperationType.ALTER)</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

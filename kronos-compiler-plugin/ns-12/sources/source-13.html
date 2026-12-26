@@ -1,0 +1,265 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > FactoryConstructorKey</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: FactoryConstructorKey (com.kotlinorm.compiler.fir.resolvers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">FactoryConstructorKey</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.isKPojoClass
+&nbsp;import org.jetbrains.kotlin.descriptors.ClassKind
+&nbsp;import org.jetbrains.kotlin.descriptors.Modality
+&nbsp;import org.jetbrains.kotlin.descriptors.Visibilities
+&nbsp;import org.jetbrains.kotlin.descriptors.Visibility
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirClass
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirConstructor
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataKey
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataRegistry
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirRegularClass
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+&nbsp;import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+&nbsp;import org.jetbrains.kotlin.fir.scopes.impl.declaredMemberScope
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;
+&nbsp;/**
+&nbsp; * Determines which entity constructors a generated provider can invoke without arguments.
+&nbsp; *
+&nbsp; * ```kotlin
+&nbsp; * data class User(val id: Long = 0) : KPojo
+&nbsp; * ```
+&nbsp; *
+&nbsp; * Resolved result
+&nbsp; *
+&nbsp; * ```text
+&nbsp; * User() → eligible for the generated factory
+&nbsp; * ```
+&nbsp; *
+&nbsp; * Visibility of enclosing classes also matters. A local class can capture values, so the backend checks
+&nbsp; * its actual captures.
+&nbsp; */
+&nbsp;internal var FirClass.factoryCandidate: Boolean? by FirDeclarationDataRegistry.data(FactoryCandidateKey)
+&nbsp;    private set
+&nbsp;
+&nbsp;/** The provider can only name an enum if all enclosing source classes are visible. */
+&nbsp;private object EnumVisibilityKey : FirDeclarationDataKey()
+&nbsp;internal var FirClass.enumProviderVisibility: Boolean? by FirDeclarationDataRegistry.data(EnumVisibilityKey)
+&nbsp;    private set
+&nbsp;
+&nbsp;/** Record the source decision before backend lowering changes declaration visibility. */
+&nbsp;internal fun FirRegularClass.captureEnumVisibility(session: FirSession) {
+&nbsp;    enumProviderVisibility = isAccessibleFromGeneratedProvider(session)
+&nbsp;}
+&nbsp;
+&nbsp;private object FactoryCandidateKey : FirDeclarationDataKey()
+<b class="fc">&nbsp;private object FactoryConstructorKey : FirDeclarationDataKey()</b>
+&nbsp;
+&nbsp;internal var FirConstructor.factoryCallable: Boolean? by FirDeclarationDataRegistry.data(FactoryConstructorKey)
+&nbsp;    private set
+&nbsp;
+&nbsp;internal fun Visibility.isAccessibleFromGeneratedProvider(): Boolean =
+&nbsp;    this == Visibilities.Public || this == Visibilities.Internal
+&nbsp;
+&nbsp;private fun FirRegularClass.isConcreteEntityClass(): Boolean =
+&nbsp;    classKind == ClassKind.CLASS &amp;&amp;
+&nbsp;        status.modality != Modality.ABSTRACT &amp;&amp;
+&nbsp;        status.modality != Modality.SEALED &amp;&amp;
+&nbsp;        !status.isInner
+&nbsp;
+&nbsp;private fun FirRegularClass.hasFactoryShape(): Boolean = isConcreteEntityClass() &amp;&amp; typeParameters.isEmpty()
+&nbsp;
+&nbsp;private fun FirConstructor.acceptsFactoryCall(): Boolean =
+&nbsp;    status.visibility.isAccessibleFromGeneratedProvider() &amp;&amp; valueParameters.all { it.defaultValue != null }
+&nbsp;
+&nbsp;/** Keep overload eligibility on each declaration so the provider retains its original emission order. */
+&nbsp;internal fun FirRegularClass.captureEntityFactory(session: FirSession) {
+&nbsp;    val eligible = hasFactoryShape()
+&nbsp;    factoryCandidate = when {
+&nbsp;        !eligible -&gt; false
+&nbsp;        isLocal -&gt; null // Actual captures are checked in IR.
+&nbsp;        else -&gt; isAccessibleFromGeneratedProvider(session)
+&nbsp;    }
+&nbsp;    if (eligible) forEachFactoryConstructor(session) { it.factoryCallable = it.acceptsFactoryCall() }
+&nbsp;}
+&nbsp;
+&nbsp;// Cascade and visibility checks may run before the target class checker.
+&nbsp;internal fun FirRegularClass.hasGeneratedProviderConstructor(session: FirSession): Boolean {
+&nbsp;    var found = false
+&nbsp;    forEachFactoryConstructor(session) {
+&nbsp;        if (it.factoryCallable ?: it.acceptsFactoryCall()) found = true
+&nbsp;    }
+&nbsp;    return found
+&nbsp;}
+&nbsp;
+&nbsp;/** Query only constructor symbols at STATUS. A factory never needs to resolve ordinary class members. */
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;private fun FirRegularClass.forEachFactoryConstructor(session: FirSession, action: (FirConstructor) -&gt; Unit) {
+&nbsp;    val scope = session.declaredMemberScope(this, memberRequiredPhase = FirResolvePhase.STATUS)
+&nbsp;    scope.processDeclaredConstructors { action(it.fir) }
+&nbsp;}
+&nbsp;
+&nbsp;internal fun FirRegularClass.hasCascadeReferenceFactory(session: FirSession): Boolean =
+&nbsp;    requiresGeneratedKPojoFactory(session) &amp;&amp; isAccessibleFromGeneratedProvider(session)
+&nbsp;
+&nbsp;internal fun FirRegularClass.isGeneratedProviderKPojoCandidate(session: FirSession): Boolean =
+&nbsp;    isConcreteEntityClass() &amp;&amp;
+&nbsp;        isKPojoClass(session) &amp;&amp;
+&nbsp;        isAccessibleFromGeneratedProvider(session, allowLocalClass = true)
+&nbsp;
+&nbsp;internal fun FirRegularClass.requiresGeneratedKPojoFactory(session: FirSession): Boolean =
+&nbsp;    hasFactoryShape() &amp;&amp; !isLocal &amp;&amp; isKPojoClass(session) &amp;&amp; hasGeneratedProviderConstructor(session)
+&nbsp;
+&nbsp;/**
+&nbsp; * Check visibility from the separate declaration that registers generated factories.
+&nbsp; * A public nested entity can still be inaccessible through a private enclosing class,
+&nbsp; * so inspect each owner through the FIR symbol provider. Local classes have a separate
+&nbsp; * path whose callers opt in before the backend validates their actual captures.
+&nbsp; */
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;internal fun FirRegularClass.isAccessibleFromGeneratedProvider(
+&nbsp;    session: FirSession,
+&nbsp;    allowLocalClass: Boolean = false,
+&nbsp;): Boolean {
+&nbsp;    if (isLocal) return allowLocalClass
+&nbsp;    var current: FirRegularClass? = this
+&nbsp;    while (current != null) {
+&nbsp;        if (!current.status.visibility.isAccessibleFromGeneratedProvider()) {
+&nbsp;            return false
+&nbsp;        }
+&nbsp;        val outerClassId = current.symbol.classId.outerClassId ?: return true
+&nbsp;        current = session.symbolProvider.getClassLikeSymbolByClassId(outerClassId)?.fir as? FirRegularClass
+&nbsp;            ?: return false
+&nbsp;    }
+&nbsp;    return true
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

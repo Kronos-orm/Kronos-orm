@@ -1,0 +1,456 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > FirPredicateEmitter</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.dsl.condition</a>
+</div>
+
+<h1>Coverage Summary for Class: FirPredicateEmitter (com.kotlinorm.compiler.fir.dsl.condition)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">FirPredicateEmitter</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (14/14)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    76.4%
+  </span>
+  <span class="absValue">
+    (107/140)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.9%
+  </span>
+  <span class="absValue">
+    (93/96)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.9%
+  </span>
+  <span class="absValue">
+    (999/1053)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">FirPredicateEmitter$Companion</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">FirPredicateEmitter$ComparisonColumn</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (12/12)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (17/17)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    76.4%
+  </span>
+  <span class="absValue">
+    (107/140)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97%
+  </span>
+  <span class="absValue">
+    (96/99)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.9%
+  </span>
+  <span class="absValue">
+    (1013/1067)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.dsl.condition
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
+&nbsp;import com.kotlinorm.compiler.fir.dsl.compiledCallSiteId
+&nbsp;import com.kotlinorm.compiler.fir.dsl.function.CompiledColumn
+&nbsp;import com.kotlinorm.compiler.fir.dsl.function.columnArguments
+&nbsp;import com.kotlinorm.compiler.fir.dsl.function.columnHelper
+&nbsp;import com.kotlinorm.compiler.fir.dsl.function.compiledFunctionArguments
+&nbsp;import com.kotlinorm.compiler.fir.generators.typeOfExpression
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.FirPredicateOperandResolver
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.Scalar
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.unwrapNamedExpression
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.isQuantifiedQuery
+&nbsp;import com.kotlinorm.compiler.fir.utils.isQuery
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.isMarkedNullable
+&nbsp;import org.jetbrains.kotlin.fir.types.resolvedType
+&nbsp;import org.jetbrains.kotlin.name.StandardClassIds
+&nbsp;
+&nbsp;/**
+&nbsp; * Choose the Core recorder once the transformer has identified the SQL operands.
+&nbsp; * For example, `it.id &gt; cursor` can use one typed slot, whereas `it.id in ids`
+&nbsp; * needs membership expansion and the current scope&#39;s empty-collection policy.
+&nbsp; */
+<b class="fc">&nbsp;internal class FirPredicateEmitter(</b>
+<b class="fc">&nbsp;    private val calls: FirRuntimeCalls,</b>
+<b class="fc">&nbsp;    private val operands: FirPredicateOperandResolver,</b>
+<b class="fc">&nbsp;    private val scope: () -&gt; FirExpression</b>
+&nbsp;) {
+&nbsp;    /**
+&nbsp;     * Emit direct-field comparisons against captured Kotlin scalar values through the AST cache.
+&nbsp;     * Runtime values are passed once as an argument to Core, which binds the slot before cache
+&nbsp;     * lookup. Calls, nullable literals, collections, subqueries and other shapes retain the
+&nbsp;     * general lowering so their existing SQL semantics stay intact.
+&nbsp;     */
+&nbsp;    fun scalarComparisonCall(
+&nbsp;        expr: FirExpression,
+&nbsp;        kind: String,
+&nbsp;        column: Scalar,
+&nbsp;        value: Scalar
+&nbsp;    ): FirExpression? {
+<b class="fc">&nbsp;        if (!isSlotCandidate(kind, value)) return null</b>
+<b class="fc">&nbsp;        val sourceType = value.expression.resolvedType</b>
+<b class="fc">&nbsp;        if (!sourceType.isSimpleScalarType()) return null</b>
+&nbsp;        // Null ordering operands follow each scope&#39;s no-value policy, including write safety.
+<b class="pc">&nbsp;        if (sourceType.isMarkedNullable &amp;&amp; kind !in equalityNullChecks) return null</b>
+<b class="fc">&nbsp;        val operand = comparisonColumn(column.expression) ?: return null</b>
+<b class="fc">&nbsp;        return emitScalarComparison(expr, kind, operand, value.expression)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Keep literals on their named-parameter path and queries in their own binding scope. */
+&nbsp;    private fun isSlotCandidate(kind: String, value: Scalar): Boolean {
+<b class="fc">&nbsp;        if (kind !in cachedScalarComparisonKinds || value.column) return false</b>
+<b class="fc">&nbsp;        val input = value.expression</b>
+<b class="fc">&nbsp;        if (input is FirLiteralExpression || input.isQuantifiedQuery() || input.isQuery()) return false</b>
+<b class="fc">&nbsp;        return operands.isKotlinValue(input)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A slot carries the Kotlin source type for Codec resolution and the original comparison site. */
+&nbsp;    private fun emitScalarComparison(
+&nbsp;        expr: FirExpression,
+&nbsp;        kind: String,
+&nbsp;        operand: ComparisonColumn,
+&nbsp;        value: FirExpression
+&nbsp;    ): FirExpression? {
+<b class="fc">&nbsp;        val shapeCode = 0x0001_0001L</b>
+<b class="pc">&nbsp;        val callSiteId = expr.compiledCallSiteId() ?: return null</b>
+<b class="pc">&nbsp;        val sourceKType = sourceType(value) ?: return null</b>
+<b class="pc">&nbsp;        val operator = calls.predicateOperator(kind) ?: return null</b>
+<b class="fc">&nbsp;        if (operand.functionName == null) {</b>
+<b class="fc">&nbsp;            calls.emit(</b>
+<b class="fc">&nbsp;                expr, CompiledHelper.COLUMN_COMPARISON, scope(), calls.text(callSiteId), operator,</b>
+<b class="fc">&nbsp;                operand.column.owner, calls.text(operand.column.name), value, sourceKType</b>
+<b class="pc">&nbsp;            )?.let { return it }</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return calls.emit(</b>
+<b class="fc">&nbsp;            expr, CompiledHelper.SCALAR_COMPARISON, scope(), calls.text(callSiteId),</b>
+<b class="fc">&nbsp;            calls.long(shapeCode), operator, operand.column.owner, calls.text(operand.column.name), value, sourceKType,</b>
+<b class="pc">&nbsp;            nullArgument(), operand.functionName?.let(calls::text) ?: nullArgument()</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only exact built-ins share a descriptor. In particular Int? must stay nullable for Codec dispatch. */
+&nbsp;    private fun sourceType(value: FirExpression): FirExpression? {
+<b class="fc">&nbsp;        val type = value.resolvedType</b>
+<b class="pc">&nbsp;        val helper = if (type.isMarkedNullable) null else when ((type as? ConeClassLikeType)?.lookupTag?.classId) {</b>
+<b class="fc">&nbsp;            StandardClassIds.Int -&gt; CompiledHelper.INT_SOURCE</b>
+<b class="pc">&nbsp;            StandardClassIds.Long -&gt; CompiledHelper.LONG_SOURCE</b>
+<b class="nc">&nbsp;            StandardClassIds.String -&gt; CompiledHelper.STRING_SOURCE</b>
+<b class="nc">&nbsp;            StandardClassIds.Boolean -&gt; CompiledHelper.BOOLEAN_SOURCE</b>
+<b class="nc">&nbsp;            else -&gt; null</b>
+&nbsp;        }
+<b class="pc">&nbsp;        return helper?.let { calls.emit(value, it) } ?: typeOfExpression(calls.session, type)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Fuse only the final recording call. In a range the left child must finish
+&nbsp;     * binding before the upper bound is evaluated, including when a getter throws.
+&nbsp;     * A named comparison already has a Field argument before the captured value.
+&nbsp;     */
+&nbsp;    fun filter(origin: FirExpression, predicate: FirExpression): FirFunctionCall? {
+<b class="fc">&nbsp;        val call = predicate as? FirFunctionCall</b>
+<b class="fc">&nbsp;        if (call != null) {</b>
+<b class="fc">&nbsp;            val args = call.argumentList.arguments</b>
+<b class="pc">&nbsp;            val direct = when (call.callable()?.callableId?.asSingleFqName()) {</b>
+<b class="fc">&nbsp;                CompiledHelper.COLUMN_COMPARISON.fqName -&gt;</b>
+<b class="fc">&nbsp;                    calls.emit(origin, CompiledHelper.COLUMN_FILTER, *args.toTypedArray())</b>
+<b class="fc">&nbsp;                CompiledHelper.FIELD_COMPARISON.fqName -&gt;</b>
+<b class="fc">&nbsp;                    calls.emit(origin, CompiledHelper.FIELD_FILTER, *args.toTypedArray())</b>
+<b class="fc">&nbsp;                CompiledHelper.LOGICAL_PREDICATE.fqName -&gt;</b>
+<b class="fc">&nbsp;                    calls.columnPairFilter(origin, args)</b>
+<b class="fc">&nbsp;                        ?: calls.emit(origin, CompiledHelper.LOGICAL_FILTER, scope(), *args.toTypedArray())</b>
+<b class="fc">&nbsp;                else -&gt; null</b>
+&nbsp;            }
+<b class="fc">&nbsp;            if (direct != null) return direct</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return calls.emit(origin, CompiledHelper.FILTER, scope(), predicate)</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private class ComparisonColumn(val column: CompiledColumn, val functionName: String?)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Both user.id == id and length(user.name) &gt; min have a single physical source.
+&nbsp;     * Only unwrap the compiler&#39;s constant name and direct column operand. A calculated
+&nbsp;     * argument, nested function or custom call must keep its original lowering.
+&nbsp;     */
+&nbsp;    private fun comparisonColumn(expression: FirExpression): ComparisonColumn? {
+<b class="pc">&nbsp;        val call = expression.unwrapNamedExpression() as? FirFunctionCall ?: return null</b>
+<b class="fc">&nbsp;        val direct = call.columnHelper()</b>
+<b class="pc">&nbsp;        if (direct != null) return direct.columnArguments()?.let { ComparisonColumn(it, null) }</b>
+<b class="fc">&nbsp;        val function = call.compiledFunctionArguments() ?: return null</b>
+<b class="pc">&nbsp;        val name = (function.name as? FirLiteralExpression)?.value as? String ?: return null</b>
+<b class="pc">&nbsp;        val column = function.singleColumn()?.columnArguments() ?: return null</b>
+<b class="fc">&nbsp;        return ComparisonColumn(column, name)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Keep this fast path to non-generic Kotlin scalars whose KType is sufficient for codecs. */
+&nbsp;    private fun ConeKotlinType.isSimpleScalarType(): Boolean {
+<b class="pc">&nbsp;        val classId = (this as? ConeClassLikeType)?.lookupTag?.classId ?: return false</b>
+<b class="fc">&nbsp;        return classId in simpleScalarTypes</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Send the normalized operator to Core. Operators with an explicit inverse use that inverse.
+&nbsp;     * Others carry a negation flag so Core can preserve both parameter names and its empty-value policy.
+&nbsp;     */
+&nbsp;    fun emit(
+&nbsp;        origin: FirExpression,
+&nbsp;        kind: String,
+&nbsp;        left: FirExpression,
+&nbsp;        right: FirExpression,
+<b class="fc">&nbsp;        negated: Boolean = false</b>
+&nbsp;    ): FirExpression? {
+<b class="fc">&nbsp;        val op = if (negated) inverse[kind] else kind</b>
+&nbsp;        // Scalar helpers return a function wrapper. JOIN and HAVING need SqlExpr? instead.
+<b class="fc">&nbsp;        val site = origin.compiledCallSiteId()</b>
+<b class="pc">&nbsp;        if (site != null &amp;&amp; kind in cachedPredicateKinds) {</b>
+<b class="fc">&nbsp;            return cachedPredicate(origin, site, kind, op, left, right, negated)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val helper = if (op == null) CompiledHelper.NEGATIVE_PREDICATE else CompiledHelper.PREDICATE</b>
+<b class="fc">&nbsp;        return calls.emit(origin, helper, scope(), calls.text(op ?: kind), left, right)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Logical operators use the normalized inverse. Membership and other field helpers
+&nbsp;     * need the original kind and negation flag to preserve dynamic condition semantics.
+&nbsp;     */
+&nbsp;    private fun cachedPredicate(
+&nbsp;        origin: FirExpression, site: String, kind: String, op: String?,
+&nbsp;        left: FirExpression, right: FirExpression, negated: Boolean
+&nbsp;    ): FirExpression? {
+<b class="fc">&nbsp;        if (op == &quot;AND&quot; || op == &quot;OR&quot;) return calls.logicalPredicate(origin, site, op, left, right)</b>
+<b class="fc">&nbsp;        fieldPredicate(origin, site, kind, left, right, negated)?.let { return it }</b>
+<b class="fc">&nbsp;        return calls.emit(</b>
+<b class="fc">&nbsp;            origin, CompiledHelper.CACHED_PREDICATE, scope(), calls.text(site),</b>
+<b class="fc">&nbsp;            calls.text(op ?: kind), left, right, booleanArgument(op == null)</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A plain field with a collection or non-null Kotlin scalar has a fixed SQL operand
+&nbsp;     * layout. Preserve named parameter conventions for literals and clause callbacks.
+&nbsp;     * Subqueries, nullable operands and function columns need their full scope policy.
+&nbsp;     */
+&nbsp;    private fun fieldPredicate(
+&nbsp;        origin: FirExpression, site: String, kind: String, left: FirExpression, right: FirExpression, negated: Boolean
+&nbsp;    ): FirExpression? {
+<b class="fc">&nbsp;        val column = left.columnHelper() ?: return null</b>
+<b class="fc">&nbsp;        if (kind == &quot;IN&quot; &amp;&amp; !right.isQuery()) {</b>
+<b class="fc">&nbsp;            return calls.emit(origin, CompiledHelper.FIELD_MEMBERSHIP, scope(), calls.text(site), column, right, booleanArgument(negated))</b>
+&nbsp;        }
+<b class="fc">&nbsp;        if (!canBindNamedScalar(kind, right, negated)) return null</b>
+<b class="pc">&nbsp;        val operator = calls.predicateOperator(kind) ?: return null</b>
+<b class="fc">&nbsp;        return calls.emit(origin, CompiledHelper.FIELD_COMPARISON, scope(), calls.text(site), operator, column, right)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Negation changes the operator and null can change SQL shape. Both require the general binder. */
+&nbsp;    private fun canBindNamedScalar(kind: String, value: FirExpression, negated: Boolean): Boolean =
+<b class="fc">&nbsp;        !negated &amp;&amp; kind in cachedScalarComparisonKinds &amp;&amp; !value.resolvedType.isMarkedNullable &amp;&amp;</b>
+<b class="fc">&nbsp;            value.resolvedType.isSimpleScalarType() &amp;&amp; operands.isKotlinValue(value)</b>
+&nbsp;
+&nbsp;    companion object {
+<b class="fc">&nbsp;        private val cachedScalarComparisonKinds = setOf(&quot;EQ&quot;, &quot;NOT_EQ&quot;, &quot;LT&quot;, &quot;LT_EQ&quot;, &quot;GT&quot;, &quot;GT_EQ&quot;)</b>
+<b class="fc">&nbsp;        private val cachedPredicateKinds = cachedScalarComparisonKinds + setOf(</b>
+<b class="fc">&nbsp;            &quot;AND&quot;, &quot;OR&quot;, &quot;NULL&quot;, &quot;NOT_NULL&quot;, &quot;NULL_SAFE_EQ&quot;, &quot;NULL_SAFE_NE&quot;, &quot;IN&quot;</b>
+&nbsp;        )
+<b class="fc">&nbsp;        private val simpleScalarTypes = setOf(</b>
+<b class="fc">&nbsp;            StandardClassIds.Boolean,</b>
+<b class="fc">&nbsp;            StandardClassIds.Byte,</b>
+<b class="fc">&nbsp;            StandardClassIds.Short,</b>
+<b class="fc">&nbsp;            StandardClassIds.Int,</b>
+<b class="fc">&nbsp;            StandardClassIds.Long,</b>
+<b class="fc">&nbsp;            StandardClassIds.Float,</b>
+<b class="fc">&nbsp;            StandardClassIds.Double,</b>
+<b class="fc">&nbsp;            StandardClassIds.Char,</b>
+<b class="fc">&nbsp;            StandardClassIds.String</b>
+&nbsp;        )
+<b class="fc">&nbsp;        val inverse = listOf(</b>
+<b class="fc">&nbsp;            &quot;AND&quot; to &quot;OR&quot;, &quot;NULL&quot; to &quot;NOT_NULL&quot;, &quot;EQ&quot; to &quot;NOT_EQ&quot;,</b>
+<b class="fc">&nbsp;            &quot;LIKE&quot; to &quot;NOT_LIKE&quot;, &quot;REGEXP&quot; to &quot;NOT_REGEXP&quot;, &quot;BETWEEN&quot; to &quot;NOT_BETWEEN&quot;</b>
+<b class="fc">&nbsp;        ).flatMap { (a, b) -&gt; listOf(a to b, b to a) }.toMap()</b>
+<b class="fc">&nbsp;        val equalityNullChecks = mapOf(&quot;EQ&quot; to &quot;NULL&quot;, &quot;NOT_EQ&quot; to &quot;NOT_NULL&quot;)</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

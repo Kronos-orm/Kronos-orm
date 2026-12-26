@@ -1,0 +1,327 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > ConstructorSelectKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.select</a>
+</div>
+
+<h1>Coverage Summary for Class: ConstructorSelectKt (com.kotlinorm.orm.select)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ConstructorSelectKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    50%
+  </span>
+  <span class="absValue">
+    (3/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    16.7%
+  </span>
+  <span class="absValue">
+    (1/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    37.5%
+  </span>
+  <span class="absValue">
+    (6/16)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    25.2%
+  </span>
+  <span class="absValue">
+    (33/131)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.select
+&nbsp;
+&nbsp;import com.kotlinorm.Kronos
+&nbsp;import com.kotlinorm.annotations.InternalKronosApi
+&nbsp;import com.kotlinorm.beans.dsl.KSelectable
+&nbsp;import com.kotlinorm.beans.task.KronosQueryTask
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.interfaces.KronosRow
+&nbsp;import com.kotlinorm.syntax.limit.SqlLimit
+&nbsp;import com.kotlinorm.syntax.statement.SqlLock
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.types.ToFilter
+&nbsp;import com.kotlinorm.types.ToSelect
+&nbsp;import com.kotlinorm.types.ToSort
+&nbsp;import com.kotlinorm.utils.DataSourceUtil.orDefault
+&nbsp;import kotlin.jvm.JvmName
+&nbsp;import kotlin.jvm.JvmSynthetic
+&nbsp;import kotlin.reflect.KType
+&nbsp;import kotlin.reflect.typeOf
+&nbsp;
+&nbsp;/**
+&nbsp; * Execute a constructor projection through the active cursor supplied by the
+&nbsp; * data source. Plain and joined selects own different SQL planners but share
+&nbsp; * the same row lifetime, event order and empty-result behavior.
+&nbsp; */
+&nbsp;abstract class ConstructorQuery&lt;R : Any&gt; internal constructor(
+&nbsp;    private val mapper: (KronosRow) -&gt; R
+&nbsp;) {
+&nbsp;    internal abstract val query: KSelectable&lt;*&gt;
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;buildInContext&quot;)
+&nbsp;    fun build(): KronosQueryTask = build(wrapper)
+&nbsp;
+&nbsp;    /** Inspect the SQL task, including its DTO target type, without executing the mapper. */
+&nbsp;    abstract fun build(wrapper: KronosDataSourceWrapper? = null): KronosQueryTask
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toSqlQueryInContext&quot;)
+&nbsp;    fun toSqlQuery(): SqlQuery = toSqlQuery(wrapper)
+&nbsp;
+&nbsp;    fun toSqlQuery(wrapper: KronosDataSourceWrapper? = null): SqlQuery = query.toSqlQuery(wrapper)
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toListInContext&quot;)
+&nbsp;    fun toList(): List&lt;R&gt; = toList(wrapper)
+&nbsp;
+&nbsp;    /** Use the standard execution boundary so hooks observe the constructed results. */
+&nbsp;    fun toList(wrapper: KronosDataSourceWrapper? = null): List&lt;R&gt; {
+&nbsp;        val dataSource = wrapper.orDefault()
+&nbsp;        return build(dataSource).toList(dataSource, mapper)
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstInContext&quot;)
+&nbsp;    fun first(): R = first(wrapper)
+&nbsp;
+&nbsp;    /** Limit the SQL before opening a cursor, respecting a tighter existing bound. */
+&nbsp;    fun first(wrapper: KronosDataSourceWrapper? = null): R {
+&nbsp;        query.prepareFirstResult()
+&nbsp;        val dataSource = wrapper.orDefault()
+&nbsp;        return build(dataSource).first(dataSource, mapper)
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstOrNullInContext&quot;)
+&nbsp;    fun firstOrNull(): R? = firstOrNull(wrapper)
+&nbsp;
+&nbsp;    /** Empty results never invoke the mapper or attempt to build a placeholder DTO. */
+&nbsp;    fun firstOrNull(wrapper: KronosDataSourceWrapper? = null): R? {
+&nbsp;        query.prepareFirstResult()
+&nbsp;        val dataSource = wrapper.orDefault()
+&nbsp;        return build(dataSource).firstOrNull(dataSource, mapper)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A select whose terminal operation constructs [R] from each active database row.
+&nbsp; *
+&nbsp; * For example, `User().select { UserDto(it.id, it.name) }.toList()` selects the two
+&nbsp; * arguments and invokes the constructor once per row. The planner still binds later
+&nbsp; * clauses against [T]. The DTO needs neither a zero-argument constructor nor a KPojo
+&nbsp; * factory, and its properties never take part in source-column lookup.
+&nbsp; */
+&nbsp;class ConstructorSelectClause&lt;T : KPojo, R : Any&gt; @PublishedApi internal constructor(
+&nbsp;    internal override val query: SelectClause&lt;T, KPojo, T&gt;,
+&nbsp;    private val resultType: KType,
+&nbsp;    mapper: (KronosRow) -&gt; R
+&nbsp;) : ConstructorQuery&lt;R&gt;(mapper) {
+&nbsp;    init {
+&nbsp;        // A live cursor supplies scalar arguments. A relation requires a separate
+&nbsp;        // entity-loading stage and cannot occupy a single constructor position.
+&nbsp;        require(query.context.cascadeFields.isEmpty()) { &quot;Constructor arguments must be SQL expressions&quot; }
+&nbsp;        query.cascade(false)
+&nbsp;    }
+&nbsp;
+&nbsp;    override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask =
+&nbsp;        query.buildForResult(wrapper, resultType)
+&nbsp;
+&nbsp;    fun where(selectCondition: ToFilter&lt;T, Boolean?&gt;? = null) = apply { query.where(selectCondition) }
+&nbsp;    fun by(someFields: ToSelect&lt;T, Any?&gt;) = apply { query.by(someFields) }
+&nbsp;    fun groupBy(someFields: ToSelect&lt;T, Any?&gt;) = apply { query.groupBy(someFields) }
+&nbsp;    fun having(selectCondition: ToFilter&lt;T, Boolean?&gt;) = apply { query.having(selectCondition) }
+&nbsp;    fun orderBy(someFields: ToSort&lt;T, Any?&gt;) = apply { query.orderBy(someFields) }
+&nbsp;    fun orderByDesc(someFields: ToSort&lt;T, Any?&gt;) = apply { query.orderByDesc(someFields) }
+&nbsp;    fun distinct() = apply { query.distinct() }
+&nbsp;    fun take(count: Int) = apply { query.take(count) }
+&nbsp;    fun skip(count: Int) = apply { query.skip(count) }
+&nbsp;
+&nbsp;    /** Keep the DTO mapper on this receiver while the underlying query owns the bounds. */
+&nbsp;    @PublishedApi
+&nbsp;    internal fun bindLiteralLimit(page: SqlLimit, skipFirst: Boolean) =
+&nbsp;        apply { query.bindLiteralLimit(page, skipFirst) }
+&nbsp;
+&nbsp;    fun db(databaseName: String) = apply { query.db(databaseName) }
+&nbsp;    fun patch(vararg pairs: Pair&lt;String, Any?&gt;) = apply { query.patch(*pairs) }
+&nbsp;    fun lock(lock: SqlLock? = SqlLock.Update()) = apply { query.lock(lock) }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Only the FIR-generated lambda reads one distinct position per constructor
+&nbsp; * argument and never exposes the row. Do not mark the query class itself or
+&nbsp; * arbitrary callbacks passed to its constructor by a wrapper.
+&nbsp; */
+&nbsp;private class ConstructorArguments&lt;R&gt;(private val read: (KronosRow) -&gt; R) : (KronosRow) -&gt; R {
+&nbsp;    override fun invoke(row: KronosRow): R = read(row)
+&nbsp;}
+&nbsp;
+&nbsp;/** Hide this inline implementation detail from Kotlin and Java source callers. */
+&nbsp;@PublishedApi
+&nbsp;@JvmSynthetic
+&nbsp;internal fun &lt;R&gt; compilerConstructorMapper(mapper: (KronosRow) -&gt; R): (KronosRow) -&gt; R =
+<b class="fc">&nbsp;    ConstructorArguments(mapper)</b>
+&nbsp;
+&nbsp;/** A decorating wrapper creates a new function and therefore loses this guarantee. */
+&nbsp;@InternalKronosApi
+<b class="fc">&nbsp;fun ((KronosRow) -&gt; Any?).isCompiledConstructorMapper(): Boolean = this is ConstructorArguments&lt;*&gt;</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Compiler entry for `User().select { UserDto(it.id, it.name) }`. Split projection
+&nbsp; * capture from row mapping. The dynamic KPojo marker keeps implicit entity fields
+&nbsp; * out of metadata so only explicitly captured arguments describe the result.
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;internal inline fun &lt;reified T : KPojo, reified R : Any&gt; T.selectConstructorProjection(
+&nbsp;    noinline fields: ToSelect&lt;T, Any?&gt;,
+&nbsp;    noinline mapper: (KronosRow) -&gt; R
+<b class="fc">&nbsp;): ConstructorSelectClause&lt;T, R&gt; = ConstructorSelectClause(</b>
+<b class="pc">&nbsp;    SelectClause&lt;T, KPojo, T&gt;(this, requireNotNull(fields), typeOf&lt;KPojo&gt;(), typeOf&lt;KPojo?&gt;()),</b>
+<b class="fc">&nbsp;    typeOf&lt;R&gt;(),</b>
+<b class="fc">&nbsp;    compilerConstructorMapper(mapper)</b>
+&nbsp;)
+&nbsp;
+&nbsp;/** Only the closed type literals are shared. Capture fields and wrap the live mapper per call. */
+&nbsp;@PublishedApi
+&nbsp;internal fun &lt;T : KPojo, R : Any&gt; T.selectConstructorProjection(
+&nbsp;    fields: ToSelect&lt;T, Any?&gt;,
+&nbsp;    mapper: (KronosRow) -&gt; R,
+&nbsp;    markerType: KType,
+&nbsp;    nullableMarkerType: KType,
+&nbsp;    resultType: KType
+<b class="nc">&nbsp;): ConstructorSelectClause&lt;T, R&gt; = ConstructorSelectClause(</b>
+<b class="nc">&nbsp;    SelectClause&lt;T, KPojo, T&gt;(this, requireNotNull(fields), markerType, nullableMarkerType),</b>
+<b class="nc">&nbsp;    resultType,</b>
+<b class="nc">&nbsp;    compilerConstructorMapper(mapper)</b>
+&nbsp;)
+&nbsp;
+&nbsp;/** Preserve explicit database routing when an entity is paired with a database name. */
+&nbsp;@PublishedApi
+&nbsp;internal inline fun &lt;reified T : KPojo, reified R : Any&gt; Pair&lt;T, String&gt;.selectConstructorProjection(
+&nbsp;    noinline fields: ToSelect&lt;T, Any?&gt;,
+&nbsp;    noinline mapper: (KronosRow) -&gt; R
+<b class="nc">&nbsp;): ConstructorSelectClause&lt;T, R&gt; = first.selectConstructorProjection&lt;T, R&gt;(fields, mapper).db(second)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * A derived select binds constructor arguments to the inner projection&#39;s visible
+&nbsp; * columns. Only the source needs a KPojo factory. The mapper creates the DTO.
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;@Suppress(&quot;UNCHECKED_CAST&quot;)
+&nbsp;internal inline fun &lt;reified T : KPojo, reified R : Any&gt; KSelectable&lt;T&gt;.selectConstructorProjection(
+&nbsp;    noinline fields: ToSelect&lt;T, Any?&gt;,
+&nbsp;    noinline mapper: (KronosRow) -&gt; R
+&nbsp;): ConstructorSelectClause&lt;T, R&gt; {
+&nbsp;    // Use the same derived alias as ordinary nested selects.
+<b class="nc">&nbsp;    val source = Kronos.createKPojo(selectedType) as T</b>
+<b class="nc">&nbsp;    val query = SelectClause&lt;T, KPojo, T&gt;(</b>
+<b class="nc">&nbsp;        source, requireNotNull(fields), typeOf&lt;KPojo&gt;(), typeOf&lt;KPojo?&gt;(),</b>
+<b class="nc">&nbsp;        sourceQuery = this, sourceAlias = DerivedQueryAlias</b>
+&nbsp;    )
+<b class="nc">&nbsp;    return ConstructorSelectClause(query, typeOf&lt;R&gt;(), compilerConstructorMapper(mapper))</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

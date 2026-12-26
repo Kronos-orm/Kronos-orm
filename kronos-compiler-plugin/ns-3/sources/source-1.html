@@ -1,0 +1,355 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ProviderContributionResolver</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: ProviderContributionResolver (com.kotlinorm.compiler.backend.resolvers)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProviderContributionResolver</td>
+<td class="coverageStat">
+  <span class="percent">
+    75%
+  </span>
+  <span class="absValue">
+    (9/12)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    76%
+  </span>
+  <span class="absValue">
+    (38/50)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.4%
+  </span>
+  <span class="absValue">
+    (51/54)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.2%
+  </span>
+  <span class="absValue">
+    (434/451)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">ProviderContributionResolver$resolveEnums$$inlined$sortedBy$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+  <tr>
+    <td class="name">ProviderContributionResolver$special$$inlined$sortedBy$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    64.3%
+  </span>
+  <span class="absValue">
+    (9/14)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    76%
+  </span>
+  <span class="absValue">
+    (38/50)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.4%
+  </span>
+  <span class="absValue">
+    (51/54)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.2%
+  </span>
+  <span class="absValue">
+    (434/451)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.utils.collectConcreteEnumLeaves
+&nbsp;import com.kotlinorm.compiler.backend.utils.concreteEnumClassOrNull
+&nbsp;import com.kotlinorm.compiler.backend.utils.declaredType
+&nbsp;import com.kotlinorm.compiler.backend.utils.propertyMapping
+&nbsp;import com.kotlinorm.compiler.core.ErrorReporter
+&nbsp;import com.kotlinorm.compiler.model.MappingAction
+&nbsp;import com.kotlinorm.compiler.utils.ErrorMessages
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.descriptors.ClassKind
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrFile
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.types.IrSimpleType
+&nbsp;import org.jetbrains.kotlin.ir.types.IrType
+&nbsp;import org.jetbrains.kotlin.ir.types.defaultType
+&nbsp;import org.jetbrains.kotlin.ir.util.defaultType
+&nbsp;import org.jetbrains.kotlin.ir.util.file
+&nbsp;import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
+&nbsp;import org.jetbrains.kotlin.ir.util.properties
+&nbsp;
+&nbsp;internal data class ProviderContributions(
+&nbsp;    val kPojoClasses: List&lt;IrClass&gt;,
+&nbsp;    val enumClasses: List&lt;IrClass&gt;,
+&nbsp;    val staticMetadataTypes: List&lt;IrSimpleType&gt;
+&nbsp;) {
+&nbsp;    fun isEmpty(): Boolean =
+&nbsp;        kPojoClasses.isEmpty() &amp;&amp; enumClasses.isEmpty() &amp;&amp; staticMetadataTypes.isEmpty()
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Keep the registration order of the unpartitioned body. All factories precede
+&nbsp;     * enum readers, which in turn precede type descriptors. Small providers need
+&nbsp;     * no extra methods and keep their original mixed contribution.
+&nbsp;     */
+&nbsp;    fun batches(limit: Int): List&lt;ProviderContributions&gt; {
+&nbsp;        if (kPojoClasses.size + enumClasses.size + staticMetadataTypes.size &lt;= limit) return listOf(this)
+&nbsp;        return buildList {
+&nbsp;            kPojoClasses.chunked(limit).forEach { add(ProviderContributions(it, emptyList(), emptyList())) }
+&nbsp;            enumClasses.chunked(limit).forEach { add(ProviderContributions(emptyList(), it, emptyList())) }
+&nbsp;            staticMetadataTypes.chunked(limit).forEach { add(ProviderContributions(emptyList(), emptyList(), it)) }
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolves declaration ownership once, before the generator appends synthetic files.
+&nbsp; *
+&nbsp; * Input:  User.kt declares User(status: Status), Status.kt declares Status,
+&nbsp; *         and Query.kt calls queryList&lt;User&gt;().
+&nbsp; * Output: User.kt owns the User factory, Status.kt owns the enum factory, and
+&nbsp; *         Query.kt owns its result descriptor. A module provider combines all three.
+&nbsp; *
+&nbsp; * FIR knows the declared types. Only IR sees the final files, materialized projections
+&nbsp; * and substituted type graph. A dependency KLIB can contain header-only stubs, so its
+&nbsp; * producer must contribute the factories for its own declarations.
+&nbsp; */
+<b class="fc">&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)</b>
+&nbsp;internal class ProviderContributionResolver(
+<b class="fc">&nbsp;    private val pluginContext: IrPluginContext,</b>
+&nbsp;    module: IrModuleFragment,
+&nbsp;    kPojoClasses: Collection&lt;IrClass&gt;,
+&nbsp;    staticallyTypedEnums: Collection&lt;IrClass&gt;,
+&nbsp;    errorReporter: ErrorReporter,
+&nbsp;) {
+<b class="fc">&nbsp;    private val files = module.files.toSet()</b>
+<b class="fc">&nbsp;    private val models = kPojoClasses.filter { it.belongsToModule() }</b>
+<b class="pc">&nbsp;        .distinctBy { it.fqNameWhenAvailable ?: it.symbol }</b>
+<b class="pc">&nbsp;        .sortedBy { it.fqNameWhenAvailable?.asString() ?: it.name.asString() }</b>
+<b class="fc">&nbsp;    private val factories = models.filter { it.isGeneratedFactoryCandidate() }</b>
+<b class="fc">&nbsp;    private val enums = resolveEnums(staticallyTypedEnums + module.accessibleSourceEnums(), errorReporter)</b>
+&nbsp;
+&nbsp;    // A synthetic projection keeps the original file entry even when its IrFile is distinct.
+<b class="fc">&nbsp;    private val modelsByFile by lazy { models.groupBy { it.file.fileEntry.name } }</b>
+<b class="fc">&nbsp;    private val factoriesByFile by lazy { factories.groupBy { it.file.fileEntry.name } }</b>
+<b class="fc">&nbsp;    private val enumsByFile by lazy { enums.groupBy { it.file.fileEntry.name } }</b>
+&nbsp;
+&nbsp;    fun forModule(queryTypes: Collection&lt;IrType&gt;): ProviderContributions =
+<b class="fc">&nbsp;        contributions(models, factories, enums, queryTypes)</b>
+&nbsp;
+&nbsp;    fun forSource(file: IrFile, queryTypes: Collection&lt;IrType&gt;): ProviderContributions {
+<b class="fc">&nbsp;        val name = file.fileEntry.name</b>
+<b class="fc">&nbsp;        return contributions(</b>
+<b class="fc">&nbsp;            modelsByFile[name].orEmpty(),</b>
+<b class="fc">&nbsp;            factoriesByFile[name].orEmpty(),</b>
+<b class="fc">&nbsp;            enumsByFile[name].orEmpty(),</b>
+<b class="fc">&nbsp;            queryTypes,</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private fun IrClass.belongsToModule(): Boolean = runCatching { file in files }.getOrDefault(false)</b>
+&nbsp;
+&nbsp;    /** Direct scalar enum properties require a factory. Nested and serialized enums are optional. */
+&nbsp;    private fun resolveEnums(roots: Collection&lt;IrClass&gt;, errorReporter: ErrorReporter): List&lt;IrClass&gt; {
+<b class="fc">&nbsp;        val required = roots.toMutableSet()</b>
+<b class="fc">&nbsp;        val discovered = linkedSetOf&lt;IrClass&gt;()</b>
+<b class="fc">&nbsp;        collectFieldEnums(required, discovered)</b>
+<b class="fc">&nbsp;        return (required + discovered).filter { it.belongsToModule() }.filter { enumClass -&gt;</b>
+<b class="fc">&nbsp;            val accessible = enumClass.isAccessibleFromGeneratedProvider()</b>
+<b class="pc">&nbsp;            if (!accessible &amp;&amp; enumClass in required) {</b>
+<b class="nc">&nbsp;                errorReporter.reportError(</b>
+<b class="nc">&nbsp;                    enumClass,</b>
+<b class="nc">&nbsp;                    ErrorMessages.inaccessibleEnumMetadata(enumClass.fqNameWhenAvailable)</b>
+&nbsp;                )
+&nbsp;            }
+<b class="fc">&nbsp;            accessible</b>
+<b class="pc">&nbsp;        }.sortedBy { it.fqNameWhenAvailable?.asString() ?: it.name.asString() }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A direct enum column needs a registered factory. Serialized values can instead
+&nbsp;     * delegate to their codec, so their enum leaves are optional metadata.
+&nbsp;     */
+&nbsp;    private fun collectFieldEnums(required: MutableSet&lt;IrClass&gt;, discovered: MutableSet&lt;IrClass&gt;) {
+<b class="fc">&nbsp;        for (model in factories) {</b>
+<b class="fc">&nbsp;            for (property in model.properties) {</b>
+&nbsp;                // Source fields already have FIR mappings. IR-only projections expose the same
+&nbsp;                // flags through their copied annotations, including serialization on aliases.
+<b class="fc">&nbsp;                val mapping = property.propertyMapping()</b>
+<b class="fc">&nbsp;                if (mapping.ignores(MappingAction.ALL)) continue</b>
+<b class="pc">&nbsp;                if (mapping.cascade &amp;&amp; !mapping.serialized) continue</b>
+<b class="pc">&nbsp;                val type = property.declaredType() ?: continue</b>
+<b class="fc">&nbsp;                if (!mapping.serialized) type.concreteEnumClassOrNull()?.let(required::add)</b>
+<b class="fc">&nbsp;                type.collectConcreteEnumLeaves(discovered)</b>
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Collect static descriptors starting from explicit query results, model fields and enums. Keep
+&nbsp;     * descriptor roots independent of factory eligibility because a model can participate in metadata
+&nbsp;     * without being constructible by this provider.
+&nbsp;     */
+&nbsp;    private fun contributions(
+&nbsp;        metadataModels: List&lt;IrClass&gt;,
+&nbsp;        factoryModels: List&lt;IrClass&gt;,
+&nbsp;        enumClasses: List&lt;IrClass&gt;,
+&nbsp;        queryTypes: Collection&lt;IrType&gt;,
+&nbsp;    ): ProviderContributions {
+<b class="fc">&nbsp;        val staticMetadataTypes = with(pluginContext) {</b>
+<b class="fc">&nbsp;            collectStaticTypeMetadataTypes(buildList {</b>
+<b class="fc">&nbsp;                addAll(queryTypes)</b>
+<b class="fc">&nbsp;                addAll(metadataModels.map { it.defaultType })</b>
+<b class="fc">&nbsp;                addAll(enumClasses.map { it.defaultType })</b>
+<b class="fc">&nbsp;                metadataModels.forEach { kPojo -&gt;</b>
+<b class="fc">&nbsp;                    kPojo.properties.mapNotNullTo(this) { it.declaredType() }</b>
+<b class="fc">&nbsp;                }</b>
+<b class="fc">&nbsp;            })</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return ProviderContributions(factoryModels, enumClasses, staticMetadataTypes)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Declaration ownership keeps factories available when only a later use site is recompiled. */
+<b class="fc">&nbsp;    private fun IrModuleFragment.accessibleSourceEnums(): List&lt;IrClass&gt; = buildList {</b>
+&nbsp;        fun collect(declaration: IrClass) {
+<b class="fc">&nbsp;            if (declaration.kind == ClassKind.ENUM_CLASS &amp;&amp; declaration.isAccessibleFromGeneratedProvider()) {</b>
+<b class="fc">&nbsp;                add(declaration)</b>
+&nbsp;            }
+<b class="fc">&nbsp;            declaration.declarations.filterIsInstance&lt;IrClass&gt;().forEach(::collect)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        files.forEach { it.declarations.filterIsInstance&lt;IrClass&gt;().forEach(::collect) }</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

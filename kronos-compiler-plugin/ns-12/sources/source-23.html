@@ -1,0 +1,204 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ResolvedEntityKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: ResolvedEntityKt (com.kotlinorm.compiler.fir.resolvers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ResolvedEntityKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    50%
+  </span>
+  <span class="absValue">
+    (2/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90%
+  </span>
+  <span class="absValue">
+    (9/10)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.model.MappingAction
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirClass
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirProperty
+&nbsp;import org.jetbrains.kotlin.fir.declarations.utils.hasBackingField
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;
+&nbsp;/**
+&nbsp; * Inputs shared by the generated members of one resolved entity, discarded after its
+&nbsp; * class check. A local property can be hydrated through its backing field. An inherited
+&nbsp; * column contributes SQL metadata, but its private storage belongs to the parent.
+&nbsp; *
+&nbsp; * Resolve inherited types once for __columns and all four strategies. Keep that lookup
+&nbsp; * lazy so an unresolved parent never prevents a local strategy or getter from being built.
+&nbsp; * Never share FIR expressions between members, only their source declarations and types.
+&nbsp; */
+&nbsp;internal class ResolvedEntity(val declaration: FirClass, val session: FirSession) {
+&nbsp;    val owner get() = declaration.symbol
+&nbsp;    val localProperties = declaration.declaredEntityProperties()
+&nbsp;    private val storage = localProperties.filter { it.hasBackingField }
+&nbsp;    val dynamicFields by lazy(LazyThreadSafetyMode.NONE) {
+&nbsp;        storage.takeIf { fields -&gt; fields.all { it.hasKnownStorage() } }
+&nbsp;    }
+&nbsp;    // A singleton&#39;s const val is readable but can be inlined at use sites.
+&nbsp;    // Even a direct storage write cannot update those already inlined values.
+&nbsp;    val writableFields by lazy(LazyThreadSafetyMode.NONE) { dynamicFields?.filterNot { it.status.isConst } }
+&nbsp;    val exportFields by lazy(LazyThreadSafetyMode.NONE) { mappedFields(MappingAction.TO_MAP)?.map { it.property } }
+&nbsp;    val hydrationFields by lazy(LazyThreadSafetyMode.NONE) { mappedFields(MappingAction.FROM_MAP) }
+&nbsp;    val naming by lazy(LazyThreadSafetyMode.NONE) { declaration.resolveEntityNaming(session) }
+&nbsp;    val table by lazy(LazyThreadSafetyMode.NONE) { declaration.resolvedEntityTableName(session) }
+&nbsp;    val properties by lazy(LazyThreadSafetyMode.NONE) { declaration.completeEntityProperties(session) }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Select fields before building any FIR statements. An ignored field need not have a
+&nbsp;     * resolved storage type, but an unresolved inclusion rule makes the entire direction
+&nbsp;     * uncertain. The raw reader and the codec reader use the very same ordered field list.
+&nbsp;     */
+&nbsp;    private fun mappedFields(action: MappingAction): List&lt;MappedEntityField&gt;? {
+&nbsp;        val result = mutableListOf&lt;MappedEntityField&gt;()
+&nbsp;        for (field in storage) {
+&nbsp;            if (action == MappingAction.FROM_MAP &amp;&amp; field.status.isConst) continue
+&nbsp;            val mapping = field.resolvedEntityMapping(session) ?: return null
+&nbsp;            if (mapping.ignores(action)) continue
+&nbsp;            // Checking storage after the ignore rule keeps unrelated directions independent.
+&nbsp;            if (!field.hasKnownStorage()) return null
+&nbsp;            result += MappedEntityField(field, mapping.serialized)
+&nbsp;        }
+&nbsp;        return result
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Serialization applies to safe hydration only. A raw map already carries Kotlin values. */
+&nbsp;internal data class MappedEntityField(val property: FirProperty, val serialized: Boolean)
+&nbsp;
+&nbsp;/** Direct field access depends only on physical storage, even if the public getter resolves later. */
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;private fun FirProperty.hasKnownStorage(): Boolean =
+<b class="pc">&nbsp;    symbol.backingFieldSymbol != null &amp;&amp; resolvedEntityStorageType() != null</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

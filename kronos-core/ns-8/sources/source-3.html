@@ -1,0 +1,228 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > AdjacentActionsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.task</a>
+</div>
+
+<h1>Coverage Summary for Class: AdjacentActionsKt (com.kotlinorm.beans.task)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">AdjacentActionsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90%
+  </span>
+  <span class="absValue">
+    (9/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (9/9)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.3%
+  </span>
+  <span class="absValue">
+    (52/54)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.beans.task
+&nbsp;
+&nbsp;import com.kotlinorm.beans.parser.NamedParameterUtils.DialectBindings
+&nbsp;import com.kotlinorm.beans.parser.NamedParameterUtils.groupingLayout
+&nbsp;import com.kotlinorm.beans.parser.ParsedSql
+&nbsp;import com.kotlinorm.interfaces.KAtomicActionTask
+&nbsp;
+&nbsp;/**
+&nbsp; * Freeze all groups before executing any callbacks. A change to an unrelated statement
+&nbsp; * must not reorder adjacent writes. Each group shares one set of parameter type hints.
+&nbsp; */
+<b class="fc">&nbsp;internal fun List&lt;KronosAtomicActionTask&gt;.adjacentActions(): List&lt;KAtomicActionTask&gt; = buildList {</b>
+<b class="fc">&nbsp;    var group: ActionGroup? = null</b>
+<b class="fc">&nbsp;    for (task in this@adjacentActions) {</b>
+<b class="fc">&nbsp;        val current = group</b>
+<b class="fc">&nbsp;        if (current == null || !current.append(task)) {</b>
+<b class="fc">&nbsp;            if (current != null) add(current.action())</b>
+<b class="fc">&nbsp;            group = ActionGroup(task)</b>
+&nbsp;        }
+&nbsp;    }
+<b class="pc">&nbsp;    group?.let { add(it.action()) }</b>
+<b class="fc">&nbsp;}</b>
+&nbsp;
+&nbsp;/** Collect only values after the first row. Keep singletons intact for generated key callbacks. */
+&nbsp;private class ActionGroup(private val first: KronosAtomicActionTask) {
+&nbsp;    private val rows = mutableListOf(first.paramMap)
+&nbsp;    private var hints = JdbcParameterTypeHints.from(first.stash)
+&nbsp;    private var shape: ParsedSql? = null
+&nbsp;
+&nbsp;    /** Only JDBC type hints may be merged. Other extension state belongs to its own task. */
+&nbsp;    private fun matchesMetadata(task: KronosAtomicActionTask): Boolean {
+&nbsp;        val left = first.stash
+&nbsp;        val right = task.stash
+&nbsp;        if (left == right) return true
+&nbsp;        val hintKey = JdbcParameterTypeHints.STASH_KEY
+&nbsp;        if (hintKey !in left &amp;&amp; hintKey !in right) return false
+&nbsp;        val leftSize = left.size - if (hintKey in left) 1 else 0
+&nbsp;        val rightSize = right.size - if (hintKey in right) 1 else 0
+&nbsp;        return leftSize == rightSize &amp;&amp; left.all { (key, value) -&gt;
+&nbsp;            key == hintKey || (key in right &amp;&amp; right[key] == value)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Compare both JDBC text and ordered placeholder names, including dialect-owned layouts. */
+&nbsp;    private fun matchesLayout(task: KronosAtomicActionTask): Boolean {
+&nbsp;        val lists = first.listParameterOccurrences
+&nbsp;        if (lists != task.listParameterOccurrences) return false
+&nbsp;        if (lists.isEmpty() &amp;&amp; first.paramMap !is DialectBindings &amp;&amp; task.paramMap !is DialectBindings) return true
+&nbsp;        val initial = shape ?: groupingLayout(first.sql, first.paramMap, lists)?.also { shape = it } ?: return false
+&nbsp;        val next = groupingLayout(task.sql, task.paramMap, lists) ?: return false
+&nbsp;        return initial.jdbcSql == next.jdbcSql &amp;&amp; initial.jdbcParameterNames == next.jdbcParameterNames
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A later NULL may be the first row that knows the JDBC type for a parameter.
+&nbsp;     * Merge missing hints without changing the source tasks. Conflicting declarations
+&nbsp;     * start another group so the driver never receives a type from a different column.
+&nbsp;     */
+&nbsp;    fun append(task: KronosAtomicActionTask): Boolean {
+&nbsp;        if (task.sql != first.sql || task.operationType != first.operationType) return false
+&nbsp;        // Generated identities must be returned to the originating action and its callbacks.
+&nbsp;        if (first.generatedKeyField != null || task.generatedKeyField != null) return false
+&nbsp;        if (!matchesMetadata(task) || !matchesLayout(task)) return false
+&nbsp;        val next = JdbcParameterTypeHints.from(task.stash)
+&nbsp;        if (next.isNotEmpty()) {
+&nbsp;            if (next.any { (name, type) -&gt; name in hints &amp;&amp; hints[name] != type }) return false
+&nbsp;            if (next.keys.any { it !in hints }) hints = hints + next
+&nbsp;        }
+&nbsp;        rows.add(task.paramMap)
+&nbsp;        return true
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Preserve the first task&#39;s extension metadata. Only type hints describe the entire batch. */
+&nbsp;    fun action(): KAtomicActionTask {
+&nbsp;        if (rows.size == 1) return first
+&nbsp;        val stash = first.stash.toMutableMap()
+&nbsp;        if (hints.isNotEmpty()) stash[JdbcParameterTypeHints.STASH_KEY] = hints
+&nbsp;        return KronosAtomicBatchTask(
+&nbsp;            first.sql, rows.toTypedArray(), first.operationType, first.statement, stash = stash,
+&nbsp;            generatedKeyField = first.generatedKeyField,
+&nbsp;            listParameterOccurrences = first.listParameterOccurrences
+&nbsp;        )
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

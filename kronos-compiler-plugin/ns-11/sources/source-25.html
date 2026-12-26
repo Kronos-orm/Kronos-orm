@@ -1,0 +1,223 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > SubqueryOperandsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.projection</a>
+</div>
+
+<h1>Coverage Summary for Class: SubqueryOperandsKt (com.kotlinorm.compiler.fir.projection)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">SubqueryOperandsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    87.5%
+  </span>
+  <span class="absValue">
+    (14/16)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.7%
+  </span>
+  <span class="absValue">
+    (29/30)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.3%
+  </span>
+  <span class="absValue">
+    (172/175)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.projection
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.collectionLiteralItemsOrNull
+&nbsp;import com.kotlinorm.compiler.fir.utils.isQuery
+&nbsp;import com.kotlinorm.compiler.utils.CompareToFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.ContainsFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.EqualsFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
+&nbsp;import com.kotlinorm.compiler.utils.SortAscendingFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.SortDescendingFunctionName
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;
+<b class="fc">&nbsp;private val ScalarReceiverOnlyFunctionNames = setOf(</b>
+<b class="fc">&nbsp;    SelectAliasFunctionNameIdentifier,</b>
+<b class="fc">&nbsp;    SortAscendingFunctionName,</b>
+<b class="fc">&nbsp;    SortDescendingFunctionName</b>
+&nbsp;)
+<b class="fc">&nbsp;private val ScalarReceiverAndArgumentFunctionNames = setOf(CompareToFunctionName, EqualsFunctionName)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Return selectable expressions only in positions that use a scalar query. Sort directions
+&nbsp; * and aliases consume a receiver. Comparisons can place the scalar query on either side.
+&nbsp; */
+&nbsp;internal fun FirFunctionCall.scalarSubqueryCandidates(): List&lt;FirExpression&gt; {
+<b class="fc">&nbsp;    val name = calleeReference.name</b>
+<b class="fc">&nbsp;    if (name in ScalarReceiverOnlyFunctionNames) {</b>
+<b class="fc">&nbsp;        return receiverCandidates().filter { it.isQuery() }</b>
+&nbsp;    }
+<b class="pc">&nbsp;    if (name in ScalarReceiverAndArgumentFunctionNames) {</b>
+<b class="fc">&nbsp;        return receiverCandidates().filter { it.isQuery() } +</b>
+<b class="fc">&nbsp;            argumentList.arguments.filter { it.isQuery() }</b>
+&nbsp;    }
+<b class="nc">&nbsp;    return emptyList()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Normalize the two predicate call shapes to a query and an expected width. For membership,
+&nbsp; * the query is the receiver and the argument is either one field or a row-value tuple.
+&nbsp; * Quantified comparisons take a query argument and require a one-column result.
+&nbsp; */
+&nbsp;internal fun FirFunctionCall.predicateSubqueryCandidate(): PredicateSubqueryCandidate? {
+<b class="fc">&nbsp;    val name = calleeReference.name</b>
+&nbsp;    // Kotlin resolves row in query as query.contains(row), reversing the source operands.
+<b class="fc">&nbsp;    if (name == ContainsFunctionName) {</b>
+<b class="fc">&nbsp;        val query = receiverCandidates().firstOrNull { it.isQuery() } ?: return null</b>
+<b class="pc">&nbsp;        val left = argumentList.arguments.firstOrNull() ?: return null</b>
+<b class="fc">&nbsp;        val tupleArity = left.rowValueTupleArity()</b>
+<b class="fc">&nbsp;        return PredicateSubqueryCandidate(</b>
+<b class="fc">&nbsp;            left = left,</b>
+<b class="fc">&nbsp;            query = query,</b>
+<b class="fc">&nbsp;            leftArity = tupleArity ?: 1,</b>
+<b class="fc">&nbsp;            tupleArity = tupleArity,</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    val query = argumentList.arguments.firstOrNull { it.isQuery() } ?: return null</b>
+<b class="fc">&nbsp;    return PredicateSubqueryCandidate(</b>
+<b class="fc">&nbsp;        left = this,</b>
+<b class="fc">&nbsp;        query = query,</b>
+<b class="fc">&nbsp;        leftArity = 1,</b>
+<b class="fc">&nbsp;        tupleArity = null,</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;internal fun FirFunctionCall.receiverCandidates(): List&lt;FirExpression&gt; {
+<b class="fc">&nbsp;    return listOfNotNull(explicitReceiver, dispatchReceiver, extensionReceiver).distinct()</b>
+&nbsp;}
+&nbsp;
+&nbsp;private fun FirExpression.rowValueTupleArity(): Int? {
+<b class="fc">&nbsp;    return collectionLiteralItemsOrNull()?.size</b>
+&nbsp;}
+&nbsp;
+&nbsp;internal data class PredicateSubqueryCandidate(
+&nbsp;    val left: FirExpression,
+&nbsp;    val query: FirExpression,
+&nbsp;    val leftArity: Int,
+&nbsp;    val tupleArity: Int?,
+&nbsp;)
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

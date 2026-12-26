@@ -1,0 +1,1040 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > NamedParameterUtils</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.parser</a>
+</div>
+
+<h1>Coverage Summary for Class: NamedParameterUtils (com.kotlinorm.beans.parser)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">NamedParameterUtils</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (39/39)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.9%
+  </span>
+  <span class="absValue">
+    (294/320)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.4%
+  </span>
+  <span class="absValue">
+    (262/269)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.4%
+  </span>
+  <span class="absValue">
+    (1959/2032)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">NamedParameterUtils$DialectBindings</td>
+<td class="coverageStat">
+  <span class="percent">
+    75%
+  </span>
+  <span class="absValue">
+    (3/4)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    85.7%
+  </span>
+  <span class="absValue">
+    (6/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    84%
+  </span>
+  <span class="absValue">
+    (21/25)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">NamedParameterUtils$Parameter</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (17/17)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">NamedParameterUtils$ParseContext</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (9/9)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (81/81)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">NamedParameterUtils$WhenMappings</td>
+    <td class="coverageStat"/>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    97.8%
+  </span>
+  <span class="absValue">
+    (44/45)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.9%
+  </span>
+  <span class="absValue">
+    (294/320)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.2%
+  </span>
+  <span class="absValue">
+    (278/286)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.4%
+  </span>
+  <span class="absValue">
+    (2078/2155)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.beans.parser
+&nbsp;
+&nbsp;import com.kotlinorm.annotations.InternalKronosApi
+&nbsp;import com.kotlinorm.beans.task.KronosAtomicQueryTask
+&nbsp;import com.kotlinorm.cache.namedSqlCache
+&nbsp;import com.kotlinorm.exceptions.InvalidDataAccessApiUsageException
+&nbsp;import com.kotlinorm.exceptions.InvalidParameterException
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.syntax.render.SqlDialect
+&nbsp;import com.kotlinorm.syntax.render.SqlDialectFamily
+&nbsp;import com.kotlinorm.syntax.render.sqlQuotedEnd
+&nbsp;
+&nbsp;/**
+&nbsp; * SQL 命名参数解析工具
+&nbsp; * 
+&nbsp; * 提供 SQL 语句中命名参数的解析和替换功能，支持复杂的路径表达式。
+&nbsp; * 
+&nbsp; * ## 支持的参数格式
+&nbsp; * - 简单参数：`:name` 或 `&amp;name`
+&nbsp; * - 括号参数：`:{name}`
+&nbsp; * - 路径参数：`:user.name`、`:array[0]`、`:records[0].id`
+&nbsp; * - 复杂路径：`:array[0].list[1].map[key].property`
+&nbsp; * 
+&nbsp; * ## 特殊操作符处理
+&nbsp; * - PostgreSQL 类型转换：`::timestamp` 不会被识别为参数
+&nbsp; * - PostgreSQL JSON 操作符：`??`、`?|`、`?&amp;` 不会被识别为参数
+&nbsp; * - 转义冒号：`\:` 会被转换为 `:`
+&nbsp; * 
+&nbsp; * ## 性能优化
+&nbsp; * - 使用缓存避免重复解析相同的 SQL 语句
+&nbsp; * - 迭代实现避免递归调用栈开销
+&nbsp; * - 简单路径快速查找优化
+&nbsp; * 
+&nbsp; * @author OUSC
+&nbsp; * @since 1.0.0
+&nbsp; */
+&nbsp;object NamedParameterUtils {
+&nbsp;    /** 参数分隔符字符集 */
+&nbsp;    private const val PARAMETER_SEPARATORS = &quot;\&quot;&#39;:&amp;,;()|=+-*%/\\&lt;&gt;^&quot;
+&nbsp;    
+&nbsp;    /** 分隔符索引数组大小 */
+&nbsp;    private const val SEPARATOR_INDEX_SIZE = 128
+&nbsp;
+&nbsp;    /** 快速查找分隔符的布尔数组索引 */
+<b class="fc">&nbsp;    private val separatorIndex = BooleanArray(SEPARATOR_INDEX_SIZE).apply {</b>
+<b class="fc">&nbsp;        PARAMETER_SEPARATORS.forEach { char -&gt;</b>
+<b class="fc">&nbsp;            this[char.code] = true</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 解析 SQL 语句，定位占位符和命名参数
+&nbsp;     * 
+&nbsp;     * 将 SQL 语句中的命名参数（如 `:name`）解析为 JDBC 占位符（`?`），
+&nbsp;     * 并记录参数的位置和名称信息。支持缓存以提高重复解析的性能。
+&nbsp;     * 
+&nbsp;     * @param sql 原始 SQL 语句
+&nbsp;     * @param paramMap 参数映射表
+&nbsp;     * @param listParameterOccurrences 需要按列表展开的命名参数出现位置
+&nbsp;     * @return 解析后的 SQL 对象，包含 JDBC SQL 和参数信息
+&nbsp;     * 
+&nbsp;     * @throws InvalidParameterException 当参数声明格式错误时
+&nbsp;     * 
+&nbsp;     * Example:
+&nbsp;     * ```kotlin
+&nbsp;     * val sql = &quot;SELECT * FROM users WHERE id = :id AND name = :name&quot;
+&nbsp;     * val parsed = parseSqlStatement(sql, mapOf(&quot;id&quot; to 1, &quot;name&quot; to &quot;John&quot;))
+&nbsp;     * // parsed.jdbcSql = &quot;SELECT * FROM users WHERE id = ? AND name = ?&quot;
+&nbsp;     * // parsed.jdbcParamList = [1, &quot;John&quot;]
+&nbsp;     * ```
+&nbsp;     */
+&nbsp;    fun parseSqlStatement(
+&nbsp;        sql: String,
+<b class="fc">&nbsp;        paramMap: Map&lt;String, Any?&gt; = emptyMap(),</b>
+<b class="fc">&nbsp;        listParameterOccurrences: Set&lt;Int&gt; = emptySet()</b>
+<b class="fc">&nbsp;    ): ParsedSql = layoutFor(sql, paramMap).bind(paramMap, listParameterOccurrences)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * For a scalar SELECT or one expanded list, reuse just the SQL and name order.
+&nbsp;     * Look up the current SQL after query hooks. An explicit empty-set identity
+&nbsp;     * excludes user-supplied sets whose inspection may itself run user code.
+&nbsp;     * Custom tasks retain their own parsed() implementation.
+&nbsp;     */
+&nbsp;    @InternalKronosApi
+&nbsp;    fun jdbcLayout(task: KronosAtomicQueryTask): JdbcParameterLayout? {
+<b class="fc">&nbsp;        val parameters = task.paramMap as? IndexedParameters&lt;*&gt; ?: return null</b>
+<b class="fc">&nbsp;        val lists = task.listParameterOccurrences</b>
+<b class="fc">&nbsp;        if (lists === emptySet&lt;Int&gt;()) return statement(task.sql).scalarLayout()</b>
+&nbsp;        // No contains(), size or iteration on user-supplied sets. The immutable
+&nbsp;        // renderer marker is the only authority for the single IN shortcut.
+<b class="fc">&nbsp;        if (lists !== parameters.singleExpansion) return null</b>
+<b class="fc">&nbsp;        return statement(task.sql).singleListLayout(parameters)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** SQL hooks may replace the original SQL. Never apply the old offsets to edited text. */
+&nbsp;    private fun layoutFor(sql: String, parameters: Map&lt;String, Any?&gt;): ParsedSql =
+<b class="fc">&nbsp;        if (parameters is DialectBindings &amp;&amp; parameters.sql == sql) parameters.layout else statement(sql)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Only opaque SQL containing dialect-specific delimiters needs the exact JDBC offsets
+&nbsp;     * carried past rendering. Ordinary statements keep the existing shared lexical cache.
+&nbsp;     * These layouts are private to this execution and never enter the SQL-only cache.
+&nbsp;     */
+&nbsp;    internal fun dialectLayout(sql: String, dialect: SqlDialect): ParsedSql? {
+<b class="fc">&nbsp;        val escaped = (!dialect.standardEscapeStrings || dialect.family == SqlDialectFamily.PostgreSql) &amp;&amp; &#39;\\&#39; in sql</b>
+<b class="fc">&nbsp;        val ambiguous = escaped || dialect.family.hasDialectComment(sql) || &#39;[&#39; in sql || &#39;$&#39; in sql</b>
+<b class="fc">&nbsp;        return if (ambiguous) parseLayout(sql, dialect) else null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Nested block comments and MySQL line comments can hide parameter-like text. */
+<b class="fc">&nbsp;    private fun SqlDialectFamily.hasDialectComment(sql: String): Boolean = when (this) {</b>
+<b class="fc">&nbsp;        SqlDialectFamily.PostgreSql, SqlDialectFamily.SqlServer -&gt; &quot;/*&quot; in sql</b>
+<b class="fc">&nbsp;        SqlDialectFamily.MySql -&gt; &#39;#&#39; in sql</b>
+<b class="fc">&nbsp;        else -&gt; false</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Carry only the detached lexical ranges and this execution&#39;s prepared parameters. */
+<b class="fc">&nbsp;    internal class DialectBindings(</b>
+<b class="fc">&nbsp;        val sql: String,</b>
+<b class="fc">&nbsp;        val layout: ParsedSql,</b>
+<b class="fc">&nbsp;        private val delegate: MutableMap&lt;String, Any?&gt;</b>
+&nbsp;    ) : MutableMap&lt;String, Any?&gt; by delegate {
+<b class="nc">&nbsp;        override fun equals(other: Any?): Boolean = delegate == other</b>
+<b class="fc">&nbsp;        override fun hashCode(): Int = delegate.hashCode()</b>
+<b class="fc">&nbsp;        override fun toString(): String = delegate.toString()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Raw occurrence names for renderers. A list parameter still occupies one lexical position. */
+<b class="fc">&nbsp;    internal fun parameterNames(sql: String): SqlParameterNames = statement(sql).lexicalParameters</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Inspect only a repeatable layout when considering adjacent actions for batching.
+&nbsp;     * A stream-like iterable must survive until its action actually runs. Keep that
+&nbsp;     * action separate instead of consuming a binding just to find a group boundary.
+&nbsp;     */
+&nbsp;    internal fun groupingLayout(sql: String, row: Map&lt;String, Any?&gt;, lists: Set&lt;Int&gt;): ParsedSql? {
+<b class="fc">&nbsp;        val layout = layoutFor(sql, row)</b>
+<b class="fc">&nbsp;        for (position in lists) {</b>
+<b class="pc">&nbsp;            val name = layout.lexicalParameters.ordered.getOrNull(position) ?: continue</b>
+<b class="fc">&nbsp;            val input = getValueFromMap(row, name)</b>
+<b class="pc">&nbsp;            if (input is Iterable&lt;*&gt; &amp;&amp; input !is Collection&lt;*&gt;) return null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return layout.bind(row, lists)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Reuse the ordinary layout within a batch and preserve dialect-specific offsets
+&nbsp;     * only on rows furnished by the renderer. Each row still owns its expansion values.
+&nbsp;     */
+&nbsp;    internal fun parseBatch(sql: String, rows: Array&lt;Map&lt;String, Any?&gt;&gt;, lists: Set&lt;Int&gt;): List&lt;ParsedSql&gt; {
+<b class="fc">&nbsp;        if (rows.isEmpty()) return emptyList()</b>
+&nbsp;        // Dialect-aware rows retain the renderer&#39;s layout. All other batch rows
+&nbsp;        // share one ordinary lexical parse, including caller-seeded cache entries.
+<b class="fc">&nbsp;        var common: ParsedSql? = null</b>
+<b class="fc">&nbsp;        return rows.map { row -&gt;</b>
+<b class="fc">&nbsp;            val parsed = if (row is DialectBindings) layoutFor(sql, row)</b>
+<b class="fc">&nbsp;                else common ?: statement(sql).also { common = it }</b>
+<b class="fc">&nbsp;            parsed.bind(row, lists)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Cache only the lexical structure and scalar placeholder text. Parsing is done outside
+&nbsp;     * the cache lock so a long SQL statement cannot delay unrelated lookups. Concurrent
+&nbsp;     * misses may produce equivalent layouts, each independent of the caller&#39;s parameter map.
+&nbsp;     */
+&nbsp;    private fun statement(sql: String): ParsedSql {
+<b class="fc">&nbsp;        namedSqlCache.getByCacheKey(sql, sql)?.let { return it.cacheSnapshot(sql) }</b>
+<b class="fc">&nbsp;        return parseLayout(sql, null).also { namedSqlCache[sql] = it }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Use Syntax&#39;s quote and comment boundaries, retaining Core&#39;s JDBC operators and paths. */
+&nbsp;    private fun parseLayout(sql: String, dialect: SqlDialect?): ParsedSql {
+<b class="fc">&nbsp;        val context = ParseContext(sql, dialect)</b>
+<b class="fc">&nbsp;        parseStatementIterative(context)</b>
+&nbsp;
+&nbsp;        // Keep the original string when no escape sequence changed the offsets.
+<b class="fc">&nbsp;        val source = if (context.escapes == 0) sql else context.sqlToUse.toString()</b>
+<b class="fc">&nbsp;        return ParsedSql(source).apply {</b>
+<b class="fc">&nbsp;            context.parameterList.forEach { addNamedParameter(it.name, it.startIndex, it.endIndex) }</b>
+<b class="fc">&nbsp;            namedParameterCount = context.namedParameters.size</b>
+<b class="fc">&nbsp;            unnamedParameterCount = context.unnamedParameterCount</b>
+<b class="fc">&nbsp;            totalParameterCount = context.totalParameterCount</b>
+<b class="fc">&nbsp;            prepareLayout(sql)</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * SQL 解析上下文
+&nbsp;     * 
+&nbsp;     * 保存解析过程中的状态信息
+&nbsp;     * 
+&nbsp;     * @property originalSql 原始 SQL 字符串
+&nbsp;     * @property statement SQL 字符数组，用于快速访问
+&nbsp;     * @property sqlToUse 处理转义后的 SQL
+&nbsp;     * @property namedParameters 已发现的唯一参数名集合
+&nbsp;     * @property parameterList 参数列表，包含位置信息
+&nbsp;     * @property totalParameterCount 总参数数量（包括重复的）
+&nbsp;     * @property unnamedParameterCount 未命名参数（?）数量
+&nbsp;     * @property escapes 转义字符数量
+&nbsp;     */
+&nbsp;    private data class ParseContext(
+<b class="fc">&nbsp;        val originalSql: String,</b>
+<b class="fc">&nbsp;        val dialect: SqlDialect?,</b>
+<b class="fc">&nbsp;        val statement: CharArray = originalSql.toCharArray(),</b>
+<b class="fc">&nbsp;        val sqlToUse: StringBuilder = StringBuilder(originalSql),</b>
+<b class="fc">&nbsp;        val namedParameters: MutableSet&lt;String&gt; = mutableSetOf(),</b>
+<b class="fc">&nbsp;        val parameterList: MutableList&lt;Parameter&gt; = mutableListOf(),</b>
+<b class="fc">&nbsp;        var totalParameterCount: Int = 0,</b>
+<b class="fc">&nbsp;        var unnamedParameterCount: Int = 0,</b>
+<b class="fc">&nbsp;        var escapes: Int = 0</b>
+&nbsp;    )
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 参数信息
+&nbsp;     * 
+&nbsp;     * @property name 参数名称
+&nbsp;     * @property startIndex 在 SQL 中的起始位置
+&nbsp;     * @property endIndex 在 SQL 中的结束位置
+&nbsp;     */
+<b class="fc">&nbsp;    private data class Parameter(val name: String, val startIndex: Int, val endIndex: Int)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 迭代方式解析 SQL 语句
+&nbsp;     * 
+&nbsp;     * 使用迭代而非递归，避免长 SQL 语句导致的栈溢出问题
+&nbsp;     * 
+&nbsp;     * @param context 解析上下文
+&nbsp;     */
+&nbsp;    private fun parseStatementIterative(context: ParseContext) {
+<b class="fc">&nbsp;        var position = 0</b>
+&nbsp;        
+<b class="fc">&nbsp;        while (position &lt; context.statement.size) {</b>
+&nbsp;            // 跳过注释和引号内容
+<b class="fc">&nbsp;            val nextPos = sqlQuotedEnd(context.originalSql, position, context.dialect)</b>
+<b class="fc">&nbsp;            if (nextPos != position) {</b>
+<b class="fc">&nbsp;                position = nextPos</b>
+&nbsp;                continue
+&nbsp;            }
+&nbsp;
+<b class="fc">&nbsp;            when (val char = context.statement[position]) {</b>
+&nbsp;                &#39;:&#39;, &#39;&amp;&#39; -&gt; {
+<b class="fc">&nbsp;                    position = parseParameter(context, position, char)</b>
+&nbsp;                }
+&nbsp;                &#39;\\&#39; -&gt; {
+<b class="pc">&nbsp;                    position = if (handleEscapedColon(context, position)) {</b>
+<b class="fc">&nbsp;                        position + 2</b>
+&nbsp;                    } else {
+<b class="nc">&nbsp;                        position + 1</b>
+&nbsp;                    }
+&nbsp;                }
+&nbsp;                &#39;?&#39; -&gt; {
+<b class="fc">&nbsp;                    position = if (handleQuestionMark(context, position)) {</b>
+<b class="fc">&nbsp;                        position + 2</b>
+&nbsp;                    } else {
+<b class="fc">&nbsp;                        context.unnamedParameterCount++</b>
+<b class="fc">&nbsp;                        context.totalParameterCount++</b>
+<b class="fc">&nbsp;                        position + 1</b>
+&nbsp;                    }
+&nbsp;                }
+<b class="fc">&nbsp;                else -&gt; position++</b>
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 解析参数
+&nbsp;     * 
+&nbsp;     * 识别并解析命名参数，支持两种格式：
+&nbsp;     * - 括号格式：`:{name}`
+&nbsp;     * - 常规格式：`:name` 或 `:array[0].property`
+&nbsp;     * 
+&nbsp;     * @param context 解析上下文
+&nbsp;     * @param start 参数起始位置
+&nbsp;     * @param prefix 参数前缀字符（`:` 或 `&amp;`）
+&nbsp;     * @return 参数结束位置
+&nbsp;     */
+&nbsp;    private fun parseParameter(context: ParseContext, start: Int, prefix: Char): Int {
+<b class="fc">&nbsp;        val next = start + 1</b>
+&nbsp;        
+&nbsp;        // 跳过 Postgres 的 :: 类型转换操作符
+<b class="pc">&nbsp;        if (prefix == &#39;:&#39; &amp;&amp; next &lt; context.statement.size &amp;&amp; context.statement[next] == &#39;:&#39;) {</b>
+<b class="fc">&nbsp;            return start + 2</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        // A numeric slice delimiter in a[1:2] does not bind a JDBC value. Preserve
+&nbsp;        // numeric names outside subscripts and ARRAY[:name] in dialect-free SQL.
+<b class="pc">&nbsp;        if (prefix == &#39;:&#39; &amp;&amp; context.statement.getOrNull(next)?.isDigit() == true) {</b>
+<b class="fc">&nbsp;            var lower = start - 1</b>
+<b class="pc">&nbsp;            while (lower &gt;= 0 &amp;&amp; context.statement[lower].isDigit()) lower--</b>
+<b class="pc">&nbsp;            if (lower &gt;= 0 &amp;&amp; context.statement[lower] == &#39;[&#39;) return next</b>
+&nbsp;        }
+&nbsp;
+<b class="fc">&nbsp;        val (paramName, endPos) = when {</b>
+<b class="pc">&nbsp;            prefix == &#39;:&#39; &amp;&amp; next &lt; context.statement.size &amp;&amp; context.statement[next] == &#39;{&#39; -&gt;</b>
+<b class="fc">&nbsp;                parseBracketParameter(context, start, next)</b>
+&nbsp;            else -&gt;
+<b class="fc">&nbsp;                parseRegularParameter(context, start, next)</b>
+&nbsp;        }
+&nbsp;
+<b class="fc">&nbsp;        if (paramName.isNotEmpty()) {</b>
+<b class="fc">&nbsp;            context.namedParameters.add(paramName)</b>
+<b class="fc">&nbsp;            context.parameterList.add(</b>
+<b class="fc">&nbsp;                Parameter(paramName, start - context.escapes, endPos - context.escapes)</b>
+&nbsp;            )
+<b class="fc">&nbsp;            context.totalParameterCount++</b>
+&nbsp;        }
+&nbsp;
+<b class="fc">&nbsp;        return endPos</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 解析括号格式的参数
+&nbsp;     * 
+&nbsp;     * 格式：`:{paramName}`
+&nbsp;     * 
+&nbsp;     * @param context 解析上下文
+&nbsp;     * @param start 参数起始位置
+&nbsp;     * @param bracketStart 左括号位置
+&nbsp;     * @return 参数名和结束位置
+&nbsp;     * @throws InvalidParameterException 当括号未闭合或包含非法字符时
+&nbsp;     */
+&nbsp;    private fun parseBracketParameter(context: ParseContext, start: Int, bracketStart: Int): Pair&lt;String, Int&gt; {
+<b class="fc">&nbsp;        var pos = bracketStart + 1</b>
+&nbsp;        
+<b class="fc">&nbsp;        while (pos &lt; context.statement.size &amp;&amp; context.statement[pos] != &#39;}&#39;) {</b>
+<b class="fc">&nbsp;            val char = context.statement[pos]</b>
+<b class="pc">&nbsp;            if (char == &#39;:&#39; || char == &#39;{&#39;) {</b>
+<b class="nc">&nbsp;                throw InvalidParameterException(</b>
+<b class="nc">&nbsp;                    &quot;Parameter name contains invalid character &#39;$char&#39; at position $start in statement: ${context.originalSql}&quot;</b>
+&nbsp;                )
+&nbsp;            }
+<b class="fc">&nbsp;            pos++</b>
+&nbsp;        }
+&nbsp;
+<b class="fc">&nbsp;        if (pos &gt;= context.statement.size) {</b>
+<b class="fc">&nbsp;            throw InvalidParameterException(</b>
+<b class="fc">&nbsp;                &quot;Non-terminated named parameter declaration at position $start in statement: ${context.originalSql}&quot;</b>
+&nbsp;            )
+&nbsp;        }
+&nbsp;
+<b class="fc">&nbsp;        val paramName = if (pos - bracketStart &gt; 1) {</b>
+<b class="fc">&nbsp;            context.originalSql.substring(bracketStart + 1, pos)</b>
+<b class="fc">&nbsp;        } else &quot;&quot;</b>
+&nbsp;
+<b class="fc">&nbsp;        return paramName to pos + 1</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 解析常规格式的参数
+&nbsp;     * 
+&nbsp;     * 支持简单参数和路径参数：
+&nbsp;     * - 简单：`:name`
+&nbsp;     * - 路径：`:user.name`、`:array[0]`、`:records[0].id`
+&nbsp;     * 
+&nbsp;     * @param context 解析上下文
+&nbsp;     * @param start 参数起始位置
+&nbsp;     * @param paramStart 参数名起始位置
+&nbsp;     * @return 参数名和结束位置
+&nbsp;     */
+&nbsp;    private fun parseRegularParameter(context: ParseContext, start: Int, paramStart: Int): Pair&lt;String, Int&gt; {
+<b class="fc">&nbsp;        var pos = paramStart</b>
+<b class="fc">&nbsp;        var hasSquareBracket = false</b>
+&nbsp;
+<b class="fc">&nbsp;        while (pos &lt; context.statement.size) {</b>
+<b class="fc">&nbsp;            val char = context.statement[pos]</b>
+&nbsp;            
+<b class="pc">&nbsp;            when (char) {</b>
+<b class="fc">&nbsp;                &#39;[&#39; -&gt; hasSquareBracket = true</b>
+&nbsp;                &#39;]&#39; -&gt; {
+<b class="fc">&nbsp;                    if (!hasSquareBracket) break</b>
+<b class="fc">&nbsp;                    hasSquareBracket = false</b>
+&nbsp;                }
+<b class="fc">&nbsp;                else -&gt; if (isParameterSeparator(char)) break</b>
+&nbsp;            }
+<b class="fc">&nbsp;            pos++</b>
+&nbsp;        }
+&nbsp;
+<b class="fc">&nbsp;        val paramName = if (pos - start &gt; 1) {</b>
+<b class="fc">&nbsp;            context.originalSql.substring(start + 1, pos)</b>
+<b class="fc">&nbsp;        } else &quot;&quot;</b>
+&nbsp;
+<b class="fc">&nbsp;        return paramName to pos</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 处理转义的冒号
+&nbsp;     * 
+&nbsp;     * 将 `\:` 转换为 `:`
+&nbsp;     * 
+&nbsp;     * @param context 解析上下文
+&nbsp;     * @param position 当前位置
+&nbsp;     * @return 是否处理了转义
+&nbsp;     */
+&nbsp;    private fun handleEscapedColon(context: ParseContext, position: Int): Boolean {
+<b class="fc">&nbsp;        val next = position + 1</b>
+<b class="pc">&nbsp;        return if (next &lt; context.statement.size &amp;&amp; context.statement[next] == &#39;:&#39;) {</b>
+<b class="fc">&nbsp;            context.sqlToUse.deleteAt(position - context.escapes)</b>
+<b class="fc">&nbsp;            context.escapes++</b>
+<b class="fc">&nbsp;            true</b>
+<b class="nc">&nbsp;        } else false</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 处理问号操作符
+&nbsp;     * 
+&nbsp;     * 识别 PostgreSQL 的特殊操作符：`??`、`?|`、`?&amp;`
+&nbsp;     * 
+&nbsp;     * @param context 解析上下文
+&nbsp;     * @param position 当前位置
+&nbsp;     * @return 是否是特殊操作符
+&nbsp;     */
+&nbsp;    private fun handleQuestionMark(context: ParseContext, position: Int): Boolean {
+<b class="fc">&nbsp;        val next = position + 1</b>
+<b class="fc">&nbsp;        if (next &gt;= context.statement.size) return false</b>
+<b class="fc">&nbsp;        val nextChar = context.statement[next]</b>
+<b class="fc">&nbsp;        return nextChar == &#39;?&#39; || nextChar == &#39;|&#39; || nextChar == &#39;&amp;&#39;</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 判断字符是否为参数分隔符
+&nbsp;     * 
+&nbsp;     * @param char 要判断的字符
+&nbsp;     * @return 是否为分隔符
+&nbsp;     */
+&nbsp;    private fun isParameterSeparator(char: Char): Boolean =
+<b class="fc">&nbsp;        (char.code &lt; SEPARATOR_INDEX_SIZE &amp;&amp; separatorIndex[char.code]) || char.isWhitespace()</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 替换命名参数为 JDBC 占位符
+&nbsp;     * 
+&nbsp;     * 将命名参数（如 `:name`）替换为 JDBC 占位符（`?`）。
+&nbsp;     * 只有被 AST/任务标记为列表展开的参数出现位置会展开为多个占位符。
+&nbsp;     * 
+&nbsp;     * @param parsedSql 已解析的 SQL 对象
+&nbsp;     * @param paramSource 参数值映射表，用于确定集合参数的展开数量
+&nbsp;     * @return 替换后的 JDBC SQL 语句
+&nbsp;     * 
+&nbsp;     * Example:
+&nbsp;     * ```kotlin
+&nbsp;     * val parsed = parseSqlStatement(
+&nbsp;     *     &quot;SELECT * FROM users WHERE id IN (:ids)&quot;,
+&nbsp;     *     mapOf(&quot;ids&quot; to listOf(1, 2, 3)),
+&nbsp;     *     listParameterOccurrences = setOf(0)
+&nbsp;     * )
+&nbsp;     * val sql = parsed.jdbcSql
+&nbsp;     * // sql = &quot;SELECT * FROM users WHERE id IN (?, ?, ?)&quot;
+&nbsp;     * ```
+&nbsp;     */
+<b class="fc">&nbsp;    fun substituteNamedParameters(parsedSql: ParsedSql, paramSource: Map&lt;String, Any?&gt;? = null): String =</b>
+<b class="fc">&nbsp;        renderNamedParameters(parsedSql, paramSource, recordWidth = false)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Collect the total placeholder count while rendering mixed scalar and list occurrences.
+&nbsp;     * Record it only on a newly bound row. Public substitutions can supply an unrelated map
+&nbsp;     * and must not mutate a cached statement or change future lazy bindings.
+&nbsp;     */
+&nbsp;    internal fun renderNamedParameters(
+&nbsp;        parsedSql: ParsedSql,
+&nbsp;        paramSource: Map&lt;String, Any?&gt;?,
+&nbsp;        recordWidth: Boolean
+&nbsp;    ): String {
+<b class="fc">&nbsp;        val names = parsedSql.bindingNames</b>
+<b class="fc">&nbsp;        if (names.isEmpty()) return parsedSql.originalSql</b>
+<b class="fc">&nbsp;        val simple = parsedSql.simpleNames</b>
+<b class="fc">&nbsp;        val mixed = if (recordWidth) MixedExpansion(names.size) else null</b>
+<b class="fc">&nbsp;        var count = names.size</b>
+<b class="fc">&nbsp;        return buildString(parsedSql.originalSql.length) {</b>
+<b class="fc">&nbsp;            var lastIndex = 0</b>
+<b class="fc">&nbsp;            names.forEachIndexed { index, name -&gt;</b>
+<b class="fc">&nbsp;                val (start, end) = parsedSql.bindingIndexes[index]</b>
+<b class="fc">&nbsp;                append(parsedSql.originalSql, lastIndex, start)</b>
+&nbsp;                // Leave scalar lookups lazy, including a binary value at an unmarked position.
+<b class="fc">&nbsp;                if (paramSource != null &amp;&amp; index in parsedSql.listParameterOccurrences) {</b>
+<b class="fc">&nbsp;                    val value = if (simple) paramSource[name] else getValueFromMap(paramSource, name)</b>
+<b class="fc">&nbsp;                    val width = parsedSql.expansionValue(value).expansionWidth(name)</b>
+<b class="pc">&nbsp;                    mixed?.widths?.set(index, width)</b>
+<b class="fc">&nbsp;                    count += width - 1</b>
+<b class="fc">&nbsp;                    append(listPlaceholders(width))</b>
+&nbsp;                } else {
+<b class="fc">&nbsp;                    append(&#39;?&#39;)</b>
+&nbsp;                }
+<b class="fc">&nbsp;                lastIndex = end</b>
+<b class="fc">&nbsp;            }</b>
+<b class="fc">&nbsp;            append(parsedSql.originalSql, lastIndex, parsedSql.originalSql.length)</b>
+<b class="fc">&nbsp;            if (mixed != null) {</b>
+<b class="fc">&nbsp;                parsedSql.mixedExpansion = mixed</b>
+<b class="fc">&nbsp;                parsedSql.renderedSize = count</b>
+&nbsp;            }
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** List expansion always uses the same JDBC separator, regardless of source dialect. */
+<b class="fc">&nbsp;    internal fun listPlaceholders(width: Int): String = if (width == 1) &quot;?&quot; else &quot;?, &quot;.repeat(width - 1) + &quot;?&quot;</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * SQL and typed-null hints only need a count. Do not copy a set or box each primitive
+&nbsp;     * element just to compute it. A plain iterable has no size, so retain its snapshot only
+&nbsp;     * in the current parsed row and consume it again only if the caller replaced the source.
+&nbsp;     */
+&nbsp;    internal fun singleListWidth(parsed: ParsedSql, source: Map&lt;String, Any?&gt;): Int? {
+<b class="fc">&nbsp;        if (parsed.bindingNames.size != 1 || 0 !in parsed.listParameterOccurrences) return null</b>
+<b class="fc">&nbsp;        val name = parsed.bindingNames[0]</b>
+<b class="fc">&nbsp;        val value = if (parsed.simpleNames) source[name] else getValueFromMap(source, name)</b>
+<b class="fc">&nbsp;        return parsed.expansionValue(value).expansionWidth(name)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Preserve the scalar and null singleton interpretation of explicit raw list occurrences. */
+&nbsp;    private fun Any?.expansionWidth(name: String): Int {
+<b class="fc">&nbsp;        val width = when (this) {</b>
+<b class="fc">&nbsp;            is Collection&lt;*&gt; -&gt; size</b>
+<b class="fc">&nbsp;            is Array&lt;*&gt; -&gt; size</b>
+<b class="fc">&nbsp;            is IntArray -&gt; size</b>
+<b class="fc">&nbsp;            is LongArray -&gt; size</b>
+<b class="fc">&nbsp;            is ShortArray -&gt; size</b>
+<b class="fc">&nbsp;            is ByteArray -&gt; size</b>
+<b class="fc">&nbsp;            is CharArray -&gt; size</b>
+<b class="fc">&nbsp;            is DoubleArray -&gt; size</b>
+<b class="fc">&nbsp;            is FloatArray -&gt; size</b>
+<b class="fc">&nbsp;            is BooleanArray -&gt; size</b>
+<b class="pc">&nbsp;            is Iterable&lt;*&gt; -&gt; count()</b>
+<b class="fc">&nbsp;            else -&gt; 1</b>
+&nbsp;        }
+<b class="fc">&nbsp;        if (width == 0) emptyListParameter(name)</b>
+<b class="fc">&nbsp;        return width</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Preserve the collection iteration order, including sets. A fresh Array&lt;Any?&gt; keeps
+&nbsp;     * JVM storage writable for heterogeneous values even when the source is a typed array.
+&nbsp;     * A scalar (including null) at an explicitly marked occurrence represents one value.
+&nbsp;     */
+&nbsp;    private fun singleListValues(parsed: ParsedSql, source: Map&lt;String, Any?&gt;): Array&lt;Any?&gt; {
+<b class="fc">&nbsp;        val name = parsed.bindingNames[0]</b>
+<b class="fc">&nbsp;        val input = if (parsed.simpleNames) source[name] else getValueFromMap(source, name)</b>
+<b class="fc">&nbsp;        return expandedValues(name, parsed.expansionValue(input))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Copy to JDBC-owned storage only after checkout, including replacements made by hooks. */
+&nbsp;    internal fun expandedValues(name: String, value: Any?): Array&lt;Any?&gt; {
+<b class="fc">&nbsp;        val values: Array&lt;Any?&gt; = when (value) {</b>
+<b class="fc">&nbsp;            is Collection&lt;*&gt; -&gt; value.toTypedArray&lt;Any?&gt;()</b>
+<b class="fc">&nbsp;            is Array&lt;*&gt; -&gt; arrayOfNulls&lt;Any?&gt;(value.size).also { value.copyInto(it) }</b>
+<b class="fc">&nbsp;            is Iterable&lt;*&gt; -&gt; value.toList().toTypedArray&lt;Any?&gt;()</b>
+<b class="fc">&nbsp;            is CharArray -&gt; Array&lt;Any?&gt;(value.size) { value[it] }</b>
+<b class="fc">&nbsp;            is BooleanArray -&gt; Array&lt;Any?&gt;(value.size) { value[it] }</b>
+<b class="fc">&nbsp;            else -&gt; numericArrayOrScalar(value)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        if (values.isEmpty()) emptyListParameter(name)</b>
+<b class="fc">&nbsp;        return values</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Box primitive numbers at their original width. A scalar, including null, occupies one slot. */
+<b class="fc">&nbsp;    private fun numericArrayOrScalar(value: Any?): Array&lt;Any?&gt; = when (value) {</b>
+<b class="fc">&nbsp;        is ByteArray -&gt; Array&lt;Any?&gt;(value.size) { value[it] }</b>
+<b class="fc">&nbsp;        is ShortArray -&gt; Array&lt;Any?&gt;(value.size) { value[it] }</b>
+<b class="fc">&nbsp;        is IntArray -&gt; Array&lt;Any?&gt;(value.size) { value[it] }</b>
+<b class="fc">&nbsp;        is LongArray -&gt; Array&lt;Any?&gt;(value.size) { value[it] }</b>
+<b class="fc">&nbsp;        is FloatArray -&gt; Array&lt;Any?&gt;(value.size) { value[it] }</b>
+<b class="pc">&nbsp;        is DoubleArray -&gt; Array&lt;Any?&gt;(value.size) { value[it] }</b>
+<b class="nc">&nbsp;        else -&gt; arrayOf(value)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Fill JDBC storage in one pass. The normal bound row has an exact capacity from SQL
+&nbsp;     * expansion. A manual statement or a changed list may require a resize. Read and copy
+&nbsp;     * each occurrence before requesting the next value because maps can have side effects.
+&nbsp;     */
+&nbsp;    private fun mixedValues(
+&nbsp;        parsed: ParsedSql,
+&nbsp;        source: Map&lt;String, Any?&gt;,
+&nbsp;        rendered: MixedExpansion?
+&nbsp;    ): Array&lt;Any?&gt; {
+<b class="fc">&nbsp;        val names = parsed.bindingNames</b>
+<b class="fc">&nbsp;        val simple = parsed.simpleNames</b>
+<b class="fc">&nbsp;        var result = arrayOfNulls&lt;Any?&gt;(maxOf(names.size, parsed.renderedSize))</b>
+<b class="fc">&nbsp;        var offset = 0</b>
+<b class="fc">&nbsp;        names.forEachIndexed { index, name -&gt;</b>
+<b class="fc">&nbsp;            val value = if (simple) source[name] else getValueFromMap(source, name)</b>
+<b class="fc">&nbsp;            if (index !in parsed.listParameterOccurrences) {</b>
+<b class="pc">&nbsp;                rendered?.observe(index, 0)</b>
+<b class="fc">&nbsp;                result[offset++] = value</b>
+&nbsp;            } else {
+<b class="fc">&nbsp;                val snapshot = parsed.expansionValue(value)</b>
+<b class="fc">&nbsp;                val elements = if (snapshot is Collection&lt;*&gt;) snapshot else snapshot.asListValue()</b>
+<b class="fc">&nbsp;                val width = elements.size</b>
+<b class="fc">&nbsp;                if (width == 0) emptyListParameter(name)</b>
+&nbsp;                // Reserve one slot per remaining occurrence even if all later values are scalars.
+<b class="fc">&nbsp;                val required = offset + width + names.size - index - 1</b>
+<b class="fc">&nbsp;                if (required &gt; result.size) result = result.copyOf(required)</b>
+<b class="fc">&nbsp;                val start = offset</b>
+<b class="fc">&nbsp;                for (element in elements) result[offset++] = element</b>
+&nbsp;                // Compare actual copied values, including repeated names, in this same pass.
+<b class="pc">&nbsp;                rendered?.observe(index, offset - start)</b>
+&nbsp;            }
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;        return if (offset == result.size) result else result.copyOf(offset)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 构建参数值数组
+&nbsp;     * 
+&nbsp;     * 将命名参数映射表转换为 JDBC 参数数组，只展开被 AST/任务标记的参数出现位置。
+&nbsp;     * 
+&nbsp;     * @param parsedSql 已解析的 SQL 对象
+&nbsp;     * @param paramSource 参数值映射表
+&nbsp;     * @return JDBC 参数数组
+&nbsp;     * @throws InvalidDataAccessApiUsageException 当混用命名参数和 `?` 占位符时
+&nbsp;     * 
+&nbsp;     * Example:
+&nbsp;     * ```kotlin
+&nbsp;     * val parsed = parseSqlStatement(&quot;INSERT INTO users VALUES (:id, :name)&quot;)
+&nbsp;     * val params = buildValueArray(parsed, mapOf(&quot;id&quot; to 1, &quot;name&quot; to &quot;John&quot;))
+&nbsp;     * // params = [1, &quot;John&quot;]
+&nbsp;     * ```
+&nbsp;     */
+&nbsp;    fun buildValueArray(parsedSql: ParsedSql, paramSource: Map&lt;String, Any?&gt;): Array&lt;Any?&gt; =
+<b class="fc">&nbsp;        buildRowValues(parsedSql, paramSource, null)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Only the bound row&#39;s lazy array participates in execution validation. Standalone
+&nbsp;     * conversions with another map must leave its original binding status untouched.
+&nbsp;     */
+&nbsp;    internal fun buildRowValues(
+&nbsp;        parsedSql: ParsedSql,
+&nbsp;        paramSource: Map&lt;String, Any?&gt;,
+&nbsp;        rendered: MixedExpansion?
+&nbsp;    ): Array&lt;Any?&gt; {
+<b class="fc">&nbsp;        validatePlaceholders(parsedSql)</b>
+&nbsp;
+&nbsp;        // The scalar shape has a known width. Fill the final JDBC array in occurrence order.
+<b class="fc">&nbsp;        if (parsedSql.listParameterOccurrences.isEmpty()) {</b>
+<b class="fc">&nbsp;            val names = parsedSql.bindingNames</b>
+<b class="fc">&nbsp;            if (parsedSql.simpleNames) {</b>
+&nbsp;                // An INSERT can identify its cached name order by reference.
+&nbsp;                // Only the parser&#39;s frozen list is authoritative for positional reads.
+<b class="pc">&nbsp;                parsedSql.scalarNames?.let { return scalarValues(it, paramSource) }</b>
+<b class="nc">&nbsp;                return Array(names.size) { paramSource[names[it]] }</b>
+&nbsp;            }
+<b class="fc">&nbsp;            return Array(names.size) { getValueFromMap(paramSource, names[it]) }</b>
+&nbsp;        }
+<b class="pc">&nbsp;        if (parsedSql.bindingNames.size == 1 &amp;&amp; 0 in parsedSql.listParameterOccurrences) {</b>
+<b class="fc">&nbsp;            return singleListValues(parsedSql, paramSource)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return mixedValues(parsedSql, paramSource, rendered)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Align typed-null hints with the JDBC value array. Scalar rows share a frozen name list.
+&nbsp;     * A manually constructed or edited statement needs its own snapshot at first access.
+&nbsp;     * For expanded lists, repeat the name exactly once per generated placeholder.
+&nbsp;     */
+&nbsp;    fun buildParameterNameList(parsedSql: ParsedSql, paramSource: Map&lt;String, Any?&gt;): List&lt;String&gt; {
+<b class="fc">&nbsp;        validatePlaceholders(parsedSql)</b>
+<b class="fc">&nbsp;        if (parsedSql.listParameterOccurrences.isEmpty()) {</b>
+<b class="fc">&nbsp;            parsedSql.scalarNames?.let { return it }</b>
+&nbsp;        }
+<b class="fc">&nbsp;        singleListWidth(parsedSql, paramSource)?.let { width -&gt;</b>
+<b class="fc">&nbsp;            return parsedSql.singleListNames(width)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val simple = parsedSql.simpleNames</b>
+<b class="fc">&nbsp;        return buildList(maxOf(parsedSql.renderedSize, parsedSql.bindingNames.size)) {</b>
+<b class="fc">&nbsp;            parsedSql.bindingNames.forEachIndexed { index, paramName -&gt;</b>
+<b class="fc">&nbsp;                if (index in parsedSql.listParameterOccurrences) {</b>
+<b class="fc">&nbsp;                    val value = if (simple) paramSource[paramName] else getValueFromMap(paramSource, paramName)</b>
+<b class="fc">&nbsp;                    val width = parsedSql.expansionValue(value).expansionWidth(paramName)</b>
+<b class="fc">&nbsp;                    repeat(width) { add(paramName) }</b>
+&nbsp;                } else {
+<b class="fc">&nbsp;                    add(paramName)</b>
+&nbsp;                }
+<b class="fc">&nbsp;            }</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Fail at the same boundary for an empty collection, array or expanded iterable. */
+&nbsp;    private fun emptyListParameter(paramName: String): Nothing {
+<b class="fc">&nbsp;        throw InvalidDataAccessApiUsageException(</b>
+<b class="fc">&nbsp;            &quot;SQL list parameter occurrence &#39;$paramName&#39; must contain at least one value. &quot; +</b>
+&nbsp;            &quot;Handle empty lists before binding list parameters.&quot;
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 验证占位符使用是否合法
+&nbsp;     * 
+&nbsp;     * 不允许在同一 SQL 中混用命名参数和 `?` 占位符
+&nbsp;     * 
+&nbsp;     * @param parsedSql 已解析的 SQL 对象
+&nbsp;     * @throws InvalidDataAccessApiUsageException 当混用时抛出异常
+&nbsp;     */
+&nbsp;    private fun validatePlaceholders(parsedSql: ParsedSql) {
+<b class="fc">&nbsp;        if (parsedSql.namedParameterCount &gt; 0 &amp;&amp; parsedSql.unnamedParameterCount &gt; 0) {</b>
+<b class="fc">&nbsp;            throw InvalidDataAccessApiUsageException(</b>
+<b class="fc">&nbsp;                &quot;Not allowed to mix named and traditional ? placeholders. &quot; +</b>
+<b class="fc">&nbsp;                &quot;You have ${parsedSql.namedParameterCount} named parameter(s) and &quot; +</b>
+<b class="fc">&nbsp;                &quot;${parsedSql.unnamedParameterCount} traditional placeholder(s) in statement: ${parsedSql.originalSql}&quot;</b>
+&nbsp;            )
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 从映射表中获取值，支持路径表达式
+&nbsp;     * 
+&nbsp;     * 支持的路径格式：
+&nbsp;     * - 简单：`name`
+&nbsp;     * - 属性：`user.name`
+&nbsp;     * - 索引：`array[0]`
+&nbsp;     * - 复杂：`records[0].user.name`
+&nbsp;     * 
+&nbsp;     * @param map 参数映射表
+&nbsp;     * @param path 参数路径
+&nbsp;     * @return 参数值，如果路径无效则返回 null
+&nbsp;     */
+&nbsp;    private fun getValueFromMap(map: Map&lt;String, Any?&gt;, path: String): Any? {
+&nbsp;        // 简单路径优化：如果没有特殊字符，直接从 map 取值
+<b class="fc">&nbsp;        if (!path.contains(&#39;[&#39;) &amp;&amp; !path.contains(&#39;.&#39;)) {</b>
+<b class="fc">&nbsp;            return map[path]</b>
+&nbsp;        }
+&nbsp;        
+<b class="fc">&nbsp;        val keys = parsePath(path)</b>
+<b class="fc">&nbsp;        return keys.fold(map as Any?) { current, key -&gt; </b>
+<b class="fc">&nbsp;            navigateToValue(current, key)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 导航到指定键的值
+&nbsp;     * 
+&nbsp;     * 根据当前值的类型选择合适的访问方式
+&nbsp;     * 
+&nbsp;     * @param current 当前值
+&nbsp;     * @param key 键或索引
+&nbsp;     * @return 导航后的值
+&nbsp;     */
+<b class="fc">&nbsp;    private fun navigateToValue(current: Any?, key: String): Any? = when (current) {</b>
+<b class="fc">&nbsp;        null -&gt; null</b>
+<b class="fc">&nbsp;        is Map&lt;*, *&gt; -&gt; current[key]</b>
+<b class="fc">&nbsp;        is KPojo -&gt; current.toDataMap()[key]</b>
+<b class="fc">&nbsp;        is Iterable&lt;*&gt;, is Array&lt;*&gt;,</b>
+<b class="fc">&nbsp;        is IntArray, is LongArray, is ShortArray, is ByteArray,</b>
+<b class="pc">&nbsp;        is DoubleArray, is FloatArray, is BooleanArray -&gt; </b>
+<b class="fc">&nbsp;            key.toIntOrNull()?.let { current.asListValue().getOrNull(it) }</b>
+<b class="nc">&nbsp;        else -&gt; null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** 路径解析正则表达式（延迟初始化） */
+<b class="fc">&nbsp;    private val PATH_REGEX by lazy { &quot;&quot;&quot;\.|(\[([0-9]+)])|(?&lt;key&gt;[^.\[\]]+)&quot;&quot;&quot;.toRegex() }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 解析路径表达式
+&nbsp;     * 
+&nbsp;     * 将路径字符串解析为键列表
+&nbsp;     * 
+&nbsp;     * @param path 路径字符串，如 `array[0].property`
+&nbsp;     * @return 键列表，如 `[&quot;array&quot;, &quot;0&quot;, &quot;property&quot;]`
+&nbsp;     */
+&nbsp;    private fun parsePath(path: String): List&lt;String&gt; =
+<b class="fc">&nbsp;        PATH_REGEX.findAll(path)</b>
+<b class="pc">&nbsp;            .mapNotNull { it.groups[&quot;key&quot;]?.value ?: it.groups[2]?.value }</b>
+<b class="fc">&nbsp;            .toList()</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * 将任意值转换为列表
+&nbsp;     * 
+&nbsp;     * 支持各种集合和数组类型的统一转换
+&nbsp;     * 
+&nbsp;     * @receiver 要转换的值
+&nbsp;     * @return 转换后的列表
+&nbsp;     */
+<b class="fc">&nbsp;    private fun Any?.asListValue(): List&lt;Any?&gt; = when (this) {</b>
+<b class="fc">&nbsp;        null -&gt; [null]</b>
+<b class="fc">&nbsp;        is List&lt;*&gt; -&gt; this</b>
+<b class="pc">&nbsp;        is Iterable&lt;*&gt; -&gt; this.toList()</b>
+<b class="fc">&nbsp;        is Array&lt;*&gt; -&gt; this.asList()</b>
+<b class="fc">&nbsp;        is IntArray -&gt; this.asList()</b>
+<b class="fc">&nbsp;        is LongArray -&gt; this.asList()</b>
+<b class="fc">&nbsp;        is ShortArray -&gt; this.asList()</b>
+<b class="fc">&nbsp;        is ByteArray -&gt; this.asList()</b>
+<b class="fc">&nbsp;        is CharArray -&gt; this.asList()</b>
+<b class="fc">&nbsp;        is DoubleArray -&gt; this.asList()</b>
+<b class="fc">&nbsp;        is FloatArray -&gt; this.asList()</b>
+<b class="fc">&nbsp;        is BooleanArray -&gt; this.asList()</b>
+<b class="fc">&nbsp;        else -&gt; [this]</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

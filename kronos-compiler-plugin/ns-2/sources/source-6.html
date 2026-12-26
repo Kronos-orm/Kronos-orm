@@ -1,0 +1,250 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityNamingGeneratorKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityNamingGeneratorKt (com.kotlinorm.compiler.backend.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityNamingGeneratorKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    80%
+  </span>
+  <span class="absValue">
+    (48/60)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (29/29)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.2%
+  </span>
+  <span class="absValue">
+    (344/365)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.symbols.columnNamingGetterSymbol
+&nbsp;import com.kotlinorm.compiler.backend.symbols.k2dbFunctionSymbol
+&nbsp;import com.kotlinorm.compiler.backend.symbols.kronosObjectSymbol
+&nbsp;import com.kotlinorm.compiler.backend.symbols.namingConfigGetterSymbol
+&nbsp;import com.kotlinorm.compiler.backend.symbols.tableNamingGetterSymbol
+&nbsp;import com.kotlinorm.compiler.backend.utils.findAnnotation
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.entityTableName
+&nbsp;import com.kotlinorm.compiler.utils.EntityNamingSymbols
+&nbsp;import com.kotlinorm.compiler.utils.MappingAnnotations
+&nbsp;import com.kotlinorm.compiler.utils.fixedDatabaseName
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.fir.backend.FirMetadataSource
+&nbsp;import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
+&nbsp;import org.jetbrains.kotlin.ir.builders.irCall
+&nbsp;import org.jetbrains.kotlin.ir.builders.irGetObject
+&nbsp;import org.jetbrains.kotlin.ir.builders.irString
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrProperty
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrClassReference
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrConst
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrExpression
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrGetEnumValue
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.types.classFqName
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;
+&nbsp;/** A projection uses the source table, including a binary entity with no source FIR attributes. */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(_: IrPluginContext)
+&nbsp;internal fun IrBuilderWithScope.getTableNameExpr(owner: IrClass): IrExpression =
+<b class="fc">&nbsp;    configuredTableName(owner) ?: globalName(tableNamingGetterSymbol, owner.name.asString())</b>
+&nbsp;
+&nbsp;/** A missing rule defers to the global strategy. Only literal expressions can enter static column seeds. */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(_: IrPluginContext)
+&nbsp;internal fun IrBuilderWithScope.configuredTableName(owner: IrClass): IrExpression? {
+<b class="pc">&nbsp;    val resolved = (owner.metadata as? FirMetadataSource.Class)?.fir?.entityTableName?.name</b>
+<b class="pc">&nbsp;    if (!resolved.isNullOrEmpty()) return irString(resolved)</b>
+<b class="fc">&nbsp;    val table = owner.findAnnotation(EntityNamingSymbols.table.asSingleFqName())</b>
+<b class="pc">&nbsp;    return table.explicitName()?.let { irString(it) } ?: configuredName(table, owner.name.asString())</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** An inherited column keeps its own override, then uses the concrete entity&#39;s table convention. */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(_: IrPluginContext)
+&nbsp;internal fun IrBuilderWithScope.getColumnNameExpr(owner: IrClass, property: IrProperty): IrExpression {
+<b class="fc">&nbsp;    val column = property.findAnnotation(EntityNamingSymbols.column.asSingleFqName())</b>
+<b class="fc">&nbsp;    val input = property.name.asString()</b>
+<b class="pc">&nbsp;    return column.explicitName()?.let { irString(it) }</b>
+<b class="fc">&nbsp;        ?: configuredName(column, input)</b>
+<b class="fc">&nbsp;        ?: configuredName(owner.findAnnotation(EntityNamingSymbols.table.asSingleFqName()), input)</b>
+<b class="fc">&nbsp;        ?: globalName(columnNamingGetterSymbol, input)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Default arguments may be missing in source IR or materialized in a binary annotation. */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;private fun IrConstructorCall.argument(name: Name): IrExpression? {
+<b class="fc">&nbsp;    val index = symbol.owner.parameters.indexOfFirst { it.name == name }</b>
+<b class="fc">&nbsp;    return arguments.getOrNull(index)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Empty names only configure a convention. Preserve every nonempty literal verbatim. */
+&nbsp;private fun IrConstructorCall?.explicitName(): String? =
+<b class="pc">&nbsp;    ((this?.argument(MappingAnnotations.name) as? IrConst)?.value as? String)?.takeIf { it.isNotEmpty() }</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Interpret a single @Table or @Column. INHERIT and the strategy interface literal
+&nbsp; * both mean that the caller should continue to the next level of the naming hierarchy.
+&nbsp; * Resolve built-ins during compilation and defer stateful singleton calls to construction.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(_: IrPluginContext)
+&nbsp;private fun IrBuilderWithScope.configuredName(mapping: IrConstructorCall?, input: String): IrExpression? {
+<b class="fc">&nbsp;    if (mapping == null) return null</b>
+<b class="fc">&nbsp;    val builtIn = mapping.argument(EntityNamingSymbols.naming) as? IrGetEnumValue</b>
+<b class="pc">&nbsp;    val strategy = builtIn?.symbol?.owner?.name</b>
+<b class="pc">&nbsp;    if (strategy != null &amp;&amp; strategy != EntityNamingSymbols.inherit) {</b>
+<b class="fc">&nbsp;        return irString(fixedDatabaseName(strategy, input))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    // Keep the actual object symbol, including nested strategies from compiled dependencies.
+<b class="fc">&nbsp;    val custom = mapping.argument(EntityNamingSymbols.namingWith) as? IrClassReference ?: return null</b>
+<b class="pc">&nbsp;    if (custom.classType.classFqName == EntityNamingSymbols.contract.asSingleFqName()) return null</b>
+<b class="fc">&nbsp;    return callNamingStrategy(irGetObject(custom.symbol as IrClassSymbol), input)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Unconfigured entities read the corresponding mutable Kronos strategy at construction time. */
+&nbsp;context(_: IrPluginContext)
+&nbsp;private fun IrBuilderWithScope.globalName(getter: IrSimpleFunctionSymbol, input: String): IrExpression {
+<b class="fc">&nbsp;    val naming = irCall(namingConfigGetterSymbol).apply { arguments[0] = irGetObject(kronosObjectSymbol) }</b>
+<b class="fc">&nbsp;    val strategy = irCall(getter).apply { arguments[0] = naming }</b>
+<b class="fc">&nbsp;    return callNamingStrategy(strategy, input)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Emit strategy.k2db(input) through the interface shared by global and entity-specific strategies. */
+&nbsp;context(_: IrPluginContext)
+&nbsp;private fun IrBuilderWithScope.callNamingStrategy(strategy: IrExpression, input: String): IrExpression =
+<b class="fc">&nbsp;    irCall(k2dbFunctionSymbol).apply {</b>
+<b class="fc">&nbsp;        arguments[0] = strategy</b>
+<b class="fc">&nbsp;        arguments[1] = irString(input)</b>
+<b class="fc">&nbsp;    }</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

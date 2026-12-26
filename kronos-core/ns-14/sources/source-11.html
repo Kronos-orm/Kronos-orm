@@ -1,0 +1,164 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > ConstructorTypes</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.functions</a>
+</div>
+
+<h1>Coverage Summary for Class: ConstructorTypes (com.kotlinorm.functions)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ConstructorTypes</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (30/30)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.functions
+&nbsp;
+&nbsp;import kotlin.reflect.KType
+&nbsp;import kotlin.reflect.typeOf
+&nbsp;
+&nbsp;/**
+&nbsp; * The generated mapper inlines the concrete class and nullability at each read.
+&nbsp; * Bind common key, count and text descriptors once. The class literals allow
+&nbsp; * the JVM to fold the comparison without a Kotlin reflection lookup per cell.
+&nbsp; * A value class, a generic or any other logical target retains its full type.
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;internal actual inline fun &lt;reified T&gt; constructorArgumentType(): KType {
+&nbsp;    val target: Class&lt;*&gt; = T::class.java
+&nbsp;    return when (target) {
+&nbsp;        ConstructorTypes.boxedInt, Int::class.java -&gt;
+&nbsp;            if (null is T) ConstructorTypes.nullableInt else ConstructorTypes.int
+&nbsp;        String::class.java -&gt;
+&nbsp;            if (null is T) ConstructorTypes.nullableString else ConstructorTypes.string
+&nbsp;        ConstructorTypes.boxedLong, Long::class.java -&gt;
+&nbsp;            if (null is T) ConstructorTypes.nullableLong else ConstructorTypes.long
+&nbsp;        else -&gt; typeOf&lt;T&gt;()
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Existing inlined JVM calls reference these getters. Share their descriptors with concrete FIR reads. */
+&nbsp;@PublishedApi
+&nbsp;internal object ConstructorTypes {
+<b class="fc">&nbsp;    val boxedInt: Class&lt;*&gt; = Int::class.javaObjectType</b>
+<b class="fc">&nbsp;    val boxedLong: Class&lt;*&gt; = Long::class.javaObjectType</b>
+<b class="fc">&nbsp;    val int = SqlValueTypes.int</b>
+<b class="fc">&nbsp;    val nullableInt = SqlValueTypes.nullableInt</b>
+<b class="fc">&nbsp;    val string = SqlValueTypes.string</b>
+<b class="fc">&nbsp;    val nullableString = SqlValueTypes.nullableString</b>
+<b class="fc">&nbsp;    val long = SqlValueTypes.long</b>
+<b class="fc">&nbsp;    val nullableLong = SqlValueTypes.nullableLong</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,237 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityNamingResolverKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityNamingResolverKt (com.kotlinorm.compiler.fir.resolvers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityNamingResolverKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    68.3%
+  </span>
+  <span class="absValue">
+    (41/60)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.2%
+  </span>
+  <span class="absValue">
+    (25/26)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    89.9%
+  </span>
+  <span class="absValue">
+    (214/238)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.argumentValue
+&nbsp;import com.kotlinorm.compiler.utils.EntityNamingSymbols
+&nbsp;import com.kotlinorm.compiler.utils.MappingAnnotations
+&nbsp;import org.jetbrains.kotlin.descriptors.ClassKind
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirClass
+&nbsp;import org.jetbrains.kotlin.fir.declarations.extractEnumValueArgumentInfo
+&nbsp;import org.jetbrains.kotlin.fir.declarations.findArgumentByName
+&nbsp;import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
+&nbsp;import org.jetbrains.kotlin.fir.declarations.toAnnotationClassIdSafe
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnnotation
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirGetClassCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
+&nbsp;import org.jetbrains.kotlin.fir.resolve.toClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;
+&nbsp;/** Preserve the source of the enum entry for diagnostics on named and positional arguments. */
+&nbsp;internal fun FirAnnotation.builtInNamingArgument(): FirExpression? =
+<b class="fc">&nbsp;    findArgumentByName(EntityNamingSymbols.naming)?.argumentValue()</b>
+&nbsp;
+&nbsp;/** An unresolved or foreign enum must never be mistaken for a built-in naming convention. */
+&nbsp;internal fun FirAnnotation.builtInNamingEntry(): Name? {
+<b class="pc">&nbsp;    val entry = builtInNamingArgument()?.extractEnumValueArgumentInfo() ?: return null</b>
+<b class="pc">&nbsp;    if (entry.enumClassId != EntityNamingSymbols.builtIn) return null</b>
+<b class="fc">&nbsp;    return when (val name = entry.enumEntryName) {</b>
+<b class="pc">&nbsp;        EntityNamingSymbols.inherit, EntityNamingSymbols.none, EntityNamingSymbols.lineHump -&gt; name</b>
+<b class="nc">&nbsp;        else -&gt; null</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Point diagnostics at the class literal even for a named argument. */
+&nbsp;internal fun FirAnnotation.namingStrategyArgument(): FirExpression? =
+<b class="fc">&nbsp;    findArgumentByName(EntityNamingSymbols.namingWith)?.argumentValue()</b>
+&nbsp;
+&nbsp;/** Expand type aliases before testing object identity. The checker also needs non-object symbols. */
+&nbsp;@OptIn(UnresolvedExpressionTypeAccess::class)
+&nbsp;internal fun FirAnnotation.namingStrategyClass(session: FirSession): FirRegularClassSymbol? {
+<b class="fc">&nbsp;    val literal = namingStrategyArgument() as? FirGetClassCall ?: return null</b>
+&nbsp;    // The IDE can visit a class literal before its KClass&lt;T&gt; type is available.
+<b class="pc">&nbsp;    val argument = literal.coneTypeOrNull?.typeArguments?.singleOrNull() as? ConeKotlinTypeProjection ?: return null</b>
+<b class="pc">&nbsp;    return argument.type.fullyExpandedType(session).toClassSymbol(session) as? FirRegularClassSymbol</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Missing and explicitly empty names both request convention-based naming. A null
+&nbsp; * result instead means a supplied expression cannot yet be evaluated. Wait for
+&nbsp; * positional arguments to acquire names before deciding anything was omitted.
+&nbsp; */
+&nbsp;internal fun FirAnnotation.mappingName(session: FirSession): String? {
+<b class="pc">&nbsp;    if (!hasResolvedArgumentMapping()) return null</b>
+<b class="fc">&nbsp;    if (findArgumentByName(MappingAnnotations.name) == null) return &quot;&quot;</b>
+<b class="fc">&nbsp;    return constantString(session, MappingAnnotations.name)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve the concrete table&#39;s policy independently from its literal name. For
+&nbsp; * example, @Table(&quot;users&quot;, naming = NONE) still controls inherited userId columns.
+&nbsp; */
+&nbsp;internal fun FirClass.resolveEntityNaming(session: FirSession): EntityNaming? {
+<b class="pc">&nbsp;    if (annotations.any { it.toAnnotationClassIdSafe(session) == null }) return null</b>
+<b class="fc">&nbsp;    val table = getAnnotationByClassId(EntityNamingSymbols.table, session) ?: return EntityNaming.Inherit</b>
+<b class="fc">&nbsp;    return table.resolveNaming(session)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Both @Table and @Column use the same pair of optional strategies. Treat explicit
+&nbsp; * INHERIT and NamingStrategy::class exactly like omitted arguments, while
+&nbsp; * unresolved symbols and conflicting strategies must defer generation.
+&nbsp; */
+&nbsp;internal fun FirAnnotation.resolveNaming(session: FirSession): EntityNaming? {
+<b class="pc">&nbsp;    if (!hasResolvedArgumentMapping()) return null</b>
+<b class="pc">&nbsp;    val builtIn = resolveBuiltInNaming() ?: return null</b>
+<b class="fc">&nbsp;    if (namingStrategyArgument() == null) return builtIn</b>
+&nbsp;
+&nbsp;    // The interface itself is the default sentinel, never a dispatch receiver.
+<b class="pc">&nbsp;    val symbol = namingStrategyClass(session) ?: return null</b>
+<b class="pc">&nbsp;    if (symbol.classId == EntityNamingSymbols.contract) return builtIn</b>
+<b class="pc">&nbsp;    if (symbol.classKind != ClassKind.OBJECT || builtIn != EntityNaming.Inherit) return null</b>
+<b class="fc">&nbsp;    return EntityNaming.Custom(symbol)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Keep a missing enum argument distinct from one whose owner or entry is unresolved. */
+&nbsp;private fun FirAnnotation.resolveBuiltInNaming(): EntityNaming? {
+<b class="fc">&nbsp;    if (builtInNamingArgument() == null) return EntityNaming.Inherit</b>
+<b class="pc">&nbsp;    val entry = builtInNamingEntry() ?: return null</b>
+<b class="pc">&nbsp;    return if (entry == EntityNamingSymbols.inherit) EntityNaming.Inherit else EntityNaming.BuiltIn(entry)</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

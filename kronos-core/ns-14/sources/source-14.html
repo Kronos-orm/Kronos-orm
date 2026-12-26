@@ -1,0 +1,275 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > KronosFunctionExpressionsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.functions</a>
+</div>
+
+<h1>Coverage Summary for Class: KronosFunctionExpressionsKt (com.kotlinorm.functions)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">KronosFunctionExpressionsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    75%
+  </span>
+  <span class="absValue">
+    (3/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (25/25)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.functions
+&nbsp;
+&nbsp;import com.kotlinorm.utils.PlatformThreadLocal
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.KronosFunctionExpr
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.orm.sql.toSqlExpr
+&nbsp;import com.kotlinorm.syntax.SqlIdentifier
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlBuiltinFunction
+&nbsp;import com.kotlinorm.syntax.expr.SqlCaseBranch
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlWindow
+&nbsp;
+&nbsp;object KronosFunctionExpressions {
+&nbsp;    private val qualifyFieldArgs = PlatformThreadLocal { false }
+&nbsp;
+&nbsp;    fun &lt;T&gt; withQualifiedFieldArgs(block: () -&gt; T): T {
+&nbsp;        val previous = qualifyFieldArgs.get()
+&nbsp;        qualifyFieldArgs.set(true)
+&nbsp;        return try {
+&nbsp;            block()
+&nbsp;        } finally {
+&nbsp;            qualifyFieldArgs.set(previous)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Report whether compiler-created Field operands should retain their table qualifier. */
+&nbsp;    internal fun fieldArgumentsAreQualified(): Boolean = qualifyFieldArgs.get()
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Build the SQL expression for a resolved function name. Arithmetic renders as an operator
+&nbsp;     * tree, and known built-ins keep their canonical identity for dialect-specific rendering.
+&nbsp;     * Other names remain ordinary function calls, including registered custom SQL functions.
+&nbsp;     */
+&nbsp;    fun call(functionName: String, args: List&lt;SqlExpr&gt; = emptyList()): KronosFunctionExpr =
+&nbsp;        KronosFunctionExpr(callExpression(functionName, args), functionName)
+&nbsp;
+&nbsp;    /** Build SQL directly for nested operands that have no output label. */
+&nbsp;    internal fun callExpression(functionName: String, args: List&lt;SqlExpr&gt;): SqlExpr {
+&nbsp;        operatorExpr(functionName, args)?.let { return it }
+&nbsp;        return namedFunctionExpression(functionName, args)
+&nbsp;    }
+&nbsp;
+&nbsp;    fun callArgs(functionName: String, args: List&lt;Any?&gt; = emptyList()): KronosFunctionExpr =
+&nbsp;        call(functionName, args.map { it.asFunctionArgExpr() })
+&nbsp;
+&nbsp;    /** Constructs an expression selected by the compiler from resolved Kotlin source. */
+&nbsp;    fun conditional(kind: String, operands: List&lt;Any?&gt;): KronosFunctionExpr =
+&nbsp;        KronosFunctionExpr(conditionalExpression(kind, operands.map { it.asFunctionArgExpr() }), kind)
+&nbsp;
+&nbsp;    /** Reuse already-resolved operands without allocating a second list or intermediate label. */
+&nbsp;    internal fun conditionalExpression(kind: String, args: List&lt;SqlExpr&gt;): SqlExpr =
+&nbsp;        when (kind) {
+&nbsp;            &quot;CASE&quot; -&gt; SqlExpr.Case(
+&nbsp;                args.dropLast(1).chunked(2) { SqlCaseBranch(it[0], it[1]) },
+&nbsp;                args.last()
+&nbsp;            )
+&nbsp;            &quot;NULL_SAFE_EQ&quot;, &quot;NULL_SAFE_NE&quot; -&gt; nullableEquality(args, kind == &quot;NULL_SAFE_EQ&quot;)
+&nbsp;            &quot;EQ&quot;, &quot;NOT_EQ&quot; -&gt; SqlExpr.Binary(args.first(), equalityOperator(kind, args.last()), args.last())
+&nbsp;            &quot;BETWEEN&quot;, &quot;NOT_BETWEEN&quot; -&gt; SqlExpr.Between(args[0], args[1], args[2], withNot = kind == &quot;NOT_BETWEEN&quot;)
+&nbsp;            &quot;COALESCE&quot; -&gt; SqlExpr.Coalesce(args)
+&nbsp;            &quot;VALUE&quot; -&gt; args.single()
+&nbsp;            else -&gt; SqlExpr.Binary(args.first(), binaryOperator(kind), args.last())
+&nbsp;        }
+&nbsp;
+&nbsp;    private fun nullableEquality(args: List&lt;SqlExpr&gt;, equal: Boolean): SqlExpr.Binary {
+&nbsp;        if (SqlExpr.NullLiteral in args) {
+&nbsp;            val operand = if (args.first() == SqlExpr.NullLiteral) args.last() else args.first()
+&nbsp;            return SqlExpr.Binary(operand, SqlBinaryOperator.Is(withNot = !equal), SqlExpr.NullLiteral)
+&nbsp;        }
+&nbsp;        return SqlExpr.Binary(args.first(), SqlBinaryOperator.IsDistinctFrom(withNot = equal), args.last())
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun equalityOperator(kind: String, right: SqlExpr): SqlBinaryOperator = when {
+&nbsp;        right == SqlExpr.NullLiteral -&gt; SqlBinaryOperator.Is(withNot = kind == &quot;NOT_EQ&quot;)
+&nbsp;        kind == &quot;EQ&quot; -&gt; SqlBinaryOperator.Equal
+&nbsp;        else -&gt; SqlBinaryOperator.NotEqual
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun binaryOperator(kind: String): SqlBinaryOperator = when (kind) {
+&nbsp;        &quot;LT&quot; -&gt; SqlBinaryOperator.LessThan
+&nbsp;        &quot;LT_EQ&quot; -&gt; SqlBinaryOperator.LessThanEqual
+&nbsp;        &quot;GT&quot; -&gt; SqlBinaryOperator.GreaterThan
+&nbsp;        &quot;GT_EQ&quot; -&gt; SqlBinaryOperator.GreaterThanEqual
+&nbsp;        &quot;AND&quot; -&gt; SqlBinaryOperator.And
+&nbsp;        &quot;OR&quot; -&gt; SqlBinaryOperator.Or
+&nbsp;        else -&gt; error(&quot;Unknown conditional SQL operator $kind&quot;)
+&nbsp;    }
+&nbsp;
+&nbsp;    fun callWindowArgs(
+&nbsp;        functionName: String,
+&nbsp;        args: List&lt;Any?&gt; = emptyList(),
+&nbsp;        window: SqlWindow? = null
+&nbsp;    ): KronosFunctionExpr {
+&nbsp;        val function = call(functionName, args.map { it.asFunctionArgExpr() })
+&nbsp;        return window?.let { function.copy(expr = SqlExpr.Window(function.expr, it)) } ?: function
+&nbsp;    }
+&nbsp;
+&nbsp;    internal fun Any?.asFunctionArgExpr(): SqlExpr = when (this) {
+&nbsp;        is SqlExpr -&gt; this
+&nbsp;        is KronosFunctionExpr -&gt; expr
+&nbsp;        is Field -&gt; toSqlExpr(useTableAlias = qualifyFieldArgs.get())
+&nbsp;        null -&gt; SqlExpr.NullLiteral
+&nbsp;        is Boolean -&gt; SqlExpr.BooleanLiteral(this)
+&nbsp;        is Number -&gt; SqlExpr.NumberLiteral(toString())
+&nbsp;        else -&gt; SqlExpr.StringLiteral(toString())
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Build left-associative arithmetic for two or more operands. Keep operand order so
+&nbsp;     * subtraction and division follow the same evaluation order as the written expression.
+&nbsp;     */
+&nbsp;    private fun operatorExpr(functionName: String, args: List&lt;SqlExpr&gt;): SqlExpr? {
+&nbsp;        val operator = when (functionName.lowercase()) {
+&nbsp;            &quot;add&quot; -&gt; SqlBinaryOperator.Plus
+&nbsp;            &quot;sub&quot; -&gt; SqlBinaryOperator.Minus
+&nbsp;            &quot;mul&quot; -&gt; SqlBinaryOperator.Times
+&nbsp;            &quot;div&quot; -&gt; SqlBinaryOperator.Div
+&nbsp;            &quot;mod&quot; -&gt; SqlBinaryOperator.Mod
+&nbsp;            else -&gt; return null
+&nbsp;        }
+&nbsp;        if (args.size &lt; 2) return null
+&nbsp;        return args.drop(1).fold(args.first()) { left, right -&gt; SqlExpr.Binary(left, operator, right) }
+&nbsp;    }
+&nbsp;
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve the dialect-independent identity without initializing the thread-local field
+&nbsp; * qualifier. Static projection initializers and ordinary calls must use the same spelling.
+&nbsp; */
+&nbsp;internal fun namedFunctionExpression(functionName: String, args: List&lt;SqlExpr&gt;): SqlExpr.Function {
+<b class="fc">&nbsp;    val builtinFunction = SqlBuiltinFunction.fromDslName(functionName)</b>
+<b class="fc">&nbsp;    return SqlExpr.Function(</b>
+<b class="pc">&nbsp;        name = SqlIdentifier.of(builtinFunction?.standardSqlName ?: functionName),</b>
+<b class="fc">&nbsp;        args = args,</b>
+<b class="fc">&nbsp;        builtinFunction = builtinFunction</b>
+&nbsp;    )
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

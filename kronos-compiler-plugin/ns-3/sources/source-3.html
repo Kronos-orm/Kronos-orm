@@ -1,0 +1,364 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ProviderFactoryResolverKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: ProviderFactoryResolverKt (com.kotlinorm.compiler.backend.resolvers)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProviderFactoryResolverKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    60.6%
+  </span>
+  <span class="absValue">
+    (40/66)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.1%
+  </span>
+  <span class="absValue">
+    (32/34)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90.1%
+  </span>
+  <span class="absValue">
+    (245/272)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">ProviderFactoryResolverKt$capturesExternalValues$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    66.7%
+  </span>
+  <span class="absValue">
+    (2/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    75%
+  </span>
+  <span class="absValue">
+    (3/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (17/17)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">ProviderFactoryResolverKt$capturesExternalValues$2</td>
+<td class="coverageStat">
+  <span class="percent">
+    75%
+  </span>
+  <span class="absValue">
+    (3/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    75%
+  </span>
+  <span class="absValue">
+    (3/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (20/20)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    84.6%
+  </span>
+  <span class="absValue">
+    (11/13)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    63.9%
+  </span>
+  <span class="absValue">
+    (46/72)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90.5%
+  </span>
+  <span class="absValue">
+    (38/42)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.3%
+  </span>
+  <span class="absValue">
+    (282/309)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.core.ErrorReporter
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.factoryCallable
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.enumProviderVisibility
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.factoryCandidate
+&nbsp;import com.kotlinorm.compiler.utils.ErrorMessages
+&nbsp;import org.jetbrains.kotlin.descriptors.ClassKind
+&nbsp;import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
+&nbsp;import org.jetbrains.kotlin.descriptors.Modality
+&nbsp;import org.jetbrains.kotlin.fir.backend.FirMetadataSource
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirConstructor
+&nbsp;import org.jetbrains.kotlin.ir.IrElement
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrConstructor
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrDeclarationParent
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrFile
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrFunction
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrParameterKind
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrValueDeclaration
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrGetValue
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrValueSymbol
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.util.constructors
+&nbsp;import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
+&nbsp;import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
+&nbsp;import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
+&nbsp;
+&nbsp;/**
+&nbsp; * Selects a constructor callable without runtime arguments from the generated package.
+&nbsp; *
+&nbsp; * A required parameter rules out its constructor. Parameters with defaults are legal
+&nbsp; * because the generated IR call uses the compiler-resolved constructor defaults. Failure is
+&nbsp; * reported at compile time and never replaced with reflective construction.
+&nbsp; *
+&nbsp; * Input:  class User(val id: Int = 0) : KPojo
+&nbsp; * Output: a constructor symbol callable as User(), with its default argument omitted.
+&nbsp; *
+&nbsp; * FIR records eligibility on the original declarations. The backend selects the actual
+&nbsp; * IR constructor and checks captures for local classes whose enclosing values now exist.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;internal fun IrClass.factoryConstructor(errorReporter: ErrorReporter): IrConstructor? {
+<b class="fc">&nbsp;    val constructors = try {</b>
+<b class="fc">&nbsp;        constructors</b>
+&nbsp;    } catch (_: IllegalStateException) {
+<b class="nc">&nbsp;        errorReporter.reportWarning(this, ErrorMessages.kpojoNoNoArgConstructor(fqNameWhenAvailable))</b>
+<b class="nc">&nbsp;        return null</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return constructors.firstOrNull { constructor -&gt;</b>
+<b class="pc">&nbsp;        val source = (constructor.metadata as? FirMetadataSource.Function)?.fir as? FirConstructor</b>
+<b class="pc">&nbsp;        source?.factoryCallable ?: constructor.isCallableWithoutArguments()</b>
+<b class="fc">&nbsp;    } ?: run {</b>
+<b class="fc">&nbsp;        errorReporter.reportWarning(this, ErrorMessages.kpojoNoNoArgConstructor(fqNameWhenAvailable))</b>
+<b class="fc">&nbsp;        null</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;// Backend-generated constructors and binary stubs may have no checked FIR declaration.
+&nbsp;private fun IrConstructor.isCallableWithoutArguments(): Boolean =
+<b class="pc">&nbsp;    visibility.isAccessibleFromGeneratedProvider() &amp;&amp;</b>
+<b class="pc">&nbsp;        parameters.none { it.kind == IrParameterKind.Regular &amp;&amp; it.defaultValue == null }</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Reuse the visibility decision recorded for source enums. For generated classes
+&nbsp; * and binary declarations, every enclosing class must also be visible to the provider.
+&nbsp; * A local model is eligible only when the caller permits it and its constructor can
+&nbsp; * run without values captured from the enclosing function.
+&nbsp; */
+<b class="fc">&nbsp;internal fun IrClass.isAccessibleFromGeneratedProvider(allowLocalClass: Boolean = false): Boolean {</b>
+<b class="pc">&nbsp;    (metadata as? FirMetadataSource.Class)?.fir?.enumProviderVisibility?.let { return it }</b>
+&nbsp;    // Synthetic classes and dependency stubs need their final platform visibility.
+<b class="fc">&nbsp;    var owner: IrDeclarationParent = this</b>
+<b class="fc">&nbsp;    while (owner is IrClass) {</b>
+<b class="pc">&nbsp;        val isLocalRoot = owner === this &amp;&amp; owner.visibility == DescriptorVisibilities.LOCAL</b>
+<b class="pc">&nbsp;        if (owner.name.isSpecial || (!isLocalRoot &amp;&amp; !owner.visibility.isAccessibleFromGeneratedProvider())) return false</b>
+<b class="pc">&nbsp;        if (isLocalRoot &amp;&amp; !allowLocalClass) return false</b>
+<b class="fc">&nbsp;        owner = owner.parent</b>
+&nbsp;    }
+<b class="pc">&nbsp;    return owner is IrFile || (allowLocalClass &amp;&amp; owner is IrFunction &amp;&amp; !capturesExternalValues())</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Check whether a local model can be constructed outside its source function. Record values declared
+&nbsp; * within its class first, then identify reads of symbols from an enclosing scope. Skip nested classes
+&nbsp; * because their captures belong to their own constructors.
+&nbsp; */
+&nbsp;private fun IrClass.capturesExternalValues(): Boolean {
+<b class="fc">&nbsp;    val declaredValues = mutableSetOf&lt;IrValueSymbol&gt;()</b>
+<b class="fc">&nbsp;    acceptChildrenVoid(object : IrVisitorVoid() {</b>
+&nbsp;        override fun visitElement(element: IrElement) {
+<b class="fc">&nbsp;            if (element is IrValueDeclaration) declaredValues += element.symbol</b>
+<b class="fc">&nbsp;            element.acceptChildrenVoid(this)</b>
+&nbsp;        }
+&nbsp;
+<b class="nc">&nbsp;        override fun visitClass(declaration: IrClass) = Unit</b>
+&nbsp;    })
+&nbsp;
+&nbsp;    // Resolve reads after collecting declarations, including locals introduced later in IR.
+<b class="fc">&nbsp;    var capturesExternalValue = false</b>
+<b class="fc">&nbsp;    acceptChildrenVoid(object : IrVisitorVoid() {</b>
+&nbsp;        override fun visitElement(element: IrElement) {
+<b class="fc">&nbsp;            if (!capturesExternalValue) element.acceptChildrenVoid(this)</b>
+&nbsp;        }
+&nbsp;
+<b class="nc">&nbsp;        override fun visitClass(declaration: IrClass) = Unit</b>
+&nbsp;
+&nbsp;        override fun visitGetValue(expression: IrGetValue) {
+<b class="fc">&nbsp;            if (expression.symbol !in declaredValues) capturesExternalValue = true</b>
+&nbsp;        }
+&nbsp;    })
+<b class="fc">&nbsp;    return capturesExternalValue</b>
+&nbsp;}
+&nbsp;
+&nbsp;internal fun IrClass.isGeneratedFactoryCandidate(): Boolean {
+<b class="pc">&nbsp;    (metadata as? FirMetadataSource.Class)?.fir?.factoryCandidate?.let { return it }</b>
+&nbsp;    // Local classes need capture analysis. Synthetic declarations may have no source metadata.
+<b class="pc">&nbsp;    return kind == ClassKind.CLASS &amp;&amp;</b>
+<b class="pc">&nbsp;        modality != Modality.ABSTRACT &amp;&amp;</b>
+<b class="pc">&nbsp;        modality != Modality.SEALED &amp;&amp;</b>
+<b class="pc">&nbsp;        !isInner &amp;&amp;</b>
+<b class="pc">&nbsp;        typeParameters.isEmpty() &amp;&amp;</b>
+<b class="fc">&nbsp;        isAccessibleFromGeneratedProvider(allowLocalClass = true)</b>
+&nbsp;}
+&nbsp;
+&nbsp;private fun org.jetbrains.kotlin.descriptors.DescriptorVisibility.isAccessibleFromGeneratedProvider(): Boolean =
+<b class="pc">&nbsp;    this == DescriptorVisibilities.PUBLIC || this == DescriptorVisibilities.INTERNAL</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

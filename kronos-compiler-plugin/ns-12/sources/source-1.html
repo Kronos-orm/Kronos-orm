@@ -1,0 +1,254 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityAnnotationArgumentsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityAnnotationArgumentsKt (com.kotlinorm.compiler.fir.resolvers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityAnnotationArgumentsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90%
+  </span>
+  <span class="absValue">
+    (9/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    67.5%
+  </span>
+  <span class="absValue">
+    (54/80)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    87.5%
+  </span>
+  <span class="absValue">
+    (28/32)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    76.6%
+  </span>
+  <span class="absValue">
+    (249/325)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.argumentValue
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import org.jetbrains.kotlin.fir.FirEvaluatorResult
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.findArgumentByName
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnnotation
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnnotationCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirCollectionLiteral
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpressionEvaluator
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
+&nbsp;import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;
+&nbsp;/** Positional arguments acquire names only after the annotation constructor is resolved. */
+&nbsp;internal fun FirAnnotation.hasResolvedArgumentMapping(): Boolean =
+<b class="pc">&nbsp;    this !is FirAnnotationCall || argumentList.arguments.size == argumentMapping.mapping.size</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Follow an already bound const chain such as COLUMN -&gt; DEFAULT_COLUMN -&gt; &quot;user_id&quot;.
+&nbsp; * Reading the declaration directly avoids requesting body resolution while a generated
+&nbsp; * member is being declared. Do not evaluate ordinary getters or guess the result of
+&nbsp; * a pending constant expression. A cyclic initializer is left to Kotlin diagnostics.
+&nbsp; */
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;internal fun FirExpression.annotationConstant(): Any? {
+<b class="fc">&nbsp;    var value = argumentValue()</b>
+<b class="fc">&nbsp;    if (value is FirLiteralExpression) return value.value</b>
+&nbsp;
+&nbsp;    // Allocate the cycle guard only for references, never for ordinary literals.
+<b class="fc">&nbsp;    val visited = mutableSetOf&lt;FirPropertySymbol&gt;()</b>
+<b class="fc">&nbsp;    while (value is FirPropertyAccessExpression) {</b>
+<b class="pc">&nbsp;        val property = value.callable() as? FirPropertySymbol ?: return null</b>
+<b class="fc">&nbsp;        if (!visited.add(property) || !property.fir.status.isConst) return null</b>
+<b class="pc">&nbsp;        value = property.fir.initializer?.argumentValue() ?: return null</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return (value as? FirLiteralExpression)?.value</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Let Kotlin evaluate compound constants such as @Column(PREFIX + &quot;id&quot;) and
+&nbsp; * @ColumnType(DECIMAL, 8 + 2). Use the annotation API so Kotlin handles
+&nbsp; * the declared argument type, overflow and errors. Do not start evaluation
+&nbsp; * from a partially resolved IDE class or use an error as a default value.
+&nbsp; */
+&nbsp;private fun FirAnnotation.evaluatedArgument(session: FirSession, name: Name): FirExpression? {
+<b class="nc">&nbsp;    if (session.lazyDeclarationResolver !== FirDummyCompilerLazyDeclarationResolver) return null</b>
+<b class="nc">&nbsp;    if (!hasResolvedArgumentMapping()) return null</b>
+<b class="nc">&nbsp;    val value = FirExpressionEvaluator.evaluateAnnotationArguments(this, session)[name]</b>
+<b class="nc">&nbsp;    return (value as? FirEvaluatorResult.Evaluated)?.result as? FirExpression</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Read the common literal or already bound reference without evaluating a whole annotation. */
+&nbsp;private fun FirAnnotation.constantArgument(session: FirSession, name: Name): Any? {
+<b class="fc">&nbsp;    val expression = findArgumentByName(name) ?: return null</b>
+<b class="pc">&nbsp;    return expression.annotationConstant() ?: evaluatedArgument(session, name)?.annotationConstant()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** A missing or not yet resolved argument has no value. Callers decide whether omission is legal. */
+<b class="fc">&nbsp;internal fun FirAnnotation.constantString(session: FirSession, name: Name) = constantArgument(session, name) as? String</b>
+&nbsp;
+&nbsp;/** Keep an explicit false distinct from an unresolved strategy flag. */
+<b class="fc">&nbsp;internal fun FirAnnotation.constantBoolean(session: FirSession, name: Name) = constantArgument(session, name) as? Boolean</b>
+&nbsp;
+&nbsp;/** Dimensions default to zero only when omitted from the annotation. */
+&nbsp;internal fun FirAnnotation?.optionalDimension(session: FirSession, name: Name): Int? {
+<b class="pc">&nbsp;    if (this == null || findArgumentByName(name) == null) return 0</b>
+<b class="fc">&nbsp;    return (constantArgument(session, name) as? Number)?.toInt()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Read both [&quot;id&quot;, NAME] and arrayOf(&quot;id&quot;, NAME). A resolved arrayOf may have
+&nbsp; * one synthetic vararg group. Preserve order and reject a partial index or cascade
+&nbsp; * whenever even one entry is unknown, including an unresolved spread.
+&nbsp; */
+&nbsp;internal fun FirExpression.annotationArrayElements(): List&lt;FirExpression&gt;? {
+<b class="fc">&nbsp;    val argument = argumentValue()</b>
+&nbsp;    // Only the built-in array factory has annotation array semantics.
+<b class="fc">&nbsp;    val elements = when (argument) {</b>
+<b class="fc">&nbsp;        is FirCollectionLiteral -&gt; argument.argumentList.arguments</b>
+<b class="fc">&nbsp;        is FirVarargArgumentsExpression -&gt; argument.arguments</b>
+<b class="fc">&nbsp;        is FirFunctionCall -&gt; {</b>
+<b class="pc">&nbsp;            if (argument.callable()?.callableId != KotlinStdlib.arrayOfFunction) return null</b>
+<b class="fc">&nbsp;            argument.argumentList.arguments</b>
+&nbsp;        }
+<b class="fc">&nbsp;        else -&gt; return null</b>
+&nbsp;    }
+<b class="fc">&nbsp;    val group = elements.singleOrNull() as? FirVarargArgumentsExpression</b>
+<b class="pc">&nbsp;    return group?.arguments ?: elements</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** An unresolved column must not silently shorten a compound index or a cascade key. */
+&nbsp;internal fun FirAnnotation.constantStrings(session: FirSession, name: Name): List&lt;String&gt;? {
+<b class="fc">&nbsp;    val argument = findArgumentByName(name) ?: return null</b>
+<b class="pc">&nbsp;    return argument.stringElements() ?: evaluatedArgument(session, name)?.stringElements()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Read the entire array in source order, without mixing partially folded and unresolved values. */
+&nbsp;private fun FirExpression.stringElements(): List&lt;String&gt;? {
+<b class="pc">&nbsp;    return annotationArrayElements()?.map { it.annotationConstant() as? String ?: return null }</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

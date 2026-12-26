@@ -1,0 +1,240 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > DirectQueryTaskDescriptorCheckerKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: DirectQueryTaskDescriptorCheckerKt (com.kotlinorm.compiler.fir.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">DirectQueryTaskDescriptorCheckerKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    75%
+  </span>
+  <span class="absValue">
+    (33/44)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (22/22)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.9%
+  </span>
+  <span class="absValue">
+    (229/244)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.ide.hasProjectionNavigationHost
+&nbsp;import com.kotlinorm.compiler.fir.utils.argumentValue
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import com.kotlinorm.compiler.utils.KronosAtomicQueryTaskClassId
+&nbsp;import com.kotlinorm.compiler.utils.isTypedResultCall
+&nbsp;import com.kotlinorm.compiler.utils.mayBeTypedResultCall
+&nbsp;import com.kotlinorm.compiler.utils.resolveQueryTarget
+&nbsp;import com.kotlinorm.compiler.utils.targetTypeInfoParameter
+&nbsp;import com.kotlinorm.compiler.utils.targetTypeParameter
+&nbsp;import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirFunctionCallChecker
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.expressions.impl.FirResolvedArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.FirTypeProjectionWithVariance
+&nbsp;import org.jetbrains.kotlin.fir.types.classId
+&nbsp;import org.jetbrains.kotlin.fir.types.typeContext
+&nbsp;import org.jetbrains.kotlin.fir.types.withNullability
+&nbsp;
+&nbsp;/**
+&nbsp; * Named-function refinement never receives constructors. At the end of call resolution,
+&nbsp; * KronosAtomicQueryTask(targetType = typeOf&lt;User&gt;(), sql = &quot;...&quot;) has a parameter mapping
+&nbsp; * that distinguishes omitted metadata from an explicit null, regardless of argument order.
+&nbsp; */
+&nbsp;internal object DirectQueryTaskDescriptorChecker : FirFunctionCallChecker(MppCheckerKind.Common) {
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    override fun check(expression: FirFunctionCall) {
+&nbsp;        val constructor = expression.callable() as? FirConstructorSymbol ?: return
+&nbsp;        // Use the constructed type so aliases work and same-named local classes stay untouched.
+&nbsp;        val target = constructor.resolvedReturnType.fullyExpandedType()
+&nbsp;        if (target.classId != KronosAtomicQueryTaskClassId) return
+&nbsp;        expression.attachResultDescriptor(context.session, constructor)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Exclude mapper overloads and user functions even when they share the query terminal name. */
+&nbsp;internal fun FirNamedFunctionSymbol.acceptsResultDescriptor(): Boolean =
+<b class="fc">&nbsp;    name.mayBeTypedResultCall() &amp;&amp; callableId.asSingleFqName().isTypedResultCall() &amp;&amp;</b>
+<b class="fc">&nbsp;        fir.valueParameters.any { it.name == targetTypeInfoParameter }</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Supply omitted metadata for a direct task or a typed terminal such as query.firstOrNull&lt;User&gt;().
+&nbsp; * Resolve the parameter by name so named arguments keep their evaluation order and
+&nbsp; * a caller-supplied descriptor, including an explicit null, always wins.
+&nbsp; */
+&nbsp;internal fun FirFunctionCall.attachResultDescriptor(session: FirSession, function: FirFunctionSymbol&lt;*&gt;) {
+<b class="pc">&nbsp;    val resolved = argumentList as? FirResolvedArgumentList ?: return</b>
+<b class="fc">&nbsp;    if (resolved.mapping.values.any { it.name == targetTypeInfoParameter }) return</b>
+<b class="pc">&nbsp;    if (hasProjectionNavigationHost(source)) return</b>
+<b class="pc">&nbsp;    val parameter = function.fir.valueParameters.singleOrNull { it.name == targetTypeInfoParameter } ?: return</b>
+<b class="fc">&nbsp;    val explicit = resolved.mapping.entries.firstOrNull { it.value.name == targetTypeParameter }</b>
+&nbsp;    // Match the actual typeOf symbol. A user function returning KType remains a dynamic target.
+<b class="pc">&nbsp;    val target: ConeKotlinType = resolveQueryTarget(</b>
+<b class="fc">&nbsp;        terminal = (function as? FirNamedFunctionSymbol)?.name,</b>
+<b class="fc">&nbsp;        explicit = explicit?.key,</b>
+&nbsp;        typeOfTarget = { argument -&gt;
+<b class="fc">&nbsp;            argument.staticTypeOfArgument() ?: return</b>
+&nbsp;        },
+<b class="fc">&nbsp;        resultArgument = { name -&gt; concreteArgument(function.typeParameterSymbols.indexOfFirst { it.name == name }) },</b>
+<b class="fc">&nbsp;        nullable = { it.withNullability(true, session.typeContext) },</b>
+&nbsp;    ) ?: return
+&nbsp;    // Keep the source argument list available to checkers and replace only the resolved mapping.
+<b class="fc">&nbsp;    val descriptor = staticTypeInfo(session, target) ?: return</b>
+<b class="fc">&nbsp;    val mapping = LinkedHashMap(resolved.mapping)</b>
+<b class="fc">&nbsp;    mapping[descriptor] = parameter</b>
+<b class="pc">&nbsp;    replaceArgumentList(buildResolvedArgumentList(resolved.originalArgumentList ?: resolved, mapping))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Only the standard typeOf&lt;T&gt;() call carries a type we can safely describe at compile time. */
+&nbsp;private fun FirExpression.staticTypeOfArgument(): ConeKotlinType? {
+<b class="fc">&nbsp;    val call = argumentValue() as? FirFunctionCall ?: return null</b>
+<b class="pc">&nbsp;    if (call.callable()?.callableId != KotlinStdlib.typeOf) return null</b>
+<b class="fc">&nbsp;    return call.concreteArgument(0)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** An absent or unresolved type argument cannot provide a static descriptor. */
+&nbsp;private fun FirFunctionCall.concreteArgument(index: Int): ConeKotlinType? {
+<b class="pc">&nbsp;    val argument = typeArguments.getOrNull(index) as? FirTypeProjectionWithVariance ?: return null</b>
+<b class="pc">&nbsp;    return (argument.typeRef as? FirResolvedTypeRef)?.coneType</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

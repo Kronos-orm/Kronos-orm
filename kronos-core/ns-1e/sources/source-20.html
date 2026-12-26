@@ -1,0 +1,260 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > JoinResult</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.join</a>
+</div>
+
+<h1>Coverage Summary for Class: JoinResult (com.kotlinorm.orm.join)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+</tr>
+<tr>
+  <td class="name">JoinResult</td>
+    <td class="coverageStat"/>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.join
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.KTableForCondition
+&nbsp;import com.kotlinorm.beans.dsl.SourceIdentityScope
+&nbsp;import com.kotlinorm.enums.KOperationType
+&nbsp;import com.kotlinorm.exceptions.EmptyFieldsException
+&nbsp;import com.kotlinorm.functions.KronosFunctionExpressions.withQualifiedFieldArgs
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.syntax.table.SqlJoinType
+&nbsp;import com.kotlinorm.types.ToFilter
+&nbsp;import com.kotlinorm.types.ToSelect
+&nbsp;import com.kotlinorm.utils.copySourceValues
+&nbsp;import kotlin.reflect.KType
+&nbsp;
+&nbsp;sealed interface JoinResult
+&nbsp;
+&nbsp;abstract class JoinSource&lt;T1 : KPojo, Self : JoinSource&lt;T1, Self&gt;&gt; @PublishedApi internal constructor(
+&nbsp;    @PublishedApi internal val joinState: JoinSourceState&lt;T1&gt;
+&nbsp;) : JoinResult {
+&nbsp;    @PublishedApi
+&nbsp;    internal abstract fun recreate(state: JoinSourceState&lt;T1&gt;): Self
+&nbsp;
+&nbsp;    fun leftJoin(on: ToFilter&lt;T1, Boolean?&gt;): Self =
+&nbsp;        recreate(joinState.append(SqlJoinType.Left, on))
+&nbsp;
+&nbsp;    fun rightJoin(on: ToFilter&lt;T1, Boolean?&gt;): Self =
+&nbsp;        recreate(joinState.append(SqlJoinType.Right, on))
+&nbsp;
+&nbsp;    fun innerJoin(on: ToFilter&lt;T1, Boolean?&gt;): Self =
+&nbsp;        recreate(joinState.append(SqlJoinType.Inner, on))
+&nbsp;
+&nbsp;    fun fullJoin(on: ToFilter&lt;T1, Boolean?&gt;): Self =
+&nbsp;        recreate(joinState.append(SqlJoinType.Full, on))
+&nbsp;
+&nbsp;    fun crossJoin(): Self =
+&nbsp;        recreate(joinState.append(SqlJoinType.Cross, null))
+&nbsp;
+&nbsp;    /** Resolve the projection against the completed JOIN and its ordered source rows. */
+&nbsp;    fun select(fields: ToSelect&lt;T1, Any?&gt; = null): JoinedSelectQuery&lt;T1, T1, T1&gt; =
+&nbsp;        createJoinedSelectQuery(
+&nbsp;            projectionType = joinState.sourceType,
+&nbsp;            nullableProjectionType = joinState.nullableSourceType,
+&nbsp;            contextPojo = joinState.root,
+&nbsp;            fields = fields
+&nbsp;        )
+&nbsp;
+&nbsp;    @PublishedApi
+&nbsp;    internal fun &lt;Selected : KPojo, Context : KPojo&gt; createJoinedSelectQuery(
+&nbsp;        projectionType: KType,
+&nbsp;        nullableProjectionType: KType,
+&nbsp;        contextPojo: Context,
+&nbsp;        fields: ToSelect&lt;T1, Any?&gt;
+&nbsp;    ): JoinedSelectQuery&lt;T1, Selected, Context&gt; =
+&nbsp;        JoinedSelectQuery(
+&nbsp;            state = joinState.requireComplete(),
+&nbsp;            projectionType = projectionType,
+&nbsp;            nullableProjectionType = nullableProjectionType,
+&nbsp;            contextPojo = contextPojo,
+&nbsp;            fields = fields
+&nbsp;        )
+&nbsp;}
+&nbsp;
+&nbsp;@PublishedApi
+&nbsp;internal class JoinSourceState&lt;T1 : KPojo&gt; private constructor(
+&nbsp;    val root: T1,
+&nbsp;    val sourceType: KType,
+&nbsp;    val nullableSourceType: KType,
+&nbsp;    val operands: List&lt;FromSourceNode&gt;,
+&nbsp;    val current: FromSourceNode,
+&nbsp;    val nextOperandIndex: Int,
+&nbsp;    private val rows: SourceRows
+&nbsp;) {
+&nbsp;    /** Flatten the complete operand tree once, including rows of nested JOIN operands. */
+&nbsp;    private class SourceRows(operands: List&lt;FromSourceNode&gt;) {
+&nbsp;        val leaves: List&lt;FromSourceLeaf&gt; = buildList(operands.size) {
+&nbsp;            for (operand in operands) operand.appendLeavesTo(this)
+&nbsp;        }
+&nbsp;        val sources: List&lt;KPojo&gt; = List(leaves.size) { leaves[it].pojo }
+&nbsp;    }
+&nbsp;
+&nbsp;    constructor(
+&nbsp;        root: T1,
+&nbsp;        sourceType: KType,
+&nbsp;        nullableSourceType: KType,
+&nbsp;        operands: List&lt;FromSourceNode&gt;,
+&nbsp;        current: FromSourceNode,
+&nbsp;        nextOperandIndex: Int
+&nbsp;    ) : this(root, sourceType, nullableSourceType, operands, current, nextOperandIndex, SourceRows(operands))
+&nbsp;
+&nbsp;    val leaves: List&lt;FromSourceLeaf&gt; get() = rows.leaves
+&nbsp;    val sources: List&lt;KPojo&gt; get() = rows.sources
+&nbsp;    private val sourceIdentityFrame = SourceIdentityScope.frame(sources)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Appending an ON condition changes the tree but never the ordered source rows.
+&nbsp;     * Share that inventory across steps while creating a new identity frame each time.
+&nbsp;     * Subsequent correlations may assign aliases and must not affect sibling branches.
+&nbsp;     */
+&nbsp;    fun append(joinType: SqlJoinType, on: ToFilter&lt;T1, Boolean?&gt;?): JoinSourceState&lt;T1&gt; {
+&nbsp;        check(nextOperandIndex &lt; operands.size) {
+&nbsp;            &quot;JOIN has no remaining source for ${joinType.displayName()}Join().&quot;
+&nbsp;        }
+&nbsp;        val condition = if (joinType == SqlJoinType.Cross) {
+&nbsp;            null
+&nbsp;        } else {
+&nbsp;            captureCondition(on ?: throw EmptyFieldsException())
+&nbsp;        }
+&nbsp;        return JoinSourceState(
+&nbsp;            root = root,
+&nbsp;            sourceType = sourceType,
+&nbsp;            nullableSourceType = nullableSourceType,
+&nbsp;            operands = operands,
+&nbsp;            current = FromSourceNode.Join(
+&nbsp;                left = current,
+&nbsp;                joinType = joinType,
+&nbsp;                right = operands[nextOperandIndex],
+&nbsp;                condition = condition
+&nbsp;            ),
+&nbsp;            nextOperandIndex = nextOperandIndex + 1,
+&nbsp;            rows = rows
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    fun requireComplete(): JoinSourceState&lt;T1&gt; {
+&nbsp;        check(nextOperandIndex == operands.size) {
+&nbsp;            &quot;JOIN requires ${operands.size - 1} relation calls before select; &quot; +
+&nbsp;                &quot;${operands.size - nextOperandIndex} source(s) remain.&quot;
+&nbsp;        }
+&nbsp;        return this
+&nbsp;    }
+&nbsp;
+&nbsp;    internal inline fun &lt;T&gt; withSourceScope(block: () -&gt; T): T =
+&nbsp;        SourceIdentityScope.withQueryFrame(sourceIdentityFrame, block)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Evaluate each source at this callback boundary. Keep the first generated snapshot
+&nbsp;     * compact when possible, but always detach it before incorporating the next row.
+&nbsp;     * Later sources override earlier keys even when the replacement value is null.
+&nbsp;     */
+&nbsp;    fun captureSourceValues(): MutableMap&lt;String, Any?&gt; {
+&nbsp;        val current = sources
+&nbsp;        val values = current.first().toDataMap().copySourceValues()
+&nbsp;        for (index in 1 until current.size) values.putAll(current[index].toDataMap())
+&nbsp;        return values
+&nbsp;    }
+&nbsp;
+&nbsp;    fun qualifierFor(source: KPojo): String =
+&nbsp;        sourceIdentityFrame.aliasForSource(source) ?: source.__tableName
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Snapshot ON bindings before any later clause can modify the callback or its aliases.
+&nbsp;     * A comparison of two physical columns contributes neither named values nor slots.
+&nbsp;     */
+&nbsp;    private fun captureCondition(
+&nbsp;        on: ToFilter&lt;T1, Boolean?&gt;
+&nbsp;    ): JoinConditionSnapshot = withSourceScope {
+&nbsp;        val receiver = KTableForCondition&lt;T1&gt;()
+&nbsp;        receiver.sourceValues = captureSourceValues()
+&nbsp;        receiver.operationType = KOperationType.SELECT
+&nbsp;        withQualifiedFieldArgs { on.invoke(receiver, root) }
+&nbsp;        // The callback may retain its receiver. Copy its mutable state before
+&nbsp;        // reading qualifiers, which may themselves invoke custom table getters.
+&nbsp;        JoinConditionSnapshot(
+&nbsp;            expression = receiver.sqlExpr ?: throw EmptyFieldsException(),
+&nbsp;            parameters = receiver.capturedValues.toMap(),
+&nbsp;            parameterFields = receiver.capturedFields.toMap(),
+&nbsp;            compiledSqlSlots = receiver.compiledSqlSlots.takeUnless { it.isEmpty }?.detachedCopy(),
+&nbsp;            qualifiers = JoinSourceSnapshot.capture(sources, ::qualifierFor)
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun SqlJoinType.displayName(): String = when (this) {
+&nbsp;        SqlJoinType.Inner -&gt; &quot;inner&quot;
+&nbsp;        SqlJoinType.Left -&gt; &quot;left&quot;
+&nbsp;        SqlJoinType.Right -&gt; &quot;right&quot;
+&nbsp;        SqlJoinType.Full -&gt; &quot;full&quot;
+&nbsp;        SqlJoinType.Cross -&gt; &quot;cross&quot;
+&nbsp;        is SqlJoinType.UnsafeCustom -&gt; &quot;custom&quot;
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

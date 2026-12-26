@@ -1,0 +1,320 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > KronosProjectionGeneratedMembers</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.projection</a>
+</div>
+
+<h1>Coverage Summary for Class: KronosProjectionGeneratedMembers (com.kotlinorm.compiler.fir.projection)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">KronosProjectionGeneratedMembers</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (9/9)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (67/67)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;@file:Suppress(&quot;INVISIBLE_MEMBER&quot;, &quot;INVISIBLE_REFERENCE&quot;)
+&nbsp;
+&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.projection
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.registerGenerator
+&nbsp;import com.kotlinorm.compiler.fir.generators.ProjectionDeclarationBuilder
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
+&nbsp;import org.jetbrains.kotlin.GeneratedDeclarationKey
+&nbsp;import org.jetbrains.kotlin.descriptors.Visibilities
+&nbsp;import org.jetbrains.kotlin.fir.FirImplementationDetail
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirConstructor
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirProperty
+&nbsp;import org.jetbrains.kotlin.fir.extensions.ExperimentalTopLevelDeclarationsGenerationApi
+&nbsp;import org.jetbrains.kotlin.fir.extensions.FirDeclarationGenerationExtension
+&nbsp;import org.jetbrains.kotlin.fir.extensions.MemberGenerationContext
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirClassLikeSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirFileSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+&nbsp;import org.jetbrains.kotlin.name.CallableId
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;import org.jetbrains.kotlin.name.FqName
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;import org.jetbrains.kotlin.name.SpecialNames
+&nbsp;
+&nbsp;/**
+&nbsp; * Input: the projection or context ClassId requested by FIR.
+&nbsp; * Output: a session-owned class symbol and the visible properties of its cached declaration.
+&nbsp; * Early binding during select refinement and later top-level lookup share the same symbol.
+&nbsp; */
+&nbsp;@OptIn(FirImplementationDetail::class, ExperimentalTopLevelDeclarationsGenerationApi::class)
+&nbsp;class KronosProjectionDeclarationGenerationExtension(
+&nbsp;    session: FirSession
+&nbsp;) : FirDeclarationGenerationExtension(session) {
+&nbsp;    init {
+&nbsp;        KronosProjectionRegistry.registerDeclarationGenerator(session, this)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Projection classes are created on demand from the call-refinement registry.
+&nbsp;     */
+&nbsp;    override fun getTopLevelClassIds(): Set&lt;ClassId&gt; =
+&nbsp;        KronosProjectionRegistry.allTopLevelClassIds(session)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Makes the generated projection package visible to top-level class lookup and backend output.
+&nbsp;     */
+&nbsp;    override fun hasPackage(packageFqName: FqName): Boolean =
+&nbsp;        packageFqName == GeneratedProjectionPackageFqName || super.hasPackage(packageFqName)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolves a generated top-level projection class from registry state.
+&nbsp;     */
+&nbsp;    override fun generateTopLevelClassLikeDeclaration(classId: ClassId): FirClassLikeSymbol&lt;*&gt;? {
+&nbsp;        val model = KronosProjectionRegistry.find(session, classId) ?: return null
+&nbsp;        return bindClass(session, model, classId, this)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Exposes generated projection field names to FIR member scope lookup.
+&nbsp;     */
+&nbsp;    override fun getCallableNamesForClass(
+&nbsp;        classSymbol: FirClassSymbol&lt;*&gt;,
+&nbsp;        context: MemberGenerationContext
+&nbsp;    ): Set&lt;Name&gt; {
+&nbsp;        val model = KronosProjectionRegistry.find(session, classSymbol.classId) ?: return emptySet()
+&nbsp;        return model.fieldsFor(classSymbol.classId).mapTo(mutableSetOf(SpecialNames.INIT)) { it.name }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Generates projection field symbols when FIR asks for members of the synthetic class.
+&nbsp;     */
+&nbsp;    override fun generateProperties(
+&nbsp;        callableId: CallableId,
+&nbsp;        context: MemberGenerationContext?
+&nbsp;    ): List&lt;FirPropertySymbol&gt; {
+&nbsp;        val classSymbol = context?.owner as? FirRegularClassSymbol ?: return emptyList()
+&nbsp;        val model = KronosProjectionRegistry.find(session, classSymbol.classId) ?: return emptyList()
+&nbsp;        val members = projectionMembers(session, classSymbol, model)
+&nbsp;        // Hydration keys have backing storage, but the member scope must not expose them.
+&nbsp;        return listOfNotNull(members.visibleProperty(callableId.callableName)?.symbol)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Exposes the primary constructor of the generated data class to FIR scopes.
+&nbsp;     */
+&nbsp;    override fun generateConstructors(context: MemberGenerationContext): List&lt;FirConstructorSymbol&gt; {
+&nbsp;        val classSymbol = context.owner as? FirRegularClassSymbol ?: return emptyList()
+&nbsp;        val model = KronosProjectionRegistry.find(session, classSymbol.classId) ?: return emptyList()
+&nbsp;        return listOf(projectionMembers(session, classSymbol, model).constructor.symbol)
+&nbsp;    }
+&nbsp;
+&nbsp;    companion object {
+&nbsp;        fun ensureProjectionClassBound(session: FirSession, model: KronosProjectionModel) {
+&nbsp;            bindClass(session, model, model.classId)
+&nbsp;        }
+&nbsp;
+&nbsp;        fun ensureContextClassBound(session: FirSession, model: KronosProjectionModel) {
+&nbsp;            bindClass(session, model, model.contextClassId)
+&nbsp;        }
+&nbsp;
+&nbsp;        /**
+&nbsp;         * Bind the model&#39;s stable symbol to its FIR class once. Associate the declaration with the
+&nbsp;         * active generator before binding so later member resolution can find its generated
+&nbsp;         * constructor and properties.
+&nbsp;         */
+&nbsp;        private fun bindClass(
+&nbsp;            session: FirSession,
+&nbsp;            model: KronosProjectionModel,
+&nbsp;            classId: ClassId,
+&nbsp;            generator: FirDeclarationGenerationExtension? = null,
+&nbsp;        ): FirRegularClassSymbol {
+&nbsp;            val symbol = model.symbolFor(classId)
+&nbsp;            if (symbol.isBound) return symbol
+&nbsp;            val owner = generator ?: KronosProjectionRegistry.declarationGenerator(session)
+&nbsp;                ?: error(&quot;Kronos projection declaration generator is not registered for this FIR session&quot;)
+&nbsp;            val declaration = ProjectionDeclarationBuilder.buildProjectionClass(session, symbol, model, classId)
+&nbsp;            declaration.registerGenerator(owner)
+&nbsp;            symbol.bind(declaration)
+&nbsp;            return symbol
+&nbsp;        }
+&nbsp;
+&nbsp;        /** A single cache entry owns both constructor parameters and their linked properties. */
+&nbsp;        fun projectionMembers(
+&nbsp;            session: FirSession,
+&nbsp;            classSymbol: FirRegularClassSymbol,
+&nbsp;            model: KronosProjectionModel
+&nbsp;        ): KronosProjectionGeneratedMembers = KronosProjectionRegistry.memberCache(session).computeIfAbsent(classSymbol) {
+&nbsp;            ProjectionDeclarationBuilder.buildMembers(session, classSymbol, model)
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+<b class="fc">&nbsp;data class KronosProjectionGeneratedMembers(</b>
+<b class="fc">&nbsp;    val constructor: FirConstructor,</b>
+<b class="fc">&nbsp;    val storage: List&lt;ProjectionStorageProperty&gt;,</b>
+<b class="fc">&nbsp;    val sourceId: ClassId?,</b>
+<b class="fc">&nbsp;    val tableId: ClassId?,</b>
+<b class="fc">&nbsp;    val queryFile: FirFileSymbol,</b>
+&nbsp;) {
+<b class="fc">&nbsp;    internal val storageByName = storage.associateBy { it.property.name }</b>
+<b class="fc">&nbsp;    val properties = storage.mapNotNull { it.visibleProperty }</b>
+&nbsp;
+&nbsp;    /** Resolve a public projection member by its output name without scanning every selected property. */
+&nbsp;    internal fun visibleProperty(name: Name): FirProperty? =
+<b class="fc">&nbsp;        storageByName[name]?.visibleProperty</b>
+&nbsp;}
+&nbsp;
+&nbsp;data class ProjectionStorageProperty(
+&nbsp;    val property: FirProperty,
+&nbsp;    /** Original property for a direct alias whose local classifier has no global IR symbol. */
+&nbsp;    val sourceName: Name?,
+&nbsp;    /** Only a base table&#39;s context can refer to columns outside the output labels. */
+&nbsp;    val sourceColumn: Boolean = false,
+&nbsp;) {
+&nbsp;    /** The same visibility gate applies to enumeration and individual member resolution. */
+&nbsp;    internal val visibleProperty: FirProperty?
+&nbsp;        get() = property.takeIf { it.status.visibility == Visibilities.Public }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Marks FIR declarations synthesized for generated select projection classes.
+&nbsp; */
+&nbsp;object KronosProjectionGeneratedDeclarationKey : GeneratedDeclarationKey()
+&nbsp;
+&nbsp;internal fun KronosProjectionModel.fieldsFor(classId: ClassId): List&lt;KronosProjectionField&gt; =
+&nbsp;    if (classId == contextClassId) contextFields else fields
+&nbsp;
+&nbsp;internal fun KronosProjectionModel.nameFor(classId: ClassId): Name =
+&nbsp;    if (classId == contextClassId) contextName else name
+&nbsp;
+&nbsp;private fun KronosProjectionModel.symbolFor(classId: ClassId): FirRegularClassSymbol =
+&nbsp;    if (classId == contextClassId) contextSymbol else symbol
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

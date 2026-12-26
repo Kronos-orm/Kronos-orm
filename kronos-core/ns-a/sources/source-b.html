@@ -1,0 +1,348 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > SelectSqlTemplateKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.database</a>
+</div>
+
+<h1>Coverage Summary for Class: SelectSqlTemplateKt (com.kotlinorm.database)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">SelectSqlTemplateKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (9/9)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    77.1%
+  </span>
+  <span class="absValue">
+    (135/175)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.5%
+  </span>
+  <span class="absValue">
+    (66/67)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.4%
+  </span>
+  <span class="absValue">
+    (627/664)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">SelectSqlTemplateKt$WhenMappings</td>
+    <td class="coverageStat"/>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (9/9)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    77.1%
+  </span>
+  <span class="absValue">
+    (135/175)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.5%
+  </span>
+  <span class="absValue">
+    (66/67)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.4%
+  </span>
+  <span class="absValue">
+    (627/664)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.database
+&nbsp;
+&nbsp;import com.kotlinorm.orm.select.SelectQueryCache
+&nbsp;import com.kotlinorm.syntax.expr.SqlBuiltinFunction
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.group.SqlGroup
+&nbsp;import com.kotlinorm.syntax.group.SqlGroupingItem
+&nbsp;import com.kotlinorm.syntax.limit.SqlFetchMode
+&nbsp;import com.kotlinorm.syntax.limit.SqlFetchUnit
+&nbsp;import com.kotlinorm.syntax.limit.SqlLimit
+&nbsp;import com.kotlinorm.syntax.order.SqlOrderingItem
+&nbsp;import com.kotlinorm.syntax.quantifier.SqlQuantifier
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItem
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemSource
+&nbsp;import com.kotlinorm.syntax.table.SqlJoinCondition
+&nbsp;import com.kotlinorm.syntax.table.SqlJoinType
+&nbsp;import com.kotlinorm.syntax.table.SqlTable
+&nbsp;
+&nbsp;// At most eight physical tables, even for a fully balanced binary JOIN tree.
+&nbsp;private const val MAX_JOIN_DEPTH = 3
+&nbsp;private const val MAX_COLUMNS = 128
+&nbsp;private const val MAX_ORDERINGS = 16
+&nbsp;
+&nbsp;// Bound both the cost of a miss and the retained SQL text beyond the two hot entries.
+&nbsp;internal const val SELECT_TEMPLATE_HISTORY_SIZE = 8
+&nbsp;
+&nbsp;/** Cache physical queries, keeping both dialect and every rendered clause in the key. */
+&nbsp;internal class SelectSqlTemplates : BoundedSqlTemplates&lt;SqlQuery.Select&gt;(SELECT_TEMPLATE_HISTORY_SIZE) {
+&nbsp;    /** A planner-owned frozen SELECT is already safe to publish as the renderer key. */
+&nbsp;    override fun SqlQuery.Select.templateSnapshot(): SqlQuery.Select? =
+&nbsp;        if (SelectQueryCache.owns(this)) this else physicalSnapshot()
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Copy all nested collections reachable from a supported query. Data-class equality then
+&nbsp; * compares every alias, ordering, operator, parameter name and list marker on a hit.
+&nbsp; * Decline unsupported structure instead of dropping any part of the query from the key.
+&nbsp; */
+&nbsp;internal fun SqlQuery.Select.physicalSnapshot(): SqlQuery.Select? {
+<b class="pc">&nbsp;    if (having != null || window.isNotEmpty() || qualify != null) return null</b>
+<b class="pc">&nbsp;    if (lock != null || quantifier is SqlQuantifier.UnsafeCustom) return null</b>
+<b class="fc">&nbsp;    if (limit?.isFixedRowWindow() == false) return null</b>
+<b class="pc">&nbsp;    if (select.size &gt; MAX_COLUMNS || orderBy.size &gt; MAX_ORDERINGS) return null</b>
+<b class="fc">&nbsp;    val table = from.singleOrNull()?.snapshotSource(MAX_JOIN_DEPTH) ?: return null</b>
+<b class="fc">&nbsp;    val predicate = where?.let { it.snapshotPredicate() ?: return null }</b>
+<b class="fc">&nbsp;    val grouping = groupBy?.let { it.snapshotGrouping() ?: return null }</b>
+<b class="fc">&nbsp;    val columns = select.map { it.snapshotColumn() ?: return null }</b>
+<b class="fc">&nbsp;    val ordering = orderBy.map { item -&gt;</b>
+<b class="fc">&nbsp;        item.copy(expr = item.expr.snapshotReference() ?: return null)</b>
+&nbsp;    }
+&nbsp;    // Reconstructed simple names may differ from explicit structured identifiers.
+&nbsp;    // In that case the ordinary renderer remains authoritative.
+<b class="fc">&nbsp;    val frozen = SqlQuery.Select(</b>
+<b class="fc">&nbsp;        quantifier = quantifier,</b>
+<b class="fc">&nbsp;        select = IndexedSnapshot(columns),</b>
+<b class="fc">&nbsp;        from = IndexedSnapshot(listOf(table)),</b>
+<b class="fc">&nbsp;        where = predicate,</b>
+<b class="fc">&nbsp;        groupBy = grouping,</b>
+<b class="fc">&nbsp;        orderBy = IndexedSnapshot(ordering),</b>
+&nbsp;        // Retain both bounds in the key. A different page size or offset forces a fresh render.
+<b class="fc">&nbsp;        limit = limit</b>
+&nbsp;    )
+<b class="fc">&nbsp;    return frozen.takeIf { it == this }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * take() and skip() use immutable numeric literals. A bounded digit string can be
+&nbsp; * shared as part of the query shape, while an arbitrary expression may carry user
+&nbsp; * data or mutable syntax and must be rendered normally on each call.
+&nbsp; */
+&nbsp;private fun SqlLimit.isFixedRowWindow(): Boolean {
+<b class="pc">&nbsp;    val rows = fetch ?: return false</b>
+<b class="pc">&nbsp;    return rows.mode == SqlFetchMode.Only &amp;&amp; rows.unit == SqlFetchUnit.RowCount &amp;&amp;</b>
+<b class="pc">&nbsp;        rows.limit.isRowCount() &amp;&amp; (offset?.isRowCount() != false)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Restrict numeric literals to the decimal width produced by the pagination API. */
+&nbsp;private fun SqlExpr.isRowCount(): Boolean =
+<b class="pc">&nbsp;    this is SqlExpr.NumberLiteral &amp;&amp; number.length in 1..MAX_ROW_COUNT_DIGITS &amp;&amp; number.all { it in &#39;0&#39;..&#39;9&#39; }</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Snapshot a bounded tree of physical JOINs, keeping the exact nesting, aliases,
+&nbsp; * join kinds and ON expressions as part of the cache key. Neither a derived query
+&nbsp; * nor a custom join can be reduced to its table name. Decline the entire snapshot
+&nbsp; * if any operand or condition needs the general renderer.
+&nbsp; */
+&nbsp;private fun SqlTable.snapshotSource(depth: Int): SqlTable? {
+<b class="fc">&nbsp;    if (this is SqlTable.Ident) return snapshot()</b>
+<b class="pc">&nbsp;    if (this !is SqlTable.Join || depth == 0 || joinType is SqlJoinType.UnsafeCustom) return null</b>
+&nbsp;    // ON uses the same named placeholders and list markers as WHERE. A CROSS
+&nbsp;    // JOIN can have no condition. USING has caller-owned column lists.
+<b class="fc">&nbsp;    val frozenCondition = when (val clause = condition) {</b>
+<b class="fc">&nbsp;        null -&gt; null</b>
+<b class="pc">&nbsp;        is SqlJoinCondition.On -&gt; SqlJoinCondition.On(clause.condition.snapshotPredicate() ?: return null)</b>
+<b class="nc">&nbsp;        is SqlJoinCondition.Using -&gt; return null</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return SqlTable.Join(</b>
+<b class="fc">&nbsp;        left = left.snapshotSource(depth - 1) ?: return null,</b>
+<b class="fc">&nbsp;        joinType = joinType,</b>
+<b class="fc">&nbsp;        right = right.snapshotSource(depth - 1) ?: return null,</b>
+<b class="fc">&nbsp;        condition = frozenCondition</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Retain the alias metadata used by dialect-specific quoting. Only accept a metadata
+&nbsp; * expression equal to the projected column, so no hidden literal or user AST is captured.
+&nbsp; */
+&nbsp;private fun SqlSelectItem.snapshotColumn(): SqlSelectItem.Expr? {
+<b class="pc">&nbsp;    val item = this as? SqlSelectItem.Expr ?: return null</b>
+<b class="pc">&nbsp;    if (item.alias?.isTemplateName() == false) return null</b>
+<b class="fc">&nbsp;    val column = item.expr.snapshotProjection() ?: return null</b>
+<b class="pc">&nbsp;    val metadata = item.metadata?.let { it.snapshotFor(column) ?: return null }</b>
+<b class="fc">&nbsp;    return if (column === item.expr &amp;&amp; metadata === item.metadata) item</b>
+<b class="fc">&nbsp;        else item.copy(expr = column, metadata = metadata)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * The alias and projection can be equal but come from separate mutable trees.
+&nbsp; * Share the alias only if both the expression and its origin are already frozen.
+&nbsp; */
+&nbsp;private fun SqlSelectItemAliasMetadata.snapshotFor(column: SqlExpr): SqlSelectItemAliasMetadata? {
+<b class="pc">&nbsp;    if (!outputName.isTemplateName() || column != expression) return null</b>
+<b class="pc">&nbsp;    val frozen = source?.let { it.snapshotOrigin() ?: return null }</b>
+<b class="fc">&nbsp;    return if (column === expression &amp;&amp; frozen === source) this else copy(expression = column, source = frozen)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Preserve a planner-owned source label without trusting an equal caller-owned list.
+&nbsp; * In particular the origin and its projected expression can have separate identifiers.
+&nbsp; * Rebuild both parts when either is mutable. The full SELECT comparison rejects any
+&nbsp; * reconstructed spelling which would change how the dialect renders a reference.
+&nbsp; */
+&nbsp;private fun SqlSelectItemSource.snapshotOrigin(): SqlSelectItemSource? {
+<b class="pc">&nbsp;    if (!columnName.isTemplateName() || tableName?.isTemplateName() == false) return null</b>
+<b class="fc">&nbsp;    val table = tableName</b>
+<b class="pc">&nbsp;    val frozenTable = if (table == null) qualifier == null else qualifier?.isFrozenLabel(table) == true</b>
+<b class="fc">&nbsp;    if (frozenTable &amp;&amp; identifier.isFrozenLabel(columnName)) return this</b>
+<b class="fc">&nbsp;    return copy(</b>
+<b class="fc">&nbsp;        qualifier = table?.snapshotIdentifier(),</b>
+<b class="fc">&nbsp;        identifier = columnName.snapshotIdentifier()</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Only ordinary grouping keys are immutable after rebuilding their identifiers.
+&nbsp; * Preserve the grouping order and duplicates. A CUBE, ROLLUP or GROUPING SETS
+&nbsp; * can own nested mutable lists, so leave it to the normal renderer.
+&nbsp; */
+&nbsp;private fun SqlGroup.snapshotGrouping(): SqlGroup? {
+<b class="pc">&nbsp;    if (quantifier != null || items.size !in 1..MAX_COLUMNS) return null</b>
+<b class="fc">&nbsp;    val keys = items.map { key -&gt;</b>
+<b class="pc">&nbsp;        val reference = (key as? SqlGroupingItem.Expr)?.item?.snapshotReference() ?: return null</b>
+<b class="fc">&nbsp;        SqlGroupingItem.Expr(reference)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return SqlGroup(items = IndexedSnapshot(keys))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A plain aggregate has either one column argument or, for COUNT(*), no arguments.
+&nbsp; * Rebuild the function from its built-in identity if any collections could belong to the caller.
+&nbsp; * The final statement equality check also guards the spelling of the function name.
+&nbsp; * Custom functions, filters, ordered aggregates and windows keep normal rendering.
+&nbsp; */
+&nbsp;private fun SqlExpr.snapshotProjection(): SqlExpr? {
+<b class="fc">&nbsp;    if (this !is SqlExpr.Function) return snapshotReference()</b>
+<b class="fc">&nbsp;    val builtin = builtinFunction ?: return null</b>
+<b class="fc">&nbsp;    when (builtin) {</b>
+<b class="pc">&nbsp;        SqlBuiltinFunction.Count -&gt; if (args.size &gt; 1) return null</b>
+&nbsp;        SqlBuiltinFunction.Sum, SqlBuiltinFunction.Average,
+<b class="pc">&nbsp;        SqlBuiltinFunction.Minimum, SqlBuiltinFunction.Maximum -&gt; if (args.size != 1) return null</b>
+<b class="fc">&nbsp;        else -&gt; return null</b>
+&nbsp;    }
+&nbsp;    // Reject modifiers before walking their arguments. None can be dropped from a template.
+<b class="pc">&nbsp;    if (filter != null || quantifier != null || orderBy.isNotEmpty() || withinGroup.isNotEmpty()) return null</b>
+&nbsp;    // Only the immutable empty lists and our detached label can survive by identity.
+&nbsp;    // User collections that happen to be empty now must still be copied.
+<b class="fc">&nbsp;    if (args === emptyList&lt;SqlExpr&gt;() &amp;&amp; orderBy === emptyList&lt;SqlOrderingItem&gt;() &amp;&amp;</b>
+<b class="fc">&nbsp;        withinGroup === emptyList&lt;SqlOrderingItem&gt;() &amp;&amp; name.isFrozenLabel(builtin.standardSqlName)</b>
+<b class="fc">&nbsp;    ) return this</b>
+<b class="fc">&nbsp;    val columns = if (args.isEmpty()) emptyList() else listOf(args[0].snapshotReference() ?: return null)</b>
+<b class="fc">&nbsp;    return SqlExpr.Function(builtin.standardSqlName.snapshotIdentifier(), args = columns, builtinFunction = builtin)</b>
+&nbsp;}
+&nbsp;
+&nbsp;private const val MAX_ROW_COUNT_DIGITS = 19
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

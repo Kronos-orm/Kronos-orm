@@ -1,0 +1,372 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > GeneratedEntityMap_jvmKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.utils</a>
+</div>
+
+<h1>Coverage Summary for Class: GeneratedEntityMap_jvmKt (com.kotlinorm.utils)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">GeneratedEntityMap_jvmKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    61.1%
+  </span>
+  <span class="absValue">
+    (11/18)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    81.8%
+  </span>
+  <span class="absValue">
+    (9/11)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.9%
+  </span>
+  <span class="absValue">
+    (94/112)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.utils
+&nbsp;
+&nbsp;import java.io.Serializable
+&nbsp;
+&nbsp;/**
+&nbsp; * FIR passes ceil(4 * fieldCount / 3). Keep the four-field layout for small rows.
+&nbsp; * Up to 32 properties fit a compact row with a byte index. Larger exports retain
+&nbsp; * the ordinary map to bound probing and avoid relying on the caller&#39;s size hint.
+&nbsp; */
+<b class="fc">&nbsp;internal actual fun newEntitySnapshot(capacity: Int): MutableMap&lt;String, Any?&gt; = when (capacity) {</b>
+<b class="pc">&nbsp;    in 1..SMALL_CAPACITY_LIMIT -&gt; CompactEntitySnapshot()</b>
+<b class="pc">&nbsp;    in (SMALL_CAPACITY_LIMIT + 1)..INDEXED_CAPACITY_LIMIT -&gt; {</b>
+<b class="fc">&nbsp;        val fields = capacity * LOAD_FACTOR_NUMERATOR / LOAD_FACTOR_DENOMINATOR</b>
+<b class="fc">&nbsp;        CompactEntitySnapshot(arrayOfNulls(fields * 2))</b>
+&nbsp;    }
+<b class="nc">&nbsp;    else -&gt; LinkedHashMap(capacity)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Adopt the fresh Object[] emitted by FIR for a wide, distinct property list.
+&nbsp; * The caller supplies individual name/value arguments, never an existing array
+&nbsp; * or a spread. No user code can retain the array or observe a partial snapshot.
+&nbsp; * Values themselves keep their identity, just as with ordinary map insertion.
+&nbsp; *
+&nbsp; * Keep this ownership transfer internal to generated JVM code. Other platforms
+&nbsp; * continue to populate their own map through the common export functions.
+&nbsp; */
+&nbsp;@JvmSynthetic
+&nbsp;@PublishedApi
+&nbsp;@Suppress(&quot;UNCHECKED_CAST&quot;)
+&nbsp;internal fun generatedEntitySnapshot(vararg slots: Any?): MutableMap&lt;String, Any?&gt; {
+<b class="pc">&nbsp;    require(slots.size in (SMALL_ROW_SLOTS + 2)..MAX_ROW_SLOTS &amp;&amp; slots.size % 2 == 0)</b>
+&nbsp;    // A narrower array would fail if a later patch changes a property&#39;s value type.
+<b class="pc">&nbsp;    require(slots.javaClass.componentType == Any::class.java)</b>
+<b class="fc">&nbsp;    return CompactEntitySnapshot(slots as Array&lt;Any?&gt;, slots.size)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Only the compiler&#39;s private, fresh snapshot has a proven distinct field sequence. */
+&nbsp;internal actual fun appendDistinctField(snapshot: MutableMap&lt;String, Any?&gt;, name: String, value: Any?) {
+<b class="pc">&nbsp;    if (snapshot is CompactEntitySnapshot) snapshot.appendDistinct(name, value)</b>
+<b class="nc">&nbsp;    else snapshot[name] = value</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Store key/value pairs in declaration order without a hash node per field.
+&nbsp; * Small cascade snapshots need no index. Wider rows can also bind out of order.
+&nbsp; * All fields are still exported eagerly, including nulls and ignored-key omissions.
+&nbsp; *
+&nbsp; * On iteration or growth, switch permanently to one LinkedHashMap. Its live views,
+&nbsp; * entry setters and iterator removals then see all later writes. As with LinkedHashMap,
+&nbsp; * clients must synchronize concurrent mutations themselves.
+&nbsp; */
+&nbsp;private class CompactEntitySnapshot(
+&nbsp;    @Volatile private var compact: Array&lt;Any?&gt;? = arrayOfNulls(SMALL_ROW_SLOTS),
+&nbsp;    private var used: Int = 0,
+&nbsp;    @Volatile private var positions: ByteArray? = null
+&nbsp;) : AbstractMutableMap&lt;String, Any?&gt;(), CopyableEntitySnapshot, OrderedEntitySnapshot, Serializable {
+&nbsp;    @Volatile private var expanded: LinkedHashMap&lt;String, Any?&gt;? = null
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Keep compact name/value slots private to each write predicate. Copying the slots preserves
+&nbsp;     * insertion order and explicit nulls without expanding either side. Once a live view exists,
+&nbsp;     * copy the current ordered map so entry updates and removals remain visible to later predicates.
+&nbsp;     */
+&nbsp;    override fun mutableCopy(): MutableMap&lt;String, Any?&gt; {
+&nbsp;        val slots = compact ?: return LinkedHashMap(fullMap())
+&nbsp;        return CompactEntitySnapshot(slots.copyOf(), used, positions?.copyOf())
+&nbsp;    }
+&nbsp;
+&nbsp;    override val size: Int get() = expanded?.size ?: used / 2
+&nbsp;
+&nbsp;    override val entries: MutableSet&lt;MutableMap.MutableEntry&lt;String, Any?&gt;&gt;
+&nbsp;        get() = fullMap().entries
+&nbsp;
+&nbsp;    /** Validate the property name before using the ordinal, including for explicit nulls. */
+&nbsp;    override fun valueAtOrByName(index: Int, name: String): Any? {
+&nbsp;        val slots = compact ?: return fullMap()[name]
+&nbsp;        if (index in 0 until used / 2 &amp;&amp; slots[index * 2] == name) return slots[index * 2 + 1]
+&nbsp;        return get(name)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Generated SELECT predicates can use only their captured arguments. An in-order
+&nbsp;     * INSERT reads ordinals. Neither needs a hash index for the entity snapshot.
+&nbsp;     * Build one on the first unordered lookup of a wide row, using this reader&#39;s
+&nbsp;     * slots even if a concurrent view expansion has already detached the array.
+&nbsp;     */
+&nbsp;    private fun buildPositions(slots: Array&lt;Any?&gt;): ByteArray {
+&nbsp;        // Reserve two buckets per field, rounded to a power of two. Read-only callers
+&nbsp;        // may race to publish identical complete indexes. Mutations require exclusion.
+&nbsp;        val index = ByteArray(Integer.highestOneBit(slots.size - 1) shl 1)
+&nbsp;        var offset = 0
+&nbsp;        while (offset &lt; used) {
+&nbsp;            index.record(slots[offset] as String, offset)
+&nbsp;            offset += 2
+&nbsp;        }
+&nbsp;        positions = index
+&nbsp;        return index
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Store the offset plus one so a zero byte stays an unambiguous end marker. */
+&nbsp;    private fun ByteArray.record(key: String, offset: Int) {
+&nbsp;        val mask = size - 1
+&nbsp;        var bucket = key.hashCode() and mask
+&nbsp;        while (this[bucket].toInt() != 0) bucket = (bucket + 1) and mask
+&nbsp;        this[bucket] = (offset + 1).toByte()
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Bucket zero means absent, otherwise it stores the key offset plus one (1..63).
+&nbsp;     * Compare the actual name on collisions. Compact rows only append or replace,
+&nbsp;     * so probes terminate at the first unused bucket without deletion markers.
+&nbsp;     */
+&nbsp;    private fun Array&lt;Any?&gt;.indexOfKey(key: String): Int {
+&nbsp;        val index = positions ?: if (used &gt; SMALL_ROW_SLOTS) buildPositions(this) else null
+&nbsp;        if (index != null) {
+&nbsp;            val mask = index.size - 1
+&nbsp;            var bucket = key.hashCode() and mask
+&nbsp;            while (true) {
+&nbsp;                val offset = index[bucket].toInt() - 1
+&nbsp;                if (offset &lt; 0 || this[offset] == key) return offset
+&nbsp;                bucket = (bucket + 1) and mask
+&nbsp;            }
+&nbsp;        }
+&nbsp;        var i = 0
+&nbsp;        while (i &lt; used) {
+&nbsp;            if (this[i] == key) return i
+&nbsp;            i += 2
+&nbsp;        }
+&nbsp;        return -1
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Generated export has no aliases or callbacks into the new map. Fill slots directly
+&nbsp;     * until capacity is exhausted. Keep the ordinary map path for larger exports or views.
+&nbsp;     */
+&nbsp;    fun appendDistinct(name: String, value: Any?) {
+&nbsp;        val slots = compact
+&nbsp;        if (slots == null || used == slots.size) {
+&nbsp;            fullMap()[name] = value
+&nbsp;            return
+&nbsp;        }
+&nbsp;        append(slots, name, value)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Both generated and ordinary insertions register the key before exposing its value. */
+&nbsp;    private fun append(slots: Array&lt;Any?&gt;, name: String, value: Any?) {
+&nbsp;        positions?.record(name, used)
+&nbsp;        slots[used++] = name
+&nbsp;        slots[used++] = value
+&nbsp;    }
+&nbsp;
+&nbsp;    override fun containsKey(key: String): Boolean = compact?.let { it.indexOfKey(key) &gt;= 0 } ?: fullMap().containsKey(key)
+&nbsp;
+&nbsp;    override fun get(key: String): Any? {
+&nbsp;        val slots = compact ?: return fullMap()[key]
+&nbsp;        val index = slots.indexOfKey(key)
+&nbsp;        return if (index &lt; 0) null else slots[index + 1]
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Replacing a key keeps its original position. Grow only for a genuinely
+&nbsp;     * new key so replacing the fourth field never materializes a hash table.
+&nbsp;     */
+&nbsp;    override fun put(key: String, value: Any?): Any? {
+&nbsp;        val slots = compact ?: return fullMap().put(key, value)
+&nbsp;        val index = slots.indexOfKey(key)
+&nbsp;        if (index &gt;= 0) {
+&nbsp;            val old = slots[index + 1]
+&nbsp;            slots[index + 1] = value
+&nbsp;            return old
+&nbsp;        }
+&nbsp;        if (used == slots.size) return fullMap().put(key, value)
+&nbsp;        append(slots, key, value)
+&nbsp;        return null
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A JOIN merges several current row exports. Reading the source&#39;s entry view
+&nbsp;     * would expand it solely for that copy. Instead walk its published prefix in
+&nbsp;     * declaration order, using ordinary put for duplicates and destination growth.
+&nbsp;     * An expanded source may have lost or reordered keys through a live view.
+&nbsp;     */
+&nbsp;    override fun putAll(from: Map&lt;out String, Any?&gt;) {
+&nbsp;        if (from === this) return
+&nbsp;        if (from !is CompactEntitySnapshot) return super.putAll(from)
+&nbsp;        val slots = from.compact ?: return super.putAll(from)
+&nbsp;        // Read only the populated prefix, even when capacity exceeds the export.
+&nbsp;        val end = from.used
+&nbsp;        var offset = 0
+&nbsp;        while (offset &lt; end) {
+&nbsp;            put(slots[offset] as String, slots[offset + 1])
+&nbsp;            offset += 2
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Concurrent read-only callers may request views simultaneously. Publish a
+&nbsp;     * complete map once and keep the original slots intact for in-flight readers.
+&nbsp;     */
+&nbsp;    private fun fullMap(): LinkedHashMap&lt;String, Any?&gt; = expanded ?: synchronized(this) {
+&nbsp;        expanded ?: LinkedHashMap&lt;String, Any?&gt;(maxOf(SMALL_ROW_SLOTS, used)).also { map -&gt;
+&nbsp;            val slots = checkNotNull(compact)
+&nbsp;            var i = 0
+&nbsp;            while (i &lt; used) {
+&nbsp;                map[slots[i] as String] = slots[i + 1]
+&nbsp;                i += 2
+&nbsp;            }
+&nbsp;            expanded = map
+&nbsp;            // Readers already holding a local array can finish without retaining old values.
+&nbsp;            compact = null
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** ObjectOutputStream invokes this hook reflectively. Only the ordered map goes on the wire. */
+&nbsp;    fun writeReplace(): Any = fullMap()
+&nbsp;
+&nbsp;    private companion object {
+&nbsp;        private const val serialVersionUID: Long = 1L
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;private const val SMALL_CAPACITY_LIMIT = 6
+&nbsp;private const val INDEXED_CAPACITY_LIMIT = 43
+&nbsp;private const val LOAD_FACTOR_NUMERATOR = 3
+&nbsp;private const val LOAD_FACTOR_DENOMINATOR = 4
+&nbsp;private const val SMALL_ROW_SLOTS = 8
+&nbsp;private const val MAX_ROW_SLOTS = 64
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,293 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > IndexedParameters</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.parser</a>
+</div>
+
+<h1>Coverage Summary for Class: IndexedParameters (com.kotlinorm.beans.parser)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">IndexedParameters</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (14/14)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    85.3%
+  </span>
+  <span class="absValue">
+    (29/34)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (37/37)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.1%
+  </span>
+  <span class="absValue">
+    (255/280)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">IndexedParameters$Retired</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (15/15)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    85.3%
+  </span>
+  <span class="absValue">
+    (29/34)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (38/38)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.1%
+  </span>
+  <span class="absValue">
+    (257/282)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.beans.parser
+&nbsp;
+&nbsp;import kotlin.concurrent.Volatile
+&nbsp;import kotlin.concurrent.atomics.AtomicReference
+&nbsp;import kotlin.concurrent.atomics.ExperimentalAtomicApi
+&nbsp;
+&nbsp;/** Immutable name lookup shared by executions of a validated scalar statement. */
+&nbsp;internal interface ParameterPositions {
+&nbsp;    val positions: Map&lt;String, Int&gt;
+&nbsp;
+&nbsp;    /** Mutable SQL hooks can change the spelling, order or multiplicity of the placeholders. */
+&nbsp;    fun matchesOrder(names: List&lt;String&gt;): Boolean
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Each execution owns its converted values. Only the template&#39;s ordered name-to-index
+&nbsp; * lookup is shared. JDBC reads by name, so the usual path needs no per-column map nodes.
+&nbsp; *
+&nbsp; * A logging or mutation hook may request live entries or edit the map before binding.
+&nbsp; * Hand those operations to one standard ordered map, preserving iterator removal and
+&nbsp; * entry updates without exposing the template&#39;s keys as a mutable view.
+&nbsp; */
+<b class="fc">&nbsp;@OptIn(ExperimentalAtomicApi::class)</b>
+&nbsp;internal open class IndexedParameters&lt;L : ParameterPositions&gt; private constructor(
+<b class="fc">&nbsp;    internal val layout: L,</b>
+&nbsp;    initial: Any?,
+<b class="fc">&nbsp;    private val singleName: String?,</b>
+<b class="fc">&nbsp;    internal val singleExpansion: Set&lt;Int&gt;?</b>
+&nbsp;) : AbstractMutableMap&lt;String, Any?&gt;(), OrderedSqlParameters {
+<b class="fc">&nbsp;    constructor(layout: L, row: Array&lt;Any?&gt;) : this(layout, row, null, null)</b>
+<b class="fc">&nbsp;    constructor(layout: L, name: String, value: Any?, expansion: Set&lt;Int&gt;?) : this(layout, value, name, expansion)</b>
+&nbsp;
+&nbsp;    // A single value can itself be null, an array or even a Map. The name, not
+&nbsp;    // the value&#39;s runtime type, distinguishes it from an array of multiple cells.
+<b class="fc">&nbsp;    private object Retired</b>
+&nbsp;
+<b class="fc">&nbsp;    private val positions get() = layout.positions</b>
+&nbsp;
+&nbsp;    @Volatile
+<b class="fc">&nbsp;    private var indexed: Any? = initial</b>
+&nbsp;
+&nbsp;    /** A retired row or empty list must use the ordinary parser before checkout. */
+&nbsp;    fun listWidth(name: String): Int {
+<b class="fc">&nbsp;        val current = indexed</b>
+<b class="fc">&nbsp;        return if (singleName == name &amp;&amp; current is ArrayList&lt;*&gt;) current.size else 0</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Never expose the original array to a JDBC caller. An edited SQL layout or
+&nbsp;     * a live map view forces the parser to resolve the current names individually.
+&nbsp;     */
+&nbsp;    override fun copyValuesInOrder(names: List&lt;String&gt;): Array&lt;Any?&gt;? {
+<b class="fc">&nbsp;        val source = indexed</b>
+<b class="fc">&nbsp;        if (source === Retired || !layout.matchesOrder(names)) return null</b>
+<b class="fc">&nbsp;        if (singleName != null) return arrayOf(source)</b>
+&nbsp;        @Suppress(&quot;UNCHECKED_CAST&quot;)
+<b class="fc">&nbsp;        return (source as Array&lt;Any?&gt;).copyOf()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    // A scalar write normally goes straight to JDBC. Keep only a publication slot
+&nbsp;    // on that path, avoiding a Lazy delegate and its captured initializer on every row.
+<b class="fc">&nbsp;    private val expanded = AtomicReference&lt;MutableMap&lt;String, Any?&gt;?&gt;(null)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A hook may request a mutable view long after the initial bind. Materialize in
+&nbsp;     * placeholder order and publish one map even if several observers inspect entries
+&nbsp;     * simultaneously. As with LinkedHashMap, concurrent writes need external locking.
+&nbsp;     */
+&nbsp;    private fun editable(): MutableMap&lt;String, Any?&gt; {
+<b class="fc">&nbsp;        val source = indexed</b>
+<b class="pc">&nbsp;        if (source === Retired) return checkNotNull(expanded.load())</b>
+<b class="fc">&nbsp;        val count = positions.size</b>
+<b class="fc">&nbsp;        val candidate = LinkedHashMap&lt;String, Any?&gt;(count + (count + 2) / HASH_CAPACITY_DIVISOR)</b>
+<b class="fc">&nbsp;        if (singleName != null) {</b>
+<b class="fc">&nbsp;            candidate[singleName] = source</b>
+&nbsp;        } else {
+<b class="fc">&nbsp;            val row = source as Array&lt;*&gt;</b>
+<b class="fc">&nbsp;            for ((name, position) in positions) candidate[name] = row[position]</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        // Retire the array before returning any live view. A losing observer must also
+&nbsp;        // clear it so a subsequent parse sees edits even if the winner is suspended.
+<b class="pc">&nbsp;        val map = if (expanded.compareAndSet(null, candidate)) candidate else checkNotNull(expanded.load())</b>
+<b class="fc">&nbsp;        indexed = Retired</b>
+<b class="fc">&nbsp;        return map</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    override val size: Int get() = if (indexed !== Retired) positions.size else editable().size</b>
+&nbsp;
+&nbsp;    override fun containsKey(key: String): Boolean =
+<b class="fc">&nbsp;        if (indexed !== Retired) positions.containsKey(key) else editable().containsKey(key)</b>
+&nbsp;
+&nbsp;    override fun get(key: String): Any? {
+<b class="fc">&nbsp;        val source = indexed</b>
+<b class="fc">&nbsp;        if (source === Retired) return editable()[key]</b>
+<b class="pc">&nbsp;        if (singleName != null) return if (key == singleName) source else null</b>
+<b class="fc">&nbsp;        val position = positions[key] ?: return null</b>
+<b class="fc">&nbsp;        return (source as Array&lt;*&gt;)[position]</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    override val entries: MutableSet&lt;MutableMap.MutableEntry&lt;String, Any?&gt;&gt; get() = editable().entries</b>
+<b class="fc">&nbsp;    override fun put(key: String, value: Any?): Any? = editable().put(key, value)</b>
+<b class="fc">&nbsp;    override fun remove(key: String): Any? = editable().remove(key)</b>
+<b class="fc">&nbsp;    override fun clear() = editable().clear()</b>
+&nbsp;}
+&nbsp;
+&nbsp;private const val HASH_CAPACITY_DIVISOR = 3
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

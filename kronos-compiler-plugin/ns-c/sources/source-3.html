@@ -1,0 +1,195 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > InsertRowsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.dsl.insert</a>
+</div>
+
+<h1>Coverage Summary for Class: InsertRowsKt (com.kotlinorm.compiler.fir.dsl.insert)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">InsertRowsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    84.2%
+  </span>
+  <span class="absValue">
+    (32/38)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (15/15)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.5%
+  </span>
+  <span class="absValue">
+    (147/154)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.dsl.insert
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionStatementOrNull
+&nbsp;import com.kotlinorm.compiler.fir.utils.resolvedCollectionArguments
+&nbsp;import com.kotlinorm.compiler.utils.KTableForInsertSelectClassId
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirCollectionLiteral
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCallOrigin
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
+&nbsp;
+&nbsp;/** A flat mapping is one projection. Only explicit nested brackets create multiple rows. */
+&nbsp;internal sealed interface InsertRows {
+&nbsp;    data object Flat : InsertRows
+&nbsp;    data object Invalid : InsertRows
+&nbsp;    data class Matrix(val rows: List&lt;List&lt;FirExpression&gt;&gt;) : InsertRows
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Split [[it.id, 1], [it.id + 1, 2]] before the ordinary projection flattener
+&nbsp; * loses the row boundaries. Collection factories in a flat mapping retain their
+&nbsp; * existing grouping semantics. A captured collection is still a single value.
+&nbsp; */
+&nbsp;internal fun FirExpression.insertRows(): InsertRows {
+<b class="fc">&nbsp;    val items = bracketItems() ?: return InsertRows.Flat</b>
+<b class="pc">&nbsp;    if (items.isEmpty()) return InsertRows.Invalid</b>
+<b class="fc">&nbsp;    val nested = items.map { it.bracketItems() }</b>
+<b class="fc">&nbsp;    if (nested.all { it == null }) return InsertRows.Flat</b>
+&nbsp;
+&nbsp;    // Never reinterpret a malformed matrix as a wider single row.
+<b class="fc">&nbsp;    val rows = nested.map { it ?: return InsertRows.Invalid }</b>
+<b class="fc">&nbsp;    val width = rows.first().size</b>
+<b class="pc">&nbsp;    if (width == 0 || rows.any { it.size != width }) return InsertRows.Invalid</b>
+<b class="fc">&nbsp;    if (rows.any { row -&gt; row.any { it.bracketItems() != null } }) return InsertRows.Invalid</b>
+<b class="fc">&nbsp;    return InsertRows.Matrix(rows)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Before resolution brackets are a collection literal. After resolution they can be
+&nbsp; * an operator call or a compiler-generated standard collection factory. The factory
+&nbsp; * also accepts ordinary listOf calls, so check the call origin before unpacking.
+&nbsp; * Only known collection symbols and the insert scope&#39;s get operator qualify.
+&nbsp; */
+&nbsp;private fun FirExpression.bracketItems(): List&lt;FirExpression&gt;? {
+<b class="pc">&nbsp;    val value = projectionStatementOrNull() as? FirExpression ?: return null</b>
+<b class="pc">&nbsp;    if (value !is FirCollectionLiteral &amp;&amp;</b>
+<b class="fc">&nbsp;        (value !is FirFunctionCall || value.origin == FirFunctionCallOrigin.Regular)</b>
+<b class="fc">&nbsp;    ) return null</b>
+<b class="fc">&nbsp;    val arguments = value.resolvedCollectionArguments(setOf(KTableForInsertSelectClassId)) ?: return null</b>
+<b class="pc">&nbsp;    return (arguments.singleOrNull() as? FirVarargArgumentsExpression)?.arguments ?: arguments</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

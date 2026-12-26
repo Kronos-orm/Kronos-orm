@@ -1,0 +1,471 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > SelectQueryCache</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.select</a>
+</div>
+
+<h1>Coverage Summary for Class: SelectQueryCache (com.kotlinorm.orm.select)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">SelectQueryCache</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (23/23)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.2%
+  </span>
+  <span class="absValue">
+    (228/242)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (92/92)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.4%
+  </span>
+  <span class="absValue">
+    (979/995)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">SelectQueryCache$PredicateBucket</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (84/84)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (24/24)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.2%
+  </span>
+  <span class="absValue">
+    (228/242)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (93/93)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.5%
+  </span>
+  <span class="absValue">
+    (1063/1079)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.select
+&nbsp;
+&nbsp;import com.kotlinorm.database.physicalSnapshot
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.group.SqlGroup
+&nbsp;import com.kotlinorm.syntax.group.SqlGroupingItem
+&nbsp;import com.kotlinorm.syntax.limit.SqlLimit
+&nbsp;import com.kotlinorm.syntax.order.SqlOrdering
+&nbsp;import com.kotlinorm.syntax.order.SqlOrderingItem
+&nbsp;import com.kotlinorm.syntax.quantifier.SqlQuantifier
+&nbsp;import com.kotlinorm.syntax.statement.SqlLock
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItem
+&nbsp;import com.kotlinorm.syntax.table.SqlTable
+&nbsp;import com.kotlinorm.utils.RuntimeReentrantLock
+&nbsp;import kotlin.concurrent.Volatile
+&nbsp;import kotlin.concurrent.atomics.ExperimentalAtomicApi
+&nbsp;import kotlin.concurrent.atomics.atomicArrayOfNulls
+&nbsp;
+&nbsp;/**
+&nbsp; * Share only the immutable physical SELECT accepted by the renderer&#39;s snapshot rules.
+&nbsp; * Planning already resolved every alias and bound every value before this lookup. A hit
+&nbsp; * needs neither a candidate Select nor a new FROM list. A different WHERE, JOIN, range
+&nbsp; * bound, grouping or ordering must match independently of the inexpensive bucket hash.
+&nbsp; */
+&nbsp;@OptIn(ExperimentalAtomicApi::class)
+&nbsp;internal object SelectQueryCache {
+&nbsp;    // index() uses a mask, so the number of buckets must be a power of two.
+&nbsp;    private const val BUCKET_COUNT = 256
+&nbsp;    private const val LOCK_STRIPE_COUNT = 16
+&nbsp;    private const val MAX_CACHED_SELECT_ITEMS = 32
+&nbsp;    private const val MAX_CACHED_ORDER_ITEMS = 8
+&nbsp;    private const val HASH_MULTIPLIER = 31
+&nbsp;
+<b class="fc">&nbsp;    private val queries = atomicArrayOfNulls&lt;SqlQuery.Select&gt;(BUCKET_COUNT)</b>
+<b class="fc">&nbsp;    private val locks = Array(LOCK_STRIPE_COUNT) { RuntimeReentrantLock() }</b>
+&nbsp;
+&nbsp;    // Remember a bucket, never a second query reference. An eviction or racing
+&nbsp;    // publication can change the hint but cannot restore an evicted statement.
+&nbsp;    @Volatile private var recentBucket = 0
+&nbsp;
+&nbsp;    /** Identity is sufficient here because publication requires a detached physical snapshot. */
+&nbsp;    fun owns(query: SqlQuery.Select): Boolean {
+<b class="fc">&nbsp;        if (queries.loadAt(recentBucket) === query) return true</b>
+<b class="fc">&nbsp;        val source = query.from.singleOrNull() ?: return false</b>
+<b class="fc">&nbsp;        val index = index(source, query.select, query.orderBy, query.groupBy, query.limit, query.where)</b>
+<b class="fc">&nbsp;        return queries.loadAt(index) === query</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A single-table SELECT often has neither a group nor an order, or just one of each.
+&nbsp;     * Check those expressions directly against the same snapshots used by [assemble].
+&nbsp;     * No FROM, GROUP BY or ORDER BY wrapper is needed for a hit. A miss cannot publish
+&nbsp;     * anything here, so the usual snapshot rules remain the only admission policy.
+&nbsp;     */
+&nbsp;    fun findPhysical(
+&nbsp;        tableName: String,
+&nbsp;        select: List&lt;SqlSelectItem&gt;,
+&nbsp;        where: SqlExpr?,
+&nbsp;        group: SqlExpr?,
+&nbsp;        order: SqlExpr?,
+&nbsp;        direction: SqlOrdering?,
+&nbsp;        quantifier: SqlQuantifier?,
+&nbsp;        limit: SqlLimit?
+&nbsp;    ): SqlQuery.Select? {
+&nbsp;        // Repeated compiler nodes can be compared directly with their frozen counterparts.
+&nbsp;        // Never call equality on a caller&#39;s expression while probing an unrelated bucket.
+<b class="fc">&nbsp;        val recent = queries.loadAt(recentBucket)</b>
+<b class="fc">&nbsp;        if (recent != null &amp;&amp; recent.matchesIdentity(where, limit, quantifier, tableName) &amp;&amp;</b>
+<b class="fc">&nbsp;            recent.matchesKeys(group, order, direction, byIdentity = true) &amp;&amp; recent.sameProjection(select)</b>
+<b class="fc">&nbsp;        ) return recent</b>
+&nbsp;
+&nbsp;        // A rebuilt but structurally equal expression can still hit its regular bucket.
+<b class="fc">&nbsp;        val index = index(tableName, select, keyCount(order), direction, keyCount(group), limit, where)</b>
+<b class="fc">&nbsp;        val query = queries.loadAt(index) ?: return null</b>
+<b class="fc">&nbsp;        if (!query.matchesShape(quantifier, limit, tableName, group, order, direction)) return null</b>
+<b class="fc">&nbsp;        return query.takeIf { it.where == where &amp;&amp; it.select == select }</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private fun keyCount(key: SqlExpr?): Int = if (key == null) 0 else 1</b>
+&nbsp;
+&nbsp;    private fun SqlQuery.Select.matchesIdentity(
+&nbsp;        predicate: SqlExpr?,
+&nbsp;        page: SqlLimit?,
+&nbsp;        mode: SqlQuantifier?,
+&nbsp;        table: String
+<b class="fc">&nbsp;    ): Boolean = where === predicate &amp;&amp; limit === page &amp;&amp; quantifier === mode &amp;&amp; matchesTable(table)</b>
+&nbsp;
+&nbsp;    private fun SqlQuery.Select.matchesShape(
+&nbsp;        mode: SqlQuantifier?,
+&nbsp;        page: SqlLimit?,
+&nbsp;        table: String,
+&nbsp;        group: SqlExpr?,
+&nbsp;        order: SqlExpr?,
+&nbsp;        direction: SqlOrdering?
+<b class="fc">&nbsp;    ): Boolean = quantifier == mode &amp;&amp; limit == page &amp;&amp; matchesTable(table) &amp;&amp;</b>
+<b class="fc">&nbsp;        matchesKeys(group, order, direction, byIdentity = false)</b>
+&nbsp;
+&nbsp;    private fun SqlQuery.Select.matchesKeys(
+&nbsp;        group: SqlExpr?,
+&nbsp;        order: SqlExpr?,
+&nbsp;        direction: SqlOrdering?,
+&nbsp;        byIdentity: Boolean
+<b class="fc">&nbsp;    ): Boolean = matchesGroup(group, byIdentity) &amp;&amp; matchesOrder(order, direction, byIdentity)</b>
+&nbsp;
+&nbsp;    /** Match every position. The outer list belongs to this execution and cannot be retained. */
+&nbsp;    private fun SqlQuery.Select.sameProjection(items: List&lt;SqlSelectItem&gt;): Boolean {
+<b class="fc">&nbsp;        if (select.size != items.size) return false</b>
+<b class="fc">&nbsp;        for (index in items.indices) if (select[index] !== items[index]) return false</b>
+<b class="fc">&nbsp;        return true</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A literal dot in one identifier cannot match a database-qualified table. */
+&nbsp;    private fun SqlQuery.Select.matchesTable(name: String): Boolean {
+<b class="fc">&nbsp;        val table = from[0] as? SqlTable.Ident ?: return false</b>
+<b class="fc">&nbsp;        return table.name == name &amp;&amp; table.alias == null &amp;&amp;</b>
+<b class="fc">&nbsp;            table.identifier.parts.size == 1 &amp;&amp; table.identifier.last == name</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Grouping sets and quantified groups do not represent one unmodified expression. */
+&nbsp;    private fun SqlQuery.Select.matchesGroup(key: SqlExpr?, byIdentity: Boolean): Boolean {
+<b class="fc">&nbsp;        if (key == null) return groupBy == null</b>
+<b class="pc">&nbsp;        val group = groupBy ?: return false</b>
+<b class="pc">&nbsp;        val item = (group.items.singleOrNull() as? SqlGroupingItem.Expr)?.item ?: return false</b>
+<b class="pc">&nbsp;        return group.quantifier == null &amp;&amp; (item === key || !byIdentity &amp;&amp; item == key)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Preserve explicit NULL ordering even if the direction and expression compare equal. */
+&nbsp;    private fun SqlQuery.Select.matchesOrder(key: SqlExpr?, direction: SqlOrdering?, byIdentity: Boolean): Boolean {
+<b class="pc">&nbsp;        if (key == null) return direction == null &amp;&amp; orderBy.isEmpty()</b>
+<b class="fc">&nbsp;        val item = orderBy.singleOrNull() ?: return false</b>
+<b class="fc">&nbsp;        return item.ordering == direction &amp;&amp; item.nullsOrdering == null &amp;&amp;</b>
+<b class="fc">&nbsp;            (item.expr === key || !byIdentity &amp;&amp; item.expr == key)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Physical projections, including constructor DTOs, are rebuilt by fresh callbacks on
+&nbsp;     * every use. Preserve the independent mutable list exposed by default entity queries.
+&nbsp;     * Unknown sources and complex clauses keep the ordinary planner&#39;s exact node objects.
+&nbsp;     */
+&nbsp;    fun assemble(
+&nbsp;        explicit: Boolean,
+&nbsp;        quantifier: SqlQuantifier?,
+&nbsp;        select: List&lt;SqlSelectItem&gt;,
+&nbsp;        from: SqlTable,
+&nbsp;        where: SqlExpr?,
+&nbsp;        groupBy: SqlGroup?,
+&nbsp;        having: SqlExpr?,
+&nbsp;        orderBy: List&lt;SqlOrderingItem&gt;,
+&nbsp;        limit: SqlLimit?,
+&nbsp;        lock: SqlLock?
+&nbsp;    ): SqlQuery.Select {
+<b class="fc">&nbsp;        fun build() = SqlQuery.Select(</b>
+<b class="fc">&nbsp;            quantifier, select, listOf(from), where, groupBy, having,</b>
+<b class="fc">&nbsp;            orderBy = orderBy, limit = limit, lock = lock</b>
+&nbsp;        )
+<b class="fc">&nbsp;        if (!cacheableProjection(explicit, lock, having, select, orderBy)) return build()</b>
+<b class="fc">&nbsp;        if (!cacheableSource(from, where)) return build()</b>
+&nbsp;
+&nbsp;        // A hash collision merely replaces a bucket. Check all resolved inputs, not just
+&nbsp;        // the query&#39;s call site, since dynamic predicates and aliases change the shape.
+<b class="fc">&nbsp;        val index = index(from, select, orderBy, groupBy, limit, where)</b>
+&nbsp;        fun hit(): SqlQuery.Select? {
+<b class="fc">&nbsp;            val query = queries.loadAt(index) ?: return null</b>
+<b class="fc">&nbsp;            return query.takeIf { it.matchesStatement(quantifier, limit, groupBy, from, where, orderBy, select) }</b>
+&nbsp;        }
+<b class="fc">&nbsp;        hit()?.let { return it }</b>
+<b class="fc">&nbsp;        return locks[index % locks.size].withLock {</b>
+<b class="fc">&nbsp;            hit()?.let { return@withLock it }</b>
+<b class="fc">&nbsp;            val query = build()</b>
+<b class="fc">&nbsp;            val frozen = query.physicalSnapshot() ?: return@withLock query</b>
+<b class="fc">&nbsp;            queries.storeAt(index, frozen)</b>
+&nbsp;            // Publish only after snapshot validation. Hits never contend on this write.
+<b class="fc">&nbsp;            if (from is SqlTable.Ident &amp;&amp; from.alias == null) recentBucket = index</b>
+<b class="fc">&nbsp;            frozen</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun cacheableProjection(
+&nbsp;        explicit: Boolean,
+&nbsp;        lock: SqlLock?,
+&nbsp;        having: SqlExpr?,
+&nbsp;        select: List&lt;SqlSelectItem&gt;,
+&nbsp;        orderBy: List&lt;SqlOrderingItem&gt;
+<b class="fc">&nbsp;    ): Boolean = explicit &amp;&amp; lock == null &amp;&amp; having == null &amp;&amp;</b>
+<b class="pc">&nbsp;        select.size in 1..MAX_CACHED_SELECT_ITEMS &amp;&amp; orderBy.size &lt;= MAX_CACHED_ORDER_ITEMS</b>
+&nbsp;
+&nbsp;    private fun cacheableSource(from: SqlTable, where: SqlExpr?): Boolean =
+<b class="fc">&nbsp;        (from is SqlTable.Ident || from is SqlTable.Join) &amp;&amp;</b>
+<b class="fc">&nbsp;            (where == null || where is SqlExpr.Binary || where is SqlExpr.In || where is SqlExpr.Between)</b>
+&nbsp;
+&nbsp;    private fun SqlQuery.Select.matchesStatement(
+&nbsp;        mode: SqlQuantifier?,
+&nbsp;        page: SqlLimit?,
+&nbsp;        grouping: SqlGroup?,
+&nbsp;        source: SqlTable,
+&nbsp;        predicate: SqlExpr?,
+&nbsp;        ordering: List&lt;SqlOrderingItem&gt;,
+&nbsp;        projection: List&lt;SqlSelectItem&gt;
+<b class="fc">&nbsp;    ): Boolean = quantifier == mode &amp;&amp; limit == page &amp;&amp; groupBy == grouping &amp;&amp;</b>
+<b class="fc">&nbsp;        from[0] == source &amp;&amp; where == predicate &amp;&amp; orderBy == ordering &amp;&amp; select == projection</b>
+&nbsp;
+&nbsp;    /** Never hash the whole tree or a captured argument just to locate a potential entry. */
+&nbsp;    private fun index(
+&nbsp;        source: SqlTable,
+&nbsp;        select: List&lt;SqlSelectItem&gt;,
+&nbsp;        orderBy: List&lt;SqlOrderingItem&gt;,
+&nbsp;        groupBy: SqlGroup?,
+&nbsp;        limit: SqlLimit?,
+&nbsp;        where: SqlExpr?
+&nbsp;    ): Int {
+<b class="fc">&nbsp;        val table = (source as? SqlTable.Ident) ?: ((source as? SqlTable.Join)?.left as? SqlTable.Ident)</b>
+<b class="fc">&nbsp;        return index(</b>
+<b class="fc">&nbsp;            table?.name, select, orderBy.size, orderBy.firstOrNull()?.ordering,</b>
+<b class="pc">&nbsp;            groupBy?.items?.size ?: 0, limit, where</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Use the same bucket before and after SQL nodes are assembled, including on JOIN collisions. */
+&nbsp;    private fun index(
+&nbsp;        tableName: String?,
+&nbsp;        select: List&lt;SqlSelectItem&gt;,
+&nbsp;        orderCount: Int,
+&nbsp;        direction: SqlOrdering?,
+&nbsp;        groupCount: Int,
+&nbsp;        limit: SqlLimit?,
+&nbsp;        where: SqlExpr?
+&nbsp;    ): Int {
+<b class="fc">&nbsp;        var hash = tableName.hashCode()</b>
+<b class="fc">&nbsp;        hash = hash * HASH_MULTIPLIER + select.size</b>
+&nbsp;        // Scalar selections usually have no alias. Keep two different single columns
+&nbsp;        // and two compiled lookups over the same column from constantly evicting each other.
+&nbsp;        // A pair of range comparisons has its first slot one level below AND/OR.
+&nbsp;        // Look at most one level deeper, keeping both probes independent of tree depth.
+<b class="fc">&nbsp;        val binary = where as? SqlExpr.Binary</b>
+<b class="fc">&nbsp;        val operand = binary?.right as? SqlExpr.Parameter</b>
+<b class="fc">&nbsp;            ?: (binary?.left as? SqlExpr.Binary)?.right as? SqlExpr.Parameter</b>
+<b class="fc">&nbsp;        hash = hash * HASH_MULTIPLIER + (operand?.parameter as? SqlParameter.SlotRef).hashCode()</b>
+<b class="fc">&nbsp;        val first = select.firstOrNull() as? SqlSelectItem.Expr</b>
+<b class="fc">&nbsp;        hash = hash * HASH_MULTIPLIER + (first?.alias ?: (first?.expr as? SqlExpr.Column)?.columnName).hashCode()</b>
+<b class="fc">&nbsp;        hash = hash * HASH_MULTIPLIER + orderCount</b>
+<b class="fc">&nbsp;        hash = hash * HASH_MULTIPLIER + groupCount</b>
+<b class="pc">&nbsp;        hash = hash * HASH_MULTIPLIER + ((limit?.fetch?.limit as? SqlExpr.NumberLiteral)?.number?.hashCode() ?: 0)</b>
+<b class="pc">&nbsp;        hash = hash * HASH_MULTIPLIER + ((limit?.offset as? SqlExpr.NumberLiteral)?.number?.hashCode() ?: 0)</b>
+&nbsp;        // First page, subsequent pages and exact lookups often differ only by predicate.
+&nbsp;        // Distribute them across stripes without inspecting a single bound value.
+<b class="fc">&nbsp;        hash = hash * HASH_MULTIPLIER + (direction?.ordinal ?: -1)</b>
+<b class="fc">&nbsp;        hash = hash * HASH_MULTIPLIER + predicateBucket(where).ordinal</b>
+<b class="fc">&nbsp;        return hash and (queries.size - 1)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Ordinals only partition this in-memory cache and are never stored in SQL or metadata. */
+&nbsp;    private enum class PredicateBucket {
+<b class="fc">&nbsp;        Absent, Membership, Between, Equal, GreaterThan, LessThan, And, Or, OtherBinary, Other, IsNull, IsNotNull, NotMembership</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * The bucket is a cheap discriminator, never a substitute for structural equality.
+&nbsp;     * Keep custom operators and literals opaque, since hashing them can inspect user SQL.
+&nbsp;     */
+<b class="fc">&nbsp;    private fun predicateBucket(where: SqlExpr?): PredicateBucket = when (where) {</b>
+<b class="fc">&nbsp;        null -&gt; PredicateBucket.Absent</b>
+<b class="fc">&nbsp;        is SqlExpr.In -&gt; if (where.withNot) PredicateBucket.NotMembership else PredicateBucket.Membership</b>
+<b class="fc">&nbsp;        is SqlExpr.Between -&gt; PredicateBucket.Between</b>
+<b class="fc">&nbsp;        is SqlExpr.Binary -&gt; binaryBucket(where)</b>
+<b class="fc">&nbsp;        else -&gt; PredicateBucket.Other</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private fun binaryBucket(where: SqlExpr.Binary): PredicateBucket = when (val op = where.operator) {</b>
+<b class="fc">&nbsp;        SqlBinaryOperator.Equal -&gt; PredicateBucket.Equal</b>
+<b class="fc">&nbsp;        SqlBinaryOperator.GreaterThan -&gt; PredicateBucket.GreaterThan</b>
+<b class="fc">&nbsp;        SqlBinaryOperator.LessThan -&gt; PredicateBucket.LessThan</b>
+<b class="fc">&nbsp;        SqlBinaryOperator.And -&gt; PredicateBucket.And</b>
+<b class="fc">&nbsp;        SqlBinaryOperator.Or -&gt; PredicateBucket.Or</b>
+<b class="fc">&nbsp;        is SqlBinaryOperator.Is -&gt; isBucket(where.right, op.withNot)</b>
+<b class="fc">&nbsp;        else -&gt; PredicateBucket.OtherBinary</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private fun isBucket(right: SqlExpr, negated: Boolean): PredicateBucket = when {</b>
+<b class="pc">&nbsp;        right !== SqlExpr.NullLiteral -&gt; PredicateBucket.OtherBinary</b>
+<b class="fc">&nbsp;        negated -&gt; PredicateBucket.IsNotNull</b>
+<b class="fc">&nbsp;        else -&gt; PredicateBucket.IsNull</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

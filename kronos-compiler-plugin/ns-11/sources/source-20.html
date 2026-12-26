@@ -1,0 +1,282 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ProjectionReceiverBindingsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.projection</a>
+</div>
+
+<h1>Coverage Summary for Class: ProjectionReceiverBindingsKt (com.kotlinorm.compiler.fir.projection)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProjectionReceiverBindingsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    72.1%
+  </span>
+  <span class="absValue">
+    (49/68)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98%
+  </span>
+  <span class="absValue">
+    (48/49)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90.5%
+  </span>
+  <span class="absValue">
+    (306/338)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class, FirExtensionApiInternals::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.projection
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.ProjectionSourceValueAccessors
+&nbsp;import com.kotlinorm.compiler.fir.utils.joinRows
+&nbsp;import com.kotlinorm.compiler.fir.utils.resolvedProjectionAccessType
+&nbsp;import com.kotlinorm.compiler.fir.utils.selectedTypeArgumentOrNull
+&nbsp;import org.jetbrains.kotlin.KtSourceElement
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.extensions.FirExtensionApiInternals
+&nbsp;import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.calls.candidate.CallInfo
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;/** Recovers unresolved simple receivers from the current select and, for JOINs, its nearest JOIN scope. */
+&nbsp;internal fun projectionReceiverBindings(
+&nbsp;    projectionLambda: FirAnonymousFunction,
+&nbsp;    sourceType: ConeKotlinType,
+&nbsp;    sourceValues: ProjectionSourceValueAccessors,
+&nbsp;    joinLambda: FirAnonymousFunction?,
+&nbsp;): ProjectionReceiverBindings {
+<b class="fc">&nbsp;    val bindings = mutableListOf&lt;ProjectionReceiverBinding&gt;()</b>
+<b class="pc">&nbsp;    val projectionScope = projectionLambda.body?.source ?: projectionLambda.source</b>
+<b class="fc">&nbsp;    sourceValues.names.forEach { name -&gt;</b>
+<b class="fc">&nbsp;        val parameter = projectionLambda.valueParameters.firstOrNull { it.name == name }</b>
+<b class="fc">&nbsp;        bindings += ProjectionReceiverBinding(</b>
+<b class="fc">&nbsp;            name = name,</b>
+<b class="fc">&nbsp;            symbol = parameter?.symbol,</b>
+<b class="fc">&nbsp;            type = sourceType,</b>
+<b class="fc">&nbsp;            scope = projectionScope,</b>
+<b class="fc">&nbsp;            lexicalPriority = 0,</b>
+<b class="pc">&nbsp;            nullExtended = projectionLambda.joinRows?.optional?.contains(0) == true,</b>
+&nbsp;        )
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    // Local projection parameters take precedence over captured JOIN rows with the same name.
+<b class="fc">&nbsp;    joinLambda ?: return ProjectionReceiverBindings(bindings)</b>
+<b class="pc">&nbsp;    val joinReceiverType = joinLambda.joinSourceReceiverType() ?: return ProjectionReceiverBindings(bindings)</b>
+<b class="pc">&nbsp;    val joinScope = joinLambda.body?.source ?: joinLambda.source</b>
+<b class="fc">&nbsp;    val parameterTypes = joinReceiverType.typeArguments.map { argument -&gt;</b>
+<b class="pc">&nbsp;        (argument as? ConeKotlinTypeProjection)?.type</b>
+&nbsp;    }
+<b class="fc">&nbsp;    joinLambda.valueParameters.forEachIndexed { index, parameter -&gt;</b>
+<b class="pc">&nbsp;        val type = (parameter.returnTypeRef as? FirResolvedTypeRef)?.coneType</b>
+<b class="nc">&nbsp;            ?: parameterTypes.getOrNull(index)</b>
+&nbsp;            ?: return@forEachIndexed
+<b class="fc">&nbsp;        bindings += ProjectionReceiverBinding(</b>
+<b class="fc">&nbsp;            name = parameter.name,</b>
+<b class="fc">&nbsp;            symbol = parameter.symbol,</b>
+<b class="fc">&nbsp;            type = type,</b>
+<b class="fc">&nbsp;            scope = joinScope,</b>
+<b class="fc">&nbsp;            lexicalPriority = 1,</b>
+<b class="pc">&nbsp;            nullExtended = projectionLambda.joinRows?.optional?.contains(index) == true,</b>
+&nbsp;        )
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;    return ProjectionReceiverBindings(bindings)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Uses the KPojo receiver as Source for normal selects, and the receiver&#39;s Selected
+&nbsp; * type as Source when selecting from a selectable query layer.
+&nbsp; */
+&nbsp;internal fun CallInfo.selectSourceType(
+&nbsp;    projectionLambda: FirAnonymousFunction,
+&nbsp;    joinLambda: FirAnonymousFunction?,
+&nbsp;): ConeKotlinType? {
+<b class="fc">&nbsp;    val receiverResolvedType = (explicitReceiver as? FirPropertyAccessExpression)</b>
+<b class="fc">&nbsp;        ?.resolvedProjectionAccessType()</b>
+<b class="fc">&nbsp;    val projectionParameterType = projectionLambda.valueParameters</b>
+<b class="fc">&nbsp;        .singleOrNull()</b>
+<b class="pc">&nbsp;        ?.let { parameter -&gt; (parameter.returnTypeRef as? FirResolvedTypeRef)?.coneType }</b>
+<b class="fc">&nbsp;    val joinSourceType = joinLambda</b>
+<b class="fc">&nbsp;        ?.joinSourceReceiverType()</b>
+<b class="pc">&nbsp;        ?.selectedTypeArgumentOrNull(selectFromIndex = 0)</b>
+<b class="fc">&nbsp;    return sequenceOf(</b>
+<b class="fc">&nbsp;        explicitReceiver?.coneTypeOrNull,</b>
+<b class="fc">&nbsp;        receiverResolvedType,</b>
+<b class="fc">&nbsp;        projectionParameterType,</b>
+<b class="fc">&nbsp;        joinSourceType,</b>
+<b class="fc">&nbsp;    ).firstNotNullOfOrNull { candidate -&gt; candidate?.sourceRowTypeOrNull() }</b>
+&nbsp;}
+&nbsp;
+&nbsp;private fun ConeKotlinType.sourceRowTypeOrNull(): ConeKotlinType? {
+<b class="fc">&nbsp;    var current = this</b>
+<b class="fc">&nbsp;    while (true) {</b>
+<b class="fc">&nbsp;        val classType = current as? ConeClassLikeType ?: return null</b>
+<b class="fc">&nbsp;        val selectedType = classType.selectedTypeArgumentOrNull(selectFromIndex = 0) ?: return classType</b>
+<b class="pc">&nbsp;        if (selectedType == current) return null</b>
+<b class="fc">&nbsp;        current = selectedType</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;internal data class ProjectionReceiverBinding(
+&nbsp;    val name: Name,
+&nbsp;    val symbol: FirValueParameterSymbol?,
+&nbsp;    val type: ConeKotlinType,
+&nbsp;    val scope: KtSourceElement?,
+&nbsp;    val lexicalPriority: Int,
+&nbsp;    val nullExtended: Boolean = false,
+&nbsp;) {
+&nbsp;    val scopeSize: Int
+&nbsp;        get() = scope?.let { it.endOffset - it.startOffset } ?: Int.MAX_VALUE
+&nbsp;
+&nbsp;    fun contains(source: KtSourceElement?): Boolean =
+&nbsp;        source == null || scope == null ||
+&nbsp;            (scope.startOffset &lt;= source.startOffset &amp;&amp; source.endOffset &lt;= scope.endOffset)
+&nbsp;
+&nbsp;    fun matches(access: FirPropertyAccessExpression): Boolean {
+&nbsp;        val accessSymbol = (access.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol
+&nbsp;        return when (accessSymbol) {
+&nbsp;            is FirValueParameterSymbol -&gt; symbol == accessSymbol
+&nbsp;            null -&gt; name == access.calleeReference.name
+&nbsp;            else -&gt; false
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;internal class ProjectionReceiverBindings(
+&nbsp;    private val bindings: List&lt;ProjectionReceiverBinding&gt;,
+&nbsp;) {
+&nbsp;    fun typeOf(access: FirPropertyAccessExpression): ConeKotlinType? = bindingOf(access)?.type
+&nbsp;
+&nbsp;    fun bindingOf(access: FirPropertyAccessExpression): ProjectionReceiverBinding? = bindings
+&nbsp;        .asSequence()
+&nbsp;        .filter { binding -&gt; binding.matches(access) &amp;&amp; binding.contains(access.source) }
+&nbsp;        .minWithOrNull(compareBy&lt;ProjectionReceiverBinding&gt; { it.scopeSize }.thenBy { it.lexicalPriority })
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

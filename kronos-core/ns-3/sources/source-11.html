@@ -1,0 +1,419 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > PhysicalSelection</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.dsl</a>
+</div>
+
+<h1>Coverage Summary for Class: PhysicalSelection (com.kotlinorm.beans.dsl)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">PhysicalSelection</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (19/19)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    77.6%
+  </span>
+  <span class="absValue">
+    (132/170)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.9%
+  </span>
+  <span class="absValue">
+    (94/95)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    89%
+  </span>
+  <span class="absValue">
+    (718/807)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">PhysicalSelection$Columns</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    88.9%
+  </span>
+  <span class="absValue">
+    (16/18)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (10/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.8%
+  </span>
+  <span class="absValue">
+    (92/95)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (23/23)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    78.7%
+  </span>
+  <span class="absValue">
+    (148/188)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99%
+  </span>
+  <span class="absValue">
+    (104/105)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    89.8%
+  </span>
+  <span class="absValue">
+    (810/902)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.beans.dsl
+&nbsp;
+&nbsp;import com.kotlinorm.database.isFrozenLabel
+&nbsp;import com.kotlinorm.orm.select.projectedColumn
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItem
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
+&nbsp;
+&nbsp;/**
+&nbsp; * The compiler already emits labeled columns and aggregate expressions. Record those
+&nbsp; * nodes in SQL order and keep only the field index needed by mapping and pagination.
+&nbsp; * The list handed to SqlQuery must never point back to a Field or to this callback.
+&nbsp; */
+<b class="fc">&nbsp;@PublishedApi</b>
+&nbsp;internal class PhysicalSelection {
+<b class="fc">&nbsp;    private val columns = Columns()</b>
+&nbsp;    private var closed = false
+&nbsp;    private var mixedLabels: MutableSet&lt;String&gt;? = null
+<b class="fc">&nbsp;    val items: List&lt;SqlSelectItem.Expr&gt; get() = columns</b>
+&nbsp;    private var firstField: Field? = null
+&nbsp;    private var firstLabel: String? = null
+&nbsp;    // A lone physical column already has both pieces of its result index.
+&nbsp;    // Keep its original label even if the caller edits the descriptor later.
+<b class="fc">&nbsp;    val singleField: Field? get() = if (columns.size == 1) firstField else null</b>
+<b class="pc">&nbsp;    val singleLabel: String get() = checkNotNull(firstLabel)</b>
+&nbsp;
+<b class="fc">&nbsp;    private var fieldIndex: Map&lt;String, Field&gt; = emptyMap()</b>
+&nbsp;    val fields: Map&lt;String, Field&gt;
+&nbsp;        get() {
+&nbsp;            // A pair can populate its index directly. Materialize a singleton
+&nbsp;            // only if this capture ends here or the callback asks for a view.
+<b class="fc">&nbsp;            val first = firstField ?: return fieldIndex</b>
+<b class="pc">&nbsp;            if (fieldIndex.isEmpty()) fieldIndex = mapOf(checkNotNull(firstLabel) to first)</b>
+<b class="fc">&nbsp;            return fieldIndex</b>
+&nbsp;        }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Two-column DTOs and grouped counts need no backing array. Wider DTOs grow a tail on demand.
+&nbsp;     * Only this capture can append, so a published query exposes a read-only list.
+&nbsp;     */
+<b class="fc">&nbsp;    private class Columns : AbstractList&lt;SqlSelectItem.Expr&gt;(), RandomAccess {</b>
+&nbsp;        private var firstItem: SqlSelectItem.Expr? = null
+&nbsp;        private var secondItem: SqlSelectItem.Expr? = null
+&nbsp;        private var tail: ArrayList&lt;SqlSelectItem.Expr&gt;? = null
+&nbsp;
+<b class="fc">&nbsp;        override val size: Int get() = if (firstItem == null) 0 else if (secondItem == null) 1 else 2 + (tail?.size ?: 0)</b>
+&nbsp;
+<b class="pc">&nbsp;        override fun get(index: Int): SqlSelectItem.Expr = when (index) {</b>
+<b class="fc">&nbsp;            0 -&gt; firstItem</b>
+<b class="fc">&nbsp;            1 -&gt; secondItem</b>
+<b class="pc">&nbsp;            else -&gt; tail?.get(index - 2)</b>
+<b class="fc">&nbsp;        } ?: throw IndexOutOfBoundsException(&quot;Projection column index $index, size $size&quot;)</b>
+&nbsp;
+&nbsp;        fun append(item: SqlSelectItem.Expr) {
+<b class="fc">&nbsp;            if (firstItem == null) firstItem = item</b>
+<b class="fc">&nbsp;            else if (secondItem == null) secondItem = item</b>
+<b class="fc">&nbsp;            else (tail ?: ArrayList&lt;SqlSelectItem.Expr&gt;(INITIAL_TAIL_CAPACITY).also { tail = it }).add(item)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Validate each occurrence separately. A DTO may read the same property under two
+&nbsp;     * different labels, and a later descriptor can change the current naming policy.
+&nbsp;     * Only the mismatched item needs a fresh lookup. A duplicate label still returns
+&nbsp;     * false so the caller can allocate names across the whole projection.
+&nbsp;     */
+<b class="fc">&nbsp;    fun appendColumn(field: Field, candidate: SqlSelectItem.Expr? = null): Boolean {</b>
+<b class="fc">&nbsp;        if (!field.isColumn || field.name.isBlank()) return false</b>
+&nbsp;        // Read the descriptor in callback order even if a custom getter is stateful.
+<b class="fc">&nbsp;        val name = field.columnName</b>
+<b class="fc">&nbsp;        val alias = field.name.takeUnless { it == field.columnName }</b>
+<b class="fc">&nbsp;        val item = if (candidate != null &amp;&amp; candidate.matchesColumn(name, alias)) candidate</b>
+<b class="fc">&nbsp;            else projectedColumn(name, alias)</b>
+<b class="fc">&nbsp;        return if (!closed &amp;&amp; columns.size == 0) appendFirstColumn(item, field) else append(item, field)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** The first physical column owns its label without consulting the collision index. */
+&nbsp;    private fun appendFirstColumn(item: SqlSelectItem.Expr, field: Field): Boolean {
+<b class="pc">&nbsp;        val label = item.metadata?.outputName ?: return false</b>
+<b class="pc">&nbsp;        if (label.isBlank()) return false</b>
+<b class="fc">&nbsp;        firstField = field</b>
+<b class="fc">&nbsp;        firstLabel = label</b>
+<b class="fc">&nbsp;        columns.append(item)</b>
+<b class="fc">&nbsp;        return true</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * The running application can override the compiler&#39;s naming convention. Require a
+&nbsp;     * matching unqualified source, output label and reference scope before using its node.
+&nbsp;     * All three references must point at the same immutable physical column.
+&nbsp;     */
+&nbsp;    private fun SqlSelectItem.Expr.matchesColumn(name: String, label: String?): Boolean {
+<b class="fc">&nbsp;        if (alias != label) return false</b>
+<b class="pc">&nbsp;        val column = expr as? SqlExpr.Column ?: return false</b>
+<b class="pc">&nbsp;        if (column.tableName != null || column.qualifier != null || column.columnName != name ||</b>
+<b class="pc">&nbsp;            !column.identifier.isFrozenLabel(name)</b>
+<b class="fc">&nbsp;        ) return false</b>
+<b class="pc">&nbsp;        val metadata = metadata ?: return false</b>
+<b class="pc">&nbsp;        val source = metadata.source ?: return false</b>
+<b class="fc">&nbsp;        val scope = if (label == null) SqlSelectItemSourceScope.Source else SqlSelectItemSourceScope.Selected</b>
+<b class="pc">&nbsp;        return metadata.expression === column &amp;&amp; metadata.outputName == (label ?: name) &amp;&amp;</b>
+<b class="pc">&nbsp;            metadata.userReferenceable &amp;&amp; metadata.scope == scope &amp;&amp; source.tableName == null &amp;&amp;</b>
+<b class="pc">&nbsp;            source.qualifier == null &amp;&amp; source.columnName == name &amp;&amp; source.identifier.isFrozenLabel(name)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A duplicate must reserve labels that come later, so defer the whole callback to
+&nbsp;     * normal name allocation on the first collision. Bound the label scan for wide DTOs.
+&nbsp;     * Only columns need a Field entry. COUNT and other computations carry SQL metadata.
+&nbsp;     */
+<b class="fc">&nbsp;    fun append(item: SqlSelectItem.Expr, field: Field? = null): Boolean {</b>
+<b class="fc">&nbsp;        if (closed) return false</b>
+<b class="pc">&nbsp;        val label = item.metadata?.outputName ?: return false</b>
+<b class="pc">&nbsp;        if (label.isBlank() || (field == null &amp;&amp; item.alias != label)) return false</b>
+<b class="fc">&nbsp;        if (!reserve(label)) return false</b>
+<b class="fc">&nbsp;        if (field != null) indexField(label, field)</b>
+<b class="fc">&nbsp;        columns.append(item)</b>
+<b class="fc">&nbsp;        return true</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A two-column DTO needs neither a hash table nor an array of buckets.
+&nbsp;     * Keep aliases captured separately from mutable fields, promoting to a
+&nbsp;     * full ordered index only when a wider projection requires one.
+&nbsp;     */
+&nbsp;    private fun indexField(label: String, field: Field) {
+<b class="fc">&nbsp;        val first = firstField</b>
+<b class="fc">&nbsp;        val index = fieldIndex</b>
+<b class="fc">&nbsp;        when {</b>
+<b class="fc">&nbsp;            first != null -&gt; {</b>
+<b class="pc">&nbsp;                fieldIndex = ProjectionFieldPair(checkNotNull(firstLabel), first, label, field)</b>
+<b class="fc">&nbsp;                firstField = null</b>
+<b class="fc">&nbsp;                firstLabel = null</b>
+&nbsp;            }
+<b class="fc">&nbsp;            index is LinkedHashMap -&gt; index[label] = field</b>
+&nbsp;            // Copy the two stored slots directly. Iterating the pair would first
+&nbsp;            // materialize its read-only entries map just to copy it again.
+<b class="fc">&nbsp;            index is ProjectionFieldPair -&gt; fieldIndex = LinkedHashMap&lt;String, Field&gt;().apply {</b>
+<b class="fc">&nbsp;                put(index.firstLabel, index.firstField)</b>
+<b class="fc">&nbsp;                put(index.secondLabel, index.secondField)</b>
+<b class="fc">&nbsp;                put(label, field)</b>
+<b class="fc">&nbsp;            }</b>
+<b class="pc">&nbsp;            index.isEmpty() -&gt; {</b>
+<b class="fc">&nbsp;                firstField = field</b>
+<b class="fc">&nbsp;                firstLabel = label</b>
+&nbsp;            }
+<b class="nc">&nbsp;            else -&gt; fieldIndex = LinkedHashMap(index).also { it[label] = field }</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Keep normal equality and deduplication for nonstandard or overlapping fields. */
+&nbsp;    fun selectedFields(): Set&lt;Field&gt; {
+<b class="fc">&nbsp;        firstField?.let { return setOf(it) }</b>
+<b class="fc">&nbsp;        val pair = fields as? ProjectionFieldPair ?: return fields.values.toSet()</b>
+<b class="fc">&nbsp;        return pair.asFieldSet()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Column-only DTOs already index every name. Small mixed projections such as a
+&nbsp;     * group key plus COUNT need no extra set. Build a set once for wider mixed results.
+&nbsp;     */
+&nbsp;    private fun reserve(label: String): Boolean {
+<b class="fc">&nbsp;        if (firstField != null &amp;&amp; columns.size == 1) return label != firstLabel</b>
+<b class="fc">&nbsp;        if (fieldIndex.size == columns.size) return label !in fieldIndex</b>
+<b class="fc">&nbsp;        if (columns.size &lt; LABEL_INDEX_THRESHOLD) {</b>
+<b class="pc">&nbsp;            for (index in columns.indices) if (columns[index].metadata?.outputName == label) return false</b>
+<b class="fc">&nbsp;            return true</b>
+&nbsp;        }
+<b class="pc">&nbsp;        val labels = mixedLabels ?: columns.mapTo(HashSet()) { requireNotNull(it.metadata).outputName }</b>
+<b class="fc">&nbsp;            .also { mixedLabels = it }</b>
+<b class="fc">&nbsp;        return labels.add(label)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A caller can keep the DSL receiver after SELECT, but cannot append to a published list. */
+&nbsp;    fun close() {
+&nbsp;        // A compiler holder can publish a closed, field-free selection to many threads.
+<b class="fc">&nbsp;        if (closed) return</b>
+<b class="fc">&nbsp;        mixedLabels = null</b>
+<b class="fc">&nbsp;        closed = true</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Reject descriptors renamed by a callback, or edited between capture and planning. */
+<b class="fc">&nbsp;    fun matchesFields(selected: Set&lt;Field&gt;? = null): Boolean {</b>
+&nbsp;        // Validate a scalar without constructing a singleton map just to look up its own key.
+<b class="fc">&nbsp;        val scalar = singleField</b>
+<b class="fc">&nbsp;        if (scalar != null) {</b>
+<b class="pc">&nbsp;            return (selected == null || scalar in selected) &amp;&amp; scalar.name == firstLabel &amp;&amp;</b>
+<b class="pc">&nbsp;                (columns[0].expr as? SqlExpr.Column)?.columnName == scalar.columnName</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val indexByLabel = fields</b>
+<b class="fc">&nbsp;        if (indexByLabel.isEmpty()) return true</b>
+&nbsp;        // Exactly two indexed fields and two items imply positional correspondence.
+&nbsp;        // Wider or computed selections may interleave expressions without fields.
+<b class="fc">&nbsp;        if (indexByLabel is ProjectionFieldPair &amp;&amp; columns.size == 2 &amp;&amp; selected == null) {</b>
+<b class="pc">&nbsp;            return indexByLabel.firstField.matchesColumn(0, indexByLabel.firstLabel) &amp;&amp;</b>
+<b class="fc">&nbsp;                indexByLabel.secondField.matchesColumn(1, indexByLabel.secondLabel)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        for (index in columns.indices) {</b>
+<b class="fc">&nbsp;            val item = columns[index]</b>
+<b class="pc">&nbsp;            val label = item.metadata?.outputName ?: return false</b>
+<b class="fc">&nbsp;            val field = indexByLabel[label] ?: continue</b>
+<b class="fc">&nbsp;            if (selected != null &amp;&amp; field !in selected) return false</b>
+<b class="pc">&nbsp;            if (field.name != label || (item.expr as? SqlExpr.Column)?.columnName != field.columnName) return false</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return true</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Compare the mutable declaration against its original output slot after all getters ran. */
+&nbsp;    private fun Field.matchesColumn(index: Int, label: String): Boolean =
+<b class="pc">&nbsp;        name == label &amp;&amp; (columns[index].expr as? SqlExpr.Column)?.columnName == columnName</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Recreate the general representation only when a callback needs mutable views,
+&nbsp;     * a derived source needs qualification, or the projection mixes in a subquery.
+&nbsp;     * Use the original SQL label even if the live Field has since been renamed.
+&nbsp;     */
+&nbsp;    fun records(): MutableList&lt;KTableForSelect.ProjectionItem&gt; =
+<b class="fc">&nbsp;        columns.mapTo(ArrayList(columns.size)) { item -&gt;</b>
+<b class="pc">&nbsp;            val label = requireNotNull(item.metadata).outputName</b>
+<b class="fc">&nbsp;            val field = fields[label]</b>
+<b class="fc">&nbsp;            if (field == null) KTableForSelect.ProjectionItem.SelectItemValue(item)</b>
+<b class="fc">&nbsp;            else KTableForSelect.ProjectionItem.FieldItem(field, item.expr as SqlExpr.Column, label)</b>
+&nbsp;        }
+&nbsp;}
+&nbsp;
+&nbsp;private const val INITIAL_TAIL_CAPACITY = 4
+&nbsp;private const val LABEL_INDEX_THRESHOLD = 8
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

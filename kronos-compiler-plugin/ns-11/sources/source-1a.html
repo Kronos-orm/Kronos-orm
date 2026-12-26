@@ -1,0 +1,676 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ProjectionItemOrigin</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.projection</a>
+</div>
+
+<h1>Coverage Summary for Class: ProjectionItemOrigin (com.kotlinorm.compiler.fir.projection)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProjectionItemOrigin</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (18/18)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.projection
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.ide.hasProjectionNavigationHost
+&nbsp;import com.kotlinorm.compiler.utils.KSelectableClassId
+&nbsp;import com.kotlinorm.compiler.utils.SelectExtensionId
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+&nbsp;import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
+&nbsp;import com.kotlinorm.compiler.fir.dsl.function.isSqlAggregate
+&nbsp;import com.kotlinorm.compiler.fir.dsl.function.isSqlOver
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.isKronosColumn
+&nbsp;import com.kotlinorm.compiler.fir.transformers.FirSqlTransformer
+&nbsp;import com.kotlinorm.compiler.fir.utils.effectiveReceiver
+&nbsp;import com.kotlinorm.compiler.fir.utils.ProjectionSourceValueAccessors
+&nbsp;import com.kotlinorm.compiler.fir.utils.ScalarQueryTerminal
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.directLambda
+&nbsp;import com.kotlinorm.compiler.fir.utils.dslBody
+&nbsp;import com.kotlinorm.compiler.fir.utils.hasCompiledDslBody
+&nbsp;import com.kotlinorm.compiler.fir.utils.isProjectionPair
+&nbsp;import com.kotlinorm.compiler.fir.utils.isProjectionSourceValueAccess
+&nbsp;import com.kotlinorm.compiler.fir.utils.isQueryTake
+&nbsp;import com.kotlinorm.compiler.fir.utils.isQuery
+&nbsp;import com.kotlinorm.compiler.fir.utils.lastExpression
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionItems
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionSourceValueAccessors
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionStatementOrNull
+&nbsp;import com.kotlinorm.compiler.fir.utils.receiverClassId
+&nbsp;import com.kotlinorm.compiler.fir.utils.scalarQueryTerminal
+&nbsp;import com.kotlinorm.compiler.fir.utils.selectedTypeArgumentOrNull
+&nbsp;import com.kotlinorm.compiler.fir.utils.sourceMinusExcludedProjectionFieldNames
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionAliasValue
+&nbsp;import com.kotlinorm.compiler.fir.utils.stringLiteralValue
+&nbsp;import com.kotlinorm.compiler.utils.CompareToFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.ConstructorSelectClauseClassId
+&nbsp;import com.kotlinorm.compiler.utils.ContainsFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.EqualsFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedProjectionFieldIdentifierRegex
+&nbsp;import com.kotlinorm.compiler.utils.InsertFunctionNames
+&nbsp;import com.kotlinorm.compiler.utils.JoinedConstructorSelectClauseClassId
+&nbsp;import com.kotlinorm.compiler.utils.JoinSelectConstructorProjectionCallableId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSelectClassId
+&nbsp;import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
+&nbsp;import com.kotlinorm.compiler.utils.SelectGroupByFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.SelectSortingFunctionNames
+&nbsp;import com.kotlinorm.compiler.utils.SortAscendingFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.SortDescendingFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.SubqueryQuantifierFunctionNames
+&nbsp;import com.kotlinorm.compiler.utils.UnionOperations
+&nbsp;import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
+&nbsp;import org.jetbrains.kotlin.diagnostics.reportOn
+&nbsp;import org.jetbrains.kotlin.fir.FirElement
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckers
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirFunctionCallChecker
+&nbsp;import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+&nbsp;import org.jetbrains.kotlin.fir.declarations.processAllDeclarations
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirCollectionLiteral
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirErrorExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirQualifiedErrorAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirStatement
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
+&nbsp;import org.jetbrains.kotlin.fir.references.FirErrorNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.references.FirResolvedErrorReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.toClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
+&nbsp;import org.jetbrains.kotlin.name.CallableId
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;
+&nbsp;/**
+&nbsp; * Registers FIR checkers for projection DSL constraints that must be visible before IR.
+&nbsp; */
+&nbsp;class KronosProjectionCheckersExtension(session: FirSession) : FirAdditionalCheckersExtension(session) {
+&nbsp;    /**
+&nbsp;     * Installs only expression checkers because projection misuse is expressed through DSL calls.
+&nbsp;     */
+&nbsp;    override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {
+&nbsp;        override val functionCallCheckers: Set&lt;FirFunctionCallChecker&gt; = setOf(KronosSelectProjectionChecker)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;private object KronosSelectProjectionChecker : FirFunctionCallChecker(MppCheckerKind.Common) {
+&nbsp;    private val ScalarSubqueryCandidateFunctionNames = setOf(
+&nbsp;        SelectAliasFunctionNameIdentifier,
+&nbsp;        CompareToFunctionName,
+&nbsp;        EqualsFunctionName,
+&nbsp;        SortAscendingFunctionName,
+&nbsp;        SortDescendingFunctionName
+&nbsp;    )
+&nbsp;    private val PredicateSubqueryFunctionNames = SubqueryQuantifierFunctionNames + ContainsFunctionName
+&nbsp;    /**
+&nbsp;     * Check projection names and query shapes for calls seen by FIR. Revisit original subquery
+&nbsp;     * operations removed by lowering before inspecting the active call, then restrict projection name
+&nbsp;     * checks to Kronos select entry points so unrelated Kotlin methods keep their normal semantics.
+&nbsp;     */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    override fun check(expression: FirFunctionCall) {
+&nbsp;        checkCallbackSubqueries(expression)
+&nbsp;        checkQueryOperands(expression)
+&nbsp;        val symbol = expression.callable()
+&nbsp;        val id = symbol?.callableId
+&nbsp;        if (symbol is FirNamedFunctionSymbol) reportDerivedTable(expression, symbol)
+&nbsp;        if (id in UnionOperations) checkUnionProjection(expression)
+&nbsp;        if (expression.isJoinedConstructorProjection(id)) {
+&nbsp;            expression.checkJoinedConstructorArguments()
+&nbsp;            return
+&nbsp;        }
+&nbsp;        if (expression.isKronosSelectCall()) {
+&nbsp;            checkSelectProjection(expression)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Check operand shape and ordering before checking the names produced by a SELECT. */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkQueryOperands(expression: FirFunctionCall) {
+&nbsp;        val inProjection = context.containingDeclarations.filterIsInstance&lt;FirAnonymousFunction&gt;()
+&nbsp;            .any { it.receiverClassId() == KTableForSelectClassId }
+&nbsp;        checkScalarFirst(expression, inProjection)
+&nbsp;        checkScalarTerminalColumnCount(expression, inProjection)
+&nbsp;        val name = expression.calleeReference.name
+&nbsp;        when {
+&nbsp;            name in InsertFunctionNames -&gt; checkInsertSelectValueCount(expression)
+&nbsp;            name in ScalarSubqueryCandidateFunctionNames -&gt; checkScalarSubqueryLimitUsage(expression)
+&nbsp;            name in PredicateSubqueryFunctionNames -&gt; checkPredicateSubqueryShape(expression)
+&nbsp;        }
+&nbsp;        if (name in SelectSortingFunctionNames) {
+&nbsp;            ProjectionOverrideChecker.checkOrderBy(expression)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only the KSelectable overload introduces a FROM subquery, including calls on stored queries. */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun reportDerivedTable(expression: FirFunctionCall, symbol: FirNamedFunctionSymbol) {
+&nbsp;        if (symbol.callableId != SelectExtensionId || symbol.projectionReceiverId() != KSelectableClassId) return
+&nbsp;        if (hasProjectionNavigationHost(expression.source)) {
+&nbsp;            reporter.reportOn(expression.calleeReference.source, KronosProjectionDiagnostics.DERIVED_TABLE)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** CLI compilation redirects to a helper while editor navigation keeps the public SELECT overload. */
+&nbsp;    private fun FirFunctionCall.isJoinedConstructorProjection(id: CallableId?): Boolean {
+&nbsp;        if (id == JoinSelectConstructorProjectionCallableId) return true
+&nbsp;        if (id?.isProjectionEntryPoint() != true) return false
+&nbsp;        val result = safeResolvedType() as? ConeClassLikeType ?: return false
+&nbsp;        return result.lookupTag.classId == JoinedConstructorSelectClauseClassId
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Check the original scalar expression even if an invalid terminal prevented lowering.
+&nbsp;     * For a rewritten body, revisit only calls removed from the active tree. Nested query
+&nbsp;     * callbacks retain their own SQL scope and are checked with their own receiver.
+&nbsp;     */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkCallbackSubqueries(expression: FirFunctionCall) {
+&nbsp;        for (argument in expression.argumentList.arguments) {
+&nbsp;            val lambda = argument.directLambda() ?: continue
+&nbsp;            val projection = lambda.receiverClassId() == KTableForSelectClassId
+&nbsp;            if (projection) completeProjection(lambda)
+&nbsp;            val original = lambda.dslBody ?: continue
+&nbsp;            if (original === lambda.body) {
+&nbsp;                // A failed scalar conversion leaves the original terminal inside the callback.
+&nbsp;                if (projection) original.visitCallsInScope { call -&gt;
+&nbsp;                    checkScalarFirst(call, true)
+&nbsp;                    true
+&nbsp;                }
+&nbsp;                continue
+&nbsp;            }
+&nbsp;            val retained = mutableSetOf&lt;FirFunctionCall&gt;()
+&nbsp;            lambda.body?.visitCallsInScope { retained.add(it) }
+&nbsp;            original.visitCallsInScope { call -&gt;
+&nbsp;                if (call in retained) return@visitCallsInScope false
+&nbsp;                checkScalarFirst(call, projection)
+&nbsp;                checkScalarTerminalColumnCount(call, projection)
+&nbsp;                val name = call.calleeReference.name
+&nbsp;                if (name in PredicateSubqueryFunctionNames) checkPredicateSubqueryShape(call)
+&nbsp;                if (name in ScalarSubqueryCandidateFunctionNames) checkScalarSubqueryLimitUsage(call)
+&nbsp;                true
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A selector inside with(user) { select { id } } can finish inference after the
+&nbsp;     * nested select call. Only retry untouched selectors in batch compilation, when
+&nbsp;     * Kotlin has resolved the enclosing receiver and the callback parameter types.
+&nbsp;     */
+&nbsp;    context(context: CheckerContext)
+&nbsp;    private fun completeProjection(lambda: FirAnonymousFunction) {
+&nbsp;        if (lambda.hasCompiledDslBody || context.session.lazyDeclarationResolver !== FirDummyCompilerLazyDeclarationResolver) return
+&nbsp;        FirSqlTransformer(FirRuntimeCalls(context.session)).rewrite(lambda)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Reject the throwing terminal only when it is the result of a scalar projection expression. */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkScalarFirst(call: FirFunctionCall, inProjection: Boolean) {
+&nbsp;        if (!inProjection) return
+&nbsp;        if (call.scalarQueryTerminal() != ScalarQueryTerminal.FIRST) return
+&nbsp;        reporter.reportOn(call.source, KronosProjectionDiagnostics.SCALAR_FIRST_REQUIRES_NULLABLE_RESULT)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Require an explicit one-column generated projection before lowering a nullable scalar query. */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkScalarTerminalColumnCount(call: FirFunctionCall, inProjection: Boolean) {
+&nbsp;        if (!inProjection) return
+&nbsp;        val terminal = call.scalarQueryTerminal() ?: return
+&nbsp;        if (terminal == ScalarQueryTerminal.FIRST) return
+&nbsp;        val selected = call.selectedRowType() ?: return
+&nbsp;        val model = KronosProjectionRegistry.find(context.session, selected.lookupTag.classId)
+&nbsp;        if (model?.fields?.size == 1) return
+&nbsp;        reporter.reportOn(call.source, KronosProjectionDiagnostics.SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Resolve the selected row independently of whether the terminal is an extension or member. */
+&nbsp;    private fun FirFunctionCall.selectedRowType(): ConeClassLikeType? {
+&nbsp;        val query = effectiveReceiver() ?: return null
+&nbsp;        val queryType = query.safeResolvedType() as? ConeClassLikeType ?: return null
+&nbsp;        return queryType.selectedTypeArgumentOrNull(selectFromIndex = 1) as? ConeClassLikeType
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A false result prunes the call and its children from this traversal. */
+&nbsp;    private fun FirElement.visitCallsInScope(descend: (FirFunctionCall) -&gt; Boolean) {
+&nbsp;        accept(object : FirDefaultVisitorVoid() {
+&nbsp;            override fun visitElement(element: FirElement) = element.acceptChildren(this)
+&nbsp;            override fun visitAnonymousFunctionExpression(anonymousFunctionExpression: FirAnonymousFunctionExpression) = Unit
+&nbsp;            override fun visitFunctionCall(functionCall: FirFunctionCall) {
+&nbsp;                if (descend(functionCall)) functionCall.acceptChildren(this)
+&nbsp;            }
+&nbsp;        })
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Validate the output names declared by the original select lambda. Expand multi-column
+&nbsp;     * items in selection order, require aliases for unnamed expressions, and apply Kotlin&#39;s opt-in
+&nbsp;     * rules if another item already claimed the same output name.
+&nbsp;     */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkSelectProjection(expression: FirFunctionCall) {
+&nbsp;        // The IDE keeps the original select symbol for navigation. DTO positions already
+&nbsp;        // have generated labels and never participate in generated-class name checks.
+&nbsp;        if ((expression.safeResolvedType() as? ConeClassLikeType)?.lookupTag?.classId == ConstructorSelectClauseClassId) return
+&nbsp;        val lambda = expression.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
+&nbsp;        val returned = lambda.returnedProjection() ?: return
+&nbsp;        val items = returned.projectionItems()
+&nbsp;        if (items.isEmpty()) return
+&nbsp;        val sourceType = expression.selectSourceType()
+&nbsp;        val sourceFieldNames = sourceType?.sourceFieldNames().orEmpty()
+&nbsp;        val sourceValues = lambda.anonymousFunction.valueParameters.projectionSourceValueAccessors()
+&nbsp;        val seenNames = linkedSetOf&lt;String&gt;()
+&nbsp;        items.forEach { item -&gt;
+&nbsp;            if (item.hasResolutionError()) return@forEach
+&nbsp;            item.projectionNamesOrDiagnostic(sourceType, sourceFieldNames, sourceValues).forEach { result -&gt;
+&nbsp;                when (result) {
+&nbsp;                    ProjectionItemResult.RequiresAlias -&gt; reporter.reportOn(
+&nbsp;                        item.source,
+&nbsp;                        KronosProjectionDiagnostics.SELECT_ITEM_REQUIRES_ALIAS
+&nbsp;                    )
+&nbsp;
+&nbsp;                    is ProjectionItemResult.Named -&gt; {
+&nbsp;                        // The first item claims the name. Report the later item that overrides it.
+&nbsp;                        if (!seenNames.add(result.name.asString())) {
+&nbsp;                            ProjectionOverrideChecker.reportOverride(item)
+&nbsp;                        }
+&nbsp;                    }
+&nbsp;                }
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Check that a query used as a scalar operand produces one projected column and at most one
+&nbsp;     * row. An ungrouped aggregate can guarantee the row bound on its own. Other queries require a
+&nbsp;     * literal limit of one in the receiver chain.
+&nbsp;     */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkScalarSubqueryLimitUsage(call: FirFunctionCall) {
+&nbsp;        call.scalarSubqueryCandidates().forEach { candidate -&gt;
+&nbsp;            if (candidate.hasResolutionError()) return@forEach
+&nbsp;            val projectionArity = candidate.scalarProjectionArity()
+&nbsp;            if (projectionArity != null &amp;&amp; projectionArity != 1) {
+&nbsp;                reporter.reportOn(candidate.source, KronosProjectionDiagnostics.SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN)
+&nbsp;                return@forEach
+&nbsp;            }
+&nbsp;            if (!candidate.isAggregateScalarWithoutGroupBy() &amp;&amp; !candidate.hasLimitOneInChain()) {
+&nbsp;                reporter.reportOn(candidate.source, KronosProjectionDiagnostics.SCALAR_SUBQUERY_REQUIRES_LIMIT)
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Compare the membership or quantified operand width with the subquery projection width.
+&nbsp;     * A tuple must contain multiple fields even when it would otherwise match a one-column result.
+&nbsp;     * Only compare column counts when the subquery exposes a known shape.
+&nbsp;     */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkPredicateSubqueryShape(call: FirFunctionCall) {
+&nbsp;        val candidate = call.predicateSubqueryCandidate() ?: return
+&nbsp;        if (candidate.query.hasResolutionError()) return
+&nbsp;        if (candidate.tupleArity == 1) {
+&nbsp;            reporter.reportOn(
+&nbsp;                candidate.left.source,
+&nbsp;                KronosProjectionDiagnostics.ROW_VALUE_TUPLE_REQUIRES_MULTIPLE_FIELDS
+&nbsp;            )
+&nbsp;            return
+&nbsp;        }
+&nbsp;
+&nbsp;        val rightArity = candidate.query.scalarProjectionArity() ?: return
+&nbsp;        if (candidate.leftArity != rightArity) {
+&nbsp;            reporter.reportOn(
+&nbsp;                candidate.query.source,
+&nbsp;                KronosProjectionDiagnostics.PREDICATE_SUBQUERY_COLUMN_COUNT_MISMATCH
+&nbsp;            )
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Validate only a resolved INSERT SELECT callback with a known target shape. */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkInsertSelectValueCount(call: FirFunctionCall) {
+&nbsp;        val targetFieldTypes = call.insertTargetFieldTypes() ?: return
+&nbsp;        val lambda = call.argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return
+&nbsp;        val returned = lambda.returnedProjection() ?: return
+&nbsp;        if (!returned.hasResolutionError()) checkInsertSelectRows(call, returned, targetFieldTypes)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Walk query receivers to find a selectable call with a literal limit of one. Ignore
+&nbsp;     * arguments of ordinary calls so an unrelated nested query cannot satisfy this row bound.
+&nbsp;     */
+&nbsp;    context(context: CheckerContext)
+&nbsp;    private fun FirExpression.hasLimitOneInChain(): Boolean {
+&nbsp;        val call = projectionStatementOrNull() as? FirFunctionCall ?: return false
+&nbsp;        if (call.callable()?.callableId?.isQueryTake() == true &amp;&amp;
+&nbsp;            call.receiverCandidates().any { it.isQuery() } &amp;&amp;
+&nbsp;            call.argumentList.arguments.firstOrNull()?.intLiteralValue() == 1
+&nbsp;        ) {
+&nbsp;            return true
+&nbsp;        }
+&nbsp;
+&nbsp;        return call.receiverCandidates().any { it.hasLimitOneInChain() }
+&nbsp;    }
+&nbsp;
+&nbsp;    context(context: CheckerContext)
+&nbsp;    private fun FirExpression.scalarProjectionArity(): Int? {
+&nbsp;        return (safeResolvedType() as? ConeClassLikeType)?.selectedFieldCount()
+&nbsp;    }
+&nbsp;
+&nbsp;    context(context: CheckerContext)
+&nbsp;    private fun ConeClassLikeType.selectedFieldCount(): Int? {
+&nbsp;        val selectedType = selectedTypeArgumentOrNull() ?: return null
+&nbsp;        val selectedClassType = selectedType as? ConeClassLikeType ?: return null
+&nbsp;        val projectionModel = KronosProjectionRegistry.find(context.session, selectedClassType.lookupTag.classId)
+&nbsp;        return projectionModel?.fields?.size
+&nbsp;    }
+&nbsp;
+&nbsp;    context(context: CheckerContext)
+&nbsp;    private fun FirExpression.isAggregateScalarWithoutGroupBy(): Boolean {
+&nbsp;        if (hasCallInReceiverChain(SelectGroupByFunctionName)) return false
+&nbsp;        val selectCall = findSelectCallInChain() ?: return false
+&nbsp;        val item = selectCall.selectProjectionItems()?.singleOrNull() ?: return false
+&nbsp;        return item.containsPlainAggregateCall()
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun FirExpression.findSelectCallInChain(): FirFunctionCall? {
+&nbsp;        val call = projectionStatementOrNull() as? FirFunctionCall ?: return null
+&nbsp;        if (call.isKronosSelectCall()) return call
+&nbsp;        return call.receiverCandidates().firstNotNullOfOrNull { it.findSelectCallInChain() }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun FirExpression.hasCallInReceiverChain(name: Name): Boolean {
+&nbsp;        val call = projectionStatementOrNull() as? FirFunctionCall ?: return false
+&nbsp;        return call.calleeReference.name == name || call.receiverCandidates().any { it.hasCallInReceiverChain(name) }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun FirFunctionCall.selectProjectionItems(): List&lt;FirStatement&gt;? {
+&nbsp;        val lambda = argumentList.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return null
+&nbsp;        val returned = lambda.returnedProjection() ?: return null
+&nbsp;        return returned.projectionItems()
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Look for an unwindowed aggregate inside a projection item, unwrapping collection
+&nbsp;     * elements, receiver calls and arguments. Do not descend through an OVER call because it
+&nbsp;     * changes the aggregate into a window expression that can produce multiple rows.
+&nbsp;     */
+&nbsp;    private fun FirStatement.containsPlainAggregateCall(): Boolean {
+&nbsp;        return when (val statement = projectionStatementOrNull()) {
+&nbsp;            is FirCollectionLiteral -&gt; statement.argumentList.arguments.any { it.containsPlainAggregateCall() }
+&nbsp;            is FirVarargArgumentsExpression -&gt; statement.arguments.any { it.containsPlainAggregateCall() }
+&nbsp;            is FirFunctionCall -&gt; {
+&nbsp;                if (statement.isSqlOver()) return false
+&nbsp;                statement.isSqlAggregate() ||
+&nbsp;                    statement.receiverCandidates().any { it.containsPlainAggregateCall() } ||
+&nbsp;                    statement.argumentList.arguments.any { it.containsPlainAggregateCall() }
+&nbsp;            }
+&nbsp;            else -&gt; false
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun FirStatement.hasResolutionError(): Boolean {
+&nbsp;        val statement = projectionStatementOrNull() ?: return false
+&nbsp;        if (statement is FirErrorExpression || statement is FirQualifiedErrorAccessExpression) return true
+&nbsp;        val access = statement as? FirQualifiedAccessExpression ?: return false
+&nbsp;        return access.calleeReference is FirErrorNamedReference ||
+&nbsp;            access.calleeReference is FirResolvedErrorReference
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun FirFunctionCall.isKronosSelectCall(): Boolean {
+&nbsp;        val callableId = callable()?.callableId ?: return false
+&nbsp;        // Diagnostics may run before or after the select call has been rewritten.
+&nbsp;        return callableId in ProjectionSymbols.generatedHelpers || callableId.isProjectionEntryPoint()
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Inside user.run { select { ... } }, FIR binds the source as an implicit extension receiver. */
+&nbsp;    private fun FirFunctionCall.selectSourceType(): ConeKotlinType? {
+&nbsp;        val receiverType = effectiveReceiver()?.safeResolvedType() ?: return null
+&nbsp;        val receiverClassType = receiverType as? ConeClassLikeType ?: return receiverType
+&nbsp;        return receiverClassType.selectedTypeArgumentOrNull() ?: receiverType
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A partially resolved IDE expression may legitimately have no type yet. */
+&nbsp;    @OptIn(UnresolvedExpressionTypeAccess::class)
+&nbsp;    private fun FirStatement.safeResolvedType(): ConeKotlinType? = (this as? FirExpression)?.coneTypeOrNull
+&nbsp;
+&nbsp;    context(context: CheckerContext)
+&nbsp;    private fun ConeKotlinType.sourceFieldNames(): Set&lt;String&gt; {
+&nbsp;        val classSymbol = toClassSymbol(context.session) ?: return emptySet()
+&nbsp;        val names = linkedSetOf&lt;String&gt;()
+&nbsp;        classSymbol.processAllDeclarations(context.session, FirResolvePhase.STATUS) { symbol -&gt;
+&nbsp;            val property = (symbol as? FirPropertySymbol)?.fir ?: return@processAllDeclarations
+&nbsp;            if (property.isKronosColumn(context.session)) names += property.name.asString()
+&nbsp;        }
+&nbsp;        return names
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Inspect the original callback even when the active FIR body already emits SQL calls. */
+&nbsp;    private fun FirAnonymousFunctionExpression.returnedProjection(): FirStatement? {
+&nbsp;        val result = anonymousFunction.dslBody?.lastExpression() ?: return null
+&nbsp;        return result.projectionStatementOrNull() ?: result
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve the output names contributed by one selector item. A source row expands to all
+&nbsp;     * its columns, an exclusion expands to the remaining columns, and a property contributes its
+&nbsp;     * own name. Computed fields require a valid explicit alias to be addressable on the result type.
+&nbsp;     */
+&nbsp;    context(context: CheckerContext)
+&nbsp;    private fun FirStatement.projectionNamesOrDiagnostic(
+&nbsp;        sourceType: ConeKotlinType?,
+&nbsp;        sourceFieldNames: Set&lt;String&gt;,
+&nbsp;        sourceValues: ProjectionSourceValueAccessors
+&nbsp;    ): List&lt;ProjectionItemResult&gt; {
+&nbsp;        val statement = projectionStatementOrNull() ?: return listOf(ProjectionItemResult.RequiresAlias)
+&nbsp;
+&nbsp;        val propertyAccess = statement as? FirPropertyAccessExpression
+&nbsp;        if (propertyAccess != null) {
+&nbsp;            if (
+&nbsp;                sourceType != null &amp;&amp; propertyAccess.isProjectionSourceValueAccess(
+&nbsp;                    sourceType,
+&nbsp;                    sourceValues,
+&nbsp;                    propertyAccess.safeResolvedType()
+&nbsp;                )
+&nbsp;            ) {
+&nbsp;                return sourceFieldNames.map { fieldName -&gt;
+&nbsp;                    ProjectionItemResult.Named(Name.identifier(fieldName), ProjectionItemOrigin.SourceField)
+&nbsp;                }
+&nbsp;            }
+&nbsp;            return listOf(
+&nbsp;                ProjectionItemResult.Named(propertyAccess.calleeReference.name, ProjectionItemOrigin.SourceField)
+&nbsp;            )
+&nbsp;        }
+&nbsp;
+&nbsp;        val call = statement as? FirFunctionCall
+&nbsp;        if (call != null &amp;&amp; sourceType != null) {
+&nbsp;            call.sourceMinusExcludedProjectionFieldNames(
+&nbsp;                sourceType,
+&nbsp;                sourceFieldNames,
+&nbsp;                sourceValues
+&nbsp;            ) { sourceMinusStatement -&gt; sourceMinusStatement.safeResolvedType() }?.let { excludedNames -&gt;
+&nbsp;                return sourceFieldNames
+&nbsp;                    .filterNot { it in excludedNames }
+&nbsp;                    .map { fieldName -&gt;
+&nbsp;                        ProjectionItemResult.Named(Name.identifier(fieldName), ProjectionItemOrigin.SourceField)
+&nbsp;                    }
+&nbsp;            }
+&nbsp;        }
+&nbsp;        // Report computed items without a constant Kotlin identifier before building their fields.
+&nbsp;        if (call != null &amp;&amp; (call.calleeReference.name == SelectAliasFunctionNameIdentifier || call.isProjectionPair())) {
+&nbsp;            val alias = call.argumentList.arguments.firstOrNull()?.projectionAliasValue()
+&nbsp;            if (alias != null &amp;&amp; GeneratedProjectionFieldIdentifierRegex.matches(alias)) {
+&nbsp;                return listOf(ProjectionItemResult.Named(Name.identifier(alias), ProjectionItemOrigin.ExplicitAlias))
+&nbsp;            }
+&nbsp;        }
+&nbsp;
+&nbsp;        val aliasLiteral = stringLiteralValue()
+&nbsp;        if (aliasLiteral != null &amp;&amp; GeneratedProjectionFieldIdentifierRegex.matches(aliasLiteral)) {
+&nbsp;            return listOf(
+&nbsp;                ProjectionItemResult.Named(Name.identifier(aliasLiteral), ProjectionItemOrigin.ExplicitAlias)
+&nbsp;            )
+&nbsp;        }
+&nbsp;
+&nbsp;        return listOf(ProjectionItemResult.RequiresAlias)
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun FirStatement.intLiteralValue(): Int? {
+&nbsp;        val literal = projectionStatementOrNull() as? FirLiteralExpression ?: return null
+&nbsp;        return when (val value = literal.value) {
+&nbsp;            is Int -&gt; value
+&nbsp;            is Number -&gt; value.toInt()
+&nbsp;            else -&gt; null
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;private sealed interface ProjectionItemResult {
+&nbsp;    data object RequiresAlias : ProjectionItemResult
+&nbsp;
+&nbsp;    data class Named(val name: Name, val origin: ProjectionItemOrigin) : ProjectionItemResult
+&nbsp;}
+&nbsp;
+&nbsp;private enum class ProjectionItemOrigin {
+<b class="fc">&nbsp;    SourceField,</b>
+<b class="fc">&nbsp;    ExplicitAlias</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

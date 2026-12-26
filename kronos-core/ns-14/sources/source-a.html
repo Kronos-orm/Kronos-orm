@@ -1,0 +1,399 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > CompiledPredicateKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.functions</a>
+</div>
+
+<h1>Coverage Summary for Class: CompiledPredicateKt (com.kotlinorm.functions)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CompiledPredicateKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92%
+  </span>
+  <span class="absValue">
+    (23/25)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    71.6%
+  </span>
+  <span class="absValue">
+    (141/197)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    85.1%
+  </span>
+  <span class="absValue">
+    (97/114)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    76.2%
+  </span>
+  <span class="absValue">
+    (878/1152)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.functions
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KSelectable
+&nbsp;import com.kotlinorm.beans.dsl.KTableForCondition
+&nbsp;import com.kotlinorm.beans.dsl.KronosFunctionExpr
+&nbsp;import com.kotlinorm.beans.dsl.QuantifiedSubqueryValue
+&nbsp;import com.kotlinorm.beans.dsl.SourceBinding
+&nbsp;import com.kotlinorm.beans.dsl.isEmptyArrayOrCollection
+&nbsp;import com.kotlinorm.orm.sql.CompiledSqlAstCache
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlInRightOperand
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.expr.SqlQuantifiedComparisonOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlUnaryOperator
+&nbsp;import com.kotlinorm.syntax.inspect.SqlNodeWalker
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItem
+&nbsp;import com.kotlinorm.syntax.table.SqlTable
+&nbsp;
+&nbsp;/**
+&nbsp; * FIR emits the SQL operator after propagating negation to both children. Each child
+&nbsp; * registers its own bindings. An omitted branch contributes nothing, even inside OR.
+&nbsp; */
+&nbsp;fun compiledLogicalPredicate(
+&nbsp;    site: String, operator: SqlBinaryOperator, left: SqlExpr?, right: SqlExpr?
+&nbsp;): SqlExpr? {
+<b class="pc">&nbsp;    require(operator === SqlBinaryOperator.And || operator === SqlBinaryOperator.Or)</b>
+<b class="fc">&nbsp;    if (left == null) return right</b>
+<b class="fc">&nbsp;    if (right == null) return left</b>
+<b class="fc">&nbsp;    return CompiledSqlAstCache.logicalPredicate(site, operator, left, right, SqlExpr::isReusablePredicate)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Bind an ordinary non-null scalar while retaining the clause&#39;s publicly observable parameter name. */
+&nbsp;fun compiledFieldComparison(
+&nbsp;    scope: KTableForCondition&lt;*&gt;, site: String, operator: SqlBinaryOperator, field: Field, value: Any
+&nbsp;): SqlExpr {
+<b class="pc">&nbsp;    require(operator !is SqlBinaryOperator.UnsafeCustom)</b>
+<b class="fc">&nbsp;    val name = scope.recordComparisonParameter(field, value, operator)</b>
+<b class="fc">&nbsp;    return scope.sourceBinding.fieldPredicate(site, field, name, operator, false)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A collection membership has one parameter regardless of width. Snapshot single-pass
+&nbsp; * inputs once, and delegate absent or empty values to the scope&#39;s read/write policy.
+&nbsp; * Other contains overloads may resolve to a subquery or a custom operand.
+&nbsp; */
+&nbsp;fun compiledFieldMembership(
+&nbsp;    scope: KTableForCondition&lt;*&gt;, site: String, field: Field, input: Any?, negated: Boolean
+&nbsp;): SqlExpr? {
+<b class="fc">&nbsp;    if (input == null) return scope.inConditionExpr(field, null, negated, null)</b>
+<b class="pc">&nbsp;    if (!input.isListInput()) return compiledCachedPredicate(scope, site, &quot;IN&quot;, field, input, negated)</b>
+<b class="fc">&nbsp;    return scope.fieldMembership(site, field, input.membershipValues(), negated)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Only a nonempty collection has a SQL placeholder to cache and a JDBC value to bind. */
+&nbsp;private fun KTableForCondition&lt;*&gt;.fieldMembership(
+&nbsp;    site: String, field: Field, values: Any, negated: Boolean
+&nbsp;): SqlExpr? {
+<b class="fc">&nbsp;    if (values.isEmptyArrayOrCollection()) return inConditionExpr(field, null, negated, values)</b>
+<b class="fc">&nbsp;    val name = recordListParameter(field, values)</b>
+<b class="fc">&nbsp;    return sourceBinding.fieldPredicate(site, field, name, null, negated)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Resolve identifiers against the actual source, including JOIN aliases and derived columns. */
+&nbsp;internal fun SourceBinding?.fieldPredicate(
+&nbsp;    site: String, field: Field, name: String, operator: SqlBinaryOperator?, negated: Boolean
+&nbsp;): SqlExpr {
+<b class="pc">&nbsp;    val table = if (this != null) columnTableName(field) else field.tableName.takeIf { it.isNotBlank() }</b>
+&nbsp;    // columnTableName already resolves table routing. bindField changes only the
+&nbsp;    // table, so deriving a column label does not require a second Field copy.
+<b class="pc">&nbsp;    val column = this?.columnName(field) ?: field.columnName</b>
+<b class="fc">&nbsp;    return CompiledSqlAstCache.fieldPredicate(site, table, column, name, operator, negated)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Dynamic operands retain their full scope, including subquery imports and missing-value strategies. */
+&nbsp;fun compiledCachedPredicate(
+&nbsp;    scope: KTableForCondition&lt;*&gt;,
+&nbsp;    site: String,
+&nbsp;    kind: String,
+&nbsp;    lhs: Any?,
+&nbsp;    rhs: Any?,
+&nbsp;    negated: Boolean
+&nbsp;): SqlExpr? {
+<b class="pc">&nbsp;    if (kind == &quot;IN&quot; &amp;&amp; rhs != null &amp;&amp; rhs.isListInput()) {</b>
+<b class="nc">&nbsp;        return scope.membership(site, lhs, rhs, negated)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    // Preserve existing parameter names for literal comparisons and reusable callbacks.
+&nbsp;    // Resolve the placeholder before cache lookup, never put a captured value in the key.
+<b class="fc">&nbsp;    val left = scope.predicateOperand(lhs, site, LEFT_COLUMN)</b>
+<b class="pc">&nbsp;    if (left != null) {</b>
+<b class="fc">&nbsp;        if (kind != &quot;NULL&quot; &amp;&amp; kind != &quot;NOT_NULL&quot; &amp;&amp; (rhs is KSelectable&lt;*&gt; || rhs is QuantifiedSubqueryValue)) {</b>
+<b class="fc">&nbsp;            return scope.queryPredicate(site, kind, left, rhs, negated)</b>
+&nbsp;        }
+<b class="pc">&nbsp;        val right = when (kind) {</b>
+<b class="fc">&nbsp;            &quot;NULL&quot;, &quot;NOT_NULL&quot; -&gt; SqlExpr.NullLiteral</b>
+<b class="nc">&nbsp;            &quot;IN&quot; -&gt; null</b>
+<b class="fc">&nbsp;            else -&gt; scope.predicateOperand(rhs, site, RIGHT_COLUMN)</b>
+<b class="pc">&nbsp;                ?: if (rhs != null &amp;&amp; rhs !is SqlExpr &amp;&amp; lhs is Field) {</b>
+<b class="fc">&nbsp;                    val name = scope.recordComparisonParameter(lhs, rhs, kind)</b>
+<b class="fc">&nbsp;                    CompiledSqlAstCache.getOrBuild(site, &quot;predicate:parameter:$name&quot;) {</b>
+<b class="fc">&nbsp;                        SqlExpr.Parameter(SqlParameter.Named(name))</b>
+&nbsp;                    }
+<b class="fc">&nbsp;                } else null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        if (right != null) return binaryPredicate(site, kind, left, right, negated)</b>
+&nbsp;    }
+<b class="pc">&nbsp;    return if (negated) compiledNegativePredicate(scope, kind, lhs, rhs) else compiledPredicate(scope, kind, lhs, rhs)</b>
+&nbsp;}
+&nbsp;
+&nbsp;private const val LEFT_COLUMN = 0x30001L
+&nbsp;private const val RIGHT_COLUMN = 0x30002L
+&nbsp;
+&nbsp;/** Resolve field ownership exactly as KTableForCondition.column does, without building a candidate column. */
+&nbsp;private fun KTableForCondition&lt;*&gt;.predicateOperand(value: Any?, site: String, code: Long): SqlExpr? =
+<b class="fc">&nbsp;    when (value) {</b>
+<b class="fc">&nbsp;        is Field -&gt; {</b>
+<b class="fc">&nbsp;            val binding = sourceBinding</b>
+<b class="pc">&nbsp;            val table = if (binding != null) binding.columnTableName(value) else value.tableName.takeIf { it.isNotBlank() }</b>
+<b class="pc">&nbsp;            val column = binding?.columnName(value) ?: value.columnName</b>
+<b class="fc">&nbsp;            CompiledSqlAstCache.column(site, code, table, column)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        is KronosFunctionExpr -&gt; value.expr</b>
+<b class="fc">&nbsp;        else -&gt; null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;/** A one-shot Iterable cannot be probed for emptiness and then traversed again by JDBC. */
+<b class="fc">&nbsp;internal fun Any.membershipValues(): Any = if (this is Iterable&lt;*&gt; &amp;&amp; this !is Collection&lt;*&gt;) toList() else this</b>
+&nbsp;
+&nbsp;/** The SQL has a single expanding parameter irrespective of cardinality or primitive array type. */
+&nbsp;internal fun Any.isListInput(): Boolean =
+<b class="pc">&nbsp;    this is Iterable&lt;*&gt; || this is Array&lt;*&gt; || this is BooleanArray || this is ByteArray ||</b>
+<b class="pc">&nbsp;        this is CharArray || this is ShortArray || this is IntArray || this is LongArray ||</b>
+<b class="pc">&nbsp;        this is FloatArray || this is DoubleArray</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Only non-empty inputs use the expanding AST. One-shot iterables are materialized before
+&nbsp; * the emptiness check so that it cannot consume data meant for the JDBC driver.
+&nbsp; */
+&nbsp;private fun KTableForCondition&lt;*&gt;.membership(
+&nbsp;    site: String, lhs: Any?, rhs: Any, negated: Boolean
+&nbsp;): SqlExpr? {
+<b class="nc">&nbsp;    val values = rhs.membershipValues()</b>
+<b class="nc">&nbsp;    if (lhs is Field) return fieldMembership(site, lhs, values, negated)</b>
+<b class="nc">&nbsp;    val function = lhs as? KronosFunctionExpr ?: return null</b>
+<b class="nc">&nbsp;    val field = Field(function.functionName, function.functionName)</b>
+<b class="nc">&nbsp;    if (values.isEmptyArrayOrCollection()) return inConditionExpr(field, function.expr, negated, values)</b>
+<b class="nc">&nbsp;    val name = recordListParameter(field, values)</b>
+<b class="nc">&nbsp;    return reusePredicate(site, &quot;in:$negated:$name&quot;, listOf(function.expr)) {</b>
+<b class="nc">&nbsp;        val parameter = SqlExpr.Parameter(SqlParameter.Named(name), expandAsList = true)</b>
+<b class="nc">&nbsp;        SqlExpr.In(function.expr, SqlInRightOperand.Values(listOf(parameter)), withNot = negated)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Normalize negated inequalities only after checking the input&#39;s missing-value policy. */
+&nbsp;private fun binaryPredicate(site: String, kind: String, left: SqlExpr, right: SqlExpr, negated: Boolean): SqlExpr {
+<b class="pc">&nbsp;    val operator = when (kind) {</b>
+<b class="fc">&nbsp;        &quot;NULL&quot;, &quot;NOT_NULL&quot; -&gt; SqlBinaryOperator.Is(withNot = kind == &quot;NOT_NULL&quot;)</b>
+<b class="fc">&nbsp;        &quot;NULL_SAFE_EQ&quot;, &quot;NULL_SAFE_NE&quot; -&gt; SqlBinaryOperator.IsDistinctFrom(withNot = kind == &quot;NULL_SAFE_EQ&quot;)</b>
+<b class="fc">&nbsp;        &quot;EQ&quot; -&gt; SqlBinaryOperator.Equal</b>
+<b class="fc">&nbsp;        &quot;NOT_EQ&quot; -&gt; SqlBinaryOperator.NotEqual</b>
+<b class="fc">&nbsp;        &quot;LT&quot; -&gt; if (negated) SqlBinaryOperator.GreaterThanEqual else SqlBinaryOperator.LessThan</b>
+<b class="pc">&nbsp;        &quot;LT_EQ&quot; -&gt; if (negated) SqlBinaryOperator.GreaterThan else SqlBinaryOperator.LessThanEqual</b>
+<b class="pc">&nbsp;        &quot;GT&quot; -&gt; if (negated) SqlBinaryOperator.LessThanEqual else SqlBinaryOperator.GreaterThan</b>
+<b class="pc">&nbsp;        &quot;GT_EQ&quot; -&gt; if (negated) SqlBinaryOperator.LessThan else SqlBinaryOperator.GreaterThanEqual</b>
+<b class="nc">&nbsp;        else -&gt; error(&quot;Unsupported predicate $kind&quot;)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return reusePredicate(site, &quot;$kind:$negated&quot;, listOf(left, right)) { SqlExpr.Binary(left, operator, right) }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Materialize once per execution to import child bindings, even on a cache hit. The final child
+&nbsp; * query, after parameter renaming, participates in structural equality. Negating ANY requires
+&nbsp; * ALL with the inverse comparison, so negate the complete quantified predicate instead.
+&nbsp; */
+&nbsp;private fun KTableForCondition&lt;*&gt;.queryPredicate(
+&nbsp;    site: String, kind: String, left: SqlExpr, value: Any, negated: Boolean
+&nbsp;): SqlExpr {
+<b class="fc">&nbsp;    val quantified = value as? QuantifiedSubqueryValue</b>
+<b class="pc">&nbsp;    val query = materializePredicateQuery(quantified?.query ?: value as KSelectable&lt;*&gt;)</b>
+<b class="fc">&nbsp;    val right = SqlExpr.Subquery(query)</b>
+<b class="fc">&nbsp;    if (kind == &quot;IN&quot;) {</b>
+<b class="fc">&nbsp;        return reusePredicate(site, &quot;membership:$negated&quot;, listOf(left, right)) {</b>
+<b class="fc">&nbsp;            SqlExpr.In(left, SqlInRightOperand.Subquery(query), withNot = negated)</b>
+&nbsp;        }
+&nbsp;    }
+<b class="fc">&nbsp;    if (quantified == null) return binaryPredicate(site, kind, left, right, negated)</b>
+<b class="fc">&nbsp;    val quantifier = quantified.quantifier</b>
+<b class="fc">&nbsp;    return reusePredicate(site, &quot;quantified:$kind:$negated:$quantifier&quot;, listOf(left, right)) {</b>
+<b class="fc">&nbsp;        val predicate = SqlExpr.QuantifiedComparisonPredicate(left, quantifiedOperator(kind), quantifier, query)</b>
+<b class="pc">&nbsp;        if (negated) SqlExpr.Unary(SqlUnaryOperator.Not, predicate) else predicate</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Use the normalized comparison, including explicit inequality, for a quantified query. */
+<b class="pc">&nbsp;private fun quantifiedOperator(kind: String): SqlQuantifiedComparisonOperator = when (kind) {</b>
+<b class="nc">&nbsp;    &quot;EQ&quot; -&gt; SqlQuantifiedComparisonOperator.Equal</b>
+<b class="nc">&nbsp;    &quot;NOT_EQ&quot; -&gt; SqlQuantifiedComparisonOperator.NotEqual</b>
+<b class="nc">&nbsp;    &quot;LT&quot; -&gt; SqlQuantifiedComparisonOperator.LessThan</b>
+<b class="fc">&nbsp;    &quot;LT_EQ&quot; -&gt; SqlQuantifiedComparisonOperator.LessThanEqual</b>
+<b class="fc">&nbsp;    &quot;GT&quot; -&gt; SqlQuantifiedComparisonOperator.GreaterThan</b>
+<b class="nc">&nbsp;    &quot;GT_EQ&quot; -&gt; SqlQuantifiedComparisonOperator.GreaterThanEqual</b>
+<b class="nc">&nbsp;    else -&gt; error(&quot;Unsupported quantified comparison $kind&quot;)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Preserve tuple position and source identity independently of the nested query&#39;s parameters. */
+&nbsp;internal fun KTableForCondition&lt;*&gt;.cachedTupleMembership(
+&nbsp;    site: String, fields: Array&lt;out Field&gt;, query: KSelectable&lt;*&gt;, negated: Boolean
+&nbsp;): SqlExpr {
+<b class="fc">&nbsp;    val columns = fields.mapIndexed { index, field -&gt;</b>
+<b class="pc">&nbsp;        checkNotNull(predicateOperand(field, site, LEFT_COLUMN + index))</b>
+&nbsp;    }
+<b class="fc">&nbsp;    val tuple = CompiledSqlAstCache.functionExpression(site, &quot;predicate:tuple&quot;, columns) {</b>
+<b class="fc">&nbsp;        SqlExpr.Tuple(buildList { addAll(columns) })</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return queryPredicate(site, &quot;IN&quot;, tuple, query, negated)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Import nested parameters before reusing EXISTS, just like IN and scalar comparisons. */
+&nbsp;internal fun KTableForCondition&lt;*&gt;.cachedExists(site: String, value: KSelectable&lt;*&gt;, negated: Boolean): SqlExpr {
+<b class="fc">&nbsp;    val query = materializePredicateQuery(value)</b>
+<b class="fc">&nbsp;    return reusePredicate(site, &quot;exists:$negated&quot;, listOf(SqlExpr.Subquery(query))) {</b>
+<b class="fc">&nbsp;        SqlExpr.ExistsPredicate(query, withNot = negated)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Never retain raw SQL or literal data from a dynamic child in a shared parent. */
+&nbsp;private fun reusePredicate(site: String, shape: String, args: List&lt;SqlExpr&gt;, build: () -&gt; SqlExpr): SqlExpr =
+<b class="fc">&nbsp;    CompiledSqlAstCache.functionExpression(</b>
+<b class="fc">&nbsp;        site, &quot;predicate:$shape&quot;, args,</b>
+<b class="fc">&nbsp;        canRetain = { operands -&gt; operands.all { it.isReusablePredicate() } },</b>
+<b class="fc">&nbsp;        factory = build</b>
+&nbsp;    )
+&nbsp;
+&nbsp;/**
+&nbsp; * Accept only syntax whose data is externally bound. The walker visits nested queries, grouping,
+&nbsp; * ordering and function arguments. Also check alias metadata, which is not a rendered child.
+&nbsp; * Unsupported table forms and dialect-specific operators stay on the uncached path.
+&nbsp; */
+&nbsp;private fun SqlExpr.isReusablePredicate(): Boolean {
+<b class="fc">&nbsp;    if (this is SqlExpr.Column || this is SqlExpr.Parameter || this === SqlExpr.NullLiteral) return true</b>
+<b class="fc">&nbsp;    var safe = true</b>
+<b class="fc">&nbsp;    SqlNodeWalker.walk(this) { node -&gt;</b>
+<b class="fc">&nbsp;        if (safe) safe = when (node) {</b>
+<b class="fc">&nbsp;            is SqlExpr.Column, is SqlExpr.Parameter, SqlExpr.NullLiteral, is SqlExpr.Tuple,</b>
+<b class="fc">&nbsp;            is SqlExpr.In, is SqlExpr.ExistsPredicate, is SqlExpr.Subquery -&gt; true</b>
+<b class="pc">&nbsp;            is SqlExpr.QuantifiedComparisonPredicate -&gt; node.operator !is SqlQuantifiedComparisonOperator.UnsafeCustom</b>
+<b class="pc">&nbsp;            is SqlExpr.Function -&gt; node.builtinFunction != null</b>
+<b class="pc">&nbsp;            is SqlExpr.Unary -&gt; node.operator === SqlUnaryOperator.Not</b>
+<b class="pc">&nbsp;            is SqlExpr.Binary -&gt; node.operator !is SqlBinaryOperator.UnsafeCustom</b>
+<b class="fc">&nbsp;            is SqlExpr -&gt; false</b>
+<b class="fc">&nbsp;            is SqlQuery.Select -&gt; node.select.none {</b>
+<b class="pc">&nbsp;                it is SqlSelectItem.Expr &amp;&amp; it.metadata != null &amp;&amp; it.metadata?.expression != it.expr</b>
+&nbsp;            }
+<b class="pc">&nbsp;            is SqlTable.Ident -&gt; node.matchRecognize == null &amp;&amp; node.periodForMode == null &amp;&amp; node.sample == null</b>
+<b class="pc">&nbsp;            is SqlTable.Subquery -&gt; node.matchRecognize == null</b>
+<b class="pc">&nbsp;            is SqlTable -&gt; node is SqlTable.Join</b>
+<b class="fc">&nbsp;            else -&gt; true</b>
+&nbsp;        }
+&nbsp;    }
+<b class="fc">&nbsp;    return safe</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

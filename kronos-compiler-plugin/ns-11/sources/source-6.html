@@ -1,0 +1,272 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > JoinRowBindingsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.projection</a>
+</div>
+
+<h1>Coverage Summary for Class: JoinRowBindingsKt (com.kotlinorm.compiler.fir.projection)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">JoinRowBindingsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    67.3%
+  </span>
+  <span class="absValue">
+    (70/104)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (48/48)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.5%
+  </span>
+  <span class="absValue">
+    (389/425)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class, FirExtensionApiInternals::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.projection
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.JoinRows
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.joinRows
+&nbsp;import com.kotlinorm.compiler.utils.JoinSelectGeneratedProjectionCallableId
+&nbsp;import com.kotlinorm.compiler.utils.JoinSelectConstructorProjectionCallableId
+&nbsp;import com.kotlinorm.compiler.utils.JoinedConstructorSelectClauseClassId
+&nbsp;import com.kotlinorm.compiler.utils.JoinStep
+&nbsp;import com.kotlinorm.compiler.utils.JoinedSelectQueryClassId
+&nbsp;import com.kotlinorm.compiler.utils.isJoinSourceClassId
+&nbsp;import org.jetbrains.kotlin.KtSourceElement
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.extensions.FirExtensionApiInternals
+&nbsp;import org.jetbrains.kotlin.fir.resolve.calls.candidate.CallInfo
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.name.CallableId
+&nbsp;
+&nbsp;
+&nbsp;/**
+&nbsp; * Follow immutable local aliases declared within this JOIN scope. Stop at its first
+&nbsp; * non-property expression and reject mutable, delegated, captured, or cyclic aliases
+&nbsp; * because their initializer does not prove the query source at the point of use.
+&nbsp; */
+&nbsp;private fun FirExpression?.joinInitializer(
+&nbsp;    scope: KtSourceElement?,
+&nbsp;    visited: MutableSet&lt;FirPropertySymbol&gt;
+&nbsp;): FirExpression? {
+<b class="fc">&nbsp;    var current = this</b>
+<b class="fc">&nbsp;    while (current is FirPropertyAccessExpression) {</b>
+<b class="pc">&nbsp;        val symbol = current.callable() as? FirPropertySymbol ?: return null</b>
+<b class="fc">&nbsp;        val property = symbol.fir</b>
+<b class="pc">&nbsp;        if (!property.isLocal || property.isVar || property.delegate != null || !visited.add(symbol)) return null</b>
+<b class="pc">&nbsp;        val source = property.source ?: return null</b>
+<b class="pc">&nbsp;        if (scope == null || source.startOffset &lt; scope.startOffset || source.endOffset &gt; scope.endOffset) return null</b>
+<b class="fc">&nbsp;        current = property.initializer</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return current</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Only resolved Core JOIN methods can carry an ON predicate. */
+&nbsp;internal fun CallableId.isJoinPredicate(): Boolean =
+<b class="fc">&nbsp;    classId?.isJoinSourceClassId() == true &amp;&amp;</b>
+<b class="fc">&nbsp;        callableName in JoinStep.predicates</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind a JOIN callback to the rows in its receiver chain. A projection or subsequent clause
+&nbsp; * requires a completed JOIN. An ON predicate may see a prefix and the right operand being
+&nbsp; * added, before the current JOIN has extended either side with nulls.
+&nbsp; */
+&nbsp;internal fun CallInfo.bindJoinRows(onPredicate: Boolean) {
+<b class="pc">&nbsp;    val lambda = (arguments.singleOrNull() as? FirAnonymousFunctionExpression)?.anonymousFunction ?: return</b>
+<b class="fc">&nbsp;    val join = nearestJoinSourceLambda() ?: return</b>
+<b class="pc">&nbsp;    val receiver = explicitReceiver ?: (callSite as? FirFunctionCall)?.dispatchReceiver</b>
+<b class="pc">&nbsp;    val steps = joinsFromReceiver(receiver, join, onPredicate) ?: return</b>
+<b class="fc">&nbsp;    val sources = join.valueParameters.map { it.symbol }</b>
+<b class="fc">&nbsp;    val operandCount = steps.size + if (onPredicate) 2 else 1</b>
+<b class="pc">&nbsp;    if (operandCount &gt; sources.size) return</b>
+&nbsp;    // A raw nested operand contributes multiple row parameters but requires one JOIN call.
+&nbsp;    // All declared symbols remain valid operands. A chain with fewer steps cannot prove
+&nbsp;    // per-leaf null extension without the raw operand&#39;s separate source shape.
+<b class="fc">&nbsp;    val optional = if (operandCount == sources.size) nullExtendedRows(steps) else emptySet()</b>
+<b class="fc">&nbsp;    lambda.joinRows = JoinRows(sources, optional)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Follow resolved JOIN calls from latest to earliest, through any local aliases. The chain must
+&nbsp; * terminate at this JOIN DSL&#39;s receiver rather than a separate captured query. An initial ON call
+&nbsp; * uses the implicit receiver and has no earlier JOIN stages.
+&nbsp; */
+&nbsp;private fun joinsFromReceiver(
+&nbsp;    receiver: FirExpression?,
+&nbsp;    join: FirAnonymousFunction,
+&nbsp;    onPredicate: Boolean
+&nbsp;): List&lt;JoinStep&gt;? {
+<b class="pc">&nbsp;    if (receiver == null) return emptyList&lt;JoinStep&gt;().takeIf { onPredicate }</b>
+<b class="fc">&nbsp;    val steps = mutableListOf&lt;JoinStep&gt;()</b>
+<b class="fc">&nbsp;    val visited = mutableSetOf&lt;FirPropertySymbol&gt;()</b>
+<b class="pc">&nbsp;    val scope = join.body?.source ?: join.source</b>
+<b class="fc">&nbsp;    var current = receiver.joinInitializer(scope, visited)</b>
+<b class="fc">&nbsp;    while (current is FirFunctionCall) {</b>
+<b class="pc">&nbsp;        if (!current.collectJoinStep(steps)) return null</b>
+<b class="fc">&nbsp;        current = (current.explicitReceiver ?: current.dispatchReceiver).joinInitializer(scope, visited)</b>
+&nbsp;    }
+&nbsp;    // The presence of the receiver by symbol also rules out a failed alias lookup.
+<b class="pc">&nbsp;    val sourceReceiver = current as? FirThisReceiverExpression ?: return null</b>
+<b class="pc">&nbsp;    if (sourceReceiver.calleeReference.boundSymbol != join.receiverParameter?.symbol) return null</b>
+<b class="fc">&nbsp;    return steps</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Skip query-level clauses but reject chains that leave the current JOIN DSL. */
+&nbsp;private fun FirFunctionCall.collectJoinStep(steps: MutableList&lt;JoinStep&gt;): Boolean {
+<b class="pc">&nbsp;    val id = callable()?.callableId ?: return false</b>
+<b class="fc">&nbsp;    if (id.classId?.isJoinSourceClassId() != true) {</b>
+<b class="pc">&nbsp;        return id.classId == JoinedSelectQueryClassId || id.classId == JoinedConstructorSelectClauseClassId ||</b>
+<b class="fc">&nbsp;            id == JoinSelectGeneratedProjectionCallableId || id == JoinSelectConstructorProjectionCallableId</b>
+&nbsp;    }
+<b class="pc">&nbsp;    JoinStep.byName[id.callableName]?.let { steps += it }</b>
+<b class="fc">&nbsp;    return true</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Apply earlier JOINs in source order so each step knows the prefix it can null-extend. */
+<b class="fc">&nbsp;private fun nullExtendedRows(newestFirst: List&lt;JoinStep&gt;): Set&lt;Int&gt; = buildSet {</b>
+<b class="fc">&nbsp;    newestFirst.asReversed().forEachIndexed { index, step -&gt;</b>
+<b class="fc">&nbsp;        if (step.extendsRight) add(index + 1)</b>
+<b class="fc">&nbsp;        if (step.extendsLeft) addAll(0..index)</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;}</b>
+&nbsp;
+&nbsp;internal fun CallInfo.nearestJoinSourceLambda(): FirAnonymousFunction? =
+<b class="fc">&nbsp;    containingDeclarations.asReversed()</b>
+<b class="fc">&nbsp;        .filterIsInstance&lt;FirAnonymousFunction&gt;()</b>
+<b class="pc">&nbsp;        .firstOrNull { it.joinSourceReceiverType() != null }</b>
+&nbsp;
+&nbsp;internal fun FirAnonymousFunction.joinSourceReceiverType(): ConeClassLikeType? =
+<b class="pc">&nbsp;    ((receiverParameter?.typeRef as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType)</b>
+<b class="pc">&nbsp;        ?.takeIf { it.lookupTag.classId.isJoinSourceClassId() }</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

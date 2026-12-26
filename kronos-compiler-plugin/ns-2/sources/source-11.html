@@ -1,0 +1,246 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ProjectionOutputFiles</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: ProjectionOutputFiles (com.kotlinorm.compiler.backend.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProjectionOutputFiles</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    63.6%
+  </span>
+  <span class="absValue">
+    (14/22)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.4%
+  </span>
+  <span class="absValue">
+    (37/38)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    88.9%
+  </span>
+  <span class="absValue">
+    (216/243)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.projection.KronosProjectionGeneratedDeclarationKey
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
+&nbsp;import org.jetbrains.kotlin.descriptors.impl.MutablePackageFragmentDescriptor
+&nbsp;import org.jetbrains.kotlin.fir.backend.FirMetadataSource
+&nbsp;import org.jetbrains.kotlin.fir.builder.buildPackageDirective
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+&nbsp;import org.jetbrains.kotlin.fir.declarations.builder.buildFile
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirFileSymbol
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrFile
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
+&nbsp;import org.jetbrains.kotlin.ir.declarations.impl.IrFileImpl
+&nbsp;import org.jetbrains.kotlin.ir.declarations.moduleDescriptor
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;
+&nbsp;/**
+&nbsp; * Input: the source file containing the select and its generated class.
+&nbsp; * Output: a per-source file for incremental registration, or the source-visible Native anchor.
+&nbsp; */
+<b class="fc">&nbsp;internal class ProjectionOutputFiles(private val nativeProjectionAnchorName: String?) {</b>
+&nbsp;    private lateinit var module: IrModuleFragment
+<b class="fc">&nbsp;    private val projectionFilesBySourceEntry = linkedMapOf&lt;String, IrFile&gt;()</b>
+&nbsp;
+&nbsp;    private var nativeAnchor: IrFile? = null
+<b class="fc">&nbsp;    private val sourceFiles = mutableMapOf&lt;FirFileSymbol, IrFile&gt;()</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve output ownership once per module, before adding synthetic files.
+&nbsp;     * Generated files can lack FIR metadata, so index them independently of source symbols.
+&nbsp;     * Preserve the first match if a source entry already has an output file.
+&nbsp;     */
+&nbsp;    @OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;    fun attach(fragment: IrModuleFragment) {
+<b class="fc">&nbsp;        module = fragment</b>
+<b class="fc">&nbsp;        for (file in fragment.files) {</b>
+<b class="fc">&nbsp;            if (file.packageFqName == GeneratedProjectionPackageFqName) {</b>
+<b class="fc">&nbsp;                indexOutput(file)</b>
+&nbsp;            }
+<b class="pc">&nbsp;            val source = (file.metadata as? FirMetadataSource.File)?.fir ?: continue</b>
+<b class="fc">&nbsp;            sourceFiles[source.symbol] = file</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** JVM tracks source entries. Native routes every projection to a single visible anchor. */
+&nbsp;    @OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;    private fun indexOutput(file: IrFile) {
+<b class="fc">&nbsp;        val name = nativeProjectionAnchorName</b>
+<b class="pc">&nbsp;        if (name == null) {</b>
+<b class="nc">&nbsp;            projectionFilesBySourceEntry.putIfAbsent(file.fileEntry.name, file)</b>
+<b class="pc">&nbsp;        } else if (nativeAnchor == null &amp;&amp; file.declarations.any { it is IrClass &amp;&amp; it.name.asString() == name }) {</b>
+<b class="fc">&nbsp;            nativeAnchor = file</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** FIR symbols distinguish same-named files in different packages and source sets. */
+<b class="fc">&nbsp;    fun sourceOf(queryFile: FirFileSymbol): IrFile? = sourceFiles[queryFile]</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Use the Native projection anchor when the compilation supplies one. Otherwise cache a generated
+&nbsp;     * IR file for the original source entry so generated classes share its incremental output
+&nbsp;     * ownership.
+&nbsp;     */
+&nbsp;    fun forSource(sourceFile: IrFile): IrFile {
+<b class="fc">&nbsp;        if (nativeProjectionAnchorName != null) {</b>
+<b class="pc">&nbsp;            return nativeAnchor ?: error(&quot;Missing source-visible Native projection anchor: $nativeProjectionAnchorName&quot;)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return projectionFilesBySourceEntry.getOrPut(sourceFile.fileEntry.name) {</b>
+<b class="fc">&nbsp;            createProjectionFile(sourceFile)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Build the IR file that owns projections from this source. Keep a distinct package declaration
+&nbsp;     * while retaining the source entry and module association used by backend output tracking.
+&nbsp;     */
+&nbsp;    private fun createProjectionFile(sourceFile: IrFile): IrFile {
+<b class="fc">&nbsp;        val fileEntry = sourceFile.fileEntry</b>
+<b class="fc">&nbsp;        val packageFragment = MutablePackageFragmentDescriptor(sourceFile.moduleDescriptor, GeneratedProjectionPackageFqName)</b>
+<b class="fc">&nbsp;        return IrFileImpl(</b>
+<b class="fc">&nbsp;            fileEntry = fileEntry,</b>
+<b class="fc">&nbsp;            packageFragmentDescriptor = packageFragment,</b>
+<b class="fc">&nbsp;            module = this.module</b>
+<b class="fc">&nbsp;        ).also { file -&gt;</b>
+&nbsp;            // The metadata registrar needs a FIR container in the generated class&#39;s package.
+&nbsp;            // Keep JVM&#39;s per-source ownership without borrowing the source package&#39;s FIR file.
+<b class="fc">&nbsp;            val source = (sourceFile.metadata as FirMetadataSource.File).fir</b>
+<b class="fc">&nbsp;            file.metadata = FirMetadataSource.File(buildFile {</b>
+<b class="fc">&nbsp;                moduleData = source.moduleData</b>
+<b class="fc">&nbsp;                origin = FirDeclarationOrigin.Plugin(KronosProjectionGeneratedDeclarationKey)</b>
+<b class="fc">&nbsp;                resolvePhase = FirResolvePhase.BODY_RESOLVE</b>
+<b class="fc">&nbsp;                packageDirective = buildPackageDirective { packageFqName = GeneratedProjectionPackageFqName }</b>
+<b class="fc">&nbsp;                name = source.name</b>
+<b class="fc">&nbsp;                this.sourceFile = source.sourceFile</b>
+<b class="fc">&nbsp;                sourceFileLinesMapping = source.sourceFileLinesMapping</b>
+<b class="fc">&nbsp;            })</b>
+<b class="fc">&nbsp;            module.files += file</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

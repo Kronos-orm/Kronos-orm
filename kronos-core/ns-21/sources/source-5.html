@@ -1,0 +1,269 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > SelectBindings</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.sql</a>
+</div>
+
+<h1>Coverage Summary for Class: SelectBindings (com.kotlinorm.orm.sql)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">SelectBindings</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.5%
+  </span>
+  <span class="absValue">
+    (39/40)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (27/27)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (210/210)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.sql
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KSelectable
+&nbsp;import com.kotlinorm.beans.dsl.SqlSlotBindings
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;
+&nbsp;/**
+&nbsp; * Snapshot before running any nested query or dialect callback. A small filter only
+&nbsp; * needs name lookups, so copy its references without creating two hash tables.
+&nbsp; * Patches, nested queries and cursor predicates each request writable storage before
+&nbsp; * appending names. Repeated requests share the same maps and suffix counter.
+&nbsp; */
+&nbsp;internal class SelectBindings(
+&nbsp;    slots: SqlSlotBindings?,
+&nbsp;    capturedValues: Map&lt;String, Any?&gt;,
+&nbsp;    capturedFields: Map&lt;String, Field&gt;,
+&nbsp;    patches: Map&lt;String, Any?&gt;,
+<b class="fc">&nbsp;    private var borrowedSlots: Boolean = false</b>
+&nbsp;) {
+&nbsp;    // A private WHERE scope is immutable while rendering. Every previously
+&nbsp;    // exposed scope must be copied before any user code can edit its bindings.
+<b class="fc">&nbsp;    private var scope = slots?.takeUnless { it.isEmpty &amp;&amp; it.preparedParameterNames().isEmpty() }</b>
+<b class="fc">&nbsp;        ?.let { if (borrowedSlots) it else it.detachedCopy() }</b>
+&nbsp;
+&nbsp;    /** A nested query reserves names in its parent. Detach once before the first import. */
+&nbsp;    val slots: SqlSlotBindings
+&nbsp;        get() {
+<b class="fc">&nbsp;            val current = scope</b>
+<b class="fc">&nbsp;            if (current != null &amp;&amp; !borrowedSlots) return current</b>
+<b class="pc">&nbsp;            val writable = current?.detachedCopy() ?: SqlSlotBindings()</b>
+<b class="fc">&nbsp;            borrowedSlots = false</b>
+<b class="fc">&nbsp;            scope = writable</b>
+<b class="fc">&nbsp;            return writable</b>
+&nbsp;        }
+&nbsp;
+&nbsp;    /** Read only. An immediate render can borrow the builder&#39;s private scope. */
+<b class="fc">&nbsp;    val boundSlots: SqlSlotBindings? get() = scope?.takeUnless { it.isEmpty }</b>
+&nbsp;
+<b class="fc">&nbsp;    var values = capturedValues.snapshot()</b>
+&nbsp;        private set
+<b class="fc">&nbsp;    var fields = capturedFields.snapshot()</b>
+&nbsp;        private set
+&nbsp;    private var counter: MutableMap&lt;String, Int&gt;? = null
+&nbsp;
+<b class="fc">&nbsp;    init {</b>
+<b class="fc">&nbsp;        if (patches.isNotEmpty()) writableValues().putAll(patches)</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    /** Keep the original encounter order, including entries whose value is null. */
+<b class="fc">&nbsp;    private fun &lt;T&gt; Map&lt;String, T&gt;.snapshot(): Map&lt;String, T&gt; = when {</b>
+<b class="fc">&nbsp;        this is SmallBindings || this is BatchBindings -&gt; this</b>
+<b class="fc">&nbsp;        isEmpty() -&gt; emptyMap()</b>
+<b class="fc">&nbsp;        size == 1 -&gt; toMap()</b>
+<b class="fc">&nbsp;        size == 2 -&gt; SmallBindings.capture(entries.iterator())</b>
+<b class="fc">&nbsp;        else -&gt; LinkedHashMap(this)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only reuse a map allocated for this plan. Never mutate a callback&#39;s original map. */
+&nbsp;    fun writableValues(): MutableMap&lt;String, Any?&gt; =
+<b class="fc">&nbsp;        values.editable().also { values = it }</b>
+&nbsp;
+&nbsp;    /** Fields and values may have different sizes, especially for user-supplied parameters. */
+&nbsp;    fun writableFields(): MutableMap&lt;String, Field&gt; =
+<b class="fc">&nbsp;        fields.editable().also { fields = it }</b>
+&nbsp;
+&nbsp;    /** Small standard maps can be read-only on Native. Expand them before editing. */
+&nbsp;    private fun &lt;T&gt; Map&lt;String, T&gt;.editable(): MutableMap&lt;String, T&gt; =
+<b class="fc">&nbsp;        if (size &gt; 1 &amp;&amp; this is LinkedHashMap) this else LinkedHashMap(this)</b>
+&nbsp;
+&nbsp;    /** Projection, source and ordering subqueries all write to the same namespace. */
+&nbsp;    fun materialize(query: KSelectable&lt;*&gt;, dataSource: KronosDataSourceWrapper): SqlQuery {
+<b class="fc">&nbsp;        val names = counter ?: mutableMapOf&lt;String, Int&gt;().also { counter = it }</b>
+<b class="fc">&nbsp;        return query.materializeSqlQuery(</b>
+<b class="fc">&nbsp;            writableValues(), names, dataSource, writableFields(), slots</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Capture one or two named bindings by value. A missing second name signals a
+&nbsp; * single entry, so a null value in either position still reserves its name.
+&nbsp; * Enumeration is needed only when a subquery imports or extends this scope.
+&nbsp; */
+&nbsp;internal class SmallBindings&lt;T&gt;(
+&nbsp;    private val firstName: String,
+&nbsp;    private val firstValue: T,
+&nbsp;    private val secondName: String? = null,
+&nbsp;    private val secondValue: T = firstValue
+&nbsp;) : AbstractMap&lt;String, T&gt;() {
+&nbsp;    init {
+&nbsp;        require(firstName != secondName) { &quot;Binding names must be distinct&quot; }
+&nbsp;    }
+&nbsp;
+&nbsp;    override val size: Int get() = if (secondName == null) 1 else 2
+&nbsp;    override fun containsKey(key: String): Boolean = key == firstName || key == secondName
+&nbsp;    override fun get(key: String): T? = when (key) {
+&nbsp;        firstName -&gt; firstValue
+&nbsp;        secondName -&gt; secondValue
+&nbsp;        else -&gt; null
+&nbsp;    }
+&nbsp;
+&nbsp;    override val entries: Set&lt;Map.Entry&lt;String, T&gt;&gt;
+&nbsp;        get() = if (secondName == null) mapOf(firstName to firstValue).entries
+&nbsp;        else mapOf(firstName to firstValue, secondName to secondValue).entries
+&nbsp;
+&nbsp;    companion object {
+&nbsp;        /** Copy the first pair before advancing an iterator that may reuse a live entry. */
+&nbsp;        fun &lt;T&gt; capture(source: Iterator&lt;Map.Entry&lt;String, T&gt;&gt;): SmallBindings&lt;T&gt; {
+&nbsp;            val first = source.next()
+&nbsp;            val name = first.key
+&nbsp;            val value = first.value
+&nbsp;            val second = source.next()
+&nbsp;            return SmallBindings(name, value, second.key, second.value)
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Capture a batch of generated names exactly once. No mutable entry from the
+&nbsp; * caller is retained. A later patch or user edit must take a writable copy, but
+&nbsp; * an ordinary plan can share the frozen map with its source query.
+&nbsp; */
+&nbsp;internal class BatchBindings(
+&nbsp;    capacity: Int,
+&nbsp;    fill: MutableMap&lt;String, Any?&gt;.() -&gt; Unit
+&nbsp;) : AbstractMap&lt;String, Any?&gt;() {
+&nbsp;    private val snapshot = buildMap(capacity, fill)
+&nbsp;    override val entries: Set&lt;Map.Entry&lt;String, Any?&gt;&gt; get() = snapshot.entries
+&nbsp;    override val size: Int get() = snapshot.size
+&nbsp;    override fun containsKey(key: String): Boolean = snapshot.containsKey(key)
+&nbsp;    override fun get(key: String): Any? = snapshot[key]
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

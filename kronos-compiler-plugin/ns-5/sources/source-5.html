@@ -1,0 +1,282 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > StaticConstructorColumnsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.transformers</a>
+</div>
+
+<h1>Coverage Summary for Class: StaticConstructorColumnsKt (com.kotlinorm.compiler.backend.transformers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">StaticConstructorColumnsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (11/11)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    73.8%
+  </span>
+  <span class="absValue">
+    (90/122)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97%
+  </span>
+  <span class="absValue">
+    (65/67)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.3%
+  </span>
+  <span class="absValue">
+    (533/571)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.transformers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.generators.StaticQueryFields
+&nbsp;import com.kotlinorm.compiler.backend.transformers.StaticQueryLowering.Inputs
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSelectFqName
+&nbsp;import com.kotlinorm.compiler.utils.constructorArgumentLabel
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrBlockBody
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrCall
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrConst
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrReturn
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.types.IrType
+&nbsp;import org.jetbrains.kotlin.ir.types.classFqName
+&nbsp;import org.jetbrains.kotlin.ir.types.classOrNull
+&nbsp;
+&nbsp;private const val PROJECTION_FUNCTION_SHAPE = 0x0001_0006L
+<b class="fc">&nbsp;private val aggregates = setOf(&quot;count&quot;, &quot;sum&quot;, &quot;avg&quot;, &quot;min&quot;, &quot;max&quot;)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Recognize e.g. Summary(it.region, count() as Long). Only the exact sequence FIR emits for
+&nbsp; * the constructor can disappear. No captured receiver, conditional, default value expression
+&nbsp; * or user statement may be evaluated in the static initializer or skipped by this lowering.
+&nbsp; */
+&nbsp;internal fun IrCall.constructorColumns(source: IrType): List&lt;Pair&lt;String, StaticQueryAst&gt;&gt;? {
+<b class="pc">&nbsp;    val entity = source.classOrNull?.owner ?: return null</b>
+<b class="pc">&nbsp;    if (!entity.canResolvePhysicalColumns()) return null</b>
+<b class="pc">&nbsp;    val lambda = constructorLambda(source) ?: return null</b>
+<b class="pc">&nbsp;    val calls = lambda.constructorRecorders() ?: return null</b>
+<b class="fc">&nbsp;    val items = ArrayList&lt;Pair&lt;String, StaticQueryAst&gt;&gt;(calls.size)</b>
+<b class="fc">&nbsp;    for (call in calls) {</b>
+<b class="fc">&nbsp;        if (!call.appendArguments(entity, lambda, items)) return null</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return if (validPositions(items)) items else null</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** The constructor mapper reads the entity bound to this selection lambda. */
+&nbsp;private fun IrCall.constructorLambda(source: IrType): IrSimpleFunction? {
+<b class="pc">&nbsp;    val lambda = (arguments[1] as? IrFunctionExpression)?.function ?: return null</b>
+<b class="fc">&nbsp;    val parameters = lambda.parameters</b>
+<b class="pc">&nbsp;    if (parameters.size != 2 || parameters[0].type.classFqName != KTableForSelectFqName ||</b>
+<b class="pc">&nbsp;        parameters[1].type != source</b>
+<b class="nc">&nbsp;    ) return null</b>
+<b class="fc">&nbsp;    return lambda</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Every recorder must use the current scope. Only an argument-free SQL function can omit
+&nbsp; * the row parameter. No partially built list is published when any recorder fails to match.
+&nbsp; */
+&nbsp;private fun IrCall.appendArguments(
+&nbsp;    entity: IrClass,
+&nbsp;    lambda: IrSimpleFunction,
+&nbsp;    items: MutableList&lt;Pair&lt;String, StaticQueryAst&gt;&gt;
+&nbsp;): Boolean {
+<b class="pc">&nbsp;    if (arguments.isEmpty() || !reads(0, lambda.parameters[0])) return false</b>
+<b class="fc">&nbsp;    val inputs = Inputs(this, entity)</b>
+<b class="fc">&nbsp;    if (matches(CompiledHelper.PROJECT_NULLARY_FUNCTION, 4)) {</b>
+<b class="fc">&nbsp;        items += nullaryArgument(inputs) ?: return false</b>
+<b class="fc">&nbsp;        return true</b>
+&nbsp;    }
+<b class="pc">&nbsp;    if (arguments.size &lt; 2 || !reads(1, lambda.parameters[1])) return false</b>
+<b class="fc">&nbsp;    return appendRowArguments(inputs, items)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** A paired recorder supplies two adjacent positions. Resolve each label independently. */
+&nbsp;private fun IrCall.appendRowArguments(inputs: Inputs, items: MutableList&lt;Pair&lt;String, StaticQueryAst&gt;&gt;): Boolean {
+<b class="fc">&nbsp;    when {</b>
+<b class="fc">&nbsp;        matches(CompiledHelper.PROJECT_PAIR, 8) -&gt; {</b>
+<b class="pc">&nbsp;            items += column(inputs, 2) ?: return false</b>
+<b class="fc">&nbsp;            items += column(inputs, 5) ?: return false</b>
+&nbsp;        }
+<b class="fc">&nbsp;        isProjectionColumn() -&gt; items += column(inputs, 2) ?: return false</b>
+<b class="fc">&nbsp;        matches(CompiledHelper.PROJECT_FUNCTION, 7) -&gt; items += aggregateArgument(inputs) ?: return false</b>
+<b class="fc">&nbsp;        else -&gt; return false</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return true</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** An empty source name tells the runtime that this position needs no descriptor lookup. */
+&nbsp;private fun IrCall.nullaryArgument(inputs: Inputs): Pair&lt;String, StaticQueryAst&gt;? {
+<b class="fc">&nbsp;    val name = text(1) ?: return null</b>
+<b class="pc">&nbsp;    val label = text(2) ?: return null</b>
+<b class="pc">&nbsp;    if (name !in staticNullaryFunctions || !inputs.site(3)) return null</b>
+<b class="fc">&nbsp;    return &quot;&quot; to StaticQueryAst.NullaryProjection(name, label)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Only a known unary aggregate over a single physical column has this shape. */
+&nbsp;private fun IrCall.aggregateArgument(inputs: Inputs): Pair&lt;String, StaticQueryAst&gt;? {
+<b class="pc">&nbsp;    val property = text(2) ?: return null</b>
+<b class="pc">&nbsp;    val name = text(3) ?: return null</b>
+<b class="pc">&nbsp;    val label = text(4) ?: return null</b>
+<b class="pc">&nbsp;    if (name !in aggregates || !inputs.site(5) ||</b>
+<b class="pc">&nbsp;        (arguments[6] as? IrConst)?.value != PROJECTION_FUNCTION_SHAPE</b>
+<b class="fc">&nbsp;    ) return null</b>
+<b class="pc">&nbsp;    val column = inputs.column(property) ?: return null</b>
+<b class="fc">&nbsp;    return property to StaticQueryAst.UnaryProjection(name, column, label)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** The mapper reads by index. Reject duplicate, reordered or oversized argument sequences. */
+&nbsp;private fun validPositions(items: List&lt;Pair&lt;String, StaticQueryAst&gt;&gt;): Boolean {
+<b class="pc">&nbsp;    if (items.size !in 1..StaticQueryFields.MAX_INITIALIZER_UNITS) return false</b>
+<b class="fc">&nbsp;    for (index in items.indices) {</b>
+<b class="fc">&nbsp;        val label = when (val node = items[index].second) {</b>
+<b class="fc">&nbsp;            is StaticQueryAst.Projection -&gt; node.name</b>
+<b class="fc">&nbsp;            is StaticQueryAst.NullaryProjection -&gt; node.alias</b>
+<b class="pc">&nbsp;            is StaticQueryAst.UnaryProjection -&gt; node.alias</b>
+<b class="nc">&nbsp;            else -&gt; return false</b>
+&nbsp;        }
+<b class="fc">&nbsp;        if (label != constructorArgumentLabel(index + 1)) return false</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return true</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Preserve the Kotlin property name independently of the SQL column and DTO output label. */
+&nbsp;private fun IrCall.column(inputs: Inputs, index: Int): Pair&lt;String, StaticQueryAst&gt;? {
+<b class="fc">&nbsp;    val name = text(index) ?: return null</b>
+<b class="fc">&nbsp;    val label = text(index + 1) ?: return null</b>
+<b class="fc">&nbsp;    if (!inputs.site(index + 2)) return null</b>
+<b class="fc">&nbsp;    return name to StaticQueryAst.Projection(inputs.column(name) ?: return null, label)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * FIR can return the last recorder, or discard its value and return null or Unit. Unwrap only
+&nbsp; * that final local return and implicit Unit coercion. Early returns, casts and locals are effects.
+&nbsp; */
+&nbsp;private fun IrSimpleFunction.constructorRecorders(): List&lt;IrCall&gt;? {
+<b class="pc">&nbsp;    val statements = (body as? IrBlockBody)?.statements ?: return null</b>
+<b class="fc">&nbsp;    val calls = ArrayList&lt;IrCall&gt;(statements.size)</b>
+<b class="fc">&nbsp;    for ((index, statement) in statements.withIndex()) {</b>
+<b class="fc">&nbsp;        val value = if (statement is IrReturn) {</b>
+<b class="pc">&nbsp;            if (!isFinalReturn(statement, index, statements.lastIndex)) return null</b>
+<b class="fc">&nbsp;            val result = statement.value</b>
+<b class="fc">&nbsp;            if (result.isNeutralResult()) continue</b>
+<b class="fc">&nbsp;            result</b>
+<b class="fc">&nbsp;        } else statement</b>
+<b class="pc">&nbsp;        calls += value.recorderCall() ?: return null</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return calls</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Neither an early return nor an exit targeting an enclosing function can be removed. */
+&nbsp;private fun IrSimpleFunction.isFinalReturn(exit: IrReturn, position: Int, last: Int): Boolean =
+<b class="pc">&nbsp;    exit.returnTargetSymbol == symbol &amp;&amp; position == last</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,289 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > FromSourceNode</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.join</a>
+</div>
+
+<h1>Coverage Summary for Class: FromSourceNode (com.kotlinorm.orm.join)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+  <tr>
+    <td class="name">FromSourceNode$Join</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (22/22)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">FromSourceNode$Leaf</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (29/29)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.join
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.SqlSlotBindings
+&nbsp;import com.kotlinorm.beans.dsl.KSelectable
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.table.SqlJoinType
+&nbsp;import com.kotlinorm.utils.IdentityHashMap
+&nbsp;
+&nbsp;internal sealed interface FromSourceNode {
+<b class="fc">&nbsp;    data class Leaf(val source: FromSourceLeaf) : FromSourceNode</b>
+&nbsp;
+<b class="fc">&nbsp;    data class Join(</b>
+<b class="fc">&nbsp;        val left: FromSourceNode,</b>
+<b class="fc">&nbsp;        val joinType: SqlJoinType,</b>
+<b class="fc">&nbsp;        val right: FromSourceNode,</b>
+<b class="fc">&nbsp;        val condition: JoinConditionSnapshot?</b>
+&nbsp;    ) : FromSourceNode
+&nbsp;}
+&nbsp;
+&nbsp;/** Flatten a nested operand into the new builder only once, without copying every prefix. */
+&nbsp;internal fun FromSourceNode.appendLeavesTo(destination: MutableList&lt;FromSourceLeaf&gt;) {
+&nbsp;    when (this) {
+&nbsp;        is FromSourceNode.Leaf -&gt; destination.add(source)
+&nbsp;        is FromSourceNode.Join -&gt; {
+&nbsp;            left.appendLeavesTo(destination)
+&nbsp;            right.appendLeavesTo(destination)
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;internal data class FromSourceLeaf(
+&nbsp;    val pojo: KPojo,
+&nbsp;    val query: KSelectable&lt;*&gt;? = null
+&nbsp;)
+&nbsp;
+&nbsp;internal data class JoinConditionSnapshot(
+&nbsp;    val expression: SqlExpr,
+&nbsp;    val parameters: Map&lt;String, Any?&gt;,
+&nbsp;    val parameterFields: Map&lt;String, Field&gt;,
+&nbsp;    val compiledSqlSlots: SqlSlotBindings?,
+&nbsp;    val qualifiers: JoinSourceSnapshot&lt;String&gt;
+&nbsp;)
+&nbsp;
+&nbsp;internal fun FromSourceNode.rootLeaf(): FromSourceLeaf =
+&nbsp;    when (this) {
+&nbsp;        is FromSourceNode.Leaf -&gt; source
+&nbsp;        is FromSourceNode.Join -&gt; left.rootLeaf()
+&nbsp;    }
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve values once in FROM order for an immutable set of source identities.
+&nbsp; * Most JOINs have very few sources. Scanning that short list avoids hashing and
+&nbsp; * allocating per-row buckets on every query. Wider trees use an identity index.
+&nbsp; * Equal data classes can denote different tables, and repeated use of the exact
+&nbsp; * same instance must return its last captured value in both representations.
+&nbsp; */
+&nbsp;internal class JoinSourceSnapshot&lt;V : Any&gt;(
+&nbsp;    private val sources: List&lt;KPojo&gt;,
+&nbsp;    private val first: V?,
+&nbsp;    private val second: V?,
+&nbsp;    private val remaining: List&lt;V&gt;?
+&nbsp;) {
+&nbsp;    private val positions = if (sources.size &gt; LINEAR_SCAN_LIMIT) indexSources() else null
+&nbsp;
+&nbsp;    /**
+&nbsp;     * When rewriting an ON expression, each occurrence must keep the exact name it
+&nbsp;     * exported. A later occurrence of the same row cannot replace that earlier name.
+&nbsp;     */
+&nbsp;    inline fun forEachOccurrence(action: (KPojo, V) -&gt; Unit) {
+&nbsp;        if (first != null) action(sources[0], first)
+&nbsp;        if (second != null) action(sources[1], second)
+&nbsp;        val tail = remaining ?: return
+&nbsp;        for (index in tail.indices) action(sources[index + 2], tail[index])
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Resolve the last occurrence by identity and keep small joins allocation-free on lookup. */
+&nbsp;    operator fun get(source: KPojo): V? {
+&nbsp;        val tail = remaining
+&nbsp;        if (tail != null) {
+&nbsp;            val index = positions
+&nbsp;            if (index != null) return index[source]?.let(tail::get) ?: directValue(source)
+&nbsp;            for (offset in tail.indices.reversed()) {
+&nbsp;                if (sources[offset + 2] === source) return tail[offset]
+&nbsp;            }
+&nbsp;        }
+&nbsp;        return directValue(source)
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun directValue(source: KPojo): V? = when {
+&nbsp;        second != null &amp;&amp; sources[1] === source -&gt; second
+&nbsp;        first != null &amp;&amp; sources[0] === source -&gt; first
+&nbsp;        else -&gt; null
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only the tail needs indexing. Repeated identities there take priority over the first pair. */
+&nbsp;    private fun indexSources() = IdentityHashMap&lt;KPojo, Int&gt;().also { index -&gt;
+&nbsp;        for (position in 2 until sources.size) index[sources[position]] = position - 2
+&nbsp;    }
+&nbsp;
+&nbsp;    companion object {
+&nbsp;        private const val LINEAR_SCAN_LIMIT = 8
+&nbsp;
+&nbsp;        /**
+&nbsp;         * Capture in FROM order, including repeated instances. Inline the two independent
+&nbsp;         * readers so metadata resolution and qualifier lookup have separate call sites.
+&nbsp;         * The snapshot constructor receives only values and cannot retain the callback.
+&nbsp;         */
+&nbsp;        inline fun &lt;V : Any&gt; capture(sources: List&lt;KPojo&gt;, read: (KPojo) -&gt; V): JoinSourceSnapshot&lt;V&gt; {
+&nbsp;            val first = sources.getOrNull(0)?.let(read)
+&nbsp;            val second = sources.getOrNull(1)?.let(read)
+&nbsp;            val tail = if (sources.size &gt; 2) List(sources.size - 2) { read(sources[it + 2]) } else null
+&nbsp;            return JoinSourceSnapshot(sources, first, second, tail)
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

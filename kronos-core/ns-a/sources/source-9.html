@@ -1,0 +1,303 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > FrozenIdentifierPart</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.database</a>
+</div>
+
+<h1>Coverage Summary for Class: FrozenIdentifierPart (com.kotlinorm.database)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">FrozenIdentifierPart</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    62.5%
+  </span>
+  <span class="absValue">
+    (5/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    72%
+  </span>
+  <span class="absValue">
+    (36/50)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.database
+&nbsp;
+&nbsp;import com.kotlinorm.syntax.SqlIdentifier
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlInRightOperand
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.table.SqlTable
+&nbsp;import com.kotlinorm.syntax.table.SqlTableAlias
+&nbsp;
+&nbsp;private const val MAX_MEMBERSHIP_PARAMETERS = 256
+&nbsp;private const val MAX_PREDICATE_DEPTH = 6
+&nbsp;private const val MAX_NAME_LENGTH = 256
+&nbsp;private const val SINGLE_ELEMENT_LIST_HASH_SEED = 31
+&nbsp;
+&nbsp;/**
+&nbsp; * Ordinary list equality allocates iterators for both sides of every identifier, including
+&nbsp; * single-part column and table names. Compare by position on the private snapshot instead.
+&nbsp; * The surrounding data classes still check every property, including future additions.
+&nbsp; * Only pass newly created, privately owned lists. No caller list is retained.
+&nbsp; */
+&nbsp;internal class IndexedSnapshot&lt;T&gt;(private val items: List&lt;T&gt;) : AbstractList&lt;T&gt;(), RandomAccess {
+&nbsp;    override val size: Int get() = items.size
+&nbsp;    override fun get(index: Int): T = items[index]
+&nbsp;
+&nbsp;    override fun equals(other: Any?): Boolean {
+&nbsp;        if (this === other) return true
+&nbsp;        if (other !is List&lt;*&gt; || size != other.size) return false
+&nbsp;        for (index in 0 until size) {
+&nbsp;            if (items[index] != other[index]) return false
+&nbsp;        }
+&nbsp;        return true
+&nbsp;    }
+&nbsp;
+&nbsp;    override fun hashCode(): Int = items.hashCode()
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A Kotlin List may be a live view of a mutable backing array. Only this private
+&nbsp; * representation stores the immutable label itself, so recognizing it never trusts
+&nbsp; * a caller&#39;s list, even when that list currently has just one element.
+&nbsp; */
+<b class="fc">&nbsp;private class FrozenIdentifierPart(val label: String) : AbstractList&lt;String&gt;(), RandomAccess {</b>
+<b class="fc">&nbsp;    override val size: Int get() = 1</b>
+&nbsp;
+&nbsp;    // The caller may own a different list implementation. Compare by index without
+&nbsp;    // obtaining a mutable iterator or using a hash as a proxy for equality.
+&nbsp;    override fun equals(other: Any?): Boolean =
+<b class="pc">&nbsp;        this === other || (other is List&lt;*&gt; &amp;&amp; other.size == 1 &amp;&amp; label == other[0])</b>
+&nbsp;
+<b class="fc">&nbsp;    override fun hashCode(): Int = SINGLE_ELEMENT_LIST_HASH_SEED + label.hashCode()</b>
+&nbsp;
+&nbsp;    override fun get(index: Int): String {
+<b class="pc">&nbsp;        if (index != 0) throw IndexOutOfBoundsException(&quot;Identifier part $index&quot;)</b>
+<b class="fc">&nbsp;        return label</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** IR emits this immutable identifier for the reusable parts of a physical SQL column. */
+&nbsp;@PublishedApi
+&nbsp;internal fun String.snapshotIdentifier(): SqlIdentifier = SqlIdentifier(FrozenIdentifierPart(this))
+&nbsp;
+&nbsp;/** Reuse only a label whose parts cannot be edited after the template has been published. */
+&nbsp;internal fun SqlIdentifier.isFrozenLabel(name: String): Boolean = (parts as? FrozenIdentifierPart)?.label == name
+&nbsp;
+&nbsp;/** Create cache-owned column names once when a compiled predicate is first encountered. */
+&nbsp;internal fun snapshotColumn(table: String?, column: String): SqlExpr.Column =
+&nbsp;    SqlExpr.Column(table, column, table?.snapshotIdentifier(), column.snapshotIdentifier())
+&nbsp;
+&nbsp;private fun SqlIdentifier.snapshotParts(): SqlIdentifier = SqlIdentifier(IndexedSnapshot(parts.toList()))
+&nbsp;
+&nbsp;internal fun String.isTemplateName(): Boolean =
+&nbsp;    length in 1..MAX_NAME_LENGTH &amp;&amp; all { it.isLetterOrDigit() || it == &#39;_&#39; || it == &#39;@&#39; }
+&nbsp;
+&nbsp;private fun SqlIdentifier.simpleParts(): Boolean = parts.size in 1..MAX_SIMPLE_IDENTIFIER_PARTS &amp;&amp; parts.all { it.isTemplateName() }
+&nbsp;
+&nbsp;/** Column alias lists and temporal table expressions require normal statement rendering. */
+&nbsp;internal fun SqlTable.Ident.snapshot(): SqlTable.Ident? {
+&nbsp;    if (periodForMode != null || matchRecognize != null || sample != null) return null
+&nbsp;    if (!identifier.simpleParts()) return null
+&nbsp;    if (alias == null &amp;&amp; identifier.isFrozenLabel(name)) return this
+&nbsp;    val frozenAlias = alias?.let {
+&nbsp;        if (!it.alias.isTemplateName() || !it.identifier.simpleParts()) return null
+&nbsp;        SqlTableAlias(it.alias, identifier = it.alias.snapshotIdentifier(), columnIdentifiers = emptyList())
+&nbsp;    }
+&nbsp;    val frozenName = identifier.snapshotParts()
+&nbsp;    return SqlTable.Ident(frozenName.canonical, frozenAlias, identifier = frozenName)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Reconstruct identifiers so mutable part lists owned by the caller cannot escape.
+&nbsp; * Ordinary columns must match their declared table and column spellings. Source references
+&nbsp; * have no separate spellings, so copy their complete identifier parts instead.
+&nbsp; */
+&nbsp;internal fun SqlExpr.snapshotReference(): SqlExpr? = when (this) {
+&nbsp;    is SqlExpr.Column -&gt; if (columnName.isTemplateName() &amp;&amp; tableName?.isTemplateName() != false) {
+&nbsp;        val table = tableName
+&nbsp;        val frozenTable = if (table == null) qualifier == null else qualifier?.isFrozenLabel(table) == true
+&nbsp;        if (frozenTable &amp;&amp; identifier.isFrozenLabel(columnName)) this else snapshotColumn(table, columnName)
+&nbsp;    } else null
+&nbsp;    is SqlExpr.SourceColumn -&gt; if (identifier.simpleParts() &amp;&amp; qualifier?.simpleParts() != false) {
+&nbsp;        SqlExpr.SourceColumn(identifier.snapshotParts(), qualifier?.snapshotParts())
+&nbsp;    } else null
+&nbsp;    else -&gt; null
+&nbsp;}
+&nbsp;
+&nbsp;private fun SqlExpr.snapshotParameter(): SqlExpr.Parameter? {
+&nbsp;    val placeholder = this as? SqlExpr.Parameter ?: return null
+&nbsp;    return when (val parameter = placeholder.parameter) {
+&nbsp;        is SqlParameter.Named -&gt; placeholder.takeIf { parameter.name.isTemplateName() }
+&nbsp;        // SlotRef contains only stable compiler identity. Its value and field metadata live
+&nbsp;        // in the per-execution slot bindings and are never captured by the shared template.
+&nbsp;        is SqlParameter.SlotRef -&gt; placeholder
+&nbsp;        is SqlParameter.Positional -&gt; null
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Only built-in operators and placeholders may enter a shared predicate. Values, literal
+&nbsp; * SQL, custom tokens and subqueries take the ordinary route. Bound depth prevents copying
+&nbsp; * an arbitrarily large predicate on a miss.
+&nbsp; */
+&nbsp;internal fun SqlExpr.snapshotPredicate(depth: Int = MAX_PREDICATE_DEPTH): SqlExpr? {
+&nbsp;    if (depth == 0) return null
+&nbsp;    return when (this) {
+&nbsp;        is SqlExpr.Parameter -&gt; snapshotParameter()
+&nbsp;        // These are the only two literal forms of the ORM&#39;s active-row predicate.
+&nbsp;        is SqlExpr.BooleanLiteral -&gt; this
+&nbsp;        is SqlExpr.NumberLiteral -&gt; takeIf { it == SqlExpr.NumberLiteral(&quot;0&quot;) }
+&nbsp;        is SqlExpr.Binary -&gt; {
+&nbsp;            if (operator is SqlBinaryOperator.UnsafeCustom) return null
+&nbsp;            // Preserve identity up the tree only when both children proved immutable.
+&nbsp;            // A mutable child still rebuilds every ancestor on its path to the root.
+&nbsp;            val lhs = left.snapshotPredicate(depth - 1) ?: return null
+&nbsp;            // IS [NOT] NULL is structural. Keep a nullable bound comparison
+&nbsp;            // distinct, since replacing its parameter would change SQL truth values.
+&nbsp;            val rhs = if (operator is SqlBinaryOperator.Is &amp;&amp; right === SqlExpr.NullLiteral) {
+&nbsp;                SqlExpr.NullLiteral
+&nbsp;            } else {
+&nbsp;                right.snapshotPredicate(depth - 1) ?: return null
+&nbsp;            }
+&nbsp;            if (lhs === left &amp;&amp; rhs === right) this else copy(left = lhs, right = rhs)
+&nbsp;        }
+&nbsp;        is SqlExpr.Between -&gt; copy(
+&nbsp;            expr = expr.snapshotReference() ?: return null,
+&nbsp;            start = start.snapshotParameter() ?: return null,
+&nbsp;            end = end.snapshotParameter() ?: return null
+&nbsp;        )
+&nbsp;        is SqlExpr.In -&gt; snapshotMembership()
+&nbsp;        else -&gt; snapshotReference()
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A cascade binds one named placeholder per parent key. Freeze their order, count and
+&nbsp; * expansion flags, never the parent values. A single expanding parameter still leaves
+&nbsp; * the collection size to JDBC. Larger lists use the unrestricted syntax renderer.
+&nbsp; */
+&nbsp;private fun SqlExpr.In.snapshotMembership(): SqlExpr.In? {
+&nbsp;    val values = `in` as? SqlInRightOperand.Values ?: return null
+&nbsp;    if (values.items.size !in 1..MAX_MEMBERSHIP_PARAMETERS) return null
+&nbsp;    val parameters = values.items.map { it.snapshotParameter() ?: return null }
+&nbsp;    return copy(
+&nbsp;        expr = expr.snapshotReference() ?: return null,
+&nbsp;        `in` = SqlInRightOperand.Values(IndexedSnapshot(parameters))
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;private const val MAX_SIMPLE_IDENTIFIER_PARTS = 3
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

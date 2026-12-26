@@ -1,0 +1,925 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > JoinedSelectPlanner</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.join</a>
+</div>
+
+<h1>Coverage Summary for Class: JoinedSelectPlanner (com.kotlinorm.orm.join)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">JoinedSelectPlanner</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (28/28)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    81.7%
+  </span>
+  <span class="absValue">
+    (291/356)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.7%
+  </span>
+  <span class="absValue">
+    (296/300)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.2%
+  </span>
+  <span class="absValue">
+    (2181/2268)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">JoinedSelectPlanner$bindDerivedConditionColumns$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    80%
+  </span>
+  <span class="absValue">
+    (16/20)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (21/21)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    89.9%
+  </span>
+  <span class="absValue">
+    (133/148)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">JoinedSelectPlanner$Companion</td>
+<td class="coverageStat">
+  <span class="percent">
+    33.3%
+  </span>
+  <span class="absValue">
+    (1/3)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    33.3%
+  </span>
+  <span class="absValue">
+    (1/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    60%
+  </span>
+  <span class="absValue">
+    (3/5)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">JoinedSelectPlanner$FromPlanner</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    79.5%
+  </span>
+  <span class="absValue">
+    (35/44)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (31/31)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.9%
+  </span>
+  <span class="absValue">
+    (288/310)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    95%
+  </span>
+  <span class="absValue">
+    (38/40)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    81.4%
+  </span>
+  <span class="absValue">
+    (342/420)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.3%
+  </span>
+  <span class="absValue">
+    (349/355)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.4%
+  </span>
+  <span class="absValue">
+    (2605/2731)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.join
+&nbsp;
+&nbsp;import com.kotlinorm.orm.sql.importExpression
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSelect
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSort
+&nbsp;import com.kotlinorm.beans.parser.NoneDataSourceWrapper
+&nbsp;import com.kotlinorm.enums.DBType
+&nbsp;import com.kotlinorm.enums.PrimaryKeyType
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.orm.sql.SqlQueryPlan
+&nbsp;import com.kotlinorm.orm.sql.SelectBindings
+&nbsp;import com.kotlinorm.orm.sql.renameNamedParameters
+&nbsp;import com.kotlinorm.orm.sql.toSqlParameterEq
+&nbsp;import com.kotlinorm.orm.select.SelectQueryCache
+&nbsp;import com.kotlinorm.orm.select.countProjection
+&nbsp;import com.kotlinorm.orm.select.hasSimpleIdentifiers
+&nbsp;import com.kotlinorm.orm.select.orderingItem
+&nbsp;import com.kotlinorm.orm.select.physicalTable
+&nbsp;import com.kotlinorm.orm.select.singleGroup
+&nbsp;import com.kotlinorm.syntax.SqlIdentifier
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlInRightOperand
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.group.SqlGroup
+&nbsp;import com.kotlinorm.syntax.group.SqlGroupingItem
+&nbsp;import com.kotlinorm.syntax.inspect.SqlNodeRewriter
+&nbsp;import com.kotlinorm.syntax.inspect.SqlNodeWalker
+&nbsp;import com.kotlinorm.syntax.limit.SqlLimit
+&nbsp;import com.kotlinorm.syntax.order.SqlOrdering
+&nbsp;import com.kotlinorm.syntax.order.SqlOrderingItem
+&nbsp;import com.kotlinorm.syntax.quantifier.SqlQuantifier
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItem
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemSource
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
+&nbsp;import com.kotlinorm.syntax.table.SqlJoinCondition
+&nbsp;import com.kotlinorm.syntax.table.SqlJoinType
+&nbsp;import com.kotlinorm.syntax.table.SqlTable
+&nbsp;import com.kotlinorm.syntax.table.SqlTableAlias
+&nbsp;import com.kotlinorm.utils.databaseBooleanLiteral
+&nbsp;import kotlin.concurrent.Volatile
+&nbsp;
+<b class="fc">&nbsp;internal class JoinedSelectPlanner(</b>
+<b class="fc">&nbsp;    private val context: JoinedSelectContext&lt;*, *, *&gt;</b>
+&nbsp;) {
+<b class="fc">&nbsp;    fun plan(dataSource: KronosDataSourceWrapper): SqlQueryPlan = plan(dataSource, totalCount = false)</b>
+&nbsp;
+<b class="fc">&nbsp;    fun planTotalCount(dataSource: KronosDataSourceWrapper): SqlQueryPlan = plan(dataSource, totalCount = true)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Collect all clauses against one snapshot of user bindings. Materializing
+&nbsp;     * derived tables can reserve new names, so build SELECT before FROM, then
+&nbsp;     * WHERE and ORDER BY. A count omits limits, locks and ordering.
+&nbsp;     */
+&nbsp;    private fun plan(dataSource: KronosDataSourceWrapper, totalCount: Boolean): SqlQueryPlan {
+<b class="fc">&nbsp;        val bindings = context.snapshotBindings()</b>
+<b class="fc">&nbsp;        val selectItems = selectItems(bindings, dataSource, totalCount)</b>
+<b class="fc">&nbsp;        val sources = FromPlanner(bindings, dataSource)</b>
+<b class="fc">&nbsp;        val from = sources.table(context.state.current)</b>
+&nbsp;        // CROSS JOIN cannot have ON, so add its filters to WHERE after all leaves are bound.
+<b class="fc">&nbsp;        val where = where(dataSource, bindings, sources.crossJoinFilters.orEmpty())</b>
+<b class="fc">&nbsp;        val having = context.having</b>
+<b class="fc">&nbsp;            ?.rewriteRuntimeQualifiers()</b>
+<b class="fc">&nbsp;        val limit = context.limit.takeUnless { totalCount }</b>
+<b class="fc">&nbsp;        val orderBy = if (totalCount) {</b>
+<b class="fc">&nbsp;            emptyList()</b>
+&nbsp;        } else {
+<b class="fc">&nbsp;            sqlServerPageOrderItems(dataSource, limit)</b>
+<b class="fc">&nbsp;                ?: orderItems(bindings, selectItems, dataSource)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val query = SelectQueryCache.assemble(</b>
+<b class="fc">&nbsp;            explicit = !context.selectAll,</b>
+<b class="fc">&nbsp;            quantifier = if (context.distinct) SqlQuantifier.Distinct else null,</b>
+<b class="fc">&nbsp;            select = selectItems,</b>
+<b class="fc">&nbsp;            from = from,</b>
+<b class="fc">&nbsp;            where = where,</b>
+<b class="fc">&nbsp;            groupBy = context.groupByFields.takeIf { it.isNotEmpty() }?.let { fields -&gt;</b>
+<b class="pc">&nbsp;                if (fields.size == 1) singleGroup(fields.first().toSyntaxExpr())</b>
+<b class="fc">&nbsp;                else SqlGroup(items = fields.map { field -&gt; SqlGroupingItem.Expr(field.toSyntaxExpr()) })</b>
+&nbsp;            },
+<b class="fc">&nbsp;            having = having,</b>
+<b class="fc">&nbsp;            orderBy = orderBy,</b>
+<b class="fc">&nbsp;            limit = limit,</b>
+<b class="fc">&nbsp;            lock = context.lock.takeUnless { totalCount }</b>
+&nbsp;        )
+&nbsp;        // Only a renderer-approved detached snapshot can outlive this query. Its
+&nbsp;        // columns, FROM and ordering can be matched independently on the next plan.
+<b class="fc">&nbsp;        if (query !== recentQuery &amp;&amp; SelectQueryCache.owns(query) &amp;&amp;</b>
+<b class="pc">&nbsp;            context.projectionItems.isNotEmpty() &amp;&amp;</b>
+<b class="pc">&nbsp;            context.projectionItems.all { it is KTableForSelect.ProjectionItem.FieldItem }</b>
+&nbsp;        ) {
+<b class="fc">&nbsp;            recentQuery = query</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return orderedPlan(query, bindings)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A projected or nested query may bind parameters out of SQL order. Walk
+&nbsp;     * the finished tree once to drop unused bindings and order both maps by
+&nbsp;     * first occurrence without constructing intermediate parameter lists.
+&nbsp;     */
+&nbsp;    private fun orderedPlan(query: SqlQuery.Select, bindings: SelectBindings): SqlQueryPlan {
+<b class="fc">&nbsp;        val parameters = bindings.values</b>
+<b class="fc">&nbsp;        val parameterFields = bindings.fields</b>
+<b class="fc">&nbsp;        if (parameters.isEmpty()) return SqlQueryPlan(query, emptyMap(), compiledSqlSlots = bindings.boundSlots)</b>
+<b class="fc">&nbsp;        val values = linkedMapOf&lt;String, Any?&gt;()</b>
+<b class="fc">&nbsp;        val fields = linkedMapOf&lt;String, Field&gt;()</b>
+<b class="fc">&nbsp;        SqlNodeWalker.walk(query) { node -&gt;</b>
+<b class="fc">&nbsp;            if (node is SqlExpr.Parameter) {</b>
+<b class="pc">&nbsp;                val name = (node.parameter as? SqlParameter.Named)?.name ?: return@walk</b>
+&nbsp;                // A previously inserted null still reserves a name.
+<b class="pc">&nbsp;                if (name in parameters &amp;&amp; name !in values) {</b>
+<b class="fc">&nbsp;                    values[name] = parameters.getValue(name)</b>
+<b class="fc">&nbsp;                    parameterFields[name]?.let { fields[name] = it }</b>
+&nbsp;                }
+&nbsp;            }
+&nbsp;        }
+<b class="fc">&nbsp;        return SqlQueryPlan(query, values, fields, bindings.boundSlots)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A constructor JOIN often projects five physical columns from two tables with
+&nbsp;     * overlapping names. Resolve the runtime aliases once for this uninterrupted set of
+&nbsp;     * simple fields. A correlated query, routed database, or hidden cursor column still
+&nbsp;     * needs the general planner to apply the current binding and identifier boundaries.
+&nbsp;     */
+&nbsp;    private fun physicalColumns(): List&lt;SqlSelectItem&gt;? {
+<b class="fc">&nbsp;        val current = context.projectionItems</b>
+<b class="pc">&nbsp;        if (current.isEmpty() || context.needsDerivedBinding || context.cursorOnlySelectFields.isNotEmpty()) {</b>
+<b class="fc">&nbsp;            return null</b>
+&nbsp;        }
+<b class="pc">&nbsp;        var matching = recentQuery?.select?.takeIf { it.size == current.size }</b>
+<b class="fc">&nbsp;        for (index in current.indices) {</b>
+<b class="fc">&nbsp;            val field = current[index] as? KTableForSelect.ProjectionItem.FieldItem ?: return null</b>
+<b class="fc">&nbsp;            val column = field.expr ?: return null</b>
+<b class="pc">&nbsp;            if (!field.field.isColumn || field.outputName == null || !column.hasSimpleIdentifiers()) return null</b>
+&nbsp;            // Continue validating the remaining fields after a miss. No node or list is
+&nbsp;            // allocated until every source and label is known to be safe for this path.
+<b class="fc">&nbsp;            val item = matching?.get(index) as? SqlSelectItem.Expr</b>
+<b class="fc">&nbsp;            if (item == null || item.alias != field.outputName || item.expr != column ||</b>
+<b class="pc">&nbsp;                item.metadata?.userReferenceable != true</b>
+<b class="fc">&nbsp;            ) matching = null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        if (context.runtimeQualifierReplacements().isNotEmpty()) return null</b>
+<b class="fc">&nbsp;        return matching ?: current.map { projection -&gt;</b>
+<b class="fc">&nbsp;            val field = projection as KTableForSelect.ProjectionItem.FieldItem</b>
+<b class="fc">&nbsp;            field.field.toSyntaxSelectItem(field.outputName, field.expr)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun selectItems(
+&nbsp;        bindings: SelectBindings,
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        totalCount: Boolean
+&nbsp;    ): List&lt;SqlSelectItem&gt; {
+<b class="fc">&nbsp;        if (</b>
+<b class="fc">&nbsp;            totalCount &amp;&amp; !context.distinct &amp;&amp;</b>
+<b class="fc">&nbsp;            (context.selectAll || context.projectionItems.all { it is KTableForSelect.ProjectionItem.FieldItem })</b>
+&nbsp;        ) {
+<b class="fc">&nbsp;            return countProjection</b>
+&nbsp;        }
+<b class="fc">&nbsp;        if (!context.selectAll) physicalColumns()?.let { return it }</b>
+<b class="fc">&nbsp;        val visible = if (context.selectAll) {</b>
+<b class="fc">&nbsp;            context.defaultSelectFields.map { field -&gt;</b>
+<b class="fc">&nbsp;                field.toSyntaxSelectItem(exprOverride = field.toSyntaxExpr(context.root))</b>
+&nbsp;            }
+&nbsp;        } else {
+<b class="fc">&nbsp;            context.projectionItems.mapNotNull { projection -&gt;</b>
+<b class="fc">&nbsp;                when (projection) {</b>
+<b class="fc">&nbsp;                    is KTableForSelect.ProjectionItem.FieldItem -&gt;</b>
+<b class="fc">&nbsp;                        projection.field</b>
+<b class="pc">&nbsp;                            .takeIf(Field::isColumn)</b>
+<b class="pc">&nbsp;                            ?.toSyntaxSelectItem(</b>
+<b class="fc">&nbsp;                                projection.outputName,</b>
+<b class="fc">&nbsp;                                projection.expr</b>
+<b class="fc">&nbsp;                                    ?.rewriteRuntimeQualifiers()</b>
+<b class="pc">&nbsp;                                    ?.bindDerivedConditionColumns()</b>
+&nbsp;                            )
+<b class="fc">&nbsp;                    is KTableForSelect.ProjectionItem.SelectItemValue -&gt;</b>
+<b class="fc">&nbsp;                        projection.item.rewriteRuntimeQualifiers()</b>
+<b class="pc">&nbsp;                    is KTableForSelect.ProjectionItem.ScalarSubqueryValue -&gt; {</b>
+<b class="fc">&nbsp;                        val query = bindings.materialize(projection.query, dataSource).let(projection.terminal::applyTo)</b>
+<b class="fc">&nbsp;                        val expr = SqlExpr.Subquery(query)</b>
+<b class="fc">&nbsp;                        SqlSelectItem.Expr(</b>
+<b class="fc">&nbsp;                            expr = expr,</b>
+<b class="fc">&nbsp;                            alias = projection.alias,</b>
+<b class="fc">&nbsp;                            metadata = SqlSelectItemAliasMetadata(</b>
+<b class="fc">&nbsp;                                outputName = projection.alias,</b>
+<b class="fc">&nbsp;                                expression = expr,</b>
+<b class="fc">&nbsp;                                scope = SqlSelectItemSourceScope.Selected</b>
+&nbsp;                            )
+&nbsp;                        )
+&nbsp;                    }
+<b class="fc">&nbsp;                }</b>
+&nbsp;            }
+&nbsp;        }
+<b class="fc">&nbsp;        if (totalCount || context.cursorOnlySelectFields.isEmpty()) return visible</b>
+<b class="fc">&nbsp;        return visible + context.cursorOnlySelectFields.map { (field, alias) -&gt;</b>
+<b class="fc">&nbsp;            field.toCursorSelectItem(alias)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * One set of mutable bindings per FROM traversal. Keep the recursive dispatch
+&nbsp;     * small and separate from the leaf and ON planners. No state survives a render.
+&nbsp;     */
+<b class="fc">&nbsp;    private inner class FromPlanner(</b>
+<b class="fc">&nbsp;        private val bindings: SelectBindings,</b>
+<b class="fc">&nbsp;        private val dataSource: KronosDataSourceWrapper</b>
+&nbsp;    ) {
+<b class="fc">&nbsp;        var crossJoinFilters: MutableList&lt;SqlExpr&gt;? = null</b>
+&nbsp;            private set
+&nbsp;
+<b class="fc">&nbsp;        fun table(node: FromSourceNode): SqlTable = when (node) {</b>
+<b class="fc">&nbsp;            is FromSourceNode.Leaf -&gt; leafTable(node.source)</b>
+<b class="pc">&nbsp;            is FromSourceNode.Join -&gt; join(node)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        /**
+&nbsp;         * Bind the parent ON before either child so nested parameters retain
+&nbsp;         * their original suffixes. Only CROSS JOIN forwards a logical-delete
+&nbsp;         * predicate to WHERE, preserving null-extension on outer joins.
+&nbsp;         */
+&nbsp;        private fun join(node: FromSourceNode.Join): SqlTable.Join {
+<b class="fc">&nbsp;            val deletion = logicDeleteExpression(node.right.rootLeaf(), dataSource)</b>
+<b class="fc">&nbsp;            val condition = node.condition?.let {</b>
+<b class="fc">&nbsp;                bindJoinCondition(it, bindings)</b>
+&nbsp;            }
+<b class="fc">&nbsp;            val cross = node.joinType == SqlJoinType.Cross</b>
+<b class="fc">&nbsp;            if (cross &amp;&amp; deletion != null) {</b>
+<b class="pc">&nbsp;                val filters = crossJoinFilters ?: mutableListOf&lt;SqlExpr&gt;().also { crossJoinFilters = it }</b>
+<b class="fc">&nbsp;                filters += deletion</b>
+&nbsp;            }
+&nbsp;            // Always resolve both operands in FROM order before consulting the snapshot.
+&nbsp;            // Derived queries can reserve names, and database routing can change aliases.
+<b class="fc">&nbsp;            val left = table(node.left)</b>
+<b class="fc">&nbsp;            val right = table(node.right)</b>
+<b class="fc">&nbsp;            val on = if (cross) null else context.and(condition, deletion)</b>
+<b class="fc">&nbsp;            return joinTable(left, node.joinType, right, on)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        /** Reuse a join only after both routed sources and the complete ON expression match. */
+&nbsp;        private fun joinTable(left: SqlTable, type: SqlJoinType, right: SqlTable, on: SqlExpr?): SqlTable.Join {
+<b class="pc">&nbsp;            val previous = recentQuery?.from?.singleOrNull() as? SqlTable.Join</b>
+<b class="fc">&nbsp;            if (previous != null &amp;&amp; previous.joinType == type &amp;&amp;</b>
+<b class="fc">&nbsp;                previous.left == left &amp;&amp; previous.right == right &amp;&amp; previous.matchesOn(on)</b>
+<b class="fc">&nbsp;            ) return previous</b>
+<b class="fc">&nbsp;            return SqlTable.Join(left, type, right, on?.let(SqlJoinCondition::On))</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        /** A missing ON is distinct from USING, even when the current JOIN is a CROSS. */
+&nbsp;        private fun SqlTable.Join.matchesOn(on: SqlExpr?): Boolean =
+<b class="pc">&nbsp;            if (on == null) condition == null else (condition as? SqlJoinCondition.On)?.condition == on</b>
+&nbsp;
+&nbsp;        /**
+&nbsp;         * Materialize derived sources with the shared parameter namespace. For
+&nbsp;         * physical sources keep the database and table as separate identifier
+&nbsp;         * parts, even when a user supplied alias replaces the visible table.
+&nbsp;         */
+&nbsp;        private fun leafTable(leaf: FromSourceLeaf): SqlTable {
+<b class="fc">&nbsp;            leaf.query?.let { query -&gt;</b>
+<b class="fc">&nbsp;                return SqlTable.Subquery(</b>
+<b class="fc">&nbsp;                    query = bindings.materialize(query, dataSource),</b>
+<b class="pc">&nbsp;                    alias = SqlTableAlias(requireNotNull(context.derivedAliasFor(leaf.pojo)))</b>
+&nbsp;                )
+&nbsp;            }
+<b class="fc">&nbsp;            val table = context.metadataFor(leaf.pojo).tableName</b>
+<b class="fc">&nbsp;            val database = context.databaseFor(leaf.pojo)</b>
+<b class="fc">&nbsp;            return physicalTable(database, table, context.sourceAliasFor(leaf.pojo))</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun where(
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        bindings: SelectBindings,
+&nbsp;        crossJoinFilters: List&lt;SqlExpr&gt;
+&nbsp;    ): SqlExpr? {
+<b class="fc">&nbsp;        var result = context.where</b>
+<b class="fc">&nbsp;            ?.rewriteRuntimeQualifiers()</b>
+<b class="fc">&nbsp;        if (result == null) {</b>
+<b class="fc">&nbsp;            val rootValues = context.root.toDataMap()</b>
+&nbsp;            // Fold predicates in metadata order without building a list for an empty example row.
+<b class="fc">&nbsp;            for (field in context.allFields) {</b>
+<b class="fc">&nbsp;                val value = rootValues[field.name] ?: continue</b>
+<b class="fc">&nbsp;                val parameters = bindings.writableValues()</b>
+<b class="fc">&nbsp;                val parameterName = uniqueParameterName(field.name, parameters)</b>
+<b class="fc">&nbsp;                parameters[parameterName] = value</b>
+<b class="fc">&nbsp;                bindings.writableFields()[parameterName] = field</b>
+<b class="fc">&nbsp;                val predicate = field.toSqlParameterEq(parameterName, useTableAlias = true).rewriteRuntimeQualifiers()</b>
+<b class="fc">&nbsp;                result = context.and(result, predicate)</b>
+&nbsp;            }
+&nbsp;        }
+<b class="fc">&nbsp;        val deletion = context.rootLogicDeleteStrategy</b>
+<b class="fc">&nbsp;        if (deletion != null) {</b>
+<b class="fc">&nbsp;            result = context.and(result, logicDeleteExpression(context.state.current.rootLeaf(), dataSource, deletion.field))</b>
+&nbsp;        }
+<b class="fc">&nbsp;        for (filter in crossJoinFilters) result = context.and(result, filter)</b>
+<b class="fc">&nbsp;        return context.and(result, cursorCondition(bindings))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Metadata already binds enabled strategies to an actual column. Read the field
+&nbsp;     * directly. A read predicate always compares it to the dialect&#39;s false literal,
+&nbsp;     * with no timestamp or write-strategy callback to execute.
+&nbsp;     */
+&nbsp;    private fun logicDeleteExpression(
+&nbsp;        leaf: FromSourceLeaf,
+&nbsp;        dataSource: KronosDataSourceWrapper,
+<b class="fc">&nbsp;        explicitField: Field? = null</b>
+&nbsp;    ): SqlExpr? {
+<b class="fc">&nbsp;        if (leaf.query != null) return null</b>
+<b class="fc">&nbsp;        val target = explicitField ?: context.metadataFor(leaf.pojo).logicDeleteStrategy?.field ?: return null</b>
+<b class="fc">&nbsp;        return SqlExpr.Binary(</b>
+<b class="fc">&nbsp;            SqlExpr.Column(</b>
+<b class="fc">&nbsp;                tableName = context.qualifierFor(leaf.pojo),</b>
+<b class="fc">&nbsp;                columnName = target.columnName,</b>
+<b class="fc">&nbsp;                qualifier = SqlIdentifier.of(context.qualifierFor(leaf.pojo))</b>
+&nbsp;            ),
+<b class="fc">&nbsp;            SqlBinaryOperator.Equal,</b>
+<b class="fc">&nbsp;            databaseBooleanLiteral(dataSource, target, false)</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A column-to-column ON predicate cannot introduce a parameter collision.
+&nbsp;     * Always apply the captured alias and derived-column rules, even in that case.
+&nbsp;     * For value predicates, reserve names against earlier clauses before rewriting.
+&nbsp;     */
+&nbsp;    private fun bindJoinCondition(snapshot: JoinConditionSnapshot, bindings: SelectBindings): SqlExpr {
+<b class="fc">&nbsp;        val expression = context.conditionExpression(snapshot)</b>
+&nbsp;        // A pure column comparison imports no slots. Keep the plan free of mutable
+&nbsp;        // parameter storage until a real value arrives from this or a nested source.
+<b class="pc">&nbsp;        val scoped = snapshot.compiledSqlSlots?.let { bindings.slots.importExpression(expression, it) }</b>
+<b class="fc">&nbsp;            ?: expression</b>
+<b class="fc">&nbsp;        if (snapshot.parameters.isEmpty()) return scoped.bindDerivedConditionColumns()</b>
+&nbsp;
+<b class="fc">&nbsp;        val parameters = bindings.writableValues()</b>
+<b class="fc">&nbsp;        var renames: MutableMap&lt;String, String&gt;? = null</b>
+<b class="fc">&nbsp;        for ((name, value) in snapshot.parameters) {</b>
+<b class="fc">&nbsp;            val uniqueName = uniqueParameterName(name, parameters)</b>
+<b class="fc">&nbsp;            parameters[uniqueName] = value</b>
+<b class="pc">&nbsp;            snapshot.parameterFields[name]?.let { bindings.writableFields()[uniqueName] = it }</b>
+<b class="fc">&nbsp;            if (uniqueName != name) {</b>
+<b class="pc">&nbsp;                val changes = renames ?: linkedMapOf&lt;String, String&gt;().also { renames = it }</b>
+<b class="fc">&nbsp;                changes[name] = uniqueName</b>
+&nbsp;            }
+&nbsp;        }
+<b class="pc">&nbsp;        return scoped.renameNamedParameters(renames.orEmpty()).bindDerivedConditionColumns()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Qualified fields need one alias check for the whole list. Verify each captured
+&nbsp;     * column and direction before reusing a detached order. A subquery or computed key
+&nbsp;     * needs the general planner because it may change aliases for later items.
+&nbsp;     */
+&nbsp;    private fun physicalOrdering(items: List&lt;KTableForSort.SortItem&gt;): List&lt;SqlOrderingItem&gt;? {
+<b class="pc">&nbsp;        var previous = recentQuery?.orderBy?.takeIf { it.size == items.size }</b>
+<b class="fc">&nbsp;        for (index in items.indices) {</b>
+<b class="pc">&nbsp;            val item = items[index] as? KTableForSort.SortItem.FieldItem ?: return null</b>
+<b class="fc">&nbsp;            val column = item.expr ?: return null</b>
+<b class="fc">&nbsp;            val key = previous?.get(index)</b>
+<b class="pc">&nbsp;            if (key == null || key.nullsOrdering != null || key.ordering != item.ordering || key.expr != column) {</b>
+<b class="fc">&nbsp;                previous = null</b>
+&nbsp;            }
+&nbsp;        }
+<b class="fc">&nbsp;        if (context.runtimeQualifierReplacements().isNotEmpty()) return null</b>
+<b class="fc">&nbsp;        return previous ?: items.map { item -&gt;</b>
+<b class="pc">&nbsp;            orderingItem(requireNotNull((item as KTableForSort.SortItem.FieldItem).expr), item.ordering)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Preserve SQL ordering and import nested query parameters in their original order. */
+&nbsp;    private fun orderItems(
+&nbsp;        bindings: SelectBindings,
+&nbsp;        selectItems: List&lt;SqlSelectItem&gt;,
+&nbsp;        dataSource: KronosDataSourceWrapper
+&nbsp;    ): List&lt;SqlOrderingItem&gt; {
+<b class="fc">&nbsp;        val items = context.orderByItems</b>
+<b class="fc">&nbsp;        if (items.isEmpty()) return emptyList()</b>
+<b class="fc">&nbsp;        if (items.size &gt; 1) physicalOrdering(items)?.let { return it }</b>
+<b class="fc">&nbsp;        return items.map { item -&gt;</b>
+<b class="fc">&nbsp;            orderingItem(</b>
+<b class="fc">&nbsp;                expr = when (item) {</b>
+<b class="fc">&nbsp;                    is KTableForSort.SortItem.FieldItem -&gt;</b>
+<b class="pc">&nbsp;                        item.expr?.rewriteRuntimeQualifiers()</b>
+<b class="fc">&nbsp;                            ?: selectItems.orderAlias(item.field.name)</b>
+<b class="nc">&nbsp;                            ?: item.field.toSyntaxExpr()</b>
+<b class="fc">&nbsp;                    is KTableForSort.SortItem.ExpressionItem -&gt; item.expression.rewriteRuntimeQualifiers()</b>
+<b class="pc">&nbsp;                    is KTableForSort.SortItem.SelectableItem -&gt;</b>
+<b class="fc">&nbsp;                        SqlExpr.Subquery(bindings.materialize(item.query, dataSource))</b>
+&nbsp;                },
+<b class="fc">&nbsp;                direction = item.ordering</b>
+<b class="fc">&nbsp;            )</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun cursorCondition(bindings: SelectBindings): SqlExpr? {
+<b class="fc">&nbsp;        val spec = context.cursorSpec ?: return null</b>
+<b class="fc">&nbsp;        if (spec.cursor == null) return null</b>
+<b class="fc">&nbsp;        val parameters = bindings.writableValues()</b>
+<b class="fc">&nbsp;        val parameterFields = bindings.writableFields()</b>
+<b class="fc">&nbsp;        val fields = context.orderByItems.map { item -&gt;</b>
+<b class="pc">&nbsp;            require(item is KTableForSort.SortItem.FieldItem) {</b>
+<b class="nc">&nbsp;                &quot;Cursor pagination requires field-based orderBy items.&quot;</b>
+&nbsp;            }
+<b class="fc">&nbsp;            item</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val parts = fields.mapIndexed { index, item -&gt;</b>
+<b class="fc">&nbsp;            val key = context.cursorKey(item.field)</b>
+<b class="fc">&nbsp;            require(spec.values.containsKey(key)) {</b>
+<b class="fc">&nbsp;                &quot;Cursor token is missing orderBy field &#39;${item.field.name}&#39;.&quot;</b>
+&nbsp;            }
+<b class="fc">&nbsp;            val value = spec.values[key]</b>
+<b class="fc">&nbsp;                ?: error(&quot;Cursor token contains null for orderBy field &#39;${item.field.name}&#39;, which is not supported.&quot;)</b>
+<b class="fc">&nbsp;            val parameterName = uniqueParameterName(cursorParameterName(key), parameters)</b>
+<b class="fc">&nbsp;            parameters[parameterName] = value</b>
+<b class="fc">&nbsp;            parameterFields[parameterName] = item.field</b>
+<b class="fc">&nbsp;            val comparison = SqlExpr.Binary(</b>
+<b class="pc">&nbsp;                item.expr?.rewriteRuntimeQualifiers() ?: item.field.toSyntaxExpr(),</b>
+<b class="fc">&nbsp;                if (item.ordering == SqlOrdering.Desc) SqlBinaryOperator.LessThan else SqlBinaryOperator.GreaterThan,</b>
+<b class="fc">&nbsp;                SqlExpr.Parameter(SqlParameter.Named(parameterName))</b>
+&nbsp;            )
+<b class="fc">&nbsp;            fields.take(index).fold(comparison) { expression, previous -&gt;</b>
+<b class="fc">&nbsp;                val previousKey = context.cursorKey(previous.field)</b>
+<b class="pc">&nbsp;                val previousValue = spec.values[previousKey]</b>
+<b class="nc">&nbsp;                    ?: error(&quot;Cursor token contains null for orderBy field &#39;${previous.field.name}&#39;, which is not supported.&quot;)</b>
+<b class="fc">&nbsp;                val previousParameter = uniqueParameterName(cursorParameterName(previousKey), parameters)</b>
+<b class="fc">&nbsp;                parameters[previousParameter] = previousValue</b>
+<b class="fc">&nbsp;                parameterFields[previousParameter] = previous.field</b>
+<b class="fc">&nbsp;                SqlExpr.Binary(</b>
+<b class="fc">&nbsp;                    SqlExpr.Binary(</b>
+<b class="pc">&nbsp;                        previous.expr?.rewriteRuntimeQualifiers() ?: previous.field.toSyntaxExpr(),</b>
+<b class="fc">&nbsp;                        SqlBinaryOperator.Equal,</b>
+<b class="fc">&nbsp;                        SqlExpr.Parameter(SqlParameter.Named(previousParameter))</b>
+&nbsp;                    ),
+<b class="fc">&nbsp;                    SqlBinaryOperator.And,</b>
+<b class="fc">&nbsp;                    expression</b>
+<b class="fc">&nbsp;                )</b>
+<b class="fc">&nbsp;            }</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return parts.drop(1).fold(parts.firstOrNull()) { left, right -&gt;</b>
+<b class="pc">&nbsp;            if (left == null) right else SqlExpr.Binary(left, SqlBinaryOperator.Or, right)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun sqlServerPageOrderItems(
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        limit: SqlLimit?
+&nbsp;    ): List&lt;SqlOrderingItem&gt;? {
+<b class="fc">&nbsp;        if (dataSource === NoneDataSourceWrapper) return null</b>
+<b class="pc">&nbsp;        if (dataSource.dbType != DBType.Mssql || limit?.offset == null || context.orderByItems.isNotEmpty()) return null</b>
+<b class="fc">&nbsp;        val primaryKey = context.allFields.firstOrNull { it.primaryKey != PrimaryKeyType.NOT }</b>
+<b class="fc">&nbsp;            ?: error(&quot;SQL Server page() requires orderBy() when no primary key is available for deterministic ordering.&quot;)</b>
+<b class="fc">&nbsp;        return listOf(SqlOrderingItem(primaryKey.toSyntaxExpr()))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun Field.toSyntaxSelectItem(
+<b class="fc">&nbsp;        outputName: String? = null,</b>
+<b class="nc">&nbsp;        exprOverride: SqlExpr? = null</b>
+&nbsp;    ): SqlSelectItem.Expr {
+<b class="fc">&nbsp;        val expr = exprOverride ?: toSyntaxExpr()</b>
+<b class="pc">&nbsp;        val sourceExpr = expr as? SqlExpr.Column</b>
+<b class="pc">&nbsp;        val sourceOutputName = name.ifBlank { columnName }</b>
+<b class="fc">&nbsp;        val resolvedOutputName = outputName ?: sourceOutputName</b>
+<b class="fc">&nbsp;        val alias = when {</b>
+<b class="fc">&nbsp;            outputName != null -&gt; outputName</b>
+<b class="fc">&nbsp;            name != columnName -&gt; name</b>
+<b class="fc">&nbsp;            else -&gt; null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return SqlSelectItem.Expr(</b>
+<b class="fc">&nbsp;            expr = expr,</b>
+<b class="fc">&nbsp;            alias = alias,</b>
+<b class="fc">&nbsp;            metadata = SqlSelectItemAliasMetadata(</b>
+<b class="fc">&nbsp;                outputName = resolvedOutputName,</b>
+<b class="fc">&nbsp;                expression = expr,</b>
+<b class="fc">&nbsp;                scope = if (alias == null) SqlSelectItemSourceScope.Source else SqlSelectItemSourceScope.Selected,</b>
+<b class="fc">&nbsp;                source = SqlSelectItemSource(</b>
+<b class="pc">&nbsp;                    tableName = sourceExpr?.tableName,</b>
+<b class="pc">&nbsp;                    columnName = sourceExpr?.columnName ?: columnName,</b>
+<b class="pc">&nbsp;                    qualifier = sourceExpr?.qualifier</b>
+&nbsp;                ),
+<b class="fc">&nbsp;                userReferenceable = true</b>
+&nbsp;            )
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun Field.toCursorSelectItem(alias: String): SqlSelectItem.Expr {
+<b class="fc">&nbsp;        val expr = toSyntaxExpr()</b>
+<b class="fc">&nbsp;        return SqlSelectItem.Expr(</b>
+<b class="fc">&nbsp;            expr = expr,</b>
+<b class="fc">&nbsp;            alias = alias,</b>
+<b class="fc">&nbsp;            metadata = SqlSelectItemAliasMetadata(</b>
+<b class="fc">&nbsp;                outputName = alias,</b>
+<b class="fc">&nbsp;                expression = expr,</b>
+<b class="fc">&nbsp;                scope = SqlSelectItemSourceScope.Selected,</b>
+<b class="fc">&nbsp;                userReferenceable = false</b>
+&nbsp;            )
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun Field.toSyntaxExpr(): SqlExpr.Column {
+<b class="pc">&nbsp;        val table = context.qualifierFor(tableName.ifBlank { context.tableName })</b>
+<b class="fc">&nbsp;        return SqlExpr.Column(</b>
+<b class="pc">&nbsp;            tableName = table.takeIf { it.isNotBlank() },</b>
+<b class="fc">&nbsp;            columnName = columnName,</b>
+<b class="pc">&nbsp;            qualifier = table.takeIf { it.isNotBlank() }?.let(context::qualifierIdentifierFor)</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun Field.toSyntaxExpr(source: KPojo): SqlExpr.Column {
+<b class="fc">&nbsp;        val table = context.qualifierFor(source)</b>
+<b class="fc">&nbsp;        return SqlExpr.Column(</b>
+<b class="pc">&nbsp;            tableName = table.takeIf { it.isNotBlank() },</b>
+<b class="fc">&nbsp;            columnName = columnName,</b>
+<b class="pc">&nbsp;            qualifier = table.takeIf { it.isNotBlank() }?.let(context::qualifierIdentifierFor)</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private fun SqlSelectItem.rewriteRuntimeQualifiers(): SqlSelectItem = when (this) {</b>
+<b class="fc">&nbsp;        is SqlSelectItem.Asterisk -&gt; {</b>
+<b class="fc">&nbsp;            val replacement = tableName?.let(context.runtimeQualifierReplacements()::get)</b>
+<b class="fc">&nbsp;            if (replacement == null) {</b>
+<b class="fc">&nbsp;                this</b>
+&nbsp;            } else {
+<b class="fc">&nbsp;                copy(tableName = replacement, qualifier = context.qualifierIdentifierFor(replacement))</b>
+&nbsp;            }
+&nbsp;        }
+<b class="pc">&nbsp;        is SqlSelectItem.Expr -&gt; {</b>
+<b class="fc">&nbsp;            val currentMetadata = metadata</b>
+<b class="fc">&nbsp;            val rewrittenExpression = expr</b>
+<b class="fc">&nbsp;                .rewriteRuntimeQualifiers()</b>
+<b class="fc">&nbsp;                .let { expression -&gt;</b>
+<b class="fc">&nbsp;                    if (currentMetadata?.scope == SqlSelectItemSourceScope.Selected) {</b>
+<b class="fc">&nbsp;                        expression</b>
+&nbsp;                    } else {
+<b class="fc">&nbsp;                        expression.bindDerivedConditionColumns()</b>
+<b class="fc">&nbsp;                    }</b>
+&nbsp;                }
+<b class="fc">&nbsp;            copy(</b>
+<b class="fc">&nbsp;                expr = rewrittenExpression,</b>
+<b class="fc">&nbsp;                metadata = currentMetadata?.copy(</b>
+<b class="fc">&nbsp;                    expression = rewrittenExpression,</b>
+<b class="fc">&nbsp;                    source = currentMetadata.source?.let { source -&gt;</b>
+<b class="fc">&nbsp;                        val replacement = source.tableName?.let(context.runtimeQualifierReplacements()::get)</b>
+<b class="fc">&nbsp;                        if (replacement == null) {</b>
+<b class="fc">&nbsp;                            source</b>
+&nbsp;                        } else {
+<b class="fc">&nbsp;                            source.copy(</b>
+<b class="fc">&nbsp;                                tableName = replacement,</b>
+<b class="fc">&nbsp;                                qualifier = context.qualifierIdentifierFor(replacement)</b>
+&nbsp;                            )
+<b class="fc">&nbsp;                        }</b>
+&nbsp;                    }
+&nbsp;                )
+&nbsp;            )
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun SqlExpr.rewriteRuntimeQualifiers(): SqlExpr {
+<b class="fc">&nbsp;        val changes = context.runtimeQualifierReplacements()</b>
+<b class="fc">&nbsp;        if (changes.isEmpty()) return this</b>
+<b class="fc">&nbsp;        return rewriteJoinQualifiers(changes, context::qualifierIdentifierFor)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Join predicates first capture physical column names and then resolve their aliases.
+&nbsp;     * Bind derived columns to exported names at this level without entering a nested query.
+&nbsp;     */
+&nbsp;    private fun SqlExpr.bindDerivedConditionColumns(): SqlExpr {
+&nbsp;        // Physical columns created by FIR already have a structured qualifier. Database
+&nbsp;        // routing and derived sources still need the full boundary-aware rewriter.
+<b class="fc">&nbsp;        if (!context.needsDerivedBinding) {</b>
+<b class="pc">&nbsp;            if (this is SqlExpr.Column &amp;&amp; hasSimpleIdentifiers()) return this</b>
+&nbsp;            // Aliases were already rebound against the captured ON scope. A physical
+&nbsp;            // comparison of two simple columns cannot contain a derived name or query.
+<b class="fc">&nbsp;            if (this is SqlExpr.Binary &amp;&amp;</b>
+<b class="pc">&nbsp;                (left as? SqlExpr.Column)?.hasSimpleIdentifiers() == true &amp;&amp;</b>
+<b class="pc">&nbsp;                (right as? SqlExpr.Column)?.hasSimpleIdentifiers() == true</b>
+<b class="fc">&nbsp;            ) return this</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return object : SqlNodeRewriter {</b>
+<b class="fc">&nbsp;            override fun rewriteExpr(expr: SqlExpr): SqlExpr = when (expr) {</b>
+<b class="fc">&nbsp;                is SqlExpr.Column -&gt; {</b>
+<b class="fc">&nbsp;                    val alias = expr.tableName ?: context.derivedAliasForUnqualifiedColumn(expr.columnName)</b>
+<b class="fc">&nbsp;                    if (alias == null) expr else {</b>
+&nbsp;                        // Resolve the exported spelling once for both the label and identifier.
+<b class="fc">&nbsp;                        val qualifier = expr.qualifier ?: context.qualifierIdentifierFor(alias)</b>
+<b class="fc">&nbsp;                        val column = context.derivedOutputName(alias, expr.columnName)</b>
+<b class="fc">&nbsp;                        expr.copy(</b>
+<b class="fc">&nbsp;                            tableName = alias,</b>
+<b class="fc">&nbsp;                            qualifier = qualifier,</b>
+<b class="fc">&nbsp;                            columnName = column,</b>
+<b class="fc">&nbsp;                            identifier = SqlIdentifier.of(column)</b>
+&nbsp;                        )
+&nbsp;                    }
+&nbsp;                }
+<b class="pc">&nbsp;                is SqlExpr.Subquery,</b>
+<b class="pc">&nbsp;                is SqlExpr.ExistsPredicate -&gt; expr</b>
+<b class="pc">&nbsp;                is SqlExpr.QuantifiedComparisonPredicate -&gt; expr.copy(expr = rewriteExpr(expr.expr))</b>
+<b class="fc">&nbsp;                is SqlExpr.In -&gt; expr.copy(</b>
+<b class="fc">&nbsp;                    expr = rewriteExpr(expr.expr),</b>
+<b class="fc">&nbsp;                    `in` = when (val operand = expr.`in`) {</b>
+<b class="fc">&nbsp;                        is SqlInRightOperand.Values -&gt; operand.copy(items = operand.items.map(::rewriteExpr))</b>
+<b class="pc">&nbsp;                        is SqlInRightOperand.Subquery -&gt; operand</b>
+&nbsp;                    }
+&nbsp;                )
+<b class="fc">&nbsp;                else -&gt; super.rewriteExpr(expr)</b>
+&nbsp;            }
+<b class="fc">&nbsp;        }.rewriteExpr(this)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun List&lt;SqlSelectItem&gt;.orderAlias(outputName: String): SqlExpr? =
+<b class="fc">&nbsp;        asSequence()</b>
+<b class="pc">&nbsp;            .mapNotNull { (it as? SqlSelectItem.Expr)?.metadata }</b>
+<b class="pc">&nbsp;            .firstOrNull { it.outputName == outputName &amp;&amp; it.userReferenceable &amp;&amp; it.scope != SqlSelectItemSourceScope.Source }</b>
+<b class="pc">&nbsp;            ?.let { SqlExpr.Column(columnName = outputName) }</b>
+&nbsp;
+&nbsp;    private fun uniqueParameterName(name: String, parameters: Map&lt;String, Any?&gt;): String {
+<b class="fc">&nbsp;        if (name !in parameters) return name</b>
+<b class="fc">&nbsp;        val match = if (&#39;@&#39; in name) parameterSuffixRegex.matchEntire(name) else null</b>
+<b class="pc">&nbsp;        val base = match?.groupValues?.get(1) ?: name</b>
+<b class="pc">&nbsp;        var index = match?.groupValues?.get(2)?.toIntOrNull() ?: 0</b>
+<b class="fc">&nbsp;        var candidate: String</b>
+&nbsp;        do {
+<b class="fc">&nbsp;            candidate = &quot;$base@${++index}&quot;</b>
+<b class="pc">&nbsp;        } while (candidate in parameters)</b>
+<b class="fc">&nbsp;        return candidate</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun cursorParameterName(key: String): String =
+<b class="fc">&nbsp;        &quot;cursor_${key.replace(nonParameterCharacter, &quot;_&quot;)}&quot;</b>
+&nbsp;
+&nbsp;    private companion object {
+&nbsp;        @Volatile
+<b class="fc">&nbsp;        var recentQuery: SqlQuery.Select? = null</b>
+&nbsp;
+<b class="pc">&nbsp;        val nonParameterCharacter = Regex(&quot;[^A-Za-z0-9_]&quot;)</b>
+<b class="pc">&nbsp;        val parameterSuffixRegex = Regex(&quot;&quot;&quot;^(.+)@(\d+)$&quot;&quot;&quot;)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;internal fun SqlExpr.rewriteJoinQualifiers(
+&nbsp;    replacements: Map&lt;String, String&gt;,
+&nbsp;    qualifierIdentifier: (String) -&gt; SqlIdentifier = { SqlIdentifier.of(it) }
+&nbsp;): SqlExpr {
+&nbsp;    if (replacements.isEmpty()) return this
+&nbsp;    return object : SqlNodeRewriter {
+&nbsp;        override fun rewriteExpr(expr: SqlExpr): SqlExpr = when (expr) {
+&nbsp;            is SqlExpr.Column -&gt; expr.tableName?.let(replacements::get)?.let { replacement -&gt;
+&nbsp;                expr.copy(tableName = replacement, qualifier = qualifierIdentifier(replacement))
+&nbsp;            } ?: expr
+&nbsp;            is SqlExpr.Subquery,
+&nbsp;            is SqlExpr.ExistsPredicate -&gt; expr
+&nbsp;            is SqlExpr.QuantifiedComparisonPredicate -&gt; expr.copy(expr = rewriteExpr(expr.expr))
+&nbsp;            is SqlExpr.In -&gt; expr.copy(
+&nbsp;                expr = rewriteExpr(expr.expr),
+&nbsp;                `in` = when (val operand = expr.`in`) {
+&nbsp;                    is SqlInRightOperand.Values -&gt; operand.copy(items = operand.items.map(::rewriteExpr))
+&nbsp;                    is SqlInRightOperand.Subquery -&gt; operand
+&nbsp;                }
+&nbsp;            )
+&nbsp;            else -&gt; super.rewriteExpr(expr)
+&nbsp;        }
+&nbsp;    }.rewriteExpr(this)
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

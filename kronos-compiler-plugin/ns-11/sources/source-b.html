@@ -1,0 +1,378 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > KronosProjectionDeclarationGenerationExtension</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.projection</a>
+</div>
+
+<h1>Coverage Summary for Class: KronosProjectionDeclarationGenerationExtension (com.kotlinorm.compiler.fir.projection)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">KronosProjectionDeclarationGenerationExtension</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    63.6%
+  </span>
+  <span class="absValue">
+    (14/22)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (18/18)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.3%
+  </span>
+  <span class="absValue">
+    (147/161)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">KronosProjectionDeclarationGenerationExtension$Companion</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.3%
+  </span>
+  <span class="absValue">
+    (5/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.3%
+  </span>
+  <span class="absValue">
+    (12/13)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.2%
+  </span>
+  <span class="absValue">
+    (73/80)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (13/13)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    67.9%
+  </span>
+  <span class="absValue">
+    (19/28)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.8%
+  </span>
+  <span class="absValue">
+    (30/31)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.3%
+  </span>
+  <span class="absValue">
+    (220/241)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;@file:Suppress(&quot;INVISIBLE_MEMBER&quot;, &quot;INVISIBLE_REFERENCE&quot;)
+&nbsp;
+&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.projection
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.registerGenerator
+&nbsp;import com.kotlinorm.compiler.fir.generators.ProjectionDeclarationBuilder
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
+&nbsp;import org.jetbrains.kotlin.GeneratedDeclarationKey
+&nbsp;import org.jetbrains.kotlin.descriptors.Visibilities
+&nbsp;import org.jetbrains.kotlin.fir.FirImplementationDetail
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirConstructor
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirProperty
+&nbsp;import org.jetbrains.kotlin.fir.extensions.ExperimentalTopLevelDeclarationsGenerationApi
+&nbsp;import org.jetbrains.kotlin.fir.extensions.FirDeclarationGenerationExtension
+&nbsp;import org.jetbrains.kotlin.fir.extensions.MemberGenerationContext
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirClassLikeSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirFileSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+&nbsp;import org.jetbrains.kotlin.name.CallableId
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;import org.jetbrains.kotlin.name.FqName
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;import org.jetbrains.kotlin.name.SpecialNames
+&nbsp;
+&nbsp;/**
+&nbsp; * Input: the projection or context ClassId requested by FIR.
+&nbsp; * Output: a session-owned class symbol and the visible properties of its cached declaration.
+&nbsp; * Early binding during select refinement and later top-level lookup share the same symbol.
+&nbsp; */
+<b class="fc">&nbsp;@OptIn(FirImplementationDetail::class, ExperimentalTopLevelDeclarationsGenerationApi::class)</b>
+&nbsp;class KronosProjectionDeclarationGenerationExtension(
+&nbsp;    session: FirSession
+<b class="fc">&nbsp;) : FirDeclarationGenerationExtension(session) {</b>
+<b class="fc">&nbsp;    init {</b>
+<b class="fc">&nbsp;        KronosProjectionRegistry.registerDeclarationGenerator(session, this)</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Projection classes are created on demand from the call-refinement registry.
+&nbsp;     */
+&nbsp;    override fun getTopLevelClassIds(): Set&lt;ClassId&gt; =
+<b class="fc">&nbsp;        KronosProjectionRegistry.allTopLevelClassIds(session)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Makes the generated projection package visible to top-level class lookup and backend output.
+&nbsp;     */
+&nbsp;    override fun hasPackage(packageFqName: FqName): Boolean =
+<b class="fc">&nbsp;        packageFqName == GeneratedProjectionPackageFqName || super.hasPackage(packageFqName)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolves a generated top-level projection class from registry state.
+&nbsp;     */
+&nbsp;    override fun generateTopLevelClassLikeDeclaration(classId: ClassId): FirClassLikeSymbol&lt;*&gt;? {
+<b class="fc">&nbsp;        val model = KronosProjectionRegistry.find(session, classId) ?: return null</b>
+<b class="fc">&nbsp;        return bindClass(session, model, classId, this)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Exposes generated projection field names to FIR member scope lookup.
+&nbsp;     */
+&nbsp;    override fun getCallableNamesForClass(
+&nbsp;        classSymbol: FirClassSymbol&lt;*&gt;,
+&nbsp;        context: MemberGenerationContext
+&nbsp;    ): Set&lt;Name&gt; {
+<b class="fc">&nbsp;        val model = KronosProjectionRegistry.find(session, classSymbol.classId) ?: return emptySet()</b>
+<b class="fc">&nbsp;        return model.fieldsFor(classSymbol.classId).mapTo(mutableSetOf(SpecialNames.INIT)) { it.name }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Generates projection field symbols when FIR asks for members of the synthetic class.
+&nbsp;     */
+&nbsp;    override fun generateProperties(
+&nbsp;        callableId: CallableId,
+&nbsp;        context: MemberGenerationContext?
+&nbsp;    ): List&lt;FirPropertySymbol&gt; {
+<b class="pc">&nbsp;        val classSymbol = context?.owner as? FirRegularClassSymbol ?: return emptyList()</b>
+<b class="pc">&nbsp;        val model = KronosProjectionRegistry.find(session, classSymbol.classId) ?: return emptyList()</b>
+<b class="fc">&nbsp;        val members = projectionMembers(session, classSymbol, model)</b>
+&nbsp;        // Hydration keys have backing storage, but the member scope must not expose them.
+<b class="pc">&nbsp;        return listOfNotNull(members.visibleProperty(callableId.callableName)?.symbol)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Exposes the primary constructor of the generated data class to FIR scopes.
+&nbsp;     */
+&nbsp;    override fun generateConstructors(context: MemberGenerationContext): List&lt;FirConstructorSymbol&gt; {
+<b class="pc">&nbsp;        val classSymbol = context.owner as? FirRegularClassSymbol ?: return emptyList()</b>
+<b class="pc">&nbsp;        val model = KronosProjectionRegistry.find(session, classSymbol.classId) ?: return emptyList()</b>
+<b class="fc">&nbsp;        return listOf(projectionMembers(session, classSymbol, model).constructor.symbol)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    companion object {
+&nbsp;        fun ensureProjectionClassBound(session: FirSession, model: KronosProjectionModel) {
+<b class="fc">&nbsp;            bindClass(session, model, model.classId)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        fun ensureContextClassBound(session: FirSession, model: KronosProjectionModel) {
+<b class="fc">&nbsp;            bindClass(session, model, model.contextClassId)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        /**
+&nbsp;         * Bind the model&#39;s stable symbol to its FIR class once. Associate the declaration with the
+&nbsp;         * active generator before binding so later member resolution can find its generated
+&nbsp;         * constructor and properties.
+&nbsp;         */
+&nbsp;        private fun bindClass(
+&nbsp;            session: FirSession,
+&nbsp;            model: KronosProjectionModel,
+&nbsp;            classId: ClassId,
+<b class="fc">&nbsp;            generator: FirDeclarationGenerationExtension? = null,</b>
+&nbsp;        ): FirRegularClassSymbol {
+<b class="fc">&nbsp;            val symbol = model.symbolFor(classId)</b>
+<b class="fc">&nbsp;            if (symbol.isBound) return symbol</b>
+<b class="pc">&nbsp;            val owner = generator ?: KronosProjectionRegistry.declarationGenerator(session)</b>
+<b class="nc">&nbsp;                ?: error(&quot;Kronos projection declaration generator is not registered for this FIR session&quot;)</b>
+<b class="fc">&nbsp;            val declaration = ProjectionDeclarationBuilder.buildProjectionClass(session, symbol, model, classId)</b>
+<b class="fc">&nbsp;            declaration.registerGenerator(owner)</b>
+<b class="fc">&nbsp;            symbol.bind(declaration)</b>
+<b class="fc">&nbsp;            return symbol</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        /** A single cache entry owns both constructor parameters and their linked properties. */
+&nbsp;        fun projectionMembers(
+&nbsp;            session: FirSession,
+&nbsp;            classSymbol: FirRegularClassSymbol,
+&nbsp;            model: KronosProjectionModel
+<b class="fc">&nbsp;        ): KronosProjectionGeneratedMembers = KronosProjectionRegistry.memberCache(session).computeIfAbsent(classSymbol) {</b>
+<b class="fc">&nbsp;            ProjectionDeclarationBuilder.buildMembers(session, classSymbol, model)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;data class KronosProjectionGeneratedMembers(
+&nbsp;    val constructor: FirConstructor,
+&nbsp;    val storage: List&lt;ProjectionStorageProperty&gt;,
+&nbsp;    val sourceId: ClassId?,
+&nbsp;    val tableId: ClassId?,
+&nbsp;    val queryFile: FirFileSymbol,
+&nbsp;) {
+&nbsp;    internal val storageByName = storage.associateBy { it.property.name }
+&nbsp;    val properties = storage.mapNotNull { it.visibleProperty }
+&nbsp;
+&nbsp;    /** Resolve a public projection member by its output name without scanning every selected property. */
+&nbsp;    internal fun visibleProperty(name: Name): FirProperty? =
+&nbsp;        storageByName[name]?.visibleProperty
+&nbsp;}
+&nbsp;
+&nbsp;data class ProjectionStorageProperty(
+&nbsp;    val property: FirProperty,
+&nbsp;    /** Original property for a direct alias whose local classifier has no global IR symbol. */
+&nbsp;    val sourceName: Name?,
+&nbsp;    /** Only a base table&#39;s context can refer to columns outside the output labels. */
+&nbsp;    val sourceColumn: Boolean = false,
+&nbsp;) {
+&nbsp;    /** The same visibility gate applies to enumeration and individual member resolution. */
+&nbsp;    internal val visibleProperty: FirProperty?
+&nbsp;        get() = property.takeIf { it.status.visibility == Visibilities.Public }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Marks FIR declarations synthesized for generated select projection classes.
+&nbsp; */
+&nbsp;object KronosProjectionGeneratedDeclarationKey : GeneratedDeclarationKey()
+&nbsp;
+&nbsp;internal fun KronosProjectionModel.fieldsFor(classId: ClassId): List&lt;KronosProjectionField&gt; =
+&nbsp;    if (classId == contextClassId) contextFields else fields
+&nbsp;
+&nbsp;internal fun KronosProjectionModel.nameFor(classId: ClassId): Name =
+&nbsp;    if (classId == contextClassId) contextName else name
+&nbsp;
+&nbsp;private fun KronosProjectionModel.symbolFor(classId: ClassId): FirRegularClassSymbol =
+&nbsp;    if (classId == contextClassId) contextSymbol else symbol
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

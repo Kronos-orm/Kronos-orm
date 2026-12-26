@@ -1,0 +1,151 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > DeletePlannerKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.delete</a>
+</div>
+
+<h1>Coverage Summary for Class: DeletePlannerKt (com.kotlinorm.orm.delete)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+</tr>
+<tr>
+  <td class="name">DeletePlannerKt</td>
+    <td class="coverageStat"/>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.delete
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.orm.statement.namedAssignment
+&nbsp;import com.kotlinorm.orm.statement.activeRowPredicate
+&nbsp;import com.kotlinorm.orm.statement.OrmContext
+&nbsp;import com.kotlinorm.orm.statement.ParameterSource
+&nbsp;import com.kotlinorm.syntax.SqlIdentifier
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.statement.SqlAssignmentTarget
+&nbsp;import com.kotlinorm.syntax.statement.SqlDmlStatement
+&nbsp;import com.kotlinorm.syntax.statement.SqlUpdateSetPair
+&nbsp;import com.kotlinorm.utils.execute
+&nbsp;import com.kotlinorm.utils.codec.PreparedValue
+&nbsp;import com.kotlinorm.utils.codec.PreparedValueKind
+&nbsp;import kotlin.reflect.typeOf
+&nbsp;
+&nbsp;/** Stateless planning keeps strategy decisions local to the current mutation and preview. */
+&nbsp;internal object DeletePlanner {
+&nbsp;    fun plan(context: OrmContext&lt;*&gt;, dataSource: KronosDataSourceWrapper): SqlDmlStatement =
+&nbsp;        if (context.logicEnabled ?: (context.logicDeleteStrategy?.enabled == true)) {
+&nbsp;            buildLogicDeleteUpdate(context, dataSource)
+&nbsp;        } else {
+&nbsp;            DeleteAst.statement(context.tableName, context.where)
+&nbsp;        }
+&nbsp;
+&nbsp;    /** Refresh all strategy values before checking whether the SQL structure can be reused. */
+&nbsp;    private fun buildLogicDeleteUpdate(context: OrmContext&lt;*&gt;, dataSource: KronosDataSourceWrapper): SqlDmlStatement {
+&nbsp;        val updateSetPairs = ArrayList&lt;SqlUpdateSetPair&gt;(LOGICAL_DELETE_ASSIGNMENTS)
+&nbsp;
+&nbsp;        fun bindStrategyField(field: Field, value: Any?) {
+&nbsp;            val parameterName = &quot;${field.name}New&quot;
+&nbsp;            context.bind(parameterName, value, field, ParameterSource.Strategy)
+&nbsp;            updateSetPairs += field.namedAssignment(parameterName)
+&nbsp;        }
+&nbsp;
+&nbsp;        context.updateTimeStrategy?.execute(true) { field, value -&gt; bindStrategyField(field, value) }
+&nbsp;        context.logicDeleteStrategy?.execute(defaultValue = true) { field, _ -&gt;
+&nbsp;            bindStrategyField(field, true)
+&nbsp;        }
+&nbsp;
+&nbsp;        context.optimisticLockStrategy?.execute { field, _ -&gt;
+&nbsp;            val targetName = SqlIdentifier.of(field.columnName).canonical
+&nbsp;            if (updateSetPairs.any { (it.target as? SqlAssignmentTarget.Column)?.identifier?.canonical == targetName }) {
+&nbsp;                throw IllegalArgumentException(&quot;The version field cannot be updated manually.&quot;)
+&nbsp;            }
+&nbsp;            val parameterName = &quot;${field.name}2PlusNew&quot;
+&nbsp;            context.bind(
+&nbsp;                parameterName,
+&nbsp;                PreparedValue(
+&nbsp;                    value = 1,
+&nbsp;                    sourceType = typeOf&lt;Int&gt;(),
+&nbsp;                    kind = PreparedValueKind.READY_DATABASE_VALUE
+&nbsp;                ),
+&nbsp;                field,
+&nbsp;                ParameterSource.Strategy
+&nbsp;            )
+&nbsp;            updateSetPairs += field.namedAssignment(parameterName, increment = true)
+&nbsp;        }
+&nbsp;
+&nbsp;        var active: SqlExpr? = null
+&nbsp;        context.logicDeleteStrategy?.execute(defaultValue = false) { field, _ -&gt;
+&nbsp;            active = field.activeRowPredicate(dataSource)
+&nbsp;        }
+&nbsp;        return DeleteAst.statement(context.tableName, context.where, updateSetPairs, active)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;// Timestamp, deletion marker and optimistic version.
+&nbsp;private const val LOGICAL_DELETE_ASSIGNMENTS = 3
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

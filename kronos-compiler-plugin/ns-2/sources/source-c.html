@@ -1,0 +1,401 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ProjectionClassGenerator</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: ProjectionClassGenerator (com.kotlinorm.compiler.backend.generators)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProjectionClassGenerator</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    58.7%
+  </span>
+  <span class="absValue">
+    (27/46)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (83/83)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90.6%
+  </span>
+  <span class="absValue">
+    (493/544)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">ProjectionClassGenerator$Materialized</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (12/12)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">ProjectionClassGenerator$WhenMappings</td>
+    <td class="coverageStat"/>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    58.7%
+  </span>
+  <span class="absValue">
+    (27/46)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (84/84)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90.8%
+  </span>
+  <span class="absValue">
+    (505/556)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.symbols.kPojoClassSymbol
+&nbsp;import com.kotlinorm.compiler.fir.projection.KronosProjectionGeneratedMembers
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
+&nbsp;import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirProperty
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeStarProjection
+&nbsp;import org.jetbrains.kotlin.fir.types.ProjectionKind
+&nbsp;import org.jetbrains.kotlin.fir.types.coneType
+&nbsp;import org.jetbrains.kotlin.ir.UNDEFINED_OFFSET
+&nbsp;import org.jetbrains.kotlin.ir.builders.declarations.addBackingField
+&nbsp;import org.jetbrains.kotlin.ir.builders.declarations.addConstructor
+&nbsp;import org.jetbrains.kotlin.ir.builders.declarations.addDefaultGetter
+&nbsp;import org.jetbrains.kotlin.ir.builders.declarations.addDefaultSetter
+&nbsp;import org.jetbrains.kotlin.ir.builders.declarations.addProperty
+&nbsp;import org.jetbrains.kotlin.ir.builders.declarations.buildClass
+&nbsp;import org.jetbrains.kotlin.ir.builders.irAnnotation
+&nbsp;import org.jetbrains.kotlin.ir.builders.irBlockBody
+&nbsp;import org.jetbrains.kotlin.ir.builders.irDelegatingConstructorCall
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrFile
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrProperty
+&nbsp;import org.jetbrains.kotlin.ir.expressions.impl.IrInstanceInitializerCallImpl
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.types.IrType
+&nbsp;import org.jetbrains.kotlin.ir.types.IrTypeSystemContextImpl
+&nbsp;import org.jetbrains.kotlin.ir.types.createType
+&nbsp;import org.jetbrains.kotlin.ir.types.defaultType
+&nbsp;import org.jetbrains.kotlin.ir.types.impl.IrStarProjectionImpl
+&nbsp;import org.jetbrains.kotlin.ir.types.impl.makeTypeProjection
+&nbsp;import org.jetbrains.kotlin.ir.util.addFakeOverrides
+&nbsp;import org.jetbrains.kotlin.ir.util.constructors
+&nbsp;import org.jetbrains.kotlin.ir.util.createThisReceiverParameter
+&nbsp;import org.jetbrains.kotlin.ir.util.properties
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;import org.jetbrains.kotlin.name.ClassIdBasedLocality
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;import org.jetbrains.kotlin.types.Variance
+&nbsp;
+&nbsp;/**
+&nbsp; * Input: FIR-selected storage fields, the original table and an output file.
+&nbsp; * Output: a concrete KPojo class with storage, accessors and a no-arg constructor.
+&nbsp; * All class lookups use the source file of the DSL call for incremental dependency tracking.
+&nbsp; */
+<b class="fc">&nbsp;internal class ProjectionClassGenerator(</b>
+<b class="fc">&nbsp;    private val pluginContext: IrPluginContext,</b>
+<b class="fc">&nbsp;    private val sourceFile: IrFile,</b>
+&nbsp;) {
+&nbsp;    /** Pair each FIR output name with the actual property emitted into this class. */
+<b class="fc">&nbsp;    class Materialized(val declaration: IrClass, val properties: Map&lt;Name, IrProperty&gt;)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Materialize the FIR projection model in its owning IR file. Build the class, constructor and
+&nbsp;     * properties together so reads, writes and provider registration target a single backend
+&nbsp;     * declaration.
+&nbsp;     */
+&nbsp;    @OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;    fun generate(
+&nbsp;        declaration: IrClass,
+&nbsp;        file: IrFile,
+&nbsp;        members: KronosProjectionGeneratedMembers,
+&nbsp;        metadataClass: IrClass,
+&nbsp;    ): Materialized {
+<b class="fc">&nbsp;        val irClass = pluginContext.irFactory.buildClass {</b>
+<b class="fc">&nbsp;            origin = IrDeclarationOrigin.DEFINED</b>
+&nbsp;            // Reuse the FIR2IR class header. Only its lazy members lack executable bodies.
+<b class="fc">&nbsp;            name = declaration.name</b>
+<b class="fc">&nbsp;            visibility = declaration.visibility</b>
+<b class="fc">&nbsp;            kind = declaration.kind</b>
+<b class="fc">&nbsp;            modality = declaration.modality</b>
+<b class="fc">&nbsp;            isData = declaration.isData</b>
+<b class="fc">&nbsp;        }.apply {</b>
+<b class="fc">&nbsp;            parent = file</b>
+<b class="fc">&nbsp;            superTypes = listOf(with(pluginContext) { kPojoClassSymbol.defaultType })</b>
+<b class="fc">&nbsp;            createThisReceiverParameter()</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;
+<b class="fc">&nbsp;        file.declarations += irClass</b>
+&nbsp;        // Index only declared projection storage. Later KPojo fake overrides are not selected fields.
+<b class="fc">&nbsp;        val properties = members.storage.associate { (property, sourceName) -&gt;</b>
+<b class="fc">&nbsp;            val type = property.returnTypeRef.coneType.toIrTypeOrNull()</b>
+<b class="fc">&nbsp;                ?: sourcePropertyType(metadataClass, sourceName)</b>
+<b class="fc">&nbsp;            property.name to irClass.addProjectionProperty(property, type)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        irClass.addNoArgConstructor()</b>
+<b class="fc">&nbsp;        irClass.addFakeOverrides(IrTypeSystemContextImpl(pluginContext.irBuiltIns))</b>
+<b class="fc">&nbsp;        val sourceColumns = members.storage.mapNotNullTo(mutableSetOf()) {</b>
+<b class="fc">&nbsp;            if (it.sourceColumn) it.sourceName else null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        EntityMemberGenerator(pluginContext, irClass, metadataClass, sourceColumns).generateMissingMembers()</b>
+&nbsp;        // A compiled library must expose the same result/context shape as source resolution.
+&nbsp;        // The compiler serializes the complete IR shape, including the generated KPojo members.
+<b class="fc">&nbsp;        pluginContext.metadataDeclarationRegistrar.registerClassAsMetadataVisible(irClass)</b>
+<b class="fc">&nbsp;        return Materialized(irClass, properties)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A local classifier has no global symbol. Follow the original property selected by FIR. */
+&nbsp;    @OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;    private fun sourcePropertyType(metadataClass: IrClass, sourceName: Name?): IrType {
+<b class="pc">&nbsp;        val original = sourceName?.let { name -&gt; metadataClass.properties.firstOrNull { it.name == name } }</b>
+<b class="pc">&nbsp;        return original?.getter?.returnType ?: original?.backingField?.type ?: pluginContext.irBuiltIns.anyNType</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Create one projected field with typed backing storage and link it to the corresponding property.
+&nbsp;     * Use the FIR-resolved storage type so Kotlin reads and model hydration agree on nullability.
+&nbsp;     */
+&nbsp;    @OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;    private fun IrClass.addProjectionProperty(
+&nbsp;        declaration: FirProperty,
+&nbsp;        type: IrType,
+&nbsp;    ): IrProperty {
+<b class="fc">&nbsp;        return addProperty {</b>
+<b class="fc">&nbsp;            origin = IrDeclarationOrigin.DEFINED</b>
+<b class="fc">&nbsp;            this.name = declaration.name</b>
+<b class="fc">&nbsp;            visibility = DescriptorVisibilities.toDescriptorVisibility(declaration.status.visibility)</b>
+<b class="pc">&nbsp;            modality = requireNotNull(declaration.status.modality)</b>
+<b class="fc">&nbsp;            isVar = declaration.isVar</b>
+<b class="fc">&nbsp;        }.also { property -&gt;</b>
+&nbsp;            // ProjectionDeclarationBuilder emits only argument-free marker annotations.
+<b class="fc">&nbsp;            for (annotation in declaration.annotations) {</b>
+<b class="fc">&nbsp;                val markerId = (annotation.annotationTypeRef.coneType as ConeClassLikeType).lookupTag.classId</b>
+<b class="pc">&nbsp;                val marker = checkNotNull(referenceProjectionSourceClass(markerId))</b>
+<b class="fc">&nbsp;                val builder = DeclarationIrBuilder(pluginContext, property.symbol)</b>
+<b class="fc">&nbsp;                property.annotations += builder.irAnnotation(marker.owner.constructors.single().symbol)</b>
+&nbsp;            }
+<b class="fc">&nbsp;            property.addBackingField {</b>
+<b class="fc">&nbsp;                this.type = type</b>
+<b class="fc">&nbsp;            }</b>
+&nbsp;            // The FIR declaration owns the read/write contract. Only the physical symbols are new.
+<b class="pc">&nbsp;            declaration.getter?.let { getter -&gt;</b>
+<b class="fc">&nbsp;                property.addDefaultGetter(this, pluginContext.irBuiltIns)</b>
+<b class="pc">&nbsp;                property.getter?.visibility = DescriptorVisibilities.toDescriptorVisibility(getter.status.visibility)</b>
+<b class="fc">&nbsp;            }</b>
+<b class="pc">&nbsp;            declaration.setter?.let { setter -&gt;</b>
+<b class="fc">&nbsp;                property.addDefaultSetter(this, pluginContext.irBuiltIns)</b>
+<b class="pc">&nbsp;                property.setter?.visibility = DescriptorVisibilities.toDescriptorVisibility(setter.status.visibility)</b>
+<b class="fc">&nbsp;            }</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Converts the FIR-selected type to the backend type used by the materialized property.
+&nbsp;     * This keeps a derived alias authoritative even when its logical name matches a source field.
+&nbsp;     */
+&nbsp;    @OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;    private fun ConeKotlinType.toIrTypeOrNull(): IrType? {
+<b class="fc">&nbsp;        val classType = this as? ConeClassLikeType ?: return null</b>
+<b class="pc">&nbsp;        val classSymbol = referenceProjectionSourceClass(classType.lookupTag.classId) ?: return null</b>
+<b class="fc">&nbsp;        val arguments = classType.typeArguments.map { projection -&gt;</b>
+<b class="fc">&nbsp;            when (projection) {</b>
+<b class="fc">&nbsp;                is ConeStarProjection -&gt; IrStarProjectionImpl</b>
+<b class="pc">&nbsp;                is ConeKotlinTypeProjection -&gt; {</b>
+<b class="pc">&nbsp;                    val type = projection.type.toIrTypeOrNull() ?: return null</b>
+<b class="fc">&nbsp;                    val variance = when (projection.kind) {</b>
+<b class="fc">&nbsp;                        ProjectionKind.IN -&gt; Variance.IN_VARIANCE</b>
+<b class="fc">&nbsp;                        ProjectionKind.OUT -&gt; Variance.OUT_VARIANCE</b>
+<b class="fc">&nbsp;                        else -&gt; Variance.INVARIANT</b>
+&nbsp;                    }
+<b class="fc">&nbsp;                    makeTypeProjection(type, variance)</b>
+&nbsp;                }
+<b class="fc">&nbsp;            }</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return classSymbol.createType(classType.isMarkedNullable, arguments)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Class-ID lookup accepts non-local IDs; record source references for incremental compilation. */
+&nbsp;    @OptIn(ClassIdBasedLocality::class)
+&nbsp;    fun referenceProjectionSourceClass(classId: ClassId) =
+<b class="pc">&nbsp;        if (classId.isLocal) null</b>
+<b class="fc">&nbsp;        else pluginContext.finderForSource(sourceFile).findClass(classId)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Construct an empty projection instance for the generated entity factory. Delegate to the base
+&nbsp;     * object constructor, then perform the projection&#39;s instance initialization.
+&nbsp;     */
+&nbsp;    @OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;    private fun IrClass.addNoArgConstructor() {
+<b class="fc">&nbsp;        addConstructor {</b>
+<b class="fc">&nbsp;            origin = IrDeclarationOrigin.DEFINED</b>
+<b class="fc">&nbsp;            visibility = DescriptorVisibilities.PUBLIC</b>
+<b class="fc">&nbsp;            isPrimary = true</b>
+<b class="fc">&nbsp;        }.also { constructor -&gt;</b>
+<b class="fc">&nbsp;            constructor.body = DeclarationIrBuilder(pluginContext, constructor.symbol).irBlockBody {</b>
+<b class="fc">&nbsp;                +irDelegatingConstructorCall(pluginContext.irBuiltIns.anyClass.owner.constructors.single())</b>
+<b class="fc">&nbsp;                +IrInstanceInitializerCallImpl(</b>
+<b class="fc">&nbsp;                    UNDEFINED_OFFSET,</b>
+<b class="fc">&nbsp;                    UNDEFINED_OFFSET,</b>
+<b class="fc">&nbsp;                    this@addNoArgConstructor.symbol,</b>
+<b class="fc">&nbsp;                    pluginContext.irBuiltIns.unitType</b>
+&nbsp;                )
+<b class="fc">&nbsp;            }</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

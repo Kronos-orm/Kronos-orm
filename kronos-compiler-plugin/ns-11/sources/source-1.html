@@ -1,0 +1,296 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ConstructorProjectionCall</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.projection</a>
+</div>
+
+<h1>Coverage Summary for Class: ConstructorProjectionCall (com.kotlinorm.compiler.fir.projection)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ConstructorProjectionCall</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (27/27)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.projection
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
+&nbsp;import com.kotlinorm.compiler.fir.ide.hasProjectionNavigationHost
+&nbsp;import com.kotlinorm.compiler.fir.transformers.FirSqlTransformer
+&nbsp;import com.kotlinorm.compiler.fir.utils.argumentValue
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.dslBody
+&nbsp;import com.kotlinorm.compiler.fir.utils.isBottomOrErrorType
+&nbsp;import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
+&nbsp;import com.kotlinorm.compiler.fir.utils.lastExpression
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import com.kotlinorm.compiler.utils.ConstructorSelectClauseClassId
+&nbsp;import com.kotlinorm.compiler.utils.JoinedConstructorSelectClauseClassId
+&nbsp;import com.kotlinorm.compiler.utils.JoinSelectConstructorProjectionCallableId
+&nbsp;import com.kotlinorm.compiler.utils.JoinSourceClassId
+&nbsp;import com.kotlinorm.compiler.utils.SelectConstructorProjectionCallableId
+&nbsp;import com.kotlinorm.compiler.utils.SelectExtensionId
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCallCopy
+&nbsp;import org.jetbrains.kotlin.fir.expressions.impl.FirResolvedArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildTypeProjectionWithVariance
+&nbsp;import org.jetbrains.kotlin.fir.types.constructClassLikeType
+&nbsp;import org.jetbrains.kotlin.types.Variance
+&nbsp;
+&nbsp;/** Resolved constructor information shared by navigation and executable lowering. */
+<b class="fc">&nbsp;private class ConstructorProjectionCall(</b>
+<b class="fc">&nbsp;    val fields: FirAnonymousFunctionExpression,</b>
+<b class="fc">&nbsp;    val constructor: FirFunctionCall,</b>
+<b class="fc">&nbsp;    val arguments: FirResolvedArgumentList,</b>
+<b class="fc">&nbsp;    val sourceType: ConeKotlinType,</b>
+<b class="fc">&nbsp;    val resultType: ConeKotlinType</b>
+&nbsp;)
+&nbsp;
+&nbsp;/**
+&nbsp; * Type `User().select { Summary(it.id, it.name) }` as ConstructorSelectClause&lt;User, Summary&gt;.
+&nbsp; * Wait for completed overload resolution so imported, local and overloaded constructors use
+&nbsp; * Kotlin&#39;s actual symbol. Keep existing entity and explicit typed projections on their own path.
+&nbsp; */
+&nbsp;internal fun FirSession.constructorProjectionCall(
+&nbsp;    call: FirFunctionCall,
+&nbsp;    original: FirNamedFunctionSymbol,
+&nbsp;    transformer: FirSqlTransformer
+&nbsp;): FirFunctionCall? {
+&nbsp;    if (!original.callableId.isProjectionEntryPoint()) return null
+&nbsp;    // JOIN selects its root from the dispatch receiver. The entity extension declares T itself.
+&nbsp;    val join = original.callableId != SelectExtensionId
+&nbsp;    val expectedParameters = if (join) 0 else 1
+&nbsp;    if (original.typeParameterSymbols.size != expectedParameters) return null
+&nbsp;    val projection = resolveConstructorProjection(call) ?: return null
+&nbsp;    val clause = if (join) JoinedConstructorSelectClauseClassId else ConstructorSelectClauseClassId
+&nbsp;    val query = clause.constructClassLikeType(arrayOf(projection.sourceType, projection.resultType), false)
+&nbsp;
+&nbsp;    // Keep the original reference for navigation. Compilation additionally needs a real Core callee.
+&nbsp;    if (hasProjectionNavigationHost(call.source)) return buildFunctionCallCopy(call) { coneTypeOrNull = query }
+&nbsp;    return lowerConstructorProjection(call, original, transformer, projection, join, query)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve the helper and build the mapper before rewriting the selector. Failure to resolve
+&nbsp; * any symbol must leave the original callback untouched. Preserve the source and callee
+&nbsp; * ranges independently for diagnostics on the rewritten expression.
+&nbsp; */
+&nbsp;private fun FirSession.lowerConstructorProjection(
+&nbsp;    call: FirFunctionCall,
+&nbsp;    original: FirNamedFunctionSymbol,
+&nbsp;    transformer: FirSqlTransformer,
+&nbsp;    projection: ConstructorProjectionCall,
+&nbsp;    join: Boolean,
+&nbsp;    query: ConeClassLikeType
+&nbsp;): FirFunctionCall? {
+&nbsp;    val fields = projection.fields
+&nbsp;    val lambda = fields.anonymousFunction
+&nbsp;    val constructor = projection.constructor
+&nbsp;    val sourceType = projection.sourceType
+&nbsp;    val resultType = projection.resultType
+&nbsp;    val helper = constructorProjectionHelper(original, join) ?: return null
+&nbsp;    val runtime = FirRuntimeCalls(this)
+&nbsp;    val reader = runtime.resolve(CompiledHelper.CONSTRUCTOR_VALUE) ?: return null
+&nbsp;    if (reader.valueParameterSymbols.size != 2 || reader.typeParameterSymbols.size != 1) return null
+&nbsp;    val mapper = ConstructorRowMapper(runtime, lambda, reader).build(constructor, resultType) ?: return null
+&nbsp;    val receiver = (if (join) call.dispatchReceiver else call.extensionReceiver) ?: return null
+&nbsp;    val arguments = projection.arguments.mapping.keys.map { it.argumentValue() }
+&nbsp;    if (!transformer.rewriteConstructor(lambda, constructor, arguments)) return null
+&nbsp;
+&nbsp;    // Each argument contributes one SQL expression and one read at the same ordinal.
+&nbsp;    val raw = buildArgumentList { this.arguments.addAll(listOf(fields, mapper)) }
+&nbsp;    val parameters = helper.fir.valueParameters
+&nbsp;    return buildFunctionCall {
+&nbsp;        source = call.source
+&nbsp;        coneTypeOrNull = query
+&nbsp;        explicitReceiver = call.explicitReceiver
+&nbsp;        extensionReceiver = receiver
+&nbsp;        typeArguments += sourceType.constructorTypeArgument()
+&nbsp;        typeArguments += resultType.constructorTypeArgument()
+&nbsp;        argumentList = buildResolvedArgumentList(raw, linkedMapOf(fields to parameters[0], mapper to parameters[1]))
+&nbsp;        calleeReference = buildResolvedNamedReference {
+&nbsp;            source = call.calleeReference.source
+&nbsp;            name = helper.name
+&nbsp;            resolvedSymbol = helper
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve the original lambda without mutating it. Only an ordinary constructor with
+&nbsp; * resolved, non-vararg arguments can map its SQL columns to row positions. The original
+&nbsp; * argument mapping remains authoritative for named arguments and omitted defaults.
+&nbsp; */
+&nbsp;private fun FirSession.resolveConstructorProjection(call: FirFunctionCall): ConstructorProjectionCall? {
+&nbsp;    val fields = call.argumentList.arguments.singleOrNull()?.argumentValue() as? FirAnonymousFunctionExpression ?: return null
+&nbsp;    val lambda = fields.anonymousFunction
+&nbsp;    val constructor = lambda.dslBody?.lastExpression() as? FirFunctionCall ?: return null
+&nbsp;    val arguments = constructor.projectionArguments() ?: return null
+&nbsp;    val sourceType = (lambda.valueParameters.singleOrNull()?.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return null
+&nbsp;    val resultType = projectionDtoType(constructor) ?: return null
+&nbsp;    return ConstructorProjectionCall(fields, constructor, arguments, sourceType, resultType)
+&nbsp;}
+&nbsp;
+&nbsp;/** Leave unresolved calls and existing KPojo projections to their normal Kotlin and Kronos paths. */
+&nbsp;private fun FirSession.projectionDtoType(constructor: FirFunctionCall): ConeKotlinType? {
+&nbsp;    val type = constructor.coneTypeOrNull ?: return null
+&nbsp;    return type.takeUnless { it.isBottomOrErrorType() || it.isKPojoLikeType(this) }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A constructor whose invocation requires an outer receiver or context cannot be moved
+&nbsp; * into the generated row mapper. Each remaining argument must have exactly one position.
+&nbsp; */
+&nbsp;private fun FirFunctionCall.projectionArguments(): FirResolvedArgumentList? {
+&nbsp;    if (callable() !is FirConstructorSymbol || dispatchReceiver != null || contextArguments.isNotEmpty()) return null
+&nbsp;    val arguments = argumentList as? FirResolvedArgumentList ?: return null
+&nbsp;    val mapping = arguments.mapping
+&nbsp;    return arguments.takeIf { mapping.isNotEmpty() &amp;&amp; mapping.values.none { it.isVararg } }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Match the original extension receiver for regular queries. JOIN members instead
+&nbsp; * expose a concrete JoinSourceN, which shares the generic JoinSource helper.
+&nbsp; */
+&nbsp;private fun FirSession.constructorProjectionHelper(original: FirNamedFunctionSymbol, join: Boolean): FirNamedFunctionSymbol? {
+&nbsp;    val id = if (join) JoinSelectConstructorProjectionCallableId else SelectConstructorProjectionCallableId
+&nbsp;    val receiver = if (join) JoinSourceClassId else original.projectionReceiverId()
+&nbsp;    return symbolProvider.getTopLevelFunctionSymbols(id.packageName, id.callableName).singleOrNull {
+&nbsp;        it.typeParameterSymbols.size == 2 &amp;&amp; it.fir.valueParameters.size == 2 &amp;&amp; it.projectionReceiverId() == receiver
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Preserve all generic arguments and nullability for both DTO and decoded scalar types. */
+&nbsp;internal fun ConeKotlinType.constructorTypeArgument() = buildTypeProjectionWithVariance {
+&nbsp;    variance = Variance.INVARIANT
+&nbsp;    typeRef = buildResolvedTypeRef { coneType = this@constructorTypeArgument }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

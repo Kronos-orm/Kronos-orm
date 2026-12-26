@@ -1,0 +1,262 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > InsertSelectMappingKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.projection</a>
+</div>
+
+<h1>Coverage Summary for Class: InsertSelectMappingKt (com.kotlinorm.compiler.fir.projection)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">InsertSelectMappingKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    73.6%
+  </span>
+  <span class="absValue">
+    (53/72)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (34/34)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.7%
+  </span>
+  <span class="absValue">
+    (297/324)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.projection
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.insert.InsertRows
+&nbsp;import com.kotlinorm.compiler.fir.dsl.insert.insertRows
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.isKronosColumn
+&nbsp;import com.kotlinorm.compiler.fir.utils.collectionLiteralItemsOrNull
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionStatementOrNull
+&nbsp;import com.kotlinorm.compiler.utils.InsertClauseClassId
+&nbsp;import com.kotlinorm.compiler.utils.MappingAnnotations
+&nbsp;import com.kotlinorm.compiler.utils.PrimaryKeyAnnotationClassId
+&nbsp;import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
+&nbsp;import org.jetbrains.kotlin.diagnostics.reportOn
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirProperty
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+&nbsp;import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
+&nbsp;import org.jetbrains.kotlin.fir.declarations.getBooleanArgument
+&nbsp;import org.jetbrains.kotlin.fir.declarations.processAllDeclarations
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirStatement
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.resolve.toClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;
+&nbsp;/**
+&nbsp; * Check mapping width once for a flat selector or a rectangular matrix. Any malformed
+&nbsp; * matrix is handled by InsertRowsChecker, so that it produces only one structural error.
+&nbsp; */
+&nbsp;context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;internal fun checkInsertSelectRows(call: FirFunctionCall, returned: FirStatement, target: List&lt;ConeKotlinType&gt;) {
+<b class="pc">&nbsp;    val rows = when (val shape = (returned as? FirExpression)?.insertRows()) {</b>
+<b class="fc">&nbsp;        InsertRows.Invalid -&gt; return</b>
+<b class="fc">&nbsp;        is InsertRows.Matrix -&gt; shape.rows</b>
+<b class="pc">&nbsp;        else -&gt; listOf(returned.collectionLiteralItemsOrNull() ?: return)</b>
+&nbsp;    }
+&nbsp;    // Compare columns, not rows. A width error would invalidate every following type comparison.
+<b class="fc">&nbsp;    if (rows.first().size != target.size) {</b>
+<b class="pc">&nbsp;        reporter.reportOn(returned.source ?: call.source, KronosProjectionDiagnostics.INSERT_SELECT_VALUE_COUNT_MISMATCH)</b>
+&nbsp;        return
+&nbsp;    }
+<b class="fc">&nbsp;    for (row in rows) checkInsertSelectCells(row, target, returned)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Check each simple value against its corresponding target. Keep the source of the individual
+&nbsp; * cell so a mismatch in the last row can be highlighted without reporting the whole matrix.
+&nbsp; */
+&nbsp;context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;private fun checkInsertSelectCells(row: List&lt;FirStatement&gt;, target: List&lt;ConeKotlinType&gt;, returned: FirStatement) {
+<b class="fc">&nbsp;    for ((index, value) in row.withIndex()) {</b>
+&nbsp;        // Nulls and expressions with unresolved types are handled by the Kotlin checker.
+<b class="fc">&nbsp;        val typed: FirExpression? = when (val cell = value.projectionStatementOrNull()) {</b>
+<b class="fc">&nbsp;            is FirLiteralExpression -&gt; cell.takeUnless { it.value == null }</b>
+<b class="fc">&nbsp;            is FirPropertyAccessExpression -&gt; cell</b>
+<b class="fc">&nbsp;            else -&gt; null</b>
+&nbsp;        }
+<b class="pc">&nbsp;        val type = typed?.coneTypeOrNull ?: continue</b>
+<b class="fc">&nbsp;        if (!type.hasSameClassId(target[index])) {</b>
+<b class="pc">&nbsp;            reporter.reportOn(value.source ?: returned.source, KronosProjectionDiagnostics.INSERT_SELECT_VALUE_TYPE_MISMATCH)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;context(context: CheckerContext)
+&nbsp;internal fun FirFunctionCall.insertTargetFieldTypes(): List&lt;ConeKotlinType&gt;? {
+<b class="pc">&nbsp;    val returnType = coneTypeOrNull as? ConeClassLikeType ?: return null</b>
+<b class="fc">&nbsp;    if (returnType.lookupTag.classId != InsertClauseClassId) return null</b>
+&nbsp;
+<b class="pc">&nbsp;    val targetArgument = returnType.typeArguments.firstOrNull() as? ConeKotlinTypeProjection ?: return null</b>
+<b class="fc">&nbsp;    return targetArgument.type.targetInsertableFieldTypes()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Collect the resolved types of target columns in declaration traversal order. Skip relations,
+&nbsp; * ignored columns and identity primary keys because those properties do not consume a value
+&nbsp; * from the INSERT SELECT selector.
+&nbsp; */
+&nbsp;context(context: CheckerContext)
+&nbsp;private fun ConeKotlinType.targetInsertableFieldTypes(): List&lt;ConeKotlinType&gt;? {
+<b class="pc">&nbsp;    val classSymbol = toClassSymbol(context.session) ?: return null</b>
+<b class="fc">&nbsp;    val fieldTypes = mutableListOf&lt;ConeKotlinType&gt;()</b>
+<b class="fc">&nbsp;    classSymbol.processAllDeclarations(context.session, FirResolvePhase.STATUS) { symbol -&gt;</b>
+<b class="pc">&nbsp;        val property = (symbol as? FirPropertySymbol)?.fir ?: return@processAllDeclarations</b>
+<b class="fc">&nbsp;        if (property.isTargetInsertableColumn()) {</b>
+<b class="pc">&nbsp;            val propertyType = (property.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return@processAllDeclarations</b>
+<b class="fc">&nbsp;            fieldTypes += propertyType</b>
+&nbsp;        }
+&nbsp;    }
+<b class="fc">&nbsp;    return fieldTypes</b>
+&nbsp;}
+&nbsp;
+&nbsp;context(context: CheckerContext)
+&nbsp;private fun FirProperty.isTargetInsertableColumn(): Boolean {
+<b class="fc">&nbsp;    if (!isKronosColumn(context.session)) return false</b>
+<b class="fc">&nbsp;    return !isIdentityPrimaryKey()</b>
+&nbsp;}
+&nbsp;
+&nbsp;context(context: CheckerContext)
+&nbsp;private fun FirProperty.isIdentityPrimaryKey(): Boolean {
+<b class="fc">&nbsp;    val primaryKey = getAnnotationByClassId(PrimaryKeyAnnotationClassId, context.session) ?: return false</b>
+<b class="fc">&nbsp;    return primaryKey.getBooleanArgument(MappingAnnotations.primaryKeyIdentity) == true</b>
+&nbsp;}
+&nbsp;
+&nbsp;private fun ConeKotlinType.hasSameClassId(other: ConeKotlinType): Boolean {
+<b class="pc">&nbsp;    val left = this as? ConeClassLikeType ?: return true</b>
+<b class="pc">&nbsp;    val right = other as? ConeClassLikeType ?: return true</b>
+<b class="fc">&nbsp;    return left.lookupTag.classId == right.lookupTag.classId</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

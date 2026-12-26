@@ -1,0 +1,346 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityMemberBodyGeneratorKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityMemberBodyGeneratorKt (com.kotlinorm.compiler.fir.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityMemberBodyGeneratorKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    71.4%
+  </span>
+  <span class="absValue">
+    (20/28)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.8%
+  </span>
+  <span class="absValue">
+    (15/16)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    86.8%
+  </span>
+  <span class="absValue">
+    (145/167)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.ResolvedEntity
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.resolvedEntityStorageType
+&nbsp;import com.kotlinorm.compiler.utils.KPojoMembers
+&nbsp;import org.jetbrains.kotlin.fir.FirFunctionTarget
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirProperty
+&nbsp;import org.jetbrains.kotlin.fir.expressions.ExhaustivenessStatus
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirOperation
+&nbsp;import org.jetbrains.kotlin.fir.expressions.buildArgumentListForErrorCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildElseIfTrueCondition
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildEqualityOperatorCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildReturnExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildThisReceiverExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildTypeOperatorCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildUnitExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildVariableAssignment
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildWhenBranch
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildWhenExpression
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildBackingFieldReference
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildImplicitThisReference
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.typeContext
+&nbsp;import org.jetbrains.kotlin.fir.types.withNullability
+&nbsp;import org.jetbrains.kotlin.name.CallableId
+&nbsp;import org.jetbrains.kotlin.types.ConstantValueKind
+&nbsp;
+&nbsp;/** Look up a Kotlin library helper within its declaring package and overload set. */
+&nbsp;internal fun FirSession.topLevelFunctions(id: CallableId) =
+<b class="fc">&nbsp;    symbolProvider.getTopLevelFunctionSymbols(id.packageName, id.callableName)</b>
+&nbsp;
+&nbsp;/** Build the typed field keys and comments used in generated bodies. */
+&nbsp;internal fun stringLiteral(value: String) =
+<b class="fc">&nbsp;    buildLiteralExpression(null, ConstantValueKind.String, value, setType = true)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Generate the dynamic KPojo methods over the entity&#39;s physical fields.
+&nbsp; * For example, `user[&quot;name&quot;]` reads storage even when `user.name` runs a custom
+&nbsp; * getter. The map export likewise uses stored values and their declaration order.
+&nbsp; *
+&nbsp; * At the resolved class check Kotlin can distinguish a getter that reads field
+&nbsp; * from a computed getter without storage. Only defer if a stored property&#39;s type
+&nbsp; * or mapping is still unavailable, since a partial method would silently omit data.
+&nbsp; */
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;internal fun ResolvedEntity.entityMethodBody(method: FirNamedFunction): FirBlock? {
+<b class="pc">&nbsp;    val body = EntityBodyBuilder(session, owner, method, method.dispatchReceiverType ?: return null)</b>
+<b class="fc">&nbsp;    return when (method.name) {</b>
+<b class="pc">&nbsp;        KPojoMembers.get -&gt; body.readByName(dynamicFields ?: return null)</b>
+<b class="pc">&nbsp;        KPojoMembers.set -&gt; body.writeByName(writableFields ?: return null)</b>
+<b class="fc">&nbsp;        KPojoMembers.setAt -&gt; generateIndexedWrite(body)</b>
+&nbsp;        // For child.__kExportValue(&quot;parentId&quot;), use the exact export allowlist, including TO_MAP.
+<b class="pc">&nbsp;        KPojoMembers.exportValue -&gt; body.readByName(exportFields ?: return null)</b>
+<b class="pc">&nbsp;        KPojoMembers.toDataMap -&gt; generateEntityMapExport(session, body, exportFields ?: return null)</b>
+&nbsp;        // Both methods write the same fields. Only the safe reader invokes codecs.
+<b class="pc">&nbsp;        KPojoMembers.fromMapData, KPojoMembers.safeFromMapData -&gt; generateEntityHydration(</b>
+<b class="pc">&nbsp;            session, body, hydrationFields ?: return null, decode = method.name == KPojoMembers.safeFromMapData</b>
+&nbsp;        )
+<b class="nc">&nbsp;        else -&gt; null</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Use the narrower explicit field type for both assignment and codec selection. */
+&nbsp;internal val FirProperty.storageType: ConeKotlinType
+<b class="pc">&nbsp;    get() = checkNotNull(resolvedEntityStorageType())</b>
+&nbsp;
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;internal class EntityBodyBuilder(
+&nbsp;    private val session: FirSession,
+&nbsp;    private val owner: FirClassSymbol&lt;*&gt;,
+&nbsp;    private val method: FirNamedFunction,
+&nbsp;    private val receiverType: ConeKotlinType,
+&nbsp;) {
+&nbsp;    val resultType = method.symbol.resolvedReturnType
+&nbsp;
+&nbsp;    /** Return the value selected by the key-based storage dispatcher. */
+&nbsp;    fun readByName(fields: List&lt;FirProperty&gt;) = returning(selectByName(fields, writing = false))
+&nbsp;
+&nbsp;    /** Execute the selected assignment, or leave the entity unchanged for an unknown key. */
+&nbsp;    fun writeByName(fields: List&lt;FirProperty&gt;) = buildBlock {
+&nbsp;        coneTypeOrNull = resultType
+&nbsp;        statements += selectByName(fields, writing = true)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Refer to the stored field so FIR2IR emits a field read or write.
+&nbsp;     * Referencing the property symbol here would dispatch to the accessor, which
+&nbsp;     * could transform the returned value or reject a value before it is stored.
+&nbsp;     */
+&nbsp;    fun access(property: FirProperty) = buildPropertyAccessExpression {
+&nbsp;        coneTypeOrNull = property.storageType
+&nbsp;        dispatchReceiver = receiver()
+&nbsp;        calleeReference = buildBackingFieldReference {
+&nbsp;            resolvedSymbol = checkNotNull(property.symbol.backingFieldSymbol)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Read the current entity in a generated member. */
+&nbsp;    fun receiver() = buildThisReceiverExpression {
+&nbsp;        isImplicit = true
+&nbsp;        coneTypeOrNull = receiverType
+&nbsp;        calleeReference = buildImplicitThisReference { boundSymbol = owner }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun returning(expression: FirExpression) = buildBlock {
+&nbsp;        coneTypeOrNull = resultType
+&nbsp;        statements += returnStatement(expression)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Bind an explicit return to the generated KPojo override. */
+&nbsp;    fun returnStatement(expression: FirExpression) = buildReturnExpression {
+&nbsp;        target = FirFunctionTarget(method.name.asString(), false).also { it.bind(method) }
+&nbsp;        result = expression
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Read a parameter of the generated override using its bound symbol. */
+&nbsp;    fun parameter(index: Int) = buildPropertyAccessExpression {
+&nbsp;        val argument = method.valueParameters[index]
+&nbsp;        coneTypeOrNull = argument.symbol.resolvedReturnType
+&nbsp;        calleeReference = buildResolvedNamedReference {
+&nbsp;            name = argument.name
+&nbsp;            resolvedSymbol = argument.symbol
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** The result of as? is nullable even for a non-null storage target. */
+&nbsp;    fun safeCastType(property: FirProperty) = property.storageType.withNullability(true, session.typeContext)
+&nbsp;
+&nbsp;    /** Match KPojo.set by casting to the storage type without invoking a custom setter. */
+&nbsp;    fun assignConvertedValue(property: FirProperty, valueIndex: Int = 1) = buildVariableAssignment {
+&nbsp;        lValue = access(property)
+&nbsp;        val castType = safeCastType(property)
+&nbsp;        rValue = buildTypeOperatorCall {
+&nbsp;            operation = FirOperation.SAFE_AS
+&nbsp;            coneTypeOrNull = castType
+&nbsp;            conversionTypeRef = buildResolvedTypeRef { coneType = castType }
+&nbsp;            argumentList = intrinsicOperands(parameter(valueIndex))
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Build a branch per stored field, dispatching on the first argument.
+&nbsp;     * Reading an unknown key returns null and writing one does nothing. The
+&nbsp;     * read branch uses the actual field type so primitive values can be boxed
+&nbsp;     * to the operator&#39;s `Any?` return type.
+&nbsp;     */
+&nbsp;    private fun selectByName(fields: List&lt;FirProperty&gt;, writing: Boolean) = buildWhenExpression {
+&nbsp;        usedAsExpression = !writing
+&nbsp;        exhaustivenessStatus = ExhaustivenessStatus.ProperlyExhaustive
+&nbsp;        coneTypeOrNull = resultType
+&nbsp;        for (property in fields) {
+&nbsp;            branches += buildWhenBranch(false) {
+&nbsp;                condition = buildEqualityOperatorCall {
+&nbsp;                    operation = FirOperation.EQ
+&nbsp;                    argumentList = intrinsicOperands(parameter(0), stringLiteral(property.name.asString()))
+&nbsp;                }
+&nbsp;                result = buildBlock {
+&nbsp;                    if (writing) {
+&nbsp;                        coneTypeOrNull = resultType
+&nbsp;                        statements += assignConvertedValue(property)
+&nbsp;                    } else {
+&nbsp;                        coneTypeOrNull = property.storageType
+&nbsp;                        statements += access(property)
+&nbsp;                    }
+&nbsp;                }
+&nbsp;            }
+&nbsp;        }
+&nbsp;        branches += buildWhenBranch(false) {
+&nbsp;            // An unknown property yields null on read and leaves the entity unchanged on write.
+&nbsp;            condition = buildElseIfTrueCondition {}
+&nbsp;            result = buildBlock {
+&nbsp;                coneTypeOrNull = resultType
+&nbsp;                statements += if (writing) buildUnitExpression {}
+&nbsp;                    else buildLiteralExpression(null, ConstantValueKind.Null, null, setType = true)
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * An intrinsic operator has operands but no callable parameters. Keep the operand order in
+&nbsp; * FIR&#39;s resolved list that permits unbound arguments, as required by generated-body validation.
+&nbsp; */
+<b class="fc">&nbsp;internal fun intrinsicOperands(vararg operands: FirExpression) = buildArgumentListForErrorCall(</b>
+<b class="fc">&nbsp;    buildArgumentList { arguments.addAll(operands) },</b>
+<b class="fc">&nbsp;    operands.associateWithTo(linkedMapOf()) { null }</b>
+&nbsp;)
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

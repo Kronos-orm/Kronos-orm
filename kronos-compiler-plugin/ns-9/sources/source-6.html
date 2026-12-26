@@ -1,0 +1,290 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > FirRuntimeCallsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.dsl</a>
+</div>
+
+<h1>Coverage Summary for Class: FirRuntimeCallsKt (com.kotlinorm.compiler.fir.dsl)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">FirRuntimeCallsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    66.7%
+  </span>
+  <span class="absValue">
+    (8/12)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.2%
+  </span>
+  <span class="absValue">
+    (80/84)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.dsl
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.ide.projectionCallbackText
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import org.jetbrains.kotlin.text
+&nbsp;import org.jetbrains.kotlin.KtPsiSourceElement
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirValueParameter
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildVarargArgumentsExpression
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
+&nbsp;import org.jetbrains.kotlin.name.FqName
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildTypeProjectionWithVariance
+&nbsp;import org.jetbrains.kotlin.fir.types.resolvedType
+&nbsp;import org.jetbrains.kotlin.types.Variance
+&nbsp;import org.jetbrains.kotlin.types.ConstantValueKind
+&nbsp;
+&nbsp;/** Build resolved calls in the current session. No source offsets or cross-session symbols. */
+&nbsp;internal class FirRuntimeCalls(val session: FirSession) {
+&nbsp;    fun text(value: String) = buildLiteralExpression(null, ConstantValueKind.String, value, setType = true)
+&nbsp;
+&nbsp;    /** Create a resolved Long constant used by compact SQL shape-cache keys. */
+&nbsp;    fun long(value: Long) = buildLiteralExpression(null, ConstantValueKind.Long, value, setType = true)
+&nbsp;
+&nbsp;    fun function(
+&nbsp;        origin: FirExpression,
+&nbsp;        name: String,
+&nbsp;        values: List&lt;FirExpression&gt;,
+&nbsp;        site: FirExpression? = null
+&nbsp;    ): FirFunctionCall? {
+&nbsp;        if (site != null) {
+&nbsp;            val operands = varargs(CompiledHelper.CACHED_FUNCTION, values) ?: return null
+&nbsp;            return emit(origin, CompiledHelper.CACHED_FUNCTION, site, text(name), operands)
+&nbsp;        }
+&nbsp;        val operands = varargs(CompiledHelper.FUNCTION, values) ?: return null
+&nbsp;        return emit(origin, CompiledHelper.FUNCTION, text(name), operands)
+&nbsp;    }
+&nbsp;
+&nbsp;    fun resolve(helper: CompiledHelper) = resolve(helper.fqName)
+&nbsp;
+&nbsp;    private fun resolve(id: FqName) =
+&nbsp;        session.symbolProvider.getTopLevelFunctionSymbols(id.parent(), id.shortName()).singleOrNull()
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Construct the recorded argument list from the helper&#39;s declared vararg element type.
+&nbsp;     * A failure to resolve that type prevents the callback from being partially lowered.
+&nbsp;     */
+&nbsp;    fun varargs(helper: CompiledHelper, values: List&lt;FirExpression&gt;): FirExpression? {
+&nbsp;        val symbol = resolve(helper) ?: return null
+&nbsp;        val parameter = symbol.fir.valueParameters.lastOrNull()?.takeIf { it.isVararg } ?: return null
+&nbsp;        val type = (parameter.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return null
+&nbsp;        val element = (type.typeArguments.singleOrNull() as? ConeKotlinTypeProjection)?.type ?: return null
+&nbsp;        return buildVarargArgumentsExpression {
+&nbsp;            coneTypeOrNull = type
+&nbsp;            coneElementTypeOrNull = element
+&nbsp;            arguments.addAll(values)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    fun emit(origin: FirExpression, helper: CompiledHelper, vararg args: FirExpression): FirFunctionCall? =
+&nbsp;        invoke(origin, helper.fqName, *args)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Bind a helper call to its resolved declaration and map each generated value to its parameter.
+&nbsp;     * Keep the originating expression&#39;s source range for FIR2IR. The assignment recorder alone
+&nbsp;     * infers a type argument from the value because its result feeds the original Kotlin setter.
+&nbsp;     */
+&nbsp;    fun invoke(origin: FirExpression, id: FqName, vararg args: FirExpression): FirFunctionCall? {
+&nbsp;        val symbol = resolve(id) ?: return null
+&nbsp;        val parameters = symbol.fir.valueParameters
+&nbsp;        if (!parameters.acceptArguments(args.size)) return null
+&nbsp;        val result = symbol.fir.returnTypeRef as? FirResolvedTypeRef ?: return null
+&nbsp;        val raw = buildArgumentList { arguments.addAll(args) }
+&nbsp;        return buildFunctionCall {
+&nbsp;            source = origin.source
+&nbsp;            if (symbol.fir.typeParameters.isEmpty()) {
+&nbsp;                coneTypeOrNull = result.coneType
+&nbsp;            } else {
+&nbsp;                val valueType = assignmentValueType(id, symbol.fir.typeParameters.size, args) ?: return null
+&nbsp;                coneTypeOrNull = valueType
+&nbsp;                typeArguments += buildTypeProjectionWithVariance {
+&nbsp;                    variance = Variance.INVARIANT
+&nbsp;                    typeRef = buildResolvedTypeRef { coneType = valueType }
+&nbsp;                }
+&nbsp;            }
+&nbsp;            argumentList = buildResolvedArgumentList(raw, args.zip(parameters).toMap(linkedMapOf()))
+&nbsp;            calleeReference = buildResolvedNamedReference {
+&nbsp;                // FIR2IR takes the start from the callee and the end from the whole call.
+&nbsp;                source = origin.source
+&nbsp;                name = symbol.name
+&nbsp;                resolvedSymbol = symbol
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Every omitted trailing parameter needs a default. Check in place without allocating a sublist. */
+&nbsp;    private fun List&lt;FirValueParameter&gt;.acceptArguments(count: Int): Boolean {
+&nbsp;        if (count &gt; size) return false
+&nbsp;        for (index in count until size) {
+&nbsp;            if (this[index].defaultValue == null) return false
+&nbsp;        }
+&nbsp;        return true
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Only assignment recorders pass their RHS back to a Kotlin setter. The slot recorder
+&nbsp;     * has trailing type metadata, so the final argument is not its assigned value.
+&nbsp;     */
+&nbsp;    private fun assignmentValueType(id: FqName, arity: Int, args: Array&lt;out FirExpression&gt;): ConeKotlinType? {
+&nbsp;        if (arity != 1) return null
+&nbsp;        return when (id) {
+&nbsp;            CompiledHelper.ASSIGNMENT.fqName -&gt; args.last().resolvedType
+&nbsp;            CompiledHelper.SET_SLOT.fqName -&gt; args[3].resolvedType
+&nbsp;            else -&gt; null
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Fingerprint the expression and its range in both the CLI light tree and the IDE PSI.
+&nbsp; * Equal fragments at the same offsets in different files may share a cache bucket.
+&nbsp; * Runtime shape equality and scope-local slot identity still decide safe reuse.
+&nbsp; */
+<b class="fc">&nbsp;internal fun FirExpression.compiledCallSiteId(prefix: String = &quot;fir&quot;): String? {</b>
+<b class="pc">&nbsp;    val source = source ?: return null</b>
+<b class="pc">&nbsp;    if (source.startOffset &lt; 0 || source.endOffset &lt; source.startOffset) return null</b>
+<b class="fc">&nbsp;    val identity = if (source is KtPsiSourceElement) source.projectionCallbackText() else source.text</b>
+<b class="pc">&nbsp;    if (identity == null) return null</b>
+<b class="fc">&nbsp;    var hash = -0x340d631b7bdddcdbL</b>
+<b class="fc">&nbsp;    for (character in identity) hash = (hash xor character.code.toLong()) * 0x100000001b3L</b>
+<b class="fc">&nbsp;    return &quot;${prefix}_${hash.toULong().toString(16)}_${source.startOffset}_${source.endOffset}&quot;</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

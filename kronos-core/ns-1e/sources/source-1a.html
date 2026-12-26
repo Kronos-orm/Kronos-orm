@@ -1,0 +1,210 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > JoinedConstructorSelectClauseKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.join</a>
+</div>
+
+<h1>Coverage Summary for Class: JoinedConstructorSelectClauseKt (com.kotlinorm.orm.join)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">JoinedConstructorSelectClauseKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    50%
+  </span>
+  <span class="absValue">
+    (1/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    72.7%
+  </span>
+  <span class="absValue">
+    (24/33)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.join
+&nbsp;
+&nbsp;import com.kotlinorm.beans.task.KronosQueryTask
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.interfaces.KronosRow
+&nbsp;import com.kotlinorm.orm.select.ConstructorQuery
+&nbsp;import com.kotlinorm.orm.select.compilerConstructorMapper
+&nbsp;import com.kotlinorm.syntax.limit.SqlLimit
+&nbsp;import com.kotlinorm.syntax.statement.SqlLock
+&nbsp;import com.kotlinorm.types.ToFilter
+&nbsp;import com.kotlinorm.types.ToSelect
+&nbsp;import com.kotlinorm.types.ToSort
+&nbsp;import kotlin.reflect.KType
+&nbsp;import kotlin.reflect.typeOf
+&nbsp;
+&nbsp;/**
+&nbsp; * Keep a joined constructor projection inside the same JOIN scope until execution.
+&nbsp; * For example, `leftJoin { a.id == b.owner }.select { Card(a.id, b.name) }`
+&nbsp; * binds each column to its original row. The generated mapper reads the nullable
+&nbsp; * right-hand value by position, so duplicate column names need no property lookup.
+&nbsp; */
+&nbsp;class JoinedConstructorSelectClause&lt;T : KPojo, R : Any&gt; @PublishedApi internal constructor(
+&nbsp;    internal override val query: JoinedSelectQuery&lt;T, KPojo, T&gt;,
+&nbsp;    private val resultType: KType,
+&nbsp;    mapper: (KronosRow) -&gt; R
+&nbsp;) : ConstructorQuery&lt;R&gt;(mapper), JoinResult {
+&nbsp;    init {
+&nbsp;        // A relation may append hidden keys to the projection. Neither the
+&nbsp;        // relation nor those keys can contribute a scalar constructor argument.
+&nbsp;        require(query.context.selectedFields.all { it.isColumn }) { &quot;Constructor arguments must be SQL expressions&quot; }
+&nbsp;        query.cascade(false)
+&nbsp;    }
+&nbsp;
+&nbsp;    override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask =
+&nbsp;        query.buildForResult(wrapper, resultType)
+&nbsp;
+&nbsp;    fun where(condition: ToFilter&lt;T, Boolean?&gt;? = null) = apply { query.where(condition) }
+&nbsp;    fun by(fields: ToSelect&lt;T, Any?&gt;) = apply { query.by(fields) }
+&nbsp;    fun groupBy(fields: ToSelect&lt;T, Any?&gt;) = apply { query.groupBy(fields) }
+&nbsp;    fun having(condition: ToFilter&lt;T, Boolean?&gt;) = apply { query.having(condition) }
+&nbsp;    fun orderBy(fields: ToSort&lt;T, Any?&gt;) = apply { query.orderBy(fields) }
+&nbsp;    fun orderByDesc(fields: ToSort&lt;T, Any?&gt;) = apply { query.orderByDesc(fields) }
+&nbsp;    fun distinct() = apply { query.distinct() }
+&nbsp;    fun take(count: Int) = apply { query.take(count) }
+&nbsp;    fun skip(count: Int) = apply { query.skip(count) }
+&nbsp;
+&nbsp;    /** Keep the DTO mapper on this receiver while the underlying query owns the bounds. */
+&nbsp;    @PublishedApi
+&nbsp;    internal fun bindLiteralLimit(page: SqlLimit, skipFirst: Boolean) =
+&nbsp;        apply { query.bindLiteralLimit(page, skipFirst) }
+&nbsp;
+&nbsp;    fun db(vararg databaseOfSources: Pair&lt;KPojo, String&gt;) = apply { query.db(*databaseOfSources) }
+&nbsp;    fun patch(vararg pairs: Pair&lt;String, Any?&gt;) = apply { query.patch(*pairs) }
+&nbsp;    fun lock(lock: SqlLock? = SqlLock.Update()) = apply { query.lock(lock) }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * The compiler keeps the complete join state, including outer joins and derived
+&nbsp; * tables, on this receiver. Resolve SQL labels from explicit projection fields
+&nbsp; * only. A DTO has no implicit KPojo columns or entity factory.
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;internal inline fun &lt;reified T : KPojo, reified R : Any&gt; JoinSource&lt;T, *&gt;.selectConstructorProjection(
+&nbsp;    noinline fields: ToSelect&lt;T, Any?&gt;,
+&nbsp;    noinline mapper: (KronosRow) -&gt; R
+&nbsp;): JoinedConstructorSelectClause&lt;T, R&gt; {
+&nbsp;    // The original root remains the receiver for subsequent conditions and ordering.
+<b class="fc">&nbsp;    val query = createJoinedSelectQuery&lt;KPojo, T&gt;(</b>
+<b class="fc">&nbsp;        projectionType = typeOf&lt;KPojo&gt;(),</b>
+<b class="fc">&nbsp;        nullableProjectionType = typeOf&lt;KPojo?&gt;(),</b>
+<b class="fc">&nbsp;        contextPojo = joinState.root,</b>
+<b class="pc">&nbsp;        fields = requireNotNull(fields)</b>
+&nbsp;    )
+<b class="fc">&nbsp;    return JoinedConstructorSelectClause(query, typeOf&lt;R&gt;(), compilerConstructorMapper(mapper))</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

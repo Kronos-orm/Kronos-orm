@@ -1,0 +1,274 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > FilteredQuery</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.select</a>
+</div>
+
+<h1>Coverage Summary for Class: FilteredQuery (com.kotlinorm.orm.select)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">FilteredQuery</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    18.2%
+  </span>
+  <span class="absValue">
+    (6/33)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    34.9%
+  </span>
+  <span class="absValue">
+    (15/43)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    32.5%
+  </span>
+  <span class="absValue">
+    (123/379)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.select
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSet
+&nbsp;import com.kotlinorm.beans.dsl.KSelectable
+&nbsp;import com.kotlinorm.beans.task.KronosQueryTask
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.orm.delete.DeleteClause
+&nbsp;import com.kotlinorm.orm.pagination.Cursor
+&nbsp;import com.kotlinorm.orm.sql.SqlQueryPlan
+&nbsp;import com.kotlinorm.orm.update.UpdateClause
+&nbsp;import com.kotlinorm.syntax.statement.SqlLock
+&nbsp;import com.kotlinorm.types.ToFilter
+&nbsp;import com.kotlinorm.types.ToReference
+&nbsp;import com.kotlinorm.types.ToSelect
+&nbsp;import com.kotlinorm.types.ToSort
+&nbsp;import com.kotlinorm.utils.DataSourceUtil.orDefault
+&nbsp;import com.kotlinorm.utils.StaticTypeInfo
+&nbsp;import kotlin.jvm.JvmName
+&nbsp;import kotlin.reflect.KType
+&nbsp;import kotlin.reflect.typeOf
+&nbsp;
+&nbsp;/**
+&nbsp; * Entity.where { ... } represents a full-row SELECT. A subsequent select reads
+&nbsp; * that query as a derived table, exactly like select().where { ... }.select { ... }.
+&nbsp; * Keep the query lazy so conditional writes do not allocate a read plan.
+&nbsp; */
+<b class="fc">&nbsp;open class FilteredQuery&lt;T : KPojo&gt; @PublishedApi internal constructor(</b>
+<b class="fc">&nbsp;    protected val source: T,</b>
+<b class="fc">&nbsp;    final override val selectedType: KType,</b>
+<b class="fc">&nbsp;    final override val nullableSelectedType: KType,</b>
+&nbsp;    predicate: ToFilter&lt;T, Boolean?&gt;?
+<b class="fc">&nbsp;) : KSelectable&lt;T&gt;(source) {</b>
+<b class="fc">&nbsp;    private val query by lazy { source.selectWithType(selectedType, nullableSelectedType).where(predicate) }</b>
+&nbsp;
+<b class="fc">&nbsp;    override fun build(wrapper: KronosDataSourceWrapper?): KronosQueryTask = query.build(wrapper)</b>
+&nbsp;
+&nbsp;    @PublishedApi
+<b class="fc">&nbsp;    internal override fun toSqlQueryPlan(wrapper: KronosDataSourceWrapper?): SqlQueryPlan = query.toSqlQueryPlan(wrapper)</b>
+&nbsp;
+&nbsp;    @PublishedApi
+<b class="nc">&nbsp;    internal override fun outputStableKeyCandidates() = query.outputStableKeyCandidates()</b>
+&nbsp;
+<b class="nc">&nbsp;    internal override fun buildTotalCountTask(wrapper: KronosDataSourceWrapper?) = query.buildTotalCountTask(wrapper)</b>
+&nbsp;
+<b class="nc">&nbsp;    internal override fun prepareFirstResult() = query.prepareFirstResult()</b>
+&nbsp;
+&nbsp;    // Read modifiers leave the mutation-capable stage.
+<b class="nc">&nbsp;    fun single() = query.single()</b>
+<b class="nc">&nbsp;    fun take(count: Int) = query.take(count)</b>
+<b class="nc">&nbsp;    fun skip(count: Int) = query.skip(count)</b>
+<b class="nc">&nbsp;    fun db(databaseName: String) = query.db(databaseName)</b>
+<b class="nc">&nbsp;    fun orderBy(someFields: ToSort&lt;T, Any?&gt;) = query.orderBy(someFields)</b>
+<b class="nc">&nbsp;    fun orderByDesc(someFields: ToSort&lt;T, Any?&gt;) = query.orderByDesc(someFields)</b>
+&nbsp;
+<b class="nc">&nbsp;    fun groupBy(someFields: ToSelect&lt;T, Any?&gt;) = query.groupBy(someFields)</b>
+<b class="nc">&nbsp;    fun distinct() = query.distinct()</b>
+<b class="fc">&nbsp;    fun cascade(enabled: Boolean) = query.cascade(enabled)</b>
+<b class="nc">&nbsp;    fun cascade(someFields: ToReference&lt;T, Any?&gt;) = query.cascade(someFields)</b>
+<b class="nc">&nbsp;    fun by(someFields: ToSelect&lt;T, Any?&gt;) = query.by(someFields)</b>
+<b class="nc">&nbsp;    fun where(selectCondition: ToFilter&lt;T, Boolean?&gt;? = null) = query.where(selectCondition)</b>
+<b class="nc">&nbsp;    fun having(selectCondition: ToFilter&lt;T, Boolean?&gt;? = null) = query.having(selectCondition)</b>
+<b class="nc">&nbsp;    fun page(pageIndex: Int, pageSize: Int) = query.page(pageIndex, pageSize)</b>
+<b class="nc">&nbsp;    fun cursor(pageSize: Int, after: Cursor? = null) = query.cursor(pageSize, after)</b>
+<b class="nc">&nbsp;    fun patch(vararg pairs: Pair&lt;String, Any?&gt;) = query.patch(*pairs)</b>
+<b class="nc">&nbsp;    fun lock(lock: SqlLock? = SqlLock.Update()) = query.lock(lock)</b>
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toListInContext&quot;)
+<b class="nc">&nbsp;    fun toList(): List&lt;T&gt; = toList(wrapper)</b>
+&nbsp;
+<b class="fc">&nbsp;    fun toList(wrapper: KronosDataSourceWrapper? = null): List&lt;T&gt; = query.toList(wrapper)</b>
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toListInContext&quot;)
+&nbsp;    @Suppress(&quot;INVISIBLE_REFERENCE&quot;, &quot;INVISIBLE_MEMBER&quot;)
+&nbsp;    @kotlin.internal.LowPriorityInOverloadResolution
+<b class="nc">&nbsp;    inline fun &lt;reified R&gt; toList(targetTypeInfo: StaticTypeInfo? = null): List&lt;R&gt; =</b>
+<b class="nc">&nbsp;        toList&lt;R&gt;(wrapper, targetTypeInfo)</b>
+&nbsp;
+&nbsp;    @Suppress(&quot;INVISIBLE_REFERENCE&quot;, &quot;INVISIBLE_MEMBER&quot;)
+&nbsp;    @kotlin.internal.LowPriorityInOverloadResolution
+<b class="fc">&nbsp;    inline fun &lt;reified R&gt; toList(</b>
+<b class="fc">&nbsp;        wrapper: KronosDataSourceWrapper? = null,</b>
+<b class="fc">&nbsp;        targetTypeInfo: StaticTypeInfo? = null</b>
+&nbsp;    ): List&lt;R&gt; {
+<b class="fc">&nbsp;        val dataSource = wrapper.orDefault()</b>
+<b class="fc">&nbsp;        return build(dataSource).toList&lt;R&gt;(dataSource, targetTypeInfo)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toMapListInContext&quot;)
+<b class="nc">&nbsp;    fun toMapList() = toMapList(wrapper)</b>
+&nbsp;
+<b class="nc">&nbsp;    fun toMapList(wrapper: KronosDataSourceWrapper? = null) = query.toMapList(wrapper)</b>
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toMapInContext&quot;)
+<b class="nc">&nbsp;    fun toMap() = toMap(wrapper)</b>
+&nbsp;
+<b class="nc">&nbsp;    fun toMap(wrapper: KronosDataSourceWrapper? = null) = query.toMap(wrapper)</b>
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toMapOrNullInContext&quot;)
+<b class="nc">&nbsp;    fun toMapOrNull() = toMapOrNull(wrapper)</b>
+&nbsp;
+<b class="nc">&nbsp;    fun toMapOrNull(wrapper: KronosDataSourceWrapper? = null) = query.toMapOrNull(wrapper)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Only an explicit predicate can enter a write operation. */
+&nbsp;class FilteredRows&lt;T : KPojo&gt; @PublishedApi internal constructor(
+&nbsp;    source: T,
+&nbsp;    selectedType: KType,
+&nbsp;    nullableSelectedType: KType,
+&nbsp;    private val predicate: ToFilter&lt;T, Boolean?&gt;
+&nbsp;) : FilteredQuery&lt;T&gt;(source, selectedType, nullableSelectedType, predicate) {
+&nbsp;    /** Reject an omitted predicate or empty SET before either can widen the update. */
+&nbsp;    fun update(assignments: KTableForSet&lt;T&gt;.(T) -&gt; Unit): UpdateClause&lt;T&gt; {
+&nbsp;        val clause = UpdateClause.forExplicitSet(source, selectedType).where(predicate)
+&nbsp;        requireNotNull(clause.context.where) { &quot;UPDATE requires a WHERE predicate&quot; }
+&nbsp;        clause.set(assignments)
+&nbsp;        // An empty SET otherwise means &quot;write all entity columns&quot; to UpdatePlanner.
+&nbsp;        require(clause.context.setPairs.isNotEmpty()) { &quot;UPDATE requires at least one assignment&quot; }
+&nbsp;        return clause
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Check the user&#39;s condition before the planner adds any soft-delete guard. */
+&nbsp;    fun delete(): DeleteClause&lt;T&gt; {
+&nbsp;        val clause = DeleteClause(source, selectedType).where(predicate)
+&nbsp;        requireNotNull(clause.context.where) { &quot;DELETE requires a WHERE predicate&quot; }
+&nbsp;        return clause
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Only a direct entity with an explicit predicate can enter the writable stage. */
+&nbsp;inline fun &lt;reified T : KPojo&gt; T.where(noinline predicate: ToFilter&lt;T, Boolean?&gt;): FilteredRows&lt;T&gt; =
+&nbsp;    FilteredRows(this, typeOf&lt;T&gt;(), typeOf&lt;T?&gt;(), predicate)
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

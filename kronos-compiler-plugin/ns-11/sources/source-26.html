@@ -1,0 +1,200 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > UnionFamily</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.projection</a>
+</div>
+
+<h1>Coverage Summary for Class: UnionFamily (com.kotlinorm.compiler.fir.projection)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">UnionFamily</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (24/24)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.projection
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.condition.KronosConditionDiagnostics
+&nbsp;import com.kotlinorm.compiler.fir.utils.selectedTypeArgumentOrNull
+&nbsp;import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
+&nbsp;import org.jetbrains.kotlin.diagnostics.reportOn
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.name.StandardClassIds
+&nbsp;
+&nbsp;/**
+&nbsp; * Compare each modeled UNION operand to the first projection, including operands packed in
+&nbsp; * a vararg. Check arity before comparing corresponding field types. Leave unmodeled selections
+&nbsp; * alone because they do not expose a statically known projection schema.
+&nbsp; */
+&nbsp;context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;@OptIn(UnresolvedExpressionTypeAccess::class)
+&nbsp;internal fun checkUnionProjection(call: FirFunctionCall) {
+&nbsp;    // In com.kotlinorm.orm.union.union(a, b) the explicit receiver is a package.
+&nbsp;    // Only an infix extension contributes a query before the value arguments.
+&nbsp;    val operands = listOfNotNull(call.extensionReceiver) + call.argumentList.arguments.flatMap {
+&nbsp;        if (it is FirVarargArgumentsExpression) it.arguments else listOf(it)
+&nbsp;    }
+&nbsp;    // Obtain the generated result type from each query, never its source entity.
+&nbsp;    fun fields(expression: FirExpression): List&lt;KronosProjectionField&gt;? {
+&nbsp;        val type = expression.coneTypeOrNull as? ConeClassLikeType ?: return null
+&nbsp;        val selected = type.selectedTypeArgumentOrNull() as? ConeClassLikeType ?: return null
+&nbsp;        return KronosProjectionRegistry.find(context.session, selected.lookupTag.classId)?.fields
+&nbsp;    }
+&nbsp;    // Match columns by position in the select list.
+&nbsp;    val expected = operands.firstOrNull()?.let(::fields) ?: return
+&nbsp;    for (operand in operands.drop(1)) {
+&nbsp;        val actual = fields(operand) ?: continue
+&nbsp;        if (actual.size != expected.size) {
+&nbsp;            reporter.reportOn(operand.source, KronosConditionDiagnostics.UNION_ARITY)
+&nbsp;        } else if (expected.indices.any { incompatibleColumns(expected[it].type, actual[it].type) }) {
+&nbsp;            reporter.reportOn(operand.source, KronosConditionDiagnostics.UNION_TYPE)
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Reject only proven mismatches. Unknown types may have a codec selected at runtime. */
+&nbsp;private fun incompatibleColumns(left: ConeKotlinType, right: ConeKotlinType): Boolean {
+&nbsp;    val expected = left.unionFamily() ?: return false
+&nbsp;    val actual = right.unionFamily() ?: return false
+&nbsp;    return expected != actual
+&nbsp;}
+&nbsp;
+<b class="fc">&nbsp;private enum class UnionFamily { NUMBER, TEXT, BOOLEAN }</b>
+&nbsp;
+&nbsp;private fun ConeKotlinType.unionFamily(): UnionFamily? = when ((this as? ConeClassLikeType)?.lookupTag?.classId) {
+&nbsp;    StandardClassIds.Byte, StandardClassIds.Short, StandardClassIds.Int, StandardClassIds.Long,
+&nbsp;    StandardClassIds.Float, StandardClassIds.Double, ProjectionSymbols.bigDecimal,
+&nbsp;    ProjectionSymbols.bigInteger -&gt; UnionFamily.NUMBER
+&nbsp;    StandardClassIds.String, StandardClassIds.Char -&gt; UnionFamily.TEXT
+&nbsp;    StandardClassIds.Boolean -&gt; UnionFamily.BOOLEAN
+&nbsp;    else -&gt; null
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

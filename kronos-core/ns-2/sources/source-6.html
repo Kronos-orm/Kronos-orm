@@ -1,0 +1,232 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > NamingKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.config</a>
+</div>
+
+<h1>Coverage Summary for Class: NamingKt (com.kotlinorm.beans.config)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">NamingKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.7%
+  </span>
+  <span class="absValue">
+    (22/24)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (21/21)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.4%
+  </span>
+  <span class="absValue">
+    (169/170)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.beans.config
+&nbsp;
+&nbsp;import com.kotlinorm.interfaces.NamingStrategy
+&nbsp;import kotlin.concurrent.Volatile
+&nbsp;
+&nbsp;/** Global conventions used only when no explicit name or local convention applies. */
+&nbsp;class KronosNamingConfig internal constructor() {
+&nbsp;    /** Inherited by entities without a table name or a table-level naming convention. */
+&nbsp;    @Volatile
+&nbsp;    var table: NamingStrategy = Naming.NONE
+&nbsp;
+&nbsp;    /** A column can override this default directly or inherit a convention from its entity. */
+&nbsp;    @Volatile
+&nbsp;    var column: NamingStrategy = Naming.NONE
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Built-in naming strategies are stateless. Custom strategies implement [NamingStrategy]
+&nbsp; * directly, so they can use application configuration without modifying this enum.
+&nbsp; */
+&nbsp;enum class Naming : NamingStrategy {
+&nbsp;    /** Preserve table and property names exactly as declared. */
+&nbsp;    NONE {
+&nbsp;        override fun k2db(name: String): String = name
+&nbsp;        override fun db2k(name: String): String = name
+&nbsp;    },
+&nbsp;
+&nbsp;    /** Convert lower camel case to underscore-separated names and back. */
+&nbsp;    LINE_HUMP {
+&nbsp;        override fun k2db(name: String): String = humpToLine(name)
+&nbsp;        override fun db2k(name: String): String = lineToHump(name)
+&nbsp;    },
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Leave the choice to the enclosing mapping. At the global level the root
+&nbsp;     * convention is NONE, since there is no parent configuration to consult.
+&nbsp;     */
+&nbsp;    INHERIT {
+&nbsp;        override fun k2db(name: String): String = NONE.k2db(name)
+&nbsp;        override fun db2k(name: String): String = NONE.db2k(name)
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Converts a line separated string to a hump case string.
+&nbsp; *
+&nbsp; * @param line The line separated string to be converted.
+&nbsp; * @return The hump case string.
+&nbsp; */
+&nbsp;private fun lineToHump(line: String): String {
+<b class="fc">&nbsp;    val str = line.trim()</b>
+<b class="fc">&nbsp;    val separator = str.indexOf(&#39;_&#39;)</b>
+<b class="fc">&nbsp;    if (separator &lt; 0) return str</b>
+&nbsp;    // Consecutive separators represent empty words. Uppercase only the next nonempty word.
+<b class="fc">&nbsp;    return buildString(str.length) {</b>
+<b class="fc">&nbsp;        append(str, 0, separator)</b>
+<b class="fc">&nbsp;        var capitalize = true</b>
+<b class="fc">&nbsp;        for (i in separator + 1 until str.length) {</b>
+<b class="fc">&nbsp;            val ch = str[i]</b>
+<b class="fc">&nbsp;            if (ch != &#39;_&#39;) append(if (capitalize) ch.uppercaseChar() else ch)</b>
+<b class="fc">&nbsp;            capitalize = ch == &#39;_&#39;</b>
+&nbsp;        }
+<b class="fc">&nbsp;    }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Converts a hump case string to a line separated string.
+&nbsp; *
+&nbsp; * @param hump The hump case string to be converted.
+&nbsp; * @return The line separated string.
+&nbsp; */
+&nbsp;private fun humpToLine(hump: String): String {
+<b class="fc">&nbsp;    val str = hump.trim()</b>
+<b class="fc">&nbsp;    var start = 0</b>
+<b class="fc">&nbsp;    var result: StringBuilder? = null</b>
+<b class="fc">&nbsp;    for (i in 1 until str.length) {</b>
+<b class="fc">&nbsp;        if (str[i] !in &#39;A&#39;..&#39;Z&#39;) continue</b>
+&nbsp;        // Use invariant case rules so generated names agree across compiler and runtime locales.
+<b class="fc">&nbsp;        val buffer = result ?: StringBuilder(str.length + INITIAL_SEPARATOR_ALLOWANCE).also { result = it }</b>
+<b class="fc">&nbsp;        buffer.append(str.substring(start, i).lowercase()).append(&#39;_&#39;)</b>
+<b class="fc">&nbsp;        start = i</b>
+&nbsp;    }
+&nbsp;    // Most database properties already consist of one word.
+<b class="pc">&nbsp;    return result?.append(str.substring(start).lowercase())?.toString()</b>
+<b class="fc">&nbsp;        ?: str.lowercase()</b>
+&nbsp;}
+&nbsp;
+&nbsp;private const val INITIAL_SEPARATOR_ALLOWANCE = 4
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

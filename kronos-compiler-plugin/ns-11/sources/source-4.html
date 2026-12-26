@@ -1,0 +1,329 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ConstructorRowMapper</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.projection</a>
+</div>
+
+<h1>Coverage Summary for Class: ConstructorRowMapper (com.kotlinorm.compiler.fir.projection)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ConstructorRowMapper</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    68.3%
+  </span>
+  <span class="absValue">
+    (41/60)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.9%
+  </span>
+  <span class="absValue">
+    (89/90)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.2%
+  </span>
+  <span class="absValue">
+    (572/601)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.projection
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
+&nbsp;import com.kotlinorm.compiler.fir.generators.call
+&nbsp;import com.kotlinorm.compiler.fir.generators.intLiteral
+&nbsp;import com.kotlinorm.compiler.fir.utils.argumentValue
+&nbsp;import com.kotlinorm.compiler.fir.utils.isBottomOrErrorType
+&nbsp;import com.kotlinorm.compiler.fir.utils.rowBindings
+&nbsp;import com.kotlinorm.compiler.fir.utils.withoutCasts
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import org.jetbrains.kotlin.KtFakeSourceElementKind
+&nbsp;import org.jetbrains.kotlin.fir.FirFunctionTarget
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirValueParameter
+&nbsp;import org.jetbrains.kotlin.fir.declarations.InlineStatus
+&nbsp;import org.jetbrains.kotlin.fir.declarations.builder.buildAnonymousFunctionCopy
+&nbsp;import org.jetbrains.kotlin.fir.declarations.builder.buildValueParameterCopy
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirNamedArgumentExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildAnonymousFunctionExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCallCopy
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildNamedArgumentExpressionCopy
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildReturnExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.impl.FirResolvedArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirAnonymousFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.constructClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.typeContext
+&nbsp;import org.jetbrains.kotlin.fir.types.withNullability
+&nbsp;import org.jetbrains.kotlin.name.StandardClassIds
+&nbsp;
+&nbsp;/**
+&nbsp; * Generate a separate row mapper for the selected constructor.
+&nbsp; *
+&nbsp; * For `Summary(name = it.name, id = it.id)`, column 1 supplies name and column 2
+&nbsp; * supplies id, even if the constructor declares id first. Kotlin still owns overload
+&nbsp; * selection, argument reordering and evaluation of any omitted default parameters.
+&nbsp; */
+<b class="fc">&nbsp;internal class ConstructorRowMapper(</b>
+<b class="fc">&nbsp;    private val runtime: FirRuntimeCalls,</b>
+<b class="fc">&nbsp;    private val selector: FirAnonymousFunction,</b>
+<b class="fc">&nbsp;    private val reader: FirNamedFunctionSymbol</b>
+&nbsp;) {
+<b class="fc">&nbsp;    private val session = runtime.session</b>
+<b class="fc">&nbsp;    private val owner = FirAnonymousFunctionSymbol()</b>
+<b class="fc">&nbsp;    private val rowType = buildResolvedTypeRef {</b>
+<b class="fc">&nbsp;        coneType = reader.valueParameterSymbols.first().resolvedReturnType</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;    private val row = buildValueParameterCopy(selector.valueParameters.single()) {</b>
+<b class="fc">&nbsp;        val parameter = FirValueParameterSymbol()</b>
+<b class="fc">&nbsp;        symbol = parameter</b>
+&nbsp;        // The implicit it shares the lambda&#39;s offsets. Give the generated row its own source identity.
+<b class="pc">&nbsp;        source = selector.valueParameters.single().source?.fakeElement(KtFakeSourceElementKind.PluginGenerated.Custom(parameter))</b>
+<b class="fc">&nbsp;        containingDeclarationSymbol = owner</b>
+<b class="fc">&nbsp;        returnTypeRef = rowType</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * The mapper has a fresh parameter, return target and function type. Drop the
+&nbsp;     * selector&#39;s extension receiver and control-flow graph so no SQL scope or source
+&nbsp;     * row survives into the mapper that the query stores for later execution.
+&nbsp;     */
+&nbsp;    fun build(constructor: FirFunctionCall, resultType: ConeKotlinType): FirAnonymousFunctionExpression? {
+<b class="pc">&nbsp;        val invocation = readConstructor(constructor) ?: return null</b>
+<b class="fc">&nbsp;        val returnTarget = FirFunctionTarget(null, true)</b>
+<b class="fc">&nbsp;        val mapperType = KotlinStdlib.unaryFunction.constructClassLikeType(arrayOf(rowType.coneType, resultType), false)</b>
+<b class="fc">&nbsp;        val mapper = buildAnonymousFunctionCopy(selector) {</b>
+&nbsp;            // Only the selector is user-written. Keep the mapper anchored for debugging
+&nbsp;            // without claiming the same real source declaration twice in FIR.
+<b class="pc">&nbsp;            source = selector.source?.fakeElement(KtFakeSourceElementKind.PluginGenerated.Custom(owner))</b>
+<b class="fc">&nbsp;            symbol = owner</b>
+<b class="fc">&nbsp;            receiverParameter = null</b>
+<b class="fc">&nbsp;            inlineStatus = InlineStatus.NoInline</b>
+<b class="fc">&nbsp;            invocationKind = null</b>
+<b class="fc">&nbsp;            controlFlowGraphReference = null</b>
+<b class="fc">&nbsp;            valueParameters.clear()</b>
+<b class="fc">&nbsp;            valueParameters += row</b>
+<b class="fc">&nbsp;            returnTypeRef = buildResolvedTypeRef { coneType = resultType }</b>
+<b class="fc">&nbsp;            typeRef = buildResolvedTypeRef { coneType = mapperType }</b>
+<b class="fc">&nbsp;            body = buildBlock {</b>
+<b class="fc">&nbsp;                source = constructor.source</b>
+<b class="fc">&nbsp;                coneTypeOrNull = resultType</b>
+<b class="fc">&nbsp;                statements += buildReturnExpression {</b>
+<b class="fc">&nbsp;                    source = constructor.source</b>
+<b class="fc">&nbsp;                    target = returnTarget</b>
+<b class="fc">&nbsp;                    result = invocation</b>
+<b class="fc">&nbsp;                }</b>
+<b class="fc">&nbsp;            }</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;        returnTarget.bind(mapper)</b>
+<b class="fc">&nbsp;        return buildAnonymousFunctionExpression {</b>
+<b class="fc">&nbsp;            source = mapper.source</b>
+<b class="fc">&nbsp;            anonymousFunction = mapper</b>
+<b class="fc">&nbsp;            isTrailingLambda = true</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Keep the constructor&#39;s resolved parameter mapping. Read only explicitly supplied
+&nbsp;     * operands, in encounter order. Named wrappers must point at the replacement read
+&nbsp;     * so FIR2IR does not evaluate the original source property a second time.
+&nbsp;     */
+&nbsp;    private fun readConstructor(constructor: FirFunctionCall): FirFunctionCall? {
+<b class="pc">&nbsp;        val resolved = constructor.argumentList as? FirResolvedArgumentList ?: return null</b>
+<b class="fc">&nbsp;        val bound = linkedMapOf&lt;FirExpression, FirValueParameter&gt;()</b>
+<b class="fc">&nbsp;        val rows = selector.rowBindings(isUpdate = false)</b>
+<b class="fc">&nbsp;        for ((argument, parameter) in resolved.mapping) {</b>
+<b class="fc">&nbsp;            val operand = argument.argumentValue()</b>
+<b class="pc">&nbsp;            val type = operand.coneTypeOrNull ?: return null</b>
+&nbsp;            // Nothing? itself cannot be reified. A typed nullable parameter can accept SQL NULL.
+<b class="fc">&nbsp;            val target = when {</b>
+<b class="pc">&nbsp;                type.isBottomOrErrorType() -&gt; (parameter.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return null</b>
+&nbsp;                // Outer JOINs can produce SQL NULL even for a non-null Kotlin property.
+<b class="fc">&nbsp;                rows.nullExtended(operand.withoutCasts()) -&gt; type.withNullability(true, session.typeContext)</b>
+<b class="fc">&nbsp;                else -&gt; type</b>
+&nbsp;            }
+<b class="fc">&nbsp;            val value = readValue(operand, target, bound.size + 1)</b>
+<b class="pc">&nbsp;            val replacement = if (argument is FirNamedArgumentExpression) {</b>
+<b class="nc">&nbsp;                buildNamedArgumentExpressionCopy(argument) { expression = value }</b>
+<b class="fc">&nbsp;            } else value</b>
+<b class="fc">&nbsp;            bound[replacement] = parameter</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val raw = buildArgumentList { arguments.addAll(bound.keys) }</b>
+<b class="fc">&nbsp;        return buildFunctionCallCopy(constructor) { argumentList = buildResolvedArgumentList(raw, bound) }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Bind a one-based result position to the argument&#39;s exact logical type. Row.get
+&nbsp;     * will use the task&#39;s column metadata for storage and codec selection, including
+&nbsp;     * when a constructor accepts a wider supertype than the selected expression.
+&nbsp;     */
+&nbsp;    private fun readValue(origin: FirExpression, type: ConeKotlinType, position: Int): FirFunctionCall {
+<b class="fc">&nbsp;        val access = buildPropertyAccessExpression {</b>
+<b class="fc">&nbsp;            source = origin.source</b>
+<b class="fc">&nbsp;            coneTypeOrNull = rowType.coneType</b>
+<b class="fc">&nbsp;            calleeReference = buildResolvedNamedReference {</b>
+&nbsp;                // FIR2IR takes GET_VAR&#39;s start from the reference and its end from the access.
+<b class="fc">&nbsp;                source = origin.source</b>
+<b class="fc">&nbsp;                name = row.name</b>
+<b class="fc">&nbsp;                resolvedSymbol = row.symbol</b>
+<b class="fc">&nbsp;            }</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;        val arguments = listOf(access, intLiteral(position))</b>
+<b class="pc">&nbsp;        return scalarReader(type)?.call(type, arguments) ?: reader.call(type, arguments, typeArgument = type)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * For `Card(it.id, it.name)`, resolve the concrete readers once at compilation.
+&nbsp;     * Choose after outer-join null extension and alias expansion. A value class
+&nbsp;     * over Int, a platform type or a generic argument needs the full reified read.
+&nbsp;     * A separately installed plugin may also see Core without the new helpers.
+&nbsp;     */
+&nbsp;    private fun scalarReader(type: ConeKotlinType): FirNamedFunctionSymbol? {
+<b class="pc">&nbsp;        val scalar = type.fullyExpandedType(session) as? ConeClassLikeType ?: return null</b>
+<b class="fc">&nbsp;        val helper = scalar.readerHelper() ?: return null</b>
+<b class="pc">&nbsp;        val symbol = runtime.resolve(helper) ?: return null</b>
+<b class="pc">&nbsp;        return symbol.takeIf { it.matchesReader(scalar) }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Null extension has already run, so choose the reader for the final SQL result type. */
+<b class="fc">&nbsp;    private fun ConeClassLikeType.readerHelper(): CompiledHelper? = when (lookupTag.classId) {</b>
+<b class="fc">&nbsp;        StandardClassIds.Int -&gt;</b>
+<b class="fc">&nbsp;            if (isMarkedNullable) CompiledHelper.CONSTRUCTOR_NULLABLE_INT else CompiledHelper.CONSTRUCTOR_INT</b>
+<b class="fc">&nbsp;        StandardClassIds.Long -&gt;</b>
+<b class="fc">&nbsp;            if (isMarkedNullable) CompiledHelper.CONSTRUCTOR_NULLABLE_LONG else CompiledHelper.CONSTRUCTOR_LONG</b>
+<b class="fc">&nbsp;        StandardClassIds.String -&gt;</b>
+<b class="fc">&nbsp;            if (isMarkedNullable) CompiledHelper.CONSTRUCTOR_NULLABLE_STRING else CompiledHelper.CONSTRUCTOR_STRING</b>
+<b class="fc">&nbsp;        else -&gt; null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Reject incompatible helpers before emitting a non-reified read into the user&#39;s mapper. */
+&nbsp;    private fun FirNamedFunctionSymbol.matchesReader(scalar: ConeClassLikeType): Boolean {
+<b class="fc">&nbsp;        val parameters = valueParameterSymbols</b>
+<b class="pc">&nbsp;        return typeParameterSymbols.isEmpty() &amp;&amp; resolvedReturnType == scalar &amp;&amp; parameters.size == 2 &amp;&amp;</b>
+<b class="pc">&nbsp;            parameters[0].resolvedReturnType == rowType.coneType &amp;&amp;</b>
+<b class="fc">&nbsp;            parameters[1].resolvedReturnType == reader.valueParameterSymbols[1].resolvedReturnType</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

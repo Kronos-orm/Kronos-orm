@@ -1,0 +1,226 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > QueryLimitKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.select</a>
+</div>
+
+<h1>Coverage Summary for Class: QueryLimitKt (com.kotlinorm.orm.select)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">QueryLimitKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    85%
+  </span>
+  <span class="absValue">
+    (51/60)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (21/21)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96%
+  </span>
+  <span class="absValue">
+    (262/273)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">QueryLimitKt$skipping$$inlined$getOrBuild$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    85.7%
+  </span>
+  <span class="absValue">
+    (6/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    85%
+  </span>
+  <span class="absValue">
+    (51/60)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (21/21)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96%
+  </span>
+  <span class="absValue">
+    (262/273)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.select
+&nbsp;
+&nbsp;import com.kotlinorm.orm.sql.CompiledSqlAstCache
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.limit.SqlFetch
+&nbsp;import com.kotlinorm.syntax.limit.SqlLimit
+&nbsp;
+&nbsp;// First-result terminals all use the same immutable, offset-free bound.
+<b class="fc">&nbsp;private val firstRow = SqlLimit.limit(1)</b>
+&nbsp;
+&nbsp;/** Apply a tighter row bound while retaining an existing offset. */
+&nbsp;internal fun SqlLimit?.taking(count: Int): SqlLimit {
+<b class="fc">&nbsp;    require(count &gt;= 0) { &quot;take count must be non-negative&quot; }</b>
+<b class="fc">&nbsp;    if (this == null) return if (count == 1) firstRow else pageLimit(count)</b>
+<b class="fc">&nbsp;    if (fetch == null) {</b>
+<b class="pc">&nbsp;        val literal = (offset as? SqlExpr.NumberLiteral)?.number</b>
+<b class="pc">&nbsp;        val start = literal?.toIntOrNull()</b>
+<b class="pc">&nbsp;        if (start != null &amp;&amp; start &gt;= 0 &amp;&amp; start.toString() == literal) return pageLimit(count, start)</b>
+&nbsp;    }
+<b class="pc">&nbsp;    val previous = (fetch?.limit as? SqlExpr.NumberLiteral)?.number?.toLongOrNull()</b>
+<b class="fc">&nbsp;    val bound = minOf(count.toLong(), previous ?: count.toLong())</b>
+<b class="fc">&nbsp;    return SqlLimit(offset = offset, fetch = SqlFetch(SqlExpr.NumberLiteral(bound.toString())))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Add an offset without losing an existing row bound. */
+&nbsp;internal fun SqlLimit?.skipping(count: Int): SqlLimit {
+<b class="fc">&nbsp;    require(count &gt;= 0) { &quot;skip count must be non-negative&quot; }</b>
+&nbsp;    // skip(n).take(m) used to allocate the offset and its literal on every call,
+&nbsp;    // even when the final pair was already cached. Preserve explicit OFFSET 0.
+<b class="fc">&nbsp;    if (this == null) return CompiledSqlAstCache.getOrBuild(&quot;pageOffset&quot;, count.toLong(), null, &quot;&quot;) {</b>
+<b class="fc">&nbsp;        SqlLimit(offset = SqlExpr.NumberLiteral(count.toString()))</b>
+&nbsp;    }
+<b class="pc">&nbsp;    val previous = (offset as? SqlExpr.NumberLiteral)?.number?.toLongOrNull() ?: 0L</b>
+<b class="fc">&nbsp;    require(previous &lt;= Long.MAX_VALUE - count.toLong()) { &quot;skip offset exceeds the supported range&quot; }</b>
+<b class="fc">&nbsp;    val next = previous + count.toLong()</b>
+<b class="fc">&nbsp;    return SqlLimit(offset = SqlExpr.NumberLiteral(next.toString()), fetch = fetch)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A prebuilt page can be installed directly only on a query without bounds. Otherwise
+&nbsp; * replay its one or two literal operations through the ordinary DSL. Order matters when
+&nbsp; * an existing Long offset overflows: take(0).skip(1) must keep the earlier take even
+&nbsp; * though skip fails. The compiler supplies only non-negative Int literals here.
+&nbsp; */
+&nbsp;internal inline fun SqlLimit.replayLiteral(
+&nbsp;    skipFirst: Boolean,
+&nbsp;    skip: (Int) -&gt; Unit,
+&nbsp;    take: (Int) -&gt; Unit
+&nbsp;) {
+<b class="pc">&nbsp;    if (skipFirst) offset?.let { skip(it.literalPageCount()) }</b>
+<b class="fc">&nbsp;    fetch?.let { take(it.limit.literalPageCount()) }</b>
+<b class="fc">&nbsp;    if (!skipFirst) offset?.let { skip(it.literalPageCount()) }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Only decode the compiler&#39;s node, never an existing query&#39;s expression or accumulated Long offset. */
+<b class="fc">&nbsp;private fun SqlExpr.literalPageCount(): Int = (this as SqlExpr.NumberLiteral).number.toInt()</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

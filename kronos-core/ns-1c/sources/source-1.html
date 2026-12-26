@@ -1,0 +1,259 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > DeleteAst</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.delete</a>
+</div>
+
+<h1>Coverage Summary for Class: DeleteAst (com.kotlinorm.orm.delete)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">DeleteAst</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    82.1%
+  </span>
+  <span class="absValue">
+    (23/28)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (22/22)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.2%
+  </span>
+  <span class="absValue">
+    (162/165)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">DeleteAst$Plan</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (27/27)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    82.1%
+  </span>
+  <span class="absValue">
+    (23/28)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (28/28)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.4%
+  </span>
+  <span class="absValue">
+    (189/192)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;)
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.delete
+&nbsp;
+&nbsp;import com.kotlinorm.database.IndexedSnapshot
+&nbsp;import com.kotlinorm.database.snapshotPredicate
+&nbsp;import com.kotlinorm.orm.statement.mutationTable
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.statement.SqlDmlStatement
+&nbsp;import com.kotlinorm.syntax.statement.SqlUpdateSetPair
+&nbsp;import kotlin.concurrent.atomics.ExperimentalAtomicApi
+&nbsp;import kotlin.concurrent.atomics.atomicArrayOfNulls
+&nbsp;
+&nbsp;/**
+&nbsp; * Share an entire range delete or its logical UPDATE across invocations. DeletePlanner
+&nbsp; * still evaluates every strategy and registers fresh bindings before calling this cache.
+&nbsp; * Only the planner&#39;s named strategy assignments and active-row check can be supplied here.
+&nbsp; */
+&nbsp;@OptIn(ExperimentalAtomicApi::class)
+&nbsp;internal object DeleteAst {
+&nbsp;    private const val SIZE = 256
+<b class="fc">&nbsp;    private val plans = atomicArrayOfNulls&lt;Plan&gt;(SIZE)</b>
+&nbsp;
+<b class="fc">&nbsp;    private class Plan(</b>
+<b class="fc">&nbsp;        val table: String,</b>
+<b class="fc">&nbsp;        val predicate: SqlExpr,</b>
+<b class="fc">&nbsp;        val assignments: List&lt;SqlUpdateSetPair&gt;?,</b>
+<b class="fc">&nbsp;        val active: SqlExpr?,</b>
+<b class="fc">&nbsp;        val statement: SqlDmlStatement</b>
+&nbsp;    )
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Null assignments mean a physical delete. Compare the complete predicate, including
+&nbsp;     * slot IDs, before sharing it. Snapshot only on misses so a hit creates no SQL nodes.
+&nbsp;     * Unsupported expressions retain their original identity and never enter the cache.
+&nbsp;     */
+&nbsp;    fun statement(
+&nbsp;        table: String,
+&nbsp;        predicate: SqlExpr?,
+<b class="fc">&nbsp;        assignments: List&lt;SqlUpdateSetPair&gt;? = null,</b>
+<b class="fc">&nbsp;        active: SqlExpr? = null</b>
+&nbsp;    ): SqlDmlStatement {
+<b class="fc">&nbsp;        if (predicate == null) return build(table, null, assignments, active)</b>
+<b class="fc">&nbsp;        val index = (table.hashCode() * 2 + if (assignments == null) 0 else 1) and (SIZE - 1)</b>
+<b class="fc">&nbsp;        val previous = plans.loadAt(index)</b>
+<b class="fc">&nbsp;        if (previous != null &amp;&amp; previous.table == table &amp;&amp; previous.predicate == predicate &amp;&amp;</b>
+<b class="pc">&nbsp;            previous.active == active &amp;&amp; previous.assignments == assignments</b>
+<b class="fc">&nbsp;        ) return previous.statement</b>
+&nbsp;
+&nbsp;        // Do not retain mutable identifier parts, IN lists or lists owned by the planner.
+<b class="pc">&nbsp;        val snapshot = predicate.snapshotPredicate()?.takeIf { it == predicate }</b>
+<b class="fc">&nbsp;            ?: return build(table, predicate, assignments, active)</b>
+<b class="fc">&nbsp;        val pairs = assignments?.let { IndexedSnapshot(it.toList()) }</b>
+<b class="fc">&nbsp;        val statement = build(table, snapshot, pairs, active)</b>
+<b class="fc">&nbsp;        plans.compareAndSetAt(index, previous, Plan(table, snapshot, pairs, active, statement))</b>
+<b class="fc">&nbsp;        return statement</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Combine the caller&#39;s entire filter with the active-row check, preserving OR grouping. */
+&nbsp;    private fun build(
+&nbsp;        table: String,
+&nbsp;        predicate: SqlExpr?,
+&nbsp;        assignments: List&lt;SqlUpdateSetPair&gt;?,
+&nbsp;        active: SqlExpr?
+&nbsp;    ): SqlDmlStatement {
+<b class="fc">&nbsp;        val target = mutationTable(table)</b>
+<b class="fc">&nbsp;        if (assignments == null) return SqlDmlStatement.Delete(table = target, where = predicate)</b>
+<b class="fc">&nbsp;        val where = when {</b>
+<b class="pc">&nbsp;            active == null -&gt; predicate</b>
+<b class="fc">&nbsp;            predicate == null -&gt; active</b>
+<b class="fc">&nbsp;            else -&gt; SqlExpr.Binary(predicate, SqlBinaryOperator.And, active)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return SqlDmlStatement.Update(table = target, setPairs = assignments, where = where)</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

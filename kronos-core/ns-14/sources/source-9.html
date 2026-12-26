@@ -1,0 +1,169 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > CompiledMutationSqlKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.functions</a>
+</div>
+
+<h1>Coverage Summary for Class: CompiledMutationSqlKt (com.kotlinorm.functions)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CompiledMutationSqlKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    75%
+  </span>
+  <span class="absValue">
+    (3/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.8%
+  </span>
+  <span class="absValue">
+    (60/62)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.functions
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSet
+&nbsp;import com.kotlinorm.beans.dsl.SqlSlotBinding
+&nbsp;import com.kotlinorm.orm.sql.CompiledSqlAstCache
+&nbsp;import com.kotlinorm.utils.StaticTypeInfo
+&nbsp;import kotlin.reflect.KType
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;
+&nbsp;/** Record a compiled scalar assignment using a cached, value-free SQL parameter node. */
+&nbsp;fun &lt;T&gt; compiledSetSlot(
+&nbsp;    scope: KTableForSet&lt;*&gt;,
+&nbsp;    callSiteId: String,
+&nbsp;    field: Field,
+&nbsp;    value: T,
+&nbsp;    sourceType: KType?,
+&nbsp;    sourceTypeInfo: StaticTypeInfo?
+&nbsp;): T {
+<b class="fc">&nbsp;    val parameter = CompiledSqlAstCache.parameterSlot(callSiteId, 0)</b>
+<b class="fc">&nbsp;    scope.setCompiledSlot(field, parameter, SqlSlotBinding(value, field, sourceType, sourceTypeInfo))</b>
+<b class="fc">&nbsp;    return value</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Preserve the resolved source qualifier, including unqualified derived output labels. */
+&nbsp;fun compiledInsertColumn(callSiteId: String, field: Field): SqlExpr.Column =
+<b class="fc">&nbsp;    CompiledSqlAstCache.column(callSiteId, 0L, field.tableName.takeIf { it.isNotBlank() }, field.columnName)</b>
+&nbsp;
+&nbsp;/** Execution-local cell. The target field is known only after default/identity policies run. */
+&nbsp;internal class InsertSlot(val parameter: SqlExpr.Parameter, val value: Any, val sourceType: KType)
+&nbsp;
+&nbsp;/** Keep null cells as SQL NULL so matrix type inference sees the original branch shape. */
+&nbsp;fun compiledInsertSlot(callSiteId: String, value: Any?, sourceType: KType): Any? =
+<b class="pc">&nbsp;    value?.let { InsertSlot(CompiledSqlAstCache.parameterSlot(callSiteId, 0), it, sourceType) }</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

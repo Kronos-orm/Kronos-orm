@@ -1,0 +1,211 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ConditionFlowKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.dsl.condition</a>
+</div>
+
+<h1>Coverage Summary for Class: ConditionFlowKt (com.kotlinorm.compiler.fir.dsl.condition)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ConditionFlowKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90.9%
+  </span>
+  <span class="absValue">
+    (20/22)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (26/26)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.9%
+  </span>
+  <span class="absValue">
+    (173/175)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.dsl.condition
+&nbsp;
+&nbsp;import org.jetbrains.kotlin.fir.expressions.ExhaustivenessStatus
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirWhenExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildElseIfTrueCondition
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildWhenBranch
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildWhenExpression
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.types.resolvedType
+&nbsp;import org.jetbrains.kotlin.types.ConstantValueKind
+&nbsp;
+<b class="fc">&nbsp;internal fun nullArgument() = buildLiteralExpression(null, ConstantValueKind.Null, null, setType = true)</b>
+&nbsp;
+&nbsp;internal fun booleanArgument(value: Boolean) =
+<b class="fc">&nbsp;    buildLiteralExpression(null, ConstantValueKind.Boolean, value, setType = true)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Keep a condition gate in Kotlin so only the chosen arm can bind SQL parameters or
+&nbsp; * evaluate captured getters. For takeUnless, the false arm contributes the predicate.
+&nbsp; */
+&nbsp;internal fun gatedCondition(
+&nbsp;    origin: FirExpression,
+&nbsp;    test: FirExpression,
+&nbsp;    value: FirExpression,
+&nbsp;    unless: Boolean,
+<b class="fc">&nbsp;    otherwise: FirExpression = nullArgument()</b>
+&nbsp;) =
+<b class="fc">&nbsp;    conditionBranches(origin, listOf(</b>
+<b class="fc">&nbsp;        test to if (unless) otherwise else value,</b>
+<b class="fc">&nbsp;        buildElseIfTrueCondition {} to if (unless) value else otherwise</b>
+<b class="fc">&nbsp;    ), value)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Rebuild the recorded expression around its original Kotlin branch conditions and subject.
+&nbsp; * Copy guard metadata and source positions before adding a single typed expression to each arm.
+&nbsp; */
+&nbsp;internal fun conditionBranches(
+&nbsp;    origin: FirExpression,
+&nbsp;    arms: List&lt;Pair&lt;FirExpression, FirExpression&gt;&gt;,
+&nbsp;    resultTypeSource: FirExpression
+<b class="fc">&nbsp;): FirWhenExpression = buildWhenExpression {</b>
+<b class="fc">&nbsp;    source = origin.source</b>
+<b class="fc">&nbsp;    coneTypeOrNull = resultTypeSource.resolvedType</b>
+<b class="fc">&nbsp;    subjectVariable = (origin as? FirWhenExpression)?.subjectVariable</b>
+<b class="fc">&nbsp;    usedAsExpression = true</b>
+<b class="fc">&nbsp;    exhaustivenessStatus = ExhaustivenessStatus.ProperlyExhaustive</b>
+<b class="fc">&nbsp;    arms.forEachIndexed { index, (test, value) -&gt;</b>
+<b class="pc">&nbsp;        val original = (origin as? FirWhenExpression)?.branches?.getOrNull(index)</b>
+<b class="fc">&nbsp;        branches += buildWhenBranch(original?.hasGuard == true) {</b>
+&nbsp;            // FIR2IR starts at the branch source and ends at the result. In a
+&nbsp;            // takeIf call the test is written *after* the predicate it guards.
+<b class="pc">&nbsp;            source = original?.source ?: origin.source</b>
+<b class="fc">&nbsp;            condition = test</b>
+<b class="fc">&nbsp;            result = buildBlock {</b>
+<b class="fc">&nbsp;                source = value.source</b>
+<b class="fc">&nbsp;                coneTypeOrNull = value.resolvedType</b>
+<b class="fc">&nbsp;                statements += value</b>
+<b class="fc">&nbsp;            }</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;}</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

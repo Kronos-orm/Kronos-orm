@@ -1,0 +1,268 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > FirExpressionUtilsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.utils</a>
+</div>
+
+<h1>Coverage Summary for Class: FirExpressionUtilsKt (com.kotlinorm.compiler.fir.utils)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">FirExpressionUtilsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (12/12)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    87.3%
+  </span>
+  <span class="absValue">
+    (103/118)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.3%
+  </span>
+  <span class="absValue">
+    (36/37)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.4%
+  </span>
+  <span class="absValue">
+    (420/431)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.utils
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.RowBindings
+&nbsp;import com.kotlinorm.compiler.utils.KTableForConditionClassId
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import com.kotlinorm.compiler.utils.SubqueryQuantifierFunctionNames
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirBooleanOperatorExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirComparisonExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirEqualityOperatorCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirOperation
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirTypeOperatorCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirWrappedArgumentExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.references.FirResolvedErrorReference
+&nbsp;import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.name.CallableId
+&nbsp;import org.jetbrains.kotlin.util.OperatorNameConventions
+&nbsp;
+&nbsp;/**
+&nbsp; * Prefer the receiver written in the source. When FIR binds it implicitly, the
+&nbsp; * extension value is the operand and the dispatch receiver may just be the DSL scope.
+&nbsp; */
+&nbsp;internal fun FirQualifiedAccessExpression.effectiveReceiver(): FirExpression? =
+<b class="fc">&nbsp;    explicitReceiver ?: extensionReceiver ?: dispatchReceiver</b>
+&nbsp;
+&nbsp;internal fun FirQualifiedAccessExpression.callable() =
+<b class="fc">&nbsp;    (calleeReference as? FirResolvedNamedReference)?.takeUnless { it is FirResolvedErrorReference }</b>
+<b class="fc">&nbsp;        ?.resolvedSymbol as? FirCallableSymbol&lt;*&gt;</b>
+&nbsp;
+&nbsp;internal data class Comparison(val kind: String, val left: FirExpression, val right: FirExpression) {
+&nbsp;    /** A positive WHERE equality against a non-null value rejects both UNKNOWN and false.
+&nbsp;     * In a projected Boolean, or for !=, the difference is observable. */
+&nbsp;    fun sqlKind(rows: RowBindings, predicate: Boolean): String {
+&nbsp;        if (kind != &quot;EQ&quot; &amp;&amp; kind != &quot;NOT_EQ&quot;) return kind
+&nbsp;        val lhs = rows.mayBeNull(left)
+&nbsp;        val rhs = rows.mayBeNull(right)
+&nbsp;        if (!requiresNullSafeEquality(lhs, rhs, predicate)) return kind
+&nbsp;        return if (kind == &quot;EQ&quot;) &quot;NULL_SAFE_EQ&quot; else &quot;NULL_SAFE_NE&quot;
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun requiresNullSafeEquality(lhs: Boolean, rhs: Boolean, predicate: Boolean): Boolean =
+&nbsp;        if (predicate &amp;&amp; kind == &quot;EQ&quot;) lhs &amp;&amp; rhs else lhs || rhs
+&nbsp;}
+&nbsp;
+&nbsp;internal fun CallableId.isBooleanNot(): Boolean =
+<b class="fc">&nbsp;    this == KotlinStdlib.booleanNot</b>
+&nbsp;
+&nbsp;private fun FirFunctionCall.negatedEquality(): Comparison? {
+<b class="pc">&nbsp;    if (callable()?.callableId?.isBooleanNot() != true) return null</b>
+<b class="pc">&nbsp;    val comparison = (explicitReceiver as? FirEqualityOperatorCall)?.comparison() ?: return null</b>
+<b class="fc">&nbsp;    return comparison.copy(kind = if (comparison.kind == &quot;EQ&quot;) &quot;NOT_EQ&quot; else &quot;EQ&quot;)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Extract operands from the resolved FIR forms of relational operators, equality, and
+&nbsp; * short-circuit conjunctions. A Boolean negation of equality flips the comparison kind
+&nbsp; * while preserving the original operands; other function calls do not describe comparisons.
+&nbsp; */
+<b class="fc">&nbsp;internal fun FirExpression.comparison(): Comparison? = when (this) {</b>
+<b class="fc">&nbsp;    is FirFunctionCall -&gt; negatedEquality()</b>
+<b class="fc">&nbsp;    is FirComparisonExpression -&gt; {</b>
+<b class="fc">&nbsp;        val receiver = compareToCall.explicitReceiver</b>
+<b class="fc">&nbsp;        val argument = compareToCall.argumentList.arguments.singleOrNull()</b>
+<b class="pc">&nbsp;        if (receiver == null || argument == null) null else Comparison(operation.name, receiver, argument)</b>
+&nbsp;    }
+<b class="pc">&nbsp;    is FirEqualityOperatorCall -&gt; if (operation == FirOperation.EQ || operation == FirOperation.NOT_EQ) {</b>
+<b class="fc">&nbsp;        Comparison(operation.name, argumentList.arguments.first(), argumentList.arguments.last())</b>
+<b class="nc">&nbsp;    } else null</b>
+<b class="fc">&nbsp;    is FirBooleanOperatorExpression -&gt; Comparison(kind.name, leftOperand, rightOperand)</b>
+<b class="fc">&nbsp;    else -&gt; null</b>
+&nbsp;}
+&nbsp;
+<b class="pc">&nbsp;internal fun FirExpression.isQuery() = (coneTypeOrNull as? ConeClassLikeType)?.lookupTag?.classId?.isSelectableType() == true</b>
+&nbsp;
+&nbsp;internal fun FirExpression.isQuantifiedQuery(): Boolean {
+<b class="pc">&nbsp;    val id = (this as? FirFunctionCall)?.callable()?.callableId ?: return false</b>
+<b class="fc">&nbsp;    return id.classId == KTableForConditionClassId &amp;&amp; id.callableName in SubqueryQuantifierFunctionNames</b>
+&nbsp;}
+&nbsp;
+&nbsp;internal fun FirExpression.isMembershipSource(): Boolean {
+<b class="fc">&nbsp;    if (isQuery()) return true</b>
+<b class="pc">&nbsp;    val type = (coneTypeOrNull as? ConeClassLikeType)?.lookupTag?.classId ?: return false</b>
+<b class="fc">&nbsp;    return type.packageFqName == KotlinStdlib.collections || type in KotlinStdlib.arrayTypes</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Expose the source of an explicit cast; other type operations carry their own semantics. */
+<b class="fc">&nbsp;internal fun FirExpression.castOperandOrNull(): FirExpression? = (this as? FirTypeOperatorCall)</b>
+<b class="fc">&nbsp;    ?.takeIf { it.operation == FirOperation.AS || it.operation == FirOperation.SAFE_AS }</b>
+<b class="pc">&nbsp;    ?.argumentList?.arguments?.singleOrNull()</b>
+&nbsp;
+&nbsp;/** Strip casts where the surrounding DSL already determines the SQL operand&#39;s role. */
+&nbsp;internal tailrec fun FirExpression.withoutCasts(): FirExpression {
+<b class="fc">&nbsp;    val operand = castOperandOrNull() ?: return this</b>
+<b class="fc">&nbsp;    return operand.withoutCasts()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Inspect a named or spread argument without changing the call&#39;s resolved parameter mapping. */
+&nbsp;internal tailrec fun FirExpression.argumentValue(): FirExpression =
+<b class="fc">&nbsp;    if (this is FirWrappedArgumentExpression) expression.argumentValue() else this</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Match the resolved contains and rangeTo declarations together. Only a closed Kotlin
+&nbsp; * range has inclusive bounds that can be passed unchanged to SQL BETWEEN. This excludes
+&nbsp; * until, stepped progressions, custom contains extensions and application range types.
+&nbsp; */
+&nbsp;internal fun FirFunctionCall.closedRangeReceiver(): FirFunctionCall? {
+<b class="pc">&nbsp;    val contains = callable()?.callableId ?: return null</b>
+<b class="fc">&nbsp;    if (contains.callableName != OperatorNameConventions.CONTAINS) return null</b>
+<b class="fc">&nbsp;    if (contains.classId != KTableForConditionClassId &amp;&amp; contains.packageName != KotlinStdlib.ranges) return null</b>
+&nbsp;    // The receiver of contains is the entire range expression in both where and when.
+<b class="fc">&nbsp;    val range = explicitReceiver as? FirFunctionCall ?: return null</b>
+<b class="pc">&nbsp;    val factory = range.callable()?.callableId ?: return null</b>
+<b class="fc">&nbsp;    return range.takeIf {</b>
+<b class="fc">&nbsp;        factory.callableName == OperatorNameConventions.RANGE_TO &amp;&amp; factory.packageName in KotlinStdlib.rangePackages</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

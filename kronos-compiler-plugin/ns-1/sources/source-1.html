@@ -1,0 +1,246 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > KronosIrGenerationExtension</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend</a>
+</div>
+
+<h1>Coverage Summary for Class: KronosIrGenerationExtension (com.kotlinorm.compiler.backend)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">KronosIrGenerationExtension</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    54.5%
+  </span>
+  <span class="absValue">
+    (12/22)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.6%
+  </span>
+  <span class="absValue">
+    (25/27)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90.7%
+  </span>
+  <span class="absValue">
+    (156/172)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.generators.GeneratedProviderRoots
+&nbsp;import com.kotlinorm.compiler.backend.generators.GeneratedTypeProviderGenerator
+&nbsp;import com.kotlinorm.compiler.backend.generators.NativeGeneratedTypeMetadataEntryGenerator
+&nbsp;import com.kotlinorm.compiler.backend.transformers.KronosModuleTransformer
+&nbsp;import com.kotlinorm.compiler.backend.transformers.KronosProjectionIrTransformer
+&nbsp;import com.kotlinorm.compiler.core.ErrorReporter
+&nbsp;import com.kotlinorm.compiler.plugin.GeneratedTypeProviderMode
+&nbsp;import com.kotlinorm.compiler.utils.KPojoClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForConditionClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForInsertSelectClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForReferenceClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSelectClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSetClassId
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSortClassId
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.config.CompilerConfiguration
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
+&nbsp;
+&nbsp;/**
+&nbsp; * IR generation extension for the Kronos compiler plugin
+&nbsp; *
+&nbsp; * This is the main entry point for IR transformations
+&nbsp; */
+<b class="fc">&nbsp;internal class KronosIrGenerationExtension(</b>
+<b class="fc">&nbsp;    private val configuration: CompilerConfiguration,</b>
+<b class="fc">&nbsp;    private val generatedTypeProvider: GeneratedTypeProviderMode</b>
+&nbsp;) : IrGenerationExtension {
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Run backend work once the Kronos runtime symbols are available. Materialize entities and
+&nbsp;     * projections before collecting providers, because generated projections can contribute their own
+&nbsp;     * factory and type metadata. JVM providers use the configured output identity; Native fills the
+&nbsp;     * target&#39;s existing registration entry.
+&nbsp;     */
+&nbsp;    override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
+<b class="fc">&nbsp;        println(&quot;[Kronos] Kronos compiler plugin K2 initialized&quot;)</b>
+&nbsp;
+&nbsp;        // A project can apply the Gradle plugin to a Native compilation before the
+&nbsp;        // staged common runtime exposes the KPojo and DSL contracts on that classpath.
+&nbsp;        // There is no Kronos source to transform in that case; a complete Native
+&nbsp;        // consumer runtime still resolves this symbol and follows the normal path.
+<b class="pc">&nbsp;        if (!pluginContext.hasKronosRuntime()) return</b>
+&nbsp;
+<b class="pc">&nbsp;        if (generatedTypeProvider == GeneratedTypeProviderMode.Missing) {</b>
+<b class="nc">&nbsp;            error(&quot;Missing compiler option &#39;generated-provider-id&#39;. &quot; +</b>
+&nbsp;                &quot;JVM and Android compilations must configure a generated type provider.&quot;)
+&nbsp;        }
+&nbsp;
+&nbsp;        // Entity storage and projection classes are required even in provider-free compilations.
+<b class="fc">&nbsp;        val roots = prepareDeclarations(moduleFragment, pluginContext)</b>
+<b class="fc">&nbsp;        val reporter = ErrorReporter(configuration)</b>
+<b class="fc">&nbsp;        when (val provider = generatedTypeProvider) {</b>
+<b class="fc">&nbsp;            is GeneratedTypeProviderMode.Enabled -&gt; GeneratedTypeProviderGenerator.generate(</b>
+<b class="fc">&nbsp;                pluginContext, moduleFragment, roots, provider.configuration, provider.useSourceFragments, reporter</b>
+&nbsp;            )
+<b class="pc">&nbsp;            is GeneratedTypeProviderMode.Native -&gt; NativeGeneratedTypeMetadataEntryGenerator.generate(</b>
+<b class="fc">&nbsp;                pluginContext, moduleFragment, provider.entryFqName, provider.id,</b>
+<b class="fc">&nbsp;                provider.dependencyEntries, roots, reporter</b>
+&nbsp;            )
+<b class="nc">&nbsp;            GeneratedTypeProviderMode.Disabled, GeneratedTypeProviderMode.Missing -&gt; Unit</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Materialize projection classes after ordinary source classes. Until this point a query
+&nbsp;     * may refer to a lazy FIR symbol. Only its final IR class can own a construction factory.
+&nbsp;     * Keep query type ownership attached to the source that called the terminal.
+&nbsp;     */
+&nbsp;    private fun prepareDeclarations(module: IrModuleFragment, context: IrPluginContext): GeneratedProviderRoots {
+<b class="fc">&nbsp;        val entities = KronosModuleTransformer(context)</b>
+<b class="fc">&nbsp;        module.transform(entities, null)</b>
+&nbsp;
+&nbsp;        // Native stores projections in the file that owns the generated target anchor.
+<b class="fc">&nbsp;        val native = generatedTypeProvider as? GeneratedTypeProviderMode.Native</b>
+<b class="pc">&nbsp;        val anchor = native?.entryFqName?.shortName()?.asString()?.plus(&quot;ProjectionMetadataAnchor&quot;)</b>
+<b class="fc">&nbsp;        val projections = KronosProjectionIrTransformer(context, anchor)</b>
+<b class="fc">&nbsp;        module.transform(projections, null)</b>
+<b class="fc">&nbsp;        return GeneratedProviderRoots(</b>
+<b class="fc">&nbsp;            entities.kPojoClasses + projections.projectionClasses,</b>
+<b class="fc">&nbsp;            entities.enumClasses,</b>
+<b class="fc">&nbsp;            entities.queryTypes,</b>
+<b class="fc">&nbsp;            entities.queryTypesByFile,</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;private val kronosRuntimeClassIds = listOf(
+&nbsp;    KPojoClassId,
+&nbsp;    KTableForSelectClassId,
+&nbsp;    KTableForInsertSelectClassId,
+&nbsp;    KTableForSetClassId,
+&nbsp;    KTableForConditionClassId,
+&nbsp;    KTableForSortClassId,
+&nbsp;    KTableForReferenceClassId
+&nbsp;)
+&nbsp;
+&nbsp;@Suppress(&quot;DEPRECATION&quot;)
+&nbsp;private fun IrPluginContext.hasKronosRuntime(): Boolean =
+&nbsp;    kronosRuntimeClassIds.all { referenceClass(it) != null }
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

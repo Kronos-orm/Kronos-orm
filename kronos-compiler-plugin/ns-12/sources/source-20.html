@@ -1,0 +1,867 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ProjectionModelResolver</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: ProjectionModelResolver (com.kotlinorm.compiler.fir.resolvers)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProjectionModelResolver</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (36/36)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    71.5%
+  </span>
+  <span class="absValue">
+    (213/298)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.2%
+  </span>
+  <span class="absValue">
+    (247/249)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.2%
+  </span>
+  <span class="absValue">
+    (1707/1851)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">ProjectionModelResolver$ProjectionReceiverType</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (12/12)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">ProjectionModelResolver$ResolvedSourceProperty</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (17/17)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (38/38)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    71.5%
+  </span>
+  <span class="absValue">
+    (213/298)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.2%
+  </span>
+  <span class="absValue">
+    (254/256)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.3%
+  </span>
+  <span class="absValue">
+    (1736/1880)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;@file:Suppress(&quot;TooManyFunctions&quot;)
+&nbsp;
+&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.ide.projectionCallbackText
+&nbsp;import com.kotlinorm.compiler.fir.projection.KronosProjectionField
+&nbsp;import com.kotlinorm.compiler.fir.projection.KronosProjectionModel
+&nbsp;import com.kotlinorm.compiler.fir.projection.KronosProjectionRegistry
+&nbsp;import com.kotlinorm.compiler.fir.projection.ProjectionAliasIndex
+&nbsp;import com.kotlinorm.compiler.fir.projection.ProjectionReceiverBindings
+&nbsp;import com.kotlinorm.compiler.fir.projection.ProjectionSymbols
+&nbsp;import com.kotlinorm.compiler.fir.projection.mangleProjectionName
+&nbsp;import com.kotlinorm.compiler.fir.projection.nearestJoinSourceLambda
+&nbsp;import com.kotlinorm.compiler.fir.projection.projectionReceiverBindings
+&nbsp;import com.kotlinorm.compiler.fir.projection.selectSourceType
+&nbsp;import com.kotlinorm.compiler.fir.projection.withUniqueProjectionNames
+&nbsp;import com.kotlinorm.compiler.fir.utils.ProjectionSourceValueAccessors
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.dslBody
+&nbsp;import com.kotlinorm.compiler.fir.utils.hasSameClassIdAs
+&nbsp;import com.kotlinorm.compiler.fir.utils.isProjectionPair
+&nbsp;import com.kotlinorm.compiler.fir.utils.isProjectionSourceValueAccess
+&nbsp;import com.kotlinorm.compiler.fir.utils.isProjectionSourceValueParameter
+&nbsp;import com.kotlinorm.compiler.fir.utils.joinRows
+&nbsp;import com.kotlinorm.compiler.fir.utils.lastExpression
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionItems
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionSourceValueAccessors
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionStatementOrNull
+&nbsp;import com.kotlinorm.compiler.fir.utils.resolvedProjectionAccessType
+&nbsp;import com.kotlinorm.compiler.fir.utils.selectedTypeArgumentOrNull
+&nbsp;import com.kotlinorm.compiler.fir.utils.sourceMinusExcludedProjectionFieldNames
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionAliasValue
+&nbsp;import com.kotlinorm.compiler.fir.utils.stringLiteralValue
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedContextClassPrefix
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedProjectionClassPrefix
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedProjectionFieldIdentifierRegex
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
+&nbsp;import com.kotlinorm.compiler.utils.SelectAliasFunctionNameIdentifier
+&nbsp;import org.jetbrains.kotlin.KtSourceElement
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+&nbsp;import org.jetbrains.kotlin.fir.declarations.processAllDeclarations
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirStatement
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.extensions.FirExtensionApiInternals
+&nbsp;import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.calls.candidate.CallInfo
+&nbsp;import org.jetbrains.kotlin.fir.resolve.toClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.fir.scopes.impl.declaredMemberScope
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirVariableSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.classId
+&nbsp;import org.jetbrains.kotlin.fir.types.constructClassType
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;import org.jetbrains.kotlin.name.FqName
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;import org.jetbrains.kotlin.text
+&nbsp;
+&nbsp;/**
+&nbsp; * Infers the visible result fields and the row available to subsequent clauses.
+&nbsp; *
+&nbsp; * ```kotlin
+&nbsp; * User().select { [it.username.alias(&quot;login&quot;)] }
+&nbsp; * ```
+&nbsp; *
+&nbsp; * Resolved result
+&nbsp; *
+&nbsp; * ```text
+&nbsp; * result  → login: String
+&nbsp; * context → id: Long, username: String, login: String
+&nbsp; * ```
+&nbsp; *
+&nbsp; * Assume User declares only id and username. A later predicate can still use id even though the result
+&nbsp; * exposes only login.
+&nbsp; */
+<b class="fc">&nbsp;@OptIn(</b>
+&nbsp;    FirExtensionApiInternals::class,
+&nbsp;    UnresolvedExpressionTypeAccess::class,
+&nbsp;    SymbolInternals::class
+&nbsp;)
+<b class="fc">&nbsp;internal class ProjectionModelResolver(private val session: FirSession) {</b>
+<b class="fc">&nbsp;    private val aliases = ProjectionAliasIndex()</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve the visible projection and the row context used by subsequent callbacks.
+&nbsp;     * Identity selections retain the original entity. For a computed projection, determine
+&nbsp;     * the source columns still visible after exclusions before merging the output aliases.
+&nbsp;     */
+&nbsp;    fun buildProjectionModel(
+&nbsp;        callInfo: CallInfo,
+&nbsp;        isJoinSelect: Boolean,
+&nbsp;    ): KronosProjectionModel? {
+<b class="pc">&nbsp;        val lambda = callInfo.arguments.lastOrNull() as? FirAnonymousFunctionExpression ?: return null</b>
+<b class="fc">&nbsp;        val joinLambda = if (isJoinSelect) callInfo.nearestJoinSourceLambda() else null</b>
+<b class="fc">&nbsp;        val sourceType = callInfo.selectSourceType(lambda.anonymousFunction, joinLambda) ?: return null</b>
+<b class="pc">&nbsp;        val returned = lambda.anonymousFunction.dslBody?.lastExpression() ?: return null</b>
+<b class="fc">&nbsp;        val sourceValues = lambda.anonymousFunction.valueParameters.projectionSourceValueAccessors()</b>
+<b class="fc">&nbsp;        if (returned.isIdentitySourceProjection(sourceType, sourceValues)) return null</b>
+&nbsp;        // Alias occurrences belong to this particular callback, even across reused column labels.
+<b class="fc">&nbsp;        val aliasScopeId = aliases.scopeId(lambda.anonymousFunction.symbol)</b>
+<b class="fc">&nbsp;        val receiverBindings = projectionReceiverBindings(</b>
+<b class="fc">&nbsp;            lambda.anonymousFunction,</b>
+<b class="fc">&nbsp;            sourceType,</b>
+<b class="fc">&nbsp;            sourceValues,</b>
+<b class="fc">&nbsp;            joinLambda,</b>
+&nbsp;        )
+<b class="fc">&nbsp;        val fields = readProjectionFields(</b>
+<b class="fc">&nbsp;            returned,</b>
+<b class="fc">&nbsp;            sourceType,</b>
+<b class="fc">&nbsp;            sourceValues,</b>
+<b class="fc">&nbsp;            receiverBindings,</b>
+<b class="fc">&nbsp;            aliasScopeId</b>
+<b class="fc">&nbsp;        ).withUniqueProjectionNames()</b>
+<b class="fc">&nbsp;        if (fields.isEmpty()) return null</b>
+&nbsp;
+<b class="fc">&nbsp;        val sourceFields = effectiveSourceFields(returned, sourceType, sourceValues)</b>
+<b class="fc">&nbsp;        return createProjectionModel(callInfo, lambda, sourceType, fields, sourceFields)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * During lazy resolution both count().alias(&quot;n&quot;) and rowNumber().over { ... }.alias(&quot;n&quot;)
+&nbsp;     * can initially be represented by the literal &quot;n&quot; with type Any?. Their distinct symbols
+&nbsp;     * must exist before either receiver reports its real type. Use the callback text only for
+&nbsp;     * this incomplete shape. File locations and session-local scope IDs are not stable inputs.
+&nbsp;     */
+&nbsp;    private fun unresolvedAliasSource(
+&nbsp;        fields: List&lt;KronosProjectionField&gt;,
+&nbsp;        lambda: FirAnonymousFunctionExpression,
+&nbsp;    ): CharSequence? {
+<b class="fc">&nbsp;        if (fields.none { it.aliasOccurrence != null &amp;&amp; it.type == session.builtinTypes.nullableAnyType.coneType }) return null</b>
+<b class="pc">&nbsp;        val source = lambda.source ?: lambda.anonymousFunction.source ?: return null</b>
+&nbsp;        // The compiler can expose a light tree without PSI. The IDE&#39;s Kotlin version
+&nbsp;        // exposes a different text accessor, so only the compiler uses the direct API.
+<b class="fc">&nbsp;        return if (session.lazyDeclarationResolver === FirDummyCompilerLazyDeclarationResolver) {</b>
+<b class="fc">&nbsp;            source.text</b>
+&nbsp;        } else {
+<b class="fc">&nbsp;            source.projectionCallbackText()</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Create a result symbol for materialized rows and a separate context symbol for later clauses.
+&nbsp;     * Name both from their visible fields before adding storage details such as cascade keys.
+&nbsp;     * The query file owns the classes even when the entity is declared in a dependency.
+&nbsp;     */
+&nbsp;    private fun createProjectionModel(
+&nbsp;        callInfo: CallInfo,
+&nbsp;        lambda: FirAnonymousFunctionExpression,
+&nbsp;        sourceType: ConeKotlinType,
+&nbsp;        fields: List&lt;KronosProjectionField&gt;,
+&nbsp;        sourceFields: List&lt;KronosProjectionField&gt;
+&nbsp;    ): KronosProjectionModel? {
+<b class="pc">&nbsp;        val anchor = callInfo.callSite.source ?: lambda.source ?: return null</b>
+<b class="pc">&nbsp;        val sourceDeclaration = sourceType.toClassSymbol(session)?.fir?.source</b>
+<b class="fc">&nbsp;        val pendingAlias = unresolvedAliasSource(fields, lambda)</b>
+<b class="fc">&nbsp;        val resultSuffix = mangleProjectionName(sourceType, fields, pendingAlias)</b>
+<b class="fc">&nbsp;        val name = Name.identifier(&quot;$GeneratedProjectionClassPrefix$resultSuffix&quot;)</b>
+&nbsp;        // Diagnose a shadowed source name only when it remains visible after exclusions.
+<b class="fc">&nbsp;        val shadowedSourceNames = shadowedSourceNames(sourceFields, fields)</b>
+<b class="fc">&nbsp;        val contextFields = mergeContextFields(sourceFields, fields)</b>
+<b class="fc">&nbsp;        val contextSuffix = mangleProjectionName(sourceType, contextFields, pendingAlias)</b>
+<b class="fc">&nbsp;        val contextName = Name.identifier(&quot;$GeneratedContextClassPrefix$contextSuffix&quot;)</b>
+<b class="fc">&nbsp;        val classId = ClassId(GeneratedProjectionPackageFqName, FqName.topLevel(name), isLocal = false)</b>
+<b class="fc">&nbsp;        val contextClassId = ClassId(GeneratedProjectionPackageFqName, FqName.topLevel(contextName), isLocal = false)</b>
+<b class="fc">&nbsp;        val symbol = FirRegularClassSymbol(classId)</b>
+<b class="fc">&nbsp;        val contextSymbol = FirRegularClassSymbol(contextClassId)</b>
+<b class="fc">&nbsp;        val storage = ProjectionStorageResolver(session, sourceType)</b>
+<b class="fc">&nbsp;        return KronosProjectionModel(</b>
+<b class="fc">&nbsp;            classId = classId,</b>
+<b class="fc">&nbsp;            name = name,</b>
+<b class="fc">&nbsp;            symbol = symbol,</b>
+<b class="fc">&nbsp;            contextClassId = contextClassId,</b>
+<b class="fc">&nbsp;            contextName = contextName,</b>
+<b class="fc">&nbsp;            contextSymbol = contextSymbol,</b>
+<b class="fc">&nbsp;            sourceType = sourceType,</b>
+<b class="fc">&nbsp;            fields = storage.storage(fields),</b>
+<b class="fc">&nbsp;            contextFields = storage.storage(contextFields),</b>
+<b class="fc">&nbsp;            shadowedSourceNames = shadowedSourceNames,</b>
+<b class="fc">&nbsp;            anchor = anchor,</b>
+<b class="fc">&nbsp;            sourceDeclaration = sourceDeclaration ?: anchor,</b>
+<b class="fc">&nbsp;            queryFile = callInfo.containingFile.symbol,</b>
+<b class="fc">&nbsp;            cascadeKeys = storage.cascadeKeys(fields),</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Reusing the original field under its own name does not hide a different source column. */
+&nbsp;    private fun shadowedSourceNames(
+&nbsp;        sourceFields: List&lt;KronosProjectionField&gt;,
+&nbsp;        fields: List&lt;KronosProjectionField&gt;
+&nbsp;    ): Set&lt;Name&gt; {
+<b class="fc">&nbsp;        val sourceNames = sourceFields.mapTo(linkedSetOf()) { it.name }</b>
+<b class="fc">&nbsp;        return fields.mapNotNullTo(linkedSetOf()) { field -&gt;</b>
+<b class="fc">&nbsp;            val unchanged = field.isSourceAlias &amp;&amp; field.sourceName == field.name</b>
+<b class="fc">&nbsp;            field.name.takeIf { !unchanged &amp;&amp; it in sourceNames }</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Keeps receiverless values with the Source type as `SelectClause&lt;Source, Source, Source&gt;`.
+&nbsp;     */
+&nbsp;    private fun FirStatement.isIdentitySourceProjection(
+&nbsp;        sourceType: ConeKotlinType,
+&nbsp;        sourceValues: ProjectionSourceValueAccessors
+&nbsp;    ): Boolean {
+<b class="fc">&nbsp;        val item = projectionItems().singleOrNull() ?: return false</b>
+<b class="fc">&nbsp;        val propertyAccess = item.projectionStatementOrNull() as? FirPropertyAccessExpression ?: return false</b>
+<b class="fc">&nbsp;        if (propertyAccess.receiverCandidates().isNotEmpty()) return false</b>
+<b class="fc">&nbsp;        val accessType = propertyAccess.resolvedProjectionAccessType()</b>
+&nbsp;        // A captured source needs a known type. Only the row itself can be inferred without one.
+<b class="pc">&nbsp;        if (accessType != null) return accessType.hasSameClassIdAs(sourceType)</b>
+<b class="fc">&nbsp;        return propertyAccess.isProjectionSourceValueParameter(sourceValues)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun FirPropertyAccessExpression.receiverCandidates(): List&lt;FirExpression&gt; =
+<b class="fc">&nbsp;        listOfNotNull(explicitReceiver, dispatchReceiver, extensionReceiver).distinct()</b>
+&nbsp;
+&nbsp;    private fun FirExpression.isImplicitThisReceiver(): Boolean =
+<b class="pc">&nbsp;        (projectionStatementOrNull() as? FirThisReceiverExpression)?.isImplicit == true</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Reads projection fields from a bare property access, collection literal, or vararg call.
+&nbsp;     */
+&nbsp;    private fun readProjectionFields(
+&nbsp;        expression: FirStatement,
+&nbsp;        sourceType: ConeKotlinType,
+&nbsp;        sourceValues: ProjectionSourceValueAccessors,
+&nbsp;        receiverBindings: ProjectionReceiverBindings,
+&nbsp;        aliasScopeId: Long,
+&nbsp;    ): List&lt;KronosProjectionField&gt; {
+<b class="fc">&nbsp;        return expression.projectionItems().flatMap {</b>
+<b class="fc">&nbsp;            it.toProjectionFields(sourceType, sourceValues, receiverBindings, aliasScopeId)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Converts one select item expression into one or more generated projection fields.
+&nbsp;     */
+&nbsp;    private fun FirStatement.toProjectionFields(
+&nbsp;        sourceType: ConeKotlinType,
+&nbsp;        sourceValues: ProjectionSourceValueAccessors,
+&nbsp;        receiverBindings: ProjectionReceiverBindings,
+&nbsp;        aliasScopeId: Long,
+&nbsp;    ): List&lt;KronosProjectionField&gt; {
+<b class="pc">&nbsp;        val statement = projectionStatementOrNull() ?: return emptyList()</b>
+&nbsp;
+&nbsp;        // Selecting a row expands all mapped fields. A member access contributes just one.
+<b class="fc">&nbsp;        val propertyAccess = statement as? FirPropertyAccessExpression</b>
+<b class="fc">&nbsp;        if (propertyAccess != null) {</b>
+<b class="fc">&nbsp;            if (</b>
+<b class="fc">&nbsp;                propertyAccess.isProjectionSourceValueAccess(</b>
+<b class="fc">&nbsp;                    sourceType,</b>
+<b class="fc">&nbsp;                    sourceValues,</b>
+<b class="fc">&nbsp;                    propertyAccess.coneTypeOrNull</b>
+&nbsp;                )
+&nbsp;            ) {
+<b class="fc">&nbsp;                return readSourceFields(sourceType)</b>
+&nbsp;            }
+<b class="fc">&nbsp;            return listOfNotNull(propertyAccess.toPropertyProjectionField(sourceType, receiverBindings))</b>
+&nbsp;        }
+&nbsp;
+<b class="fc">&nbsp;        val call = statement as? FirFunctionCall</b>
+<b class="fc">&nbsp;        if (call != null) {</b>
+<b class="fc">&nbsp;            call.toSourceMinusProjectionFields(sourceType, sourceValues)?.let { return it }</b>
+<b class="fc">&nbsp;            return listOfNotNull(</b>
+<b class="fc">&nbsp;                call.toAliasProjectionField(sourceType, receiverBindings, aliasScopeId)</b>
+<b class="fc">&nbsp;                    ?: call.toAliasCallProjectionField(aliasScopeId)</b>
+&nbsp;            )
+&nbsp;        }
+&nbsp;
+<b class="fc">&nbsp;        return listOfNotNull(statement.toAliasLiteralProjectionField(aliasScopeId))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Match the subtraction against the actual source row and collect its excluded names. Keep the
+&nbsp;     * remaining source fields in order so the generated result model matches the SQL projection.
+&nbsp;     */
+&nbsp;    private fun FirFunctionCall.toSourceMinusProjectionFields(
+&nbsp;        sourceType: ConeKotlinType,
+&nbsp;        sourceValues: ProjectionSourceValueAccessors
+&nbsp;    ): List&lt;KronosProjectionField&gt;? {
+<b class="fc">&nbsp;        if (calleeReference.name != ProjectionSymbols.excludeColumns) return null</b>
+<b class="fc">&nbsp;        val sourceFields = readSourceFields(sourceType)</b>
+<b class="fc">&nbsp;        val sourceFieldNames = sourceFields.mapTo(linkedSetOf()) { it.name.asString() }</b>
+<b class="fc">&nbsp;        val excludedNames = sourceMinusExcludedProjectionFieldNames(</b>
+<b class="fc">&nbsp;            sourceType,</b>
+<b class="fc">&nbsp;            sourceFieldNames,</b>
+<b class="fc">&nbsp;            sourceValues</b>
+<b class="fc">&nbsp;        ) { statement -&gt; statement.resolvedConeType() } ?: return null</b>
+<b class="fc">&nbsp;        return sourceFields.filterNot { it.name.asString() in excludedNames }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve the field against its own receiver before looking at the query&#39;s root row.
+&nbsp;     * A JOIN binding recovered before FIR resolves the property is authoritative. If it lacks
+&nbsp;     * the field, a same-named root property must not silently take its place.
+&nbsp;     */
+&nbsp;    private fun FirPropertyAccessExpression.toPropertyProjectionField(
+&nbsp;        sourceType: ConeKotlinType,
+&nbsp;        receiverBindings: ProjectionReceiverBindings,
+&nbsp;    ): KronosProjectionField? {
+<b class="fc">&nbsp;        val rootClassId = sourceType.classId</b>
+<b class="fc">&nbsp;        val candidates = receiverCandidates()</b>
+<b class="fc">&nbsp;        val nullExtended = candidates.filterIsInstance&lt;FirPropertyAccessExpression&gt;().any {</b>
+<b class="fc">&nbsp;            receiverBindings.bindingOf(it)?.nullExtended == true</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val types = candidates.mapNotNull { it.projectionReceiverType(receiverBindings) }</b>
+<b class="fc">&nbsp;        val recovered = types.firstOrNull { it.recoveredFromBinding }</b>
+<b class="pc">&nbsp;        val symbol = callable() as? FirPropertySymbol</b>
+<b class="pc">&nbsp;        val owner = symbol?.callableId?.classId ?: types.firstNotNullOfOrNull { it.type.classId }</b>
+<b class="fc">&nbsp;        val name = calleeReference.name</b>
+&nbsp;        // An explicit receiver takes precedence over an unresolved same-name source property.
+<b class="fc">&nbsp;        val property = if (recovered != null) {</b>
+<b class="pc">&nbsp;            resolveSourceProperty(recovered.type, name) ?: return null</b>
+&nbsp;        } else {
+<b class="pc">&nbsp;            types.firstNotNullOfOrNull { resolveSourceProperty(it.type, name) }</b>
+<b class="pc">&nbsp;                ?: symbol?.projectionProperty(owner)</b>
+<b class="fc">&nbsp;                ?: rootProperty(sourceType, name, owner, candidates)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return projectionField(property, owner, rootClassId, nullExtended)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A resolved property supplies declaration metadata. Otherwise the access itself may
+&nbsp;     * still have a type, as with captured local values. Keep the SQL outer-join adjustment
+&nbsp;     * separate from Kotlin&#39;s declared nullability.
+&nbsp;     */
+&nbsp;    private fun FirPropertyAccessExpression.projectionField(
+&nbsp;        property: ResolvedSourceProperty?,
+&nbsp;        owner: ClassId?,
+&nbsp;        rootClassId: ClassId?,
+&nbsp;        nullExtended: Boolean
+&nbsp;    ): KronosProjectionField? {
+<b class="pc">&nbsp;        val type = property?.type ?: resolvedProjectionAccessType() ?: return null</b>
+<b class="pc">&nbsp;        val ownerClassId = property?.ownerClassId ?: owner</b>
+&nbsp;        // Only a direct alias of the root row is exempt from source-name shadowing.
+<b class="fc">&nbsp;        return KronosProjectionField(</b>
+<b class="fc">&nbsp;            name = calleeReference.name,</b>
+<b class="fc">&nbsp;            type = type.withOuterJoinNullability(nullExtended),</b>
+<b class="pc">&nbsp;            source = property?.source ?: source,</b>
+<b class="fc">&nbsp;            sourceClassId = ownerClassId,</b>
+<b class="fc">&nbsp;            isSourceAlias = ownerClassId == rootClassId,</b>
+<b class="pc">&nbsp;            signature = &quot;property:${ownerClassId ?: rootClassId}:${calleeReference.name.asString()}&quot;</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * The lambda may still be unresolved here. FirSelectionTransformer verifies the Kotlin to symbol before lowering.
+&nbsp;     */
+<b class="fc">&nbsp;    private fun FirFunctionCall.isAliasCandidate(): Boolean = when (calleeReference.name) {</b>
+<b class="fc">&nbsp;        SelectAliasFunctionNameIdentifier -&gt; true</b>
+<b class="pc">&nbsp;        ProjectionSymbols.pairBuilder.callableName -&gt; calleeReference !is FirResolvedNamedReference || isProjectionPair()</b>
+<b class="fc">&nbsp;        else -&gt; false</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Build a projected field with the requested alias while retaining the original field&#39;s
+&nbsp;     * type and source identity. The alias location supports diagnostics and navigation. The
+&nbsp;     * occurrence distinguishes separate aliases written in the same projection scope.
+&nbsp;     */
+&nbsp;    private fun FirFunctionCall.toAliasProjectionField(
+&nbsp;        sourceType: ConeKotlinType,
+&nbsp;        receiverBindings: ProjectionReceiverBindings,
+&nbsp;        aliasScopeId: Long,
+&nbsp;    ): KronosProjectionField? {
+<b class="fc">&nbsp;        if (!isAliasCandidate()) return null</b>
+<b class="pc">&nbsp;        val alias = argumentList.arguments.singleOrNull()?.projectionAliasValue() ?: return null</b>
+<b class="fc">&nbsp;        val sourceField = firstAliasProjectionField(sourceType, receiverBindings) ?: return null</b>
+<b class="fc">&nbsp;        return sourceField.copy(</b>
+<b class="fc">&nbsp;            name = Name.identifier(alias),</b>
+<b class="pc">&nbsp;            source = source ?: sourceField.source,</b>
+<b class="fc">&nbsp;            sourceName = sourceField.name,</b>
+<b class="fc">&nbsp;            requestedName = Name.identifier(alias),</b>
+<b class="fc">&nbsp;            signature = &quot;${sourceField.signature}:alias:$alias&quot;,</b>
+<b class="fc">&nbsp;            aliasOccurrence = aliases.occurrence(aliasScopeId, source),</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** An unresolved access without an explicit receiver may still name a column on the root row. */
+&nbsp;    private fun rootProperty(
+&nbsp;        sourceType: ConeKotlinType,
+&nbsp;        name: Name,
+&nbsp;        owner: ClassId?,
+&nbsp;        candidates: List&lt;FirExpression&gt;
+&nbsp;    ): ResolvedSourceProperty? {
+<b class="pc">&nbsp;        if (owner == sourceType.classId || (owner == null &amp;&amp; candidates.all { it.isImplicitThisReceiver() })) {</b>
+<b class="fc">&nbsp;            return resolveSourceProperty(sourceType, name)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Recover the underlying column for an alias from its resolved receiver. Use the
+&nbsp;     * callback&#39;s row bindings to keep the source identity and outer-join nullability.
+&nbsp;     */
+&nbsp;    private fun FirFunctionCall.firstAliasProjectionField(
+&nbsp;        sourceType: ConeKotlinType,
+&nbsp;        receiverBindings: ProjectionReceiverBindings,
+&nbsp;    ): KronosProjectionField? {
+&nbsp;        // The value argument is the label itself. A local label must not replace the
+&nbsp;        // receiver&#39;s SQL type with String when the receiver is a computed expression.
+<b class="fc">&nbsp;        val receivers = listOfNotNull(explicitReceiver, extensionReceiver, dispatchReceiver)</b>
+<b class="fc">&nbsp;        for (receiver in receivers) {</b>
+<b class="fc">&nbsp;            val access = receiver.projectionStatementOrNull() as? FirPropertyAccessExpression</b>
+<b class="fc">&nbsp;            val field = access?.toPropertyProjectionField(sourceType, receiverBindings)</b>
+<b class="fc">&nbsp;            if (field != null) return field</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Converts an `alias(&quot;alias&quot;)` call into a projection field when FIR has erased the call receiver.
+&nbsp;     */
+&nbsp;    private fun FirFunctionCall.toAliasCallProjectionField(aliasScopeId: Long): KronosProjectionField? {
+<b class="fc">&nbsp;        if (!isAliasCandidate()) return null</b>
+<b class="pc">&nbsp;        val alias = argumentList.arguments.singleOrNull()?.projectionAliasValue() ?: return null</b>
+<b class="fc">&nbsp;        if (!GeneratedProjectionFieldIdentifierRegex.matches(alias)) return null</b>
+&nbsp;        // Reuse the same source occurrence when recording the generated declaration.
+<b class="fc">&nbsp;        val occurrence = aliases.occurrence(aliasScopeId, source)</b>
+<b class="pc">&nbsp;        val type = aliasValueType()</b>
+<b class="fc">&nbsp;            ?: aliases.lookup(alias, occurrence)</b>
+<b class="fc">&nbsp;            ?: session.builtinTypes.nullableAnyType.coneType</b>
+<b class="fc">&nbsp;        return KronosProjectionField(</b>
+<b class="fc">&nbsp;            name = Name.identifier(alias),</b>
+<b class="fc">&nbsp;            type = type,</b>
+<b class="fc">&nbsp;            source = source,</b>
+<b class="fc">&nbsp;            sourceName = Name.identifier(alias),</b>
+<b class="fc">&nbsp;            signature = &quot;alias:$alias&quot;,</b>
+<b class="fc">&nbsp;            aliasOccurrence = occurrence,</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A scalar query contributes the selected column&#39;s type, not its query wrapper. */
+&nbsp;    private fun FirFunctionCall.aliasValueType(): ConeKotlinType? {
+<b class="pc">&nbsp;        val receiver = (extensionReceiver ?: dispatchReceiver)?.resolvedConeType()</b>
+<b class="pc">&nbsp;        return (receiver as? ConeClassLikeType)?.scalarSelectProjectionFieldType()</b>
+&nbsp;            ?: receiver
+<b class="pc">&nbsp;            ?: (resolvedConeType() as? ConeClassLikeType)?.scalarSelectProjectionFieldType()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun FirStatement.resolvedConeType(): ConeKotlinType? {
+<b class="fc">&nbsp;        return when (val statement = projectionStatementOrNull()) {</b>
+<b class="fc">&nbsp;            is FirPropertyAccessExpression -&gt; statement.resolvedProjectionAccessType()</b>
+<b class="pc">&nbsp;            is FirExpression -&gt; statement.coneTypeOrNull</b>
+<b class="nc">&nbsp;            else -&gt; null</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Prefer the resolved property access type. If FIR omitted that type for an implicit receiver, use
+&nbsp;     * the matching callback binding and mark the distinction for callers.
+&nbsp;     */
+&nbsp;    private fun FirStatement.projectionReceiverType(
+&nbsp;        receiverBindings: ProjectionReceiverBindings
+&nbsp;    ): ProjectionReceiverType? {
+<b class="pc">&nbsp;        val access = projectionStatementOrNull() as? FirPropertyAccessExpression ?: return null</b>
+<b class="pc">&nbsp;        access.resolvedProjectionAccessType()?.let {</b>
+<b class="nc">&nbsp;            return ProjectionReceiverType(it, recoveredFromBinding = false)</b>
+&nbsp;        }
+<b class="pc">&nbsp;        if (!access.receiverCandidates().all { it.isImplicitThisReceiver() }) return null</b>
+<b class="fc">&nbsp;        return receiverBindings.typeOf(access)?.let { type -&gt;</b>
+<b class="fc">&nbsp;            ProjectionReceiverType(type, recoveredFromBinding = true)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * FIR can later expose `alias(&quot;alias&quot;)` inside a collection literal as only the
+&nbsp;     * alias literal, without the original receiver. Record the resolved receiver
+&nbsp;     * type while resolving the actual call so the outer projection can still be typed.
+&nbsp;     */
+&nbsp;    fun recordAliasedExpressionType(callInfo: CallInfo, symbol: FirNamedFunctionSymbol) {
+<b class="fc">&nbsp;        val alias = callInfo.projectionAlias(symbol) ?: return</b>
+<b class="pc">&nbsp;        val receiverType = callInfo.explicitReceiver?.coneTypeOrNull ?: return</b>
+<b class="fc">&nbsp;        val scope = callInfo.containingDeclarations.asReversed()</b>
+<b class="fc">&nbsp;            .filterIsInstance&lt;FirAnonymousFunction&gt;()</b>
+<b class="fc">&nbsp;            .firstOrNull()</b>
+&nbsp;            ?: return
+&nbsp;        // Alias resolution runs after model registration. A Kotlin property still has its
+&nbsp;        // declared type at this point, even if its row can be absent in the SQL result.
+<b class="fc">&nbsp;        val owner = (callInfo.explicitReceiver as? FirPropertyAccessExpression)?.explicitReceiver</b>
+<b class="fc">&nbsp;        val aliasType = (receiverType as? ConeClassLikeType)?.scalarSelectProjectionFieldType()</b>
+<b class="fc">&nbsp;            ?: receiverType.withOuterJoinNullability(scope.isNullExtendedOwner(owner))</b>
+<b class="pc">&nbsp;        val occurrence = aliases.occurrence(aliases.scopeId(scope.symbol), callInfo.callSite.source) ?: return</b>
+<b class="fc">&nbsp;        aliases.record(alias, occurrence, aliasType)</b>
+<b class="fc">&nbsp;        KronosProjectionRegistry.refineAliasFieldType(session, alias, occurrence, aliasType)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Keep ordinary Kotlin pairs out of the alias index unless the label is a Kotlin identifier. */
+&nbsp;    private fun CallInfo.projectionAlias(symbol: FirNamedFunctionSymbol): String? {
+<b class="fc">&nbsp;        val id = symbol.callableId</b>
+<b class="fc">&nbsp;        if (id.callableName != SelectAliasFunctionNameIdentifier &amp;&amp; id != ProjectionSymbols.pairBuilder) return null</b>
+<b class="pc">&nbsp;        return arguments.singleOrNull()?.projectionAliasValue()?.takeIf(GeneratedProjectionFieldIdentifierRegex::matches)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun ConeKotlinType.withOuterJoinNullability(optional: Boolean): ConeKotlinType =
+<b class="pc">&nbsp;        if (optional &amp;&amp; this is ConeClassLikeType &amp;&amp; !isMarkedNullable) {</b>
+<b class="fc">&nbsp;            lookupTag.constructClassType(typeArguments, true, attributes)</b>
+<b class="fc">&nbsp;        } else this</b>
+&nbsp;
+&nbsp;    private fun FirAnonymousFunction.isNullExtendedOwner(owner: FirExpression?): Boolean {
+<b class="fc">&nbsp;        val rows = joinRows ?: return false</b>
+<b class="fc">&nbsp;        val symbol = (owner as? FirPropertyAccessExpression)?.callable() as? FirValueParameterSymbol ?: return false</b>
+<b class="fc">&nbsp;        return rows.sources.indexOf(symbol) in rows.optional ||</b>
+<b class="pc">&nbsp;            (0 in rows.optional &amp;&amp; valueParameters.singleOrNull()?.symbol == symbol)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Converts a resolved alias literal from `alias()` into a projection field when FIR loses the receiver call.
+&nbsp;     */
+&nbsp;    private fun FirStatement.toAliasLiteralProjectionField(aliasScopeId: Long): KronosProjectionField? {
+<b class="pc">&nbsp;        val alias = stringLiteralValue() ?: return null</b>
+<b class="pc">&nbsp;        if (!GeneratedProjectionFieldIdentifierRegex.matches(alias)) return null</b>
+&nbsp;        // An earlier resolution of the receiver may already have recorded its type.
+&nbsp;        // Use it before naming the class, even when only the literal survives in FIR.
+<b class="fc">&nbsp;        val occurrence = aliases.occurrence(aliasScopeId, source)</b>
+<b class="fc">&nbsp;        return KronosProjectionField(</b>
+<b class="fc">&nbsp;            name = Name.identifier(alias),</b>
+<b class="pc">&nbsp;            type = aliases.lookup(alias, occurrence) ?: session.builtinTypes.nullableAnyType.coneType,</b>
+<b class="fc">&nbsp;            source = source,</b>
+<b class="fc">&nbsp;            sourceName = Name.identifier(alias),</b>
+<b class="fc">&nbsp;            signature = &quot;aliasLiteral:$alias&quot;,</b>
+<b class="fc">&nbsp;            aliasOccurrence = occurrence,</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolves the original DTO property type from the source receiver.
+&nbsp;     */
+&nbsp;    private fun resolveSourceProperty(sourceType: ConeKotlinType, name: Name): ResolvedSourceProperty? {
+<b class="pc">&nbsp;        val classSymbol = sourceType.toClassSymbol(session) ?: return null</b>
+<b class="fc">&nbsp;        val scope = session.declaredMemberScope(classSymbol.fir, memberRequiredPhase = FirResolvePhase.STATUS)</b>
+<b class="fc">&nbsp;        var result: ResolvedSourceProperty? = null</b>
+<b class="fc">&nbsp;        scope.processPropertiesByName(name) { propertySymbol: FirVariableSymbol&lt;*&gt; -&gt;</b>
+<b class="pc">&nbsp;            propertySymbol.projectionProperty(classSymbol.classId)?.let { result = it }</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return result</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Use the declaration as a navigation anchor only once FIR can also supply its type. */
+&nbsp;    private fun FirVariableSymbol&lt;*&gt;.projectionProperty(owner: ClassId?): ResolvedSourceProperty? {
+<b class="pc">&nbsp;        val type = (fir.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return null</b>
+<b class="fc">&nbsp;        return ResolvedSourceProperty(owner, type, fir.source)</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private data class ResolvedSourceProperty(</b>
+<b class="fc">&nbsp;        val ownerClassId: ClassId?,</b>
+<b class="fc">&nbsp;        val type: ConeKotlinType,</b>
+<b class="fc">&nbsp;        val source: KtSourceElement?,</b>
+&nbsp;    )
+&nbsp;
+<b class="fc">&nbsp;    private data class ProjectionReceiverType(</b>
+<b class="fc">&nbsp;        val type: ConeKotlinType,</b>
+<b class="fc">&nbsp;        val recoveredFromBinding: Boolean,</b>
+&nbsp;    )
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Builds the post-select Context shape: all source properties plus selected projection fields.
+&nbsp;     */
+&nbsp;    private fun mergeContextFields(
+&nbsp;        sourceFields: List&lt;KronosProjectionField&gt;,
+&nbsp;        selectedFields: List&lt;KronosProjectionField&gt;
+&nbsp;    ): List&lt;KronosProjectionField&gt; {
+<b class="fc">&nbsp;        val result = linkedMapOf&lt;Name, KronosProjectionField&gt;()</b>
+<b class="fc">&nbsp;        sourceFields.forEach { field -&gt; result[field.name] = field }</b>
+<b class="fc">&nbsp;        selectedFields.forEach { field -&gt; result[field.name] = field }</b>
+<b class="fc">&nbsp;        return result.values.toList()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Applies all top-level source-minus exclusions before selected fields are merged into Context.
+&nbsp;     */
+&nbsp;    private fun effectiveSourceFields(
+&nbsp;        expression: FirStatement,
+&nbsp;        sourceType: ConeKotlinType,
+&nbsp;        sourceValues: ProjectionSourceValueAccessors
+&nbsp;    ): List&lt;KronosProjectionField&gt; {
+<b class="fc">&nbsp;        val sourceFields = readSourceFields(sourceType)</b>
+<b class="fc">&nbsp;        val sourceNames = sourceFields.mapTo(linkedSetOf()) { it.name.asString() }</b>
+<b class="fc">&nbsp;        val excluded = expression.projectionItems().asSequence()</b>
+<b class="fc">&nbsp;            .mapNotNull { it.projectionStatementOrNull() as? FirFunctionCall }</b>
+<b class="fc">&nbsp;            .filter { it.calleeReference.name == ProjectionSymbols.excludeColumns }</b>
+<b class="fc">&nbsp;            .flatMap { minus -&gt;</b>
+<b class="fc">&nbsp;                minus.sourceMinusExcludedProjectionFieldNames(</b>
+<b class="fc">&nbsp;                    sourceType,</b>
+<b class="fc">&nbsp;                    sourceNames,</b>
+<b class="fc">&nbsp;                    sourceValues</b>
+<b class="pc">&nbsp;                ) { statement -&gt; statement.resolvedConeType() }?.asSequence().orEmpty()</b>
+&nbsp;            }
+<b class="fc">&nbsp;            .toSet()</b>
+<b class="fc">&nbsp;        return sourceFields.filterNot { it.name.asString() in excluded }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Reads source KPojo properties as Context fields so post-select clauses can still filter source columns.
+&nbsp;     */
+&nbsp;    private fun readSourceFields(sourceType: ConeKotlinType): List&lt;KronosProjectionField&gt; {
+<b class="pc">&nbsp;        val classSymbol = sourceType.toClassSymbol(session) ?: return emptyList()</b>
+<b class="fc">&nbsp;        val fields = mutableListOf&lt;KronosProjectionField&gt;()</b>
+<b class="fc">&nbsp;        classSymbol.processAllDeclarations(session, FirResolvePhase.STATUS) { symbol -&gt;</b>
+<b class="pc">&nbsp;            val property = (symbol as? FirPropertySymbol)?.fir ?: return@processAllDeclarations</b>
+<b class="fc">&nbsp;            if (!property.isKronosColumn(session)) return@processAllDeclarations</b>
+<b class="fc">&nbsp;            val name = property.name</b>
+<b class="pc">&nbsp;            val type = (property.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return@processAllDeclarations</b>
+<b class="fc">&nbsp;            fields += KronosProjectionField(</b>
+<b class="fc">&nbsp;                name = name,</b>
+<b class="fc">&nbsp;                type = type,</b>
+<b class="fc">&nbsp;                source = property.source,</b>
+<b class="fc">&nbsp;                sourceName = name,</b>
+<b class="fc">&nbsp;                sourceClassId = classSymbol.classId,</b>
+<b class="fc">&nbsp;                isSourceAlias = true,</b>
+&nbsp;                // This signature already distinguishes source entries from explicit projections
+&nbsp;                // (property:owner:name). Keep that distinction when materializing the context.
+<b class="fc">&nbsp;                sourceMember = true,</b>
+<b class="fc">&nbsp;                signature = &quot;property:${name.asString()}&quot;</b>
+&nbsp;            )
+&nbsp;        }
+<b class="fc">&nbsp;        return fields</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * If the alias receiver is a SelectClause, use its generated Selected type. For scalar
+&nbsp;     * subqueries the Selected projection must contain exactly one field, so that field is
+&nbsp;     * the alias type used by later Context clauses.
+&nbsp;     */
+&nbsp;    private fun ConeClassLikeType.scalarSelectProjectionFieldType(): ConeKotlinType? {
+<b class="fc">&nbsp;        val selectedType = selectedTypeArgumentOrNull(selectFromIndex = 1) as? ConeClassLikeType ?: return null</b>
+<b class="fc">&nbsp;        val model = KronosProjectionRegistry.find(session, selectedType.lookupTag.classId)</b>
+<b class="pc">&nbsp;        return model?.fields?.singleOrNull()?.type</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

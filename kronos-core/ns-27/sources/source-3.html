@@ -1,0 +1,794 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > CommonUtilKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.utils</a>
+</div>
+
+<h1>Coverage Summary for Class: CommonUtilKt (com.kotlinorm.utils)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CommonUtilKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.2%
+  </span>
+  <span class="absValue">
+    (35/36)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    87.8%
+  </span>
+  <span class="absValue">
+    (216/246)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.1%
+  </span>
+  <span class="absValue">
+    (233/253)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90.5%
+  </span>
+  <span class="absValue">
+    (1425/1574)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">CommonUtilKt$WhenMappings</td>
+    <td class="coverageStat"/>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    97.2%
+  </span>
+  <span class="absValue">
+    (35/36)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    87.8%
+  </span>
+  <span class="absValue">
+    (216/246)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.1%
+  </span>
+  <span class="absValue">
+    (233/253)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90.5%
+  </span>
+  <span class="absValue">
+    (1425/1574)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.utils
+&nbsp;
+&nbsp;import com.kotlinorm.Kronos
+&nbsp;import com.kotlinorm.annotations.InternalKronosApi
+&nbsp;import com.kotlinorm.beans.config.CodecMode
+&nbsp;import com.kotlinorm.beans.config.KronosCommonStrategy
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.parser.NamedParameterUtils
+&nbsp;import com.kotlinorm.beans.task.ResultColumnMetadata
+&nbsp;import com.kotlinorm.database.SqlManager
+&nbsp;import com.kotlinorm.enums.DBType
+&nbsp;import com.kotlinorm.enums.KColumnType
+&nbsp;import com.kotlinorm.enums.ValueCodecDirection
+&nbsp;import com.kotlinorm.enums.ValueCodecOrigin
+&nbsp;import com.kotlinorm.enums.ValueStorage
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.interfaces.KronosValueCodecs
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.render.SqlDialect
+&nbsp;import com.kotlinorm.utils.codec.DatabaseScalarConversion
+&nbsp;import com.kotlinorm.utils.codec.DatabaseScalarReader
+&nbsp;import com.kotlinorm.utils.codec.PreparedValue
+&nbsp;import com.kotlinorm.utils.codec.PreparedValueKind
+&nbsp;import com.kotlinorm.utils.codec.ValueCodecRegistry
+&nbsp;import com.kotlinorm.utils.codec.ValueConversionRequest
+&nbsp;import com.kotlinorm.utils.codec.directDatabaseParameter
+&nbsp;import com.kotlinorm.utils.codec.isTemporalRuntimeValue
+&nbsp;import kotlin.reflect.KType
+&nbsp;import kotlin.reflect.typeOf
+&nbsp;
+&nbsp;
+&nbsp;fun KronosCommonStrategy.execute(
+<b class="fc">&nbsp;    timeStrategy: Boolean = false,</b>
+<b class="fc">&nbsp;    defaultValue: Any = 0,</b>
+&nbsp;    afterExecute: KronosCommonStrategy.(field: Field, value: Any?) -&gt; Unit
+&nbsp;) {
+<b class="fc">&nbsp;    afterExecute(</b>
+<b class="fc">&nbsp;        field,</b>
+<b class="fc">&nbsp;        if (timeStrategy) {</b>
+<b class="fc">&nbsp;            currentStrategyTime()</b>
+&nbsp;        } else {
+<b class="fc">&nbsp;            defaultValue</b>
+&nbsp;        }
+&nbsp;    )
+&nbsp;}
+&nbsp;
+<b class="fc">&nbsp;fun &lt;T&gt; Collection&lt;T&gt;.toLinkedSet(): LinkedHashSet&lt;T&gt; = LinkedHashSet(this)</b>
+&nbsp;
+&nbsp;
+&nbsp;/**
+&nbsp; * getSafeValue
+&nbsp; * 1.类型转换 Any-&gt;String,Long-&gt;Int, Short-&gt;Int, Int-&gt;Short, Int-&gt;Boolean...
+&nbsp; *
+&nbsp; * 2.日期转换 String-&gt;Date, Long-&gt;Date, String-&gt; LocalDateTime, Long-&gt;LocalDateTime
+&nbsp; *
+&nbsp; * 3.将String使用serialize resolver转为指定类型
+&nbsp; *
+&nbsp; * 4.若columnLabel在map中的值为null，尝试查找columnName在map中的值存入KPojo
+&nbsp; *
+&nbsp; * @param kPojo
+&nbsp; * @param kType
+&nbsp; * @param map
+&nbsp; * @param key
+&nbsp; * @param serializable
+&nbsp; * @return
+&nbsp; */
+&nbsp;@Suppress(&quot;UNUSED&quot;)
+&nbsp;fun getSafeValue(
+&nbsp;    kPojo: KPojo,
+&nbsp;    kType: KType,
+&nbsp;    map: Map&lt;String, Any?&gt;,
+&nbsp;    key: String,
+&nbsp;    serializable: Boolean
+&nbsp;): Any? {
+<b class="pc">&nbsp;    val column = kPojo.resolveRuntimeMetadata().allFields.find { it.name == key }</b>
+<b class="pc">&nbsp;    val storage = if (column?.serializable == true || (column == null &amp;&amp; serializable)) {</b>
+<b class="fc">&nbsp;        ValueStorage.SERIALIZED</b>
+&nbsp;    } else {
+<b class="fc">&nbsp;        ValueStorage.NONE</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return ValueCodecRegistry.convert(</b>
+<b class="fc">&nbsp;        ValueConversionRequest(</b>
+<b class="fc">&nbsp;            value = map[key],</b>
+<b class="fc">&nbsp;            direction = ValueCodecDirection.DECODE,</b>
+<b class="fc">&nbsp;            origin = ValueCodecOrigin.MAP,</b>
+<b class="fc">&nbsp;            targetType = kType,</b>
+<b class="fc">&nbsp;            field = column,</b>
+<b class="fc">&nbsp;            storage = storage,</b>
+<b class="pc">&nbsp;            targetTypeInfo = column?.typeInfo,</b>
+<b class="fc">&nbsp;            valueName = key</b>
+&nbsp;        )
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * The single semantic decode boundary for a physical database value.
+&nbsp; *
+&nbsp; * JDBC readers must pass their raw or vendor-normalized value here exactly once
+&nbsp; * for typed results. Untyped `Any`/`Map&lt;String, Any?&gt;` results without metadata
+&nbsp; * deliberately bypass this function and retain the physical JDBC value.
+&nbsp; */
+&nbsp;@InternalKronosApi
+&nbsp;fun decodeDatabaseValue(
+&nbsp;    value: Any?,
+&nbsp;    metadata: ResultColumnMetadata,
+<b class="fc">&nbsp;    dialect: SqlDialect? = null,</b>
+<b class="fc">&nbsp;    valueName: String? = metadata.columnLabel</b>
+<b class="fc">&nbsp;): Any? = metadata.decodeColumn(value, dialect, valueName, dbType = null) { metadata.scalarReader() }</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * JDBC supplies a database kind rather than a resolved dialect. Look it up only
+&nbsp; * when a conversion request is needed. An extension can replace the dialect
+&nbsp; * between rows, so never attach the resolved instance to a reusable column.
+&nbsp; * Unregistered drivers continue to use a null dialect in conversions and errors.
+&nbsp; */
+&nbsp;@InternalKronosApi
+&nbsp;fun decodeJdbcValue(value: Any?, metadata: ResultColumnMetadata, dbType: DBType): Any? =
+<b class="fc">&nbsp;    metadata.decodeColumn(value, null, metadata.columnLabel, dbType) { metadata.scalarReader() }</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Share a single decode boundary for both forms of dialect lookup. A simple reader
+&nbsp; * can only accept a value or decline it. Keep the exception and normalization paths
+&nbsp; * for temporal and Boolean conversions out of that common call site.
+&nbsp; */
+&nbsp;@OptIn(InternalKronosApi::class)
+&nbsp;internal inline fun ResultColumnMetadata.decodeColumn(
+&nbsp;    value: Any?,
+&nbsp;    dialect: SqlDialect?,
+&nbsp;    valueName: String?,
+&nbsp;    dbType: DBType?,
+&nbsp;    resolveReader: (Any) -&gt; DatabaseScalarReader
+&nbsp;): Any? {
+&nbsp;    // A cached reader may normalize JDBC integer widths. Sample the mode for
+&nbsp;    // each value, including reads from the same column on later cursor rows.
+<b class="fc">&nbsp;    val mode = Kronos.codec.mode</b>
+<b class="pc">&nbsp;    if (mode.useBuiltIns &amp;&amp; value != null &amp;&amp; storage == ValueStorage.NONE &amp;&amp; !KronosValueCodecs.hasUserCodecs()) {</b>
+&nbsp;        // Cursor readers may accept exact physical classes here, after all live policy checks.
+<b class="fc">&nbsp;        val reader = resolveReader(value)</b>
+&nbsp;        // Most cells already have the requested physical type. Only classify the
+&nbsp;        // conversion capability after a miss, including on mixed wide projections.
+<b class="fc">&nbsp;        val decoded = ValueCodecRegistry.readColumn(reader, value, mode) { conversion -&gt;</b>
+<b class="fc">&nbsp;            normalizeColumn(conversion, value, dialect, valueName, dbType)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        if (decoded != null) return decoded</b>
+&nbsp;    }
+&nbsp;    // A declined representation still needs the current dialect and label for diagnostics.
+<b class="fc">&nbsp;    return ValueCodecRegistry.convertAfterScalarCheck(decodeRequest(value, dialect, valueName, dbType), mode)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * The caller already tried the exact reader and checked the mode. Keep normalization
+&nbsp; * and failure context out of that hot path, without invoking the same reader twice.
+&nbsp; */
+&nbsp;@OptIn(InternalKronosApi::class)
+&nbsp;private fun ResultColumnMetadata.normalizeColumn(
+&nbsp;    reader: DatabaseScalarConversion,
+&nbsp;    value: Any,
+&nbsp;    dialect: SqlDialect?,
+&nbsp;    valueName: String?,
+&nbsp;    dbType: DBType?
+<b class="fc">&nbsp;): Any? = ValueCodecRegistry.normalizeColumn(reader, value) {</b>
+<b class="fc">&nbsp;    decodeRequest(value, dialect, valueName, dbType)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Use the supplied syntax dialect for pre-resolved calls. JDBC resolves its
+&nbsp; * database kind only when a conversion or its failure needs the complete request.
+&nbsp; * A missing registration preserves the existing null-dialect behavior.
+&nbsp; */
+&nbsp;@OptIn(InternalKronosApi::class)
+&nbsp;private fun ResultColumnMetadata.decodeRequest(
+&nbsp;    value: Any?,
+&nbsp;    dialect: SqlDialect?,
+&nbsp;    valueName: String?,
+&nbsp;    dbType: DBType?
+<b class="fc">&nbsp;) = ValueConversionRequest(</b>
+<b class="fc">&nbsp;    value = value,</b>
+<b class="fc">&nbsp;    direction = ValueCodecDirection.DECODE,</b>
+<b class="fc">&nbsp;    origin = ValueCodecOrigin.DATABASE,</b>
+<b class="fc">&nbsp;    targetType = type,</b>
+<b class="fc">&nbsp;    field = field,</b>
+<b class="fc">&nbsp;    storage = storage,</b>
+<b class="fc">&nbsp;    targetTypeInfo = typeInfo,</b>
+&nbsp;    // A driver or codec may have changed the registration since the previous row.
+<b class="pc">&nbsp;    dialect = if (dbType == null) dialect else runCatching { SqlManager.dialectOf(dbType) }.getOrNull(),</b>
+<b class="fc">&nbsp;    valueName = valueName</b>
+&nbsp;)
+&nbsp;
+&nbsp;fun String.trimWhitespace(): String {
+<b class="fc">&nbsp;    return replace(&quot;\\s+&quot;.toRegex(), &quot; &quot;).trim()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Extracts numbers enclosed in parentheses from the input string.
+&nbsp; *
+&nbsp; * The function looks for patterns in the format `(number[,number])` where:
+&nbsp; * - `number` is one or more digits.
+&nbsp; * - The second number (after a comma) is optional.
+&nbsp; *
+&nbsp; * @param input The input string to search for the pattern.
+&nbsp; * @return A `Pair` of integers:
+&nbsp; * - The first integer corresponds to the first number inside the parentheses.
+&nbsp; * - The second integer corresponds to the second number inside the parentheses, or 0 if it is not present.
+&nbsp; * - If no match is found, returns `(0, 0)`.
+&nbsp; */
+&nbsp;fun extractNumberInParentheses(input: String): Pair&lt;Int, Int&gt; {
+<b class="fc">&nbsp;    val regex = Regex(&quot;&quot;&quot;\s*\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)\s*&quot;&quot;&quot;) // Regular expression to match the pattern.</b>
+<b class="fc">&nbsp;    val matchResult = regex.find(input) // Finds the first match in the input string.</b>
+&nbsp;
+<b class="fc">&nbsp;    if (matchResult != null) {</b>
+<b class="fc">&nbsp;        val (length, scale) = matchResult.destructured // Extracts matched groups.</b>
+<b class="fc">&nbsp;        return Pair(length.toInt(), scale.toIntOrNull() ?: 0) // Converts to integers and handles optional second number.</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return Pair(0, 0) // Returns default values if no match is found.</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun referencedParameterNames(sql: String): Set&lt;String&gt; =
+<b class="nc">&nbsp;    NamedParameterUtils.parseSqlStatement(sql).parameterNames.toSet()</b>
+&nbsp;
+&nbsp;fun Map&lt;String, Field&gt;.fieldForParameter(parameterName: String): Field? {
+<b class="fc">&nbsp;    this[parameterName]?.let { return it }</b>
+<b class="fc">&nbsp;    return fieldForNormalizedParameter(parameterName.substringBefore(&#39;@&#39;))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Keep the second lookup even if the first spelling was already normalized. A Map can compute values. */
+&nbsp;internal fun Map&lt;String, Field&gt;.fieldForNormalizedParameter(normalizedName: String): Field? {
+<b class="fc">&nbsp;    this[normalizedName]?.let { return it }</b>
+<b class="fc">&nbsp;    conditionParameterSuffixes.forEach { suffix -&gt;</b>
+<b class="fc">&nbsp;        if (normalizedName.endsWith(suffix)) {</b>
+<b class="fc">&nbsp;            this[normalizedName.removeSuffix(suffix)]?.let { return it }</b>
+&nbsp;        }
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;    if (normalizedName.startsWith(CURSOR_PARAMETER_PREFIX)) {</b>
+<b class="fc">&nbsp;        this[normalizedName.removePrefix(CURSOR_PARAMETER_PREFIX)]?.let { return it }</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+<b class="fc">&nbsp;private val conditionParameterSuffixes = arrayOf(&quot;List&quot;, &quot;Min&quot;, &quot;Max&quot;)</b>
+&nbsp;private const val CURSOR_PARAMETER_PREFIX = &quot;cursor_&quot;
+&nbsp;
+&nbsp;const val DEFAULT_LIKE_ESCAPE: Char = &#39;\\&#39;
+&nbsp;
+<b class="fc">&nbsp;fun escapeLikeLiteral(value: String, escape: Char = DEFAULT_LIKE_ESCAPE): String =</b>
+<b class="fc">&nbsp;    buildString(value.length) {</b>
+<b class="fc">&nbsp;        value.forEach { char -&gt;</b>
+<b class="fc">&nbsp;            if (char == escape || char == &#39;%&#39; || char == &#39;_&#39;) {</b>
+<b class="fc">&nbsp;                append(escape)</b>
+&nbsp;            }
+<b class="fc">&nbsp;            append(char)</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve one field for the entire binding. Snapshot a collection before calling user
+&nbsp; * codecs so a callback can safely mutate the source. Elements still observe policy
+&nbsp; * changes individually, including registrations made by an earlier element.
+&nbsp; */
+&nbsp;fun toDatabaseParameterValue(
+&nbsp;    wrapper: KronosDataSourceWrapper,
+&nbsp;    fieldsMap: Map&lt;String, Field&gt;,
+&nbsp;    parameterName: String,
+&nbsp;    value: Any?,
+<b class="fc">&nbsp;    explicitParameterFields: Map&lt;String, Field&gt; = emptyMap(),</b>
+<b class="fc">&nbsp;    expandAsList: Boolean = false,</b>
+<b class="fc">&nbsp;    batchIndex: Int? = null,</b>
+<b class="fc">&nbsp;    explicitSourceType: KType? = null,</b>
+<b class="fc">&nbsp;    explicitSourceTypeInfo: StaticTypeInfo? = null,</b>
+<b class="fc">&nbsp;    explicitElementSourceType: KType? = null,</b>
+<b class="fc">&nbsp;    explicitElementSourceTypeInfo: StaticTypeInfo? = null</b>
+&nbsp;): Any? {
+<b class="pc">&nbsp;    val field = explicitParameterFields[parameterName] ?: fieldsMap.fieldForParameter(parameterName)</b>
+<b class="fc">&nbsp;    return convertDatabaseValue(</b>
+<b class="fc">&nbsp;        wrapper, field, parameterName, value, expandAsList, batchIndex, explicitSourceType,</b>
+<b class="fc">&nbsp;        explicitSourceTypeInfo, explicitElementSourceType, explicitElementSourceTypeInfo</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Convert a binding whose column is already resolved. Compiled slots carry the actual
+&nbsp; * field, while named parameters still resolve through the caller&#39;s field maps above.
+&nbsp; * A collection uses its element metadata and a scalar uses its own declared type.
+&nbsp; */
+&nbsp;internal fun convertDatabaseValue(
+&nbsp;    wrapper: KronosDataSourceWrapper,
+&nbsp;    field: Field?,
+&nbsp;    parameterName: String,
+&nbsp;    value: Any?,
+&nbsp;    expandAsList: Boolean,
+&nbsp;    batchIndex: Int?,
+&nbsp;    explicitSourceType: KType?,
+&nbsp;    explicitSourceTypeInfo: StaticTypeInfo?,
+&nbsp;    explicitElementSourceType: KType?,
+&nbsp;    explicitElementSourceTypeInfo: StaticTypeInfo?
+&nbsp;): Any? {
+<b class="fc">&nbsp;    if (expandAsList) return convertParameterList(</b>
+<b class="fc">&nbsp;        wrapper, field, parameterName, value, batchIndex, explicitElementSourceType, explicitElementSourceTypeInfo</b>
+&nbsp;    )
+<b class="fc">&nbsp;    if (field == null) return prepareRawSqlParameterValue(value, parameterName, batchIndex, elementIndex = -1)</b>
+<b class="fc">&nbsp;    return field.prepareDatabaseValue(</b>
+<b class="fc">&nbsp;        wrapper, value, parameterName, batchIndex, elementIndex = -1,</b>
+<b class="fc">&nbsp;        explicitSourceType = explicitSourceType, explicitSourceTypeInfo = explicitSourceTypeInfo, elementIdentity = null</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Isolate expansion from ordinary scalar binding. Snapshot even a single-use
+&nbsp; * input before invoking callbacks, then reuse that private buffer for output.
+&nbsp; * Only the declaration is stable across iterations. A preceding conversion
+&nbsp; * can change either the dialect or the registered codecs.
+&nbsp; */
+&nbsp;private fun convertParameterList(
+&nbsp;    wrapper: KronosDataSourceWrapper, field: Field?, parameterName: String, value: Any?,
+&nbsp;    batchIndex: Int?, sourceType: KType?, sourceInfo: StaticTypeInfo?
+&nbsp;): List&lt;Any?&gt; {
+<b class="fc">&nbsp;    val values = value.databaseListSnapshot()</b>
+<b class="fc">&nbsp;    val identity = if (values.size &gt; 1) field?.parameterIdentityReader() else null</b>
+<b class="fc">&nbsp;    for (index in values.indices) {</b>
+<b class="fc">&nbsp;        val element = values[index]</b>
+<b class="fc">&nbsp;        val converted = if (field == null) {</b>
+<b class="fc">&nbsp;            prepareRawSqlParameterValue(element, parameterName, batchIndex, index)</b>
+&nbsp;        } else {
+<b class="fc">&nbsp;            field.prepareDatabaseValue(wrapper, element, parameterName, batchIndex, index, sourceType, sourceInfo, identity)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        if (converted !== element) values[index] = converted</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return values</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun toDatabaseValue(
+&nbsp;    wrapper: KronosDataSourceWrapper,
+&nbsp;    field: Field,
+&nbsp;    value: Any?
+<b class="pc">&nbsp;): Any? = field.prepareDatabaseValue(wrapper, value, field.name.ifBlank { field.columnName }, null)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind a field once, regardless of whether it came from a single statement, batch or cascade.
+&nbsp; * Preserve the declared field and source metadata for callbacks. Ready values have already been
+&nbsp; * encoded, while strategy temporals still need their physical target and optional date format.
+&nbsp; */
+&nbsp;private fun Field.prepareDatabaseValue(
+&nbsp;    wrapper: KronosDataSourceWrapper,
+&nbsp;    value: Any?,
+&nbsp;    valueName: String,
+&nbsp;    batchIndex: Int?,
+<b class="fc">&nbsp;    elementIndex: Int = -1,</b>
+<b class="fc">&nbsp;    explicitSourceType: KType? = null,</b>
+<b class="fc">&nbsp;    explicitSourceTypeInfo: StaticTypeInfo? = null,</b>
+<b class="fc">&nbsp;    elementIdentity: DatabaseScalarReader? = null</b>
+&nbsp;): Any? {
+<b class="fc">&nbsp;    val preparedValue = value as? PreparedValue</b>
+<b class="fc">&nbsp;    val actualValue = if (preparedValue == null) value else preparedValue.value</b>
+<b class="fc">&nbsp;    val kind = preparedValue?.kind</b>
+<b class="fc">&nbsp;    val targetType = logicalParameterType(wrapper, actualValue, kind) ?: return null</b>
+<b class="fc">&nbsp;    val physicalTargetType = physicalParameterType(wrapper, actualValue, kind)</b>
+&nbsp;
+&nbsp;    // A ready parameter&#39;s absent source metadata is intentional. Only pending conversions inherit the field.
+<b class="fc">&nbsp;    val ready = preparedValue?.takeIf { it.kind == PreparedValueKind.READY_DATABASE_VALUE }</b>
+<b class="fc">&nbsp;    val sourceType = if (ready != null) ready.sourceType</b>
+<b class="pc">&nbsp;    else preparedValue?.sourceType ?: explicitSourceType ?: kType</b>
+<b class="fc">&nbsp;    val targetInfo = typeInfo</b>
+<b class="fc">&nbsp;    val sourceInfo = if (ready != null) ready.sourceTypeInfo</b>
+<b class="pc">&nbsp;    else preparedValue?.sourceTypeInfo ?: explicitSourceTypeInfo ?: typeInfo</b>
+<b class="fc">&nbsp;    val dialect = wrapper.sqlDialect</b>
+&nbsp;
+&nbsp;    // Resolve the wrapper policy before sampling registrations. Custom wrappers may change that registry.
+<b class="fc">&nbsp;    val mode = Kronos.codec.mode</b>
+<b class="fc">&nbsp;    if (preparedValue == null) {</b>
+<b class="fc">&nbsp;        tryDirectParameter(actualValue, targetType, physicalTargetType, mode, elementIdentity) { return it }</b>
+&nbsp;    }
+<b class="fc">&nbsp;    val request = ValueConversionRequest(</b>
+<b class="fc">&nbsp;        value = actualValue,</b>
+<b class="fc">&nbsp;        direction = ValueCodecDirection.ENCODE,</b>
+<b class="fc">&nbsp;        origin = ValueCodecOrigin.PARAMETER,</b>
+<b class="fc">&nbsp;        targetType = targetType,</b>
+<b class="fc">&nbsp;        sourceType = sourceType,</b>
+<b class="fc">&nbsp;        field = this,</b>
+<b class="fc">&nbsp;        physicalTargetType = physicalTargetType,</b>
+<b class="fc">&nbsp;        targetTypeInfo = targetInfo,</b>
+<b class="fc">&nbsp;        sourceTypeInfo = sourceInfo,</b>
+<b class="fc">&nbsp;        dialect = dialect,</b>
+<b class="fc">&nbsp;        dateFormat = preparedValue?.dateFormat,</b>
+<b class="fc">&nbsp;        batchIndex = batchIndex,</b>
+<b class="fc">&nbsp;        valueName = valueName.indexedName(elementIndex)</b>
+&nbsp;    )
+<b class="fc">&nbsp;    return if (ready != null) ValueCodecRegistry.acceptPrepared(request) else ValueCodecRegistry.convertAfterScalarCheck(request, mode)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A nullable declaration can accept SQL NULL directly. Calling [accept] distinguishes
+&nbsp; * that result from a declined conversion without allocating a wrapper for each value.
+&nbsp; * Leave custom field policies and all failures to the full conversion request.
+&nbsp; */
+&nbsp;private inline fun Field.tryDirectParameter(
+&nbsp;    value: Any?,
+&nbsp;    target: KType,
+&nbsp;    physical: KType?,
+&nbsp;    mode: CodecMode,
+&nbsp;    elementIdentity: DatabaseScalarReader?,
+&nbsp;    accept: (Any?) -&gt; Unit
+&nbsp;) {
+<b class="fc">&nbsp;    if (value == null) {</b>
+<b class="fc">&nbsp;        if (acceptsNullParameter(target)) accept(null)</b>
+&nbsp;        return
+&nbsp;    }
+<b class="fc">&nbsp;    if (!mode.useBuiltIns || KronosValueCodecs.hasUserCodecs()) return</b>
+&nbsp;    // An explicit physical target takes precedence over the logical identity reader.
+<b class="fc">&nbsp;    if (physical == null) {</b>
+<b class="fc">&nbsp;        val identity = elementIdentity ?: parameterIdentityReader()</b>
+<b class="fc">&nbsp;        identity.read(value)?.let { return accept(it) }</b>
+&nbsp;    }
+<b class="fc">&nbsp;    directDatabaseParameter(value, physical)?.let { accept(it) }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** A custom field or a symbolic type still needs the registered conversion policy for nulls. */
+&nbsp;private fun Field.acceptsNullParameter(target: KType): Boolean =
+<b class="pc">&nbsp;    this::class == Field::class &amp;&amp; target.isRuntimeType() &amp;&amp; target.isMarkedNullable</b>
+&nbsp;
+&nbsp;/** Untyped null parameters need no conversion. Temporal strategies can infer a target from the SQL column. */
+&nbsp;private fun Field.logicalParameterType(
+&nbsp;    wrapper: KronosDataSourceWrapper,
+&nbsp;    value: Any?,
+&nbsp;    kind: PreparedValueKind?
+<b class="fc">&nbsp;): KType? = kType ?: when {</b>
+<b class="fc">&nbsp;    kind == PreparedValueKind.STRATEGY_TEMPORAL -&gt; currentTemporalTargetKType(wrapper)</b>
+<b class="fc">&nbsp;    value == null -&gt; null</b>
+<b class="fc">&nbsp;    else -&gt; typeOf&lt;Any&gt;()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** A ready value already has its physical representation. Text strategies retain their formatting policy. */
+&nbsp;private fun Field.physicalParameterType(
+&nbsp;    wrapper: KronosDataSourceWrapper,
+&nbsp;    value: Any?,
+&nbsp;    kind: PreparedValueKind?
+&nbsp;): KType? {
+<b class="fc">&nbsp;    if (kind == PreparedValueKind.READY_DATABASE_VALUE) return null</b>
+<b class="fc">&nbsp;    return databaseTargetKType(wrapper, value).takeUnless {</b>
+<b class="fc">&nbsp;        kind == PreparedValueKind.STRATEGY_TEMPORAL &amp;&amp; storesTextValue()</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;@PublishedApi
+&nbsp;internal fun prepareRawSqlParameters(
+&nbsp;    parameters: Map&lt;String, Any?&gt;,
+<b class="fc">&nbsp;    batchIndex: Int? = null</b>
+<b class="fc">&nbsp;): Map&lt;String, Any?&gt; = parameters.mapValues { (name, value) -&gt;</b>
+<b class="fc">&nbsp;    prepareRawSqlParameterValue(value, name, batchIndex)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** A list index is part of the diagnostic name and is independent of the batch row. */
+<b class="fc">&nbsp;private fun String.indexedName(index: Int): String = if (index &lt; 0) this else &quot;$this[$index]&quot;</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Keep raw parameters unchanged unless a prepared value, enum, or nested container
+&nbsp; * needs conversion. Defer building indexed names until a codec can observe them.
+&nbsp; */
+&nbsp;private fun prepareRawSqlParameterValue(
+&nbsp;    value: Any?,
+&nbsp;    valueName: String,
+&nbsp;    batchIndex: Int?,
+<b class="fc">&nbsp;    elementIndex: Int = -1</b>
+<b class="fc">&nbsp;): Any? = when (value) {</b>
+<b class="fc">&nbsp;    is PreparedValue -&gt; {</b>
+<b class="fc">&nbsp;        val actualValue = value.value</b>
+<b class="pc">&nbsp;        if (actualValue == null) {</b>
+<b class="nc">&nbsp;            null</b>
+<b class="pc">&nbsp;        } else if (value.kind == PreparedValueKind.READY_DATABASE_VALUE) {</b>
+<b class="pc">&nbsp;            val targetType = value.sourceType ?: typeOf&lt;Any&gt;()</b>
+<b class="fc">&nbsp;            ValueCodecRegistry.acceptPrepared(</b>
+<b class="fc">&nbsp;                ValueConversionRequest(</b>
+<b class="fc">&nbsp;                    value = actualValue,</b>
+<b class="fc">&nbsp;                    direction = ValueCodecDirection.ENCODE,</b>
+<b class="fc">&nbsp;                    origin = ValueCodecOrigin.PARAMETER,</b>
+<b class="fc">&nbsp;                    targetType = targetType,</b>
+<b class="fc">&nbsp;                    sourceType = value.sourceType,</b>
+<b class="fc">&nbsp;                    targetTypeInfo = value.sourceTypeInfo,</b>
+<b class="fc">&nbsp;                    sourceTypeInfo = value.sourceTypeInfo,</b>
+<b class="fc">&nbsp;                    dateFormat = value.dateFormat,</b>
+<b class="fc">&nbsp;                    batchIndex = batchIndex,</b>
+<b class="fc">&nbsp;                    valueName = valueName.indexedName(elementIndex)</b>
+&nbsp;                )
+&nbsp;            )
+&nbsp;        } else {
+<b class="nc">&nbsp;            val targetType = value.sourceType ?: typeOf&lt;Any&gt;()</b>
+<b class="nc">&nbsp;            ValueCodecRegistry.convert(</b>
+<b class="nc">&nbsp;                ValueConversionRequest(</b>
+<b class="nc">&nbsp;                    value = actualValue,</b>
+<b class="nc">&nbsp;                    direction = ValueCodecDirection.ENCODE,</b>
+<b class="nc">&nbsp;                    origin = ValueCodecOrigin.PARAMETER,</b>
+<b class="nc">&nbsp;                    targetType = targetType,</b>
+<b class="nc">&nbsp;                    sourceType = value.sourceType,</b>
+<b class="nc">&nbsp;                    targetTypeInfo = value.sourceTypeInfo,</b>
+<b class="nc">&nbsp;                    sourceTypeInfo = value.sourceTypeInfo,</b>
+<b class="nc">&nbsp;                    dateFormat = value.dateFormat,</b>
+<b class="nc">&nbsp;                    batchIndex = batchIndex,</b>
+<b class="nc">&nbsp;                    valueName = valueName.indexedName(elementIndex)</b>
+&nbsp;                )
+&nbsp;            )
+&nbsp;        }
+&nbsp;    }
+<b class="fc">&nbsp;    is Enum&lt;*&gt; -&gt; ValueCodecRegistry.convert(</b>
+<b class="fc">&nbsp;        ValueConversionRequest(</b>
+<b class="fc">&nbsp;            value = value,</b>
+<b class="fc">&nbsp;            direction = ValueCodecDirection.ENCODE,</b>
+<b class="fc">&nbsp;            origin = ValueCodecOrigin.PARAMETER,</b>
+<b class="fc">&nbsp;            targetType = typeOf&lt;Any&gt;(),</b>
+<b class="fc">&nbsp;            batchIndex = batchIndex,</b>
+<b class="fc">&nbsp;            valueName = valueName.indexedName(elementIndex)</b>
+&nbsp;        )
+&nbsp;    )
+<b class="pc">&nbsp;    is Iterable&lt;*&gt; -&gt; {</b>
+<b class="nc">&nbsp;        val name = valueName.indexedName(elementIndex)</b>
+<b class="nc">&nbsp;        value.mapIndexed { index, element -&gt; prepareRawSqlParameterValue(element, name, batchIndex, index) }</b>
+&nbsp;    }
+<b class="pc">&nbsp;    is Array&lt;*&gt; -&gt; {</b>
+<b class="nc">&nbsp;        val name = valueName.indexedName(elementIndex)</b>
+<b class="nc">&nbsp;        Array&lt;Any?&gt;(value.size) { index -&gt; prepareRawSqlParameterValue(value[index], name, batchIndex, index) }</b>
+&nbsp;    }
+<b class="fc">&nbsp;    else -&gt; value</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Own a random-access snapshot even for primitive arrays and single-pass iterable sources. */
+<b class="fc">&nbsp;private fun Any?.databaseListSnapshot(): MutableList&lt;Any?&gt; = when (this) {</b>
+<b class="fc">&nbsp;    is Collection&lt;*&gt; -&gt; ArrayList&lt;Any?&gt;(this)</b>
+<b class="fc">&nbsp;    is Iterable&lt;*&gt; -&gt; toCollection(ArrayList&lt;Any?&gt;())</b>
+<b class="fc">&nbsp;    is Array&lt;*&gt; -&gt; toCollection(ArrayList&lt;Any?&gt;(size))</b>
+<b class="fc">&nbsp;    is BooleanArray -&gt; toCollection(ArrayList&lt;Any?&gt;(size))</b>
+<b class="fc">&nbsp;    is ByteArray -&gt; toCollection(ArrayList&lt;Any?&gt;(size))</b>
+<b class="fc">&nbsp;    is CharArray -&gt; toCollection(ArrayList&lt;Any?&gt;(size))</b>
+<b class="fc">&nbsp;    is DoubleArray -&gt; toCollection(ArrayList&lt;Any?&gt;(size))</b>
+<b class="fc">&nbsp;    is FloatArray -&gt; toCollection(ArrayList&lt;Any?&gt;(size))</b>
+<b class="fc">&nbsp;    is IntArray -&gt; toCollection(ArrayList&lt;Any?&gt;(size))</b>
+<b class="fc">&nbsp;    is LongArray -&gt; toCollection(ArrayList&lt;Any?&gt;(size))</b>
+<b class="fc">&nbsp;    is ShortArray -&gt; toCollection(ArrayList&lt;Any?&gt;(size))</b>
+<b class="fc">&nbsp;    else -&gt; error(&quot;Expanded SQL parameter requires an iterable or array value&quot;)</b>
+&nbsp;}
+&nbsp;
+&nbsp;private fun Field.currentTemporalTargetKType(wrapper: KronosDataSourceWrapper): KType =
+<b class="pc">&nbsp;    databaseTargetKType(wrapper)</b>
+<b class="fc">&nbsp;        ?: kType</b>
+<b class="pc">&nbsp;        ?: when (type) {</b>
+<b class="fc">&nbsp;            KColumnType.BIGINT -&gt; typeOf&lt;Long&gt;()</b>
+<b class="fc">&nbsp;            KColumnType.DATE -&gt; platformTemporalTarget(KColumnType.DATE)</b>
+<b class="fc">&nbsp;            KColumnType.TIME -&gt; platformTemporalTarget(KColumnType.TIME)</b>
+&nbsp;            KColumnType.DATETIME,
+<b class="fc">&nbsp;            KColumnType.TIMESTAMP -&gt; platformTemporalTarget(KColumnType.DATETIME)</b>
+<b class="fc">&nbsp;            else -&gt; typeOf&lt;String&gt;()</b>
+&nbsp;        }
+&nbsp;
+&nbsp;/**
+&nbsp; * Preserve the dialect&#39;s timestamp and Boolean binding policy before considering direct scalar binding.
+&nbsp; * Resolve the current wrapper on each invocation because batch entries may use a dynamic dialect.
+&nbsp; */
+<b class="fc">&nbsp;private fun Field.databaseTargetKType(wrapper: KronosDataSourceWrapper, value: Any? = null): KType? {</b>
+<b class="fc">&nbsp;    val dialect = wrapper.sqlDialect</b>
+<b class="fc">&nbsp;    return when {</b>
+<b class="pc">&nbsp;        type == KColumnType.TIMESTAMP &amp;&amp; dialect.timestampParametersAsSqlTimestamp -&gt;</b>
+<b class="fc">&nbsp;            platformTemporalTarget(KColumnType.TIMESTAMP)</b>
+&nbsp;
+<b class="fc">&nbsp;        type == KColumnType.DATETIME &amp;&amp; dialect.datetimeParametersAsSqlTimestamp -&gt;</b>
+<b class="fc">&nbsp;            platformTemporalTarget(KColumnType.TIMESTAMP)</b>
+&nbsp;
+&nbsp;        // Only temporal inputs should consult text storage. Custom Field getters can be observable.
+<b class="fc">&nbsp;        value.isTemporalParameter() &amp;&amp; storesTextValue() -&gt;</b>
+<b class="fc">&nbsp;            textParameterType</b>
+&nbsp;
+<b class="fc">&nbsp;        value is Boolean &amp;&amp; acceptsNativeBoolean(wrapper) -&gt;</b>
+<b class="fc">&nbsp;            booleanParameterType</b>
+&nbsp;
+<b class="pc">&nbsp;        value is Boolean &amp;&amp; storesBooleanValue() -&gt;</b>
+<b class="fc">&nbsp;            integerParameterType</b>
+&nbsp;
+<b class="fc">&nbsp;        else -&gt; null</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+<b class="fc">&nbsp;private val textParameterType = typeOf&lt;String&gt;()</b>
+<b class="fc">&nbsp;private val booleanParameterType = typeOf&lt;Boolean&gt;()</b>
+<b class="fc">&nbsp;private val integerParameterType = typeOf&lt;Int&gt;()</b>
+&nbsp;
+&nbsp;/** Common scalar parameters cannot be dates. Avoid the platform temporal hierarchy for these inputs. */
+<b class="fc">&nbsp;private fun Any?.isTemporalParameter(): Boolean = when (this) {</b>
+<b class="fc">&nbsp;    null, is Number, is String, is Boolean, is ByteArray -&gt; false</b>
+<b class="fc">&nbsp;    else -&gt; isTemporalRuntimeValue()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Classify text storage without constructing a set for each temporal value. */
+<b class="fc">&nbsp;private fun Field.storesTextValue(): Boolean = when (type) {</b>
+&nbsp;    KColumnType.CHAR, KColumnType.VARCHAR, KColumnType.TEXT, KColumnType.LONGTEXT,
+&nbsp;    KColumnType.CLOB, KColumnType.NVARCHAR, KColumnType.NCHAR, KColumnType.NCLOB,
+<b class="fc">&nbsp;    KColumnType.MEDIUMTEXT -&gt; true</b>
+<b class="fc">&nbsp;    else -&gt; false</b>
+&nbsp;}
+&nbsp;
+&nbsp;private fun Field.acceptsNativeBoolean(wrapper: KronosDataSourceWrapper): Boolean =
+<b class="fc">&nbsp;    wrapper.sqlDialect.nativeBooleanValues &amp;&amp; storesBooleanValue()</b>
+&nbsp;
+&nbsp;/** Plain Boolean declarations ignore outer nullability. Forwarding types retain structural validation. */
+&nbsp;private fun Field.storesBooleanValue(): Boolean {
+<b class="fc">&nbsp;    if (type == KColumnType.BIT) return true</b>
+<b class="fc">&nbsp;    val declared = kType ?: return false</b>
+<b class="pc">&nbsp;    if (declared.isRuntimeType()) return declared.classifier == Boolean::class &amp;&amp; declared.arguments.isEmpty()</b>
+<b class="nc">&nbsp;    return KTypeKey.from(declared, ignoreTopLevelNullability = true) == KTypeKey.from(booleanParameterType)</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun toDatabaseBooleanValue(
+&nbsp;    wrapper: KronosDataSourceWrapper,
+&nbsp;    field: Field,
+&nbsp;    boolean: Boolean
+&nbsp;): Any {
+<b class="pc">&nbsp;    return if (field.acceptsNativeBoolean(wrapper)) boolean else if (boolean) 1 else 0</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun databaseBooleanLiteral(
+&nbsp;    wrapper: KronosDataSourceWrapper,
+&nbsp;    field: Field,
+&nbsp;    boolean: Boolean
+<b class="fc">&nbsp;): SqlExpr = if (field.acceptsNativeBoolean(wrapper)) {</b>
+<b class="fc">&nbsp;    SqlExpr.BooleanLiteral(boolean)</b>
+&nbsp;} else {
+<b class="pc">&nbsp;    SqlExpr.NumberLiteral(if (boolean) &quot;1&quot; else &quot;0&quot;)</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

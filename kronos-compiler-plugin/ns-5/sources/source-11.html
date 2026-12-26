@@ -1,0 +1,139 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > StaticQueryAstKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.transformers</a>
+</div>
+
+<h1>Coverage Summary for Class: StaticQueryAstKt (com.kotlinorm.compiler.backend.transformers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+</tr>
+<tr>
+  <td class="name">StaticQueryAstKt</td>
+    <td class="coverageStat"/>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.transformers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.generators.StaticQueryFields
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
+&nbsp;
+&nbsp;// Bound recursive IR visitors independently of the class initializer&#39;s size budget.
+&nbsp;// A depth of zero represents a single comparison. The largest accepted balanced
+&nbsp;// tree contains 192 leaves and 191 connectives.
+&nbsp;internal const val MAX_STATIC_PREDICATE_DEPTH = 64
+&nbsp;internal const val MAX_STATIC_PREDICATE_LEAVES = StaticQueryFields.MAX_INITIALIZER_UNITS
+&nbsp;
+&nbsp;/**
+&nbsp; * Compile-time descriptions of closed syntax trees. A range stores its operators
+&nbsp; * and slot names. Values still arrive at execution time. Only literal pagination
+&nbsp; * can embed numbers, never a variable, entity instance or captured expression.
+&nbsp; */
+&nbsp;internal sealed interface StaticQueryAst {
+&nbsp;    data class Comparison(
+&nbsp;        val table: String,
+&nbsp;        val column: String,
+&nbsp;        val operator: IrClassSymbol,
+&nbsp;        val site: String?,
+&nbsp;        val parameter: String?
+&nbsp;    ) : StaticQueryAst
+&nbsp;
+&nbsp;    data class Pair(
+&nbsp;        val left: Comparison,
+&nbsp;        val connective: IrClassSymbol,
+&nbsp;        val right: Comparison
+&nbsp;    ) : StaticQueryAst
+&nbsp;
+&nbsp;    /** Keep the exact parenthesization of mixed AND/OR expressions through lowering. */
+&nbsp;    data class Logical(
+&nbsp;        val left: StaticQueryAst,
+&nbsp;        val connective: IrClassSymbol,
+&nbsp;        val right: StaticQueryAst
+&nbsp;    ) : StaticQueryAst
+&nbsp;
+&nbsp;    data class Membership(
+&nbsp;        val table: String,
+&nbsp;        val column: String,
+&nbsp;        val parameter: String,
+&nbsp;        val negated: Boolean
+&nbsp;    ) : StaticQueryAst
+&nbsp;
+&nbsp;    /** A missing offset and an explicit skip(0) have different SQL shapes. */
+&nbsp;    data class Limit(val count: Int?, val offset: Int?) : StaticQueryAst
+&nbsp;
+&nbsp;    data class Group(val column: String) : StaticQueryAst
+&nbsp;    data class Order(val column: String, val descending: Boolean) : StaticQueryAst
+&nbsp;    data class Projection(val column: String, val name: String) : StaticQueryAst
+&nbsp;    data class UnaryProjection(val functionName: String, val column: String, val alias: String) : StaticQueryAst
+&nbsp;    /** Only a complete standalone list can share label validation across executions. */
+&nbsp;    data class NullaryProjection(
+&nbsp;        val functionName: String,
+&nbsp;        val alias: String,
+&nbsp;        val standalone: Boolean = false
+&nbsp;    ) : StaticQueryAst
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

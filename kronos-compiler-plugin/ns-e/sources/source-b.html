@@ -1,0 +1,317 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityMapExportGeneratorKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityMapExportGeneratorKt (com.kotlinorm.compiler.fir.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityMapExportGeneratorKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (10/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    68.2%
+  </span>
+  <span class="absValue">
+    (30/44)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.5%
+  </span>
+  <span class="absValue">
+    (64/67)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.1%
+  </span>
+  <span class="absValue">
+    (502/517)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.entity.KronosEntityKey
+&nbsp;import com.kotlinorm.compiler.utils.AppendGeneratedEntityFieldId
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedEntityMapId
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedEntitySnapshotId
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import org.jetbrains.kotlin.descriptors.EffectiveVisibility
+&nbsp;import org.jetbrains.kotlin.descriptors.Modality
+&nbsp;import org.jetbrains.kotlin.descriptors.Visibilities
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirProperty
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+&nbsp;import org.jetbrains.kotlin.fir.declarations.builder.buildProperty
+&nbsp;import org.jetbrains.kotlin.fir.declarations.impl.FirResolvedDeclarationStatusImpl
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.moduleData
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+&nbsp;import org.jetbrains.kotlin.fir.scopes.impl.declaredMemberScope
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirLocalPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;import org.jetbrains.kotlin.name.StandardClassIds
+&nbsp;
+<b class="fc">&nbsp;private val snapshotName = Name.identifier(&quot;snapshot&quot;)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Generate a fresh ordered mutable map on each toDataMap() call. For example,
+&nbsp; * `appendGeneratedEntityField(snapshot, &quot;id&quot;, this.id)` reads the physical id directly.
+&nbsp; * The local map cannot escape before the return. Only stored fields participate, so
+&nbsp; * no property getter can observe the partially populated snapshot.
+&nbsp; */
+&nbsp;internal fun generateEntityMapExport(
+&nbsp;    session: FirSession,
+&nbsp;    body: EntityBodyBuilder,
+&nbsp;    fields: List&lt;FirProperty&gt;,
+&nbsp;): FirBlock? {
+<b class="pc">&nbsp;    val distinct = fields.size in 2..32 &amp;&amp; fields.haveUniqueNames()</b>
+&nbsp;    // Only the JVM runtime supplies the packed factory. Small maps retain spare capacity.
+<b class="fc">&nbsp;    if (distinct &amp;&amp; fields.size &gt; 4) {</b>
+<b class="pc">&nbsp;        session.packedSnapshot(body, fields)?.let { return it }</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    return session.localSnapshot(body, fields, distinct)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Use the append helper only for distinct names. Older runtimes and duplicate
+&nbsp; * names both retain MutableMap.put, including its last-write-wins behavior.
+&nbsp; */
+&nbsp;private fun FirSession.localSnapshot(
+&nbsp;    body: EntityBodyBuilder,
+&nbsp;    fields: List&lt;FirProperty&gt;,
+&nbsp;    distinct: Boolean
+&nbsp;): FirBlock? {
+<b class="pc">&nbsp;    val initializer = newSnapshot(body.resultType, fields.size) ?: return null</b>
+<b class="fc">&nbsp;    val append = if (distinct) snapshotAppender() else null</b>
+<b class="pc">&nbsp;    val writer = append ?: mutableMapPut() ?: return null</b>
+<b class="fc">&nbsp;    val snapshot = snapshotVariable(body.resultType, initializer)</b>
+<b class="fc">&nbsp;    return buildBlock {</b>
+<b class="fc">&nbsp;        coneTypeOrNull = body.resultType</b>
+<b class="fc">&nbsp;        statements += snapshot</b>
+&nbsp;        // Keep explicit null entries and box primitives at the MutableMap&lt;String, Any?&gt; boundary.
+<b class="fc">&nbsp;        for (property in fields) {</b>
+<b class="fc">&nbsp;            val map = snapshot.readSnapshot(body.resultType)</b>
+<b class="fc">&nbsp;            val name = stringLiteral(property.name.asString())</b>
+<b class="fc">&nbsp;            val value = body.access(property)</b>
+<b class="fc">&nbsp;            statements += if (append != null) {</b>
+<b class="fc">&nbsp;                append.call(builtinTypes.unitType.coneType, listOf(map, name, value))</b>
+&nbsp;            } else {
+<b class="fc">&nbsp;                writer.call(builtinTypes.nullableAnyType.coneType, listOf(name, value), receiver = map)</b>
+&nbsp;            }
+&nbsp;        }
+<b class="fc">&nbsp;        statements += body.returnStatement(snapshot.readSnapshot(body.resultType))</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Require the non-generic map, name and value overload supplied by Core. */
+&nbsp;private fun FirSession.snapshotAppender(): FirNamedFunctionSymbol? =
+<b class="fc">&nbsp;    topLevelFunctions(AppendGeneratedEntityFieldId).singleOrNull {</b>
+<b class="pc">&nbsp;        it.fir.valueParameters.size == 3 &amp;&amp; it.fir.typeParameters.isEmpty()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;/** After ignore rules, a duplicate still requires put&#39;s last-value, first-position semantics. */
+&nbsp;private fun List&lt;FirProperty&gt;.haveUniqueNames(): Boolean {
+<b class="fc">&nbsp;    val names = hashSetOf&lt;String&gt;()</b>
+<b class="fc">&nbsp;    return all { names.add(it.name.asString()) }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * For example, generate generatedEntitySnapshot(&quot;id&quot;, this.id, &quot;name&quot;, this.name, ...).
+&nbsp; * FIR2IR allocates one final array and fills it in source order. Every value is a
+&nbsp; * single argument, including arrays and nulls. A failed read never publishes the map.
+&nbsp; */
+&nbsp;private fun FirSession.packedSnapshot(body: EntityBodyBuilder, fields: List&lt;FirProperty&gt;): FirBlock? {
+<b class="pc">&nbsp;    val factory = topLevelFunctions(GeneratedEntitySnapshotId).singleOrNull {</b>
+<b class="pc">&nbsp;        it.fir.typeParameters.isEmpty() &amp;&amp; it.fir.valueParameters.singleOrNull()?.isVararg == true</b>
+<b class="nc">&nbsp;    } ?: return null</b>
+<b class="fc">&nbsp;    val slots = ArrayList&lt;FirExpression&gt;(fields.size * 2)</b>
+<b class="fc">&nbsp;    for (property in fields) {</b>
+<b class="fc">&nbsp;        slots += stringLiteral(property.name.asString())</b>
+<b class="fc">&nbsp;        slots += body.access(property)</b>
+&nbsp;    }
+&nbsp;    // Any? forces Object[] even when all properties happen to be strings.
+<b class="fc">&nbsp;    val arguments = metadataVararg(builtinTypes.nullableAnyType.coneType, slots)</b>
+<b class="fc">&nbsp;    return buildBlock {</b>
+<b class="fc">&nbsp;        coneTypeOrNull = body.resultType</b>
+<b class="fc">&nbsp;        statements += body.returnStatement(factory.call(body.resultType, listOf(arguments)))</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Bind the actual MutableMap member, avoiding same-named extensions in application code. */
+&nbsp;private fun FirSession.mutableMapPut(): FirNamedFunctionSymbol? {
+<b class="pc">&nbsp;    val map = symbolProvider.getClassLikeSymbolByClassId(StandardClassIds.MutableMap) as? FirRegularClassSymbol</b>
+<b class="nc">&nbsp;        ?: return null</b>
+<b class="fc">&nbsp;    val scope = declaredMemberScope(map.fir, memberRequiredPhase = FirResolvePhase.STATUS)</b>
+<b class="fc">&nbsp;    val candidates = mutableListOf&lt;FirNamedFunctionSymbol&gt;()</b>
+<b class="pc">&nbsp;    scope.processFunctionsByName(KotlinStdlib.mapPut) { if (it.fir.valueParameters.size == 2) candidates += it }</b>
+<b class="fc">&nbsp;    return candidates.singleOrNull()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Size the map from the fields actually exported, including nullable properties
+&nbsp; * but excluding ignored storage. At the default JVM load factor of 3/4, a map
+&nbsp; * holding 17 entries needs at least 23 buckets before rounding to a power of two.
+&nbsp; * Compute the hint here so the generated method contains only an integer literal.
+&nbsp; */
+&nbsp;private fun FirSession.newSnapshot(type: ConeKotlinType, fieldCount: Int): FirExpression? {
+<b class="pc">&nbsp;    val factory = topLevelFunctions(GeneratedEntityMapId).singleOrNull {</b>
+<b class="pc">&nbsp;        it.fir.valueParameters.size == 1 &amp;&amp; it.fir.typeParameters.isEmpty()</b>
+<b class="nc">&nbsp;    } ?: return null</b>
+&nbsp;    // Round up without oversizing exact thresholds such as 12 entries in 16 buckets.
+<b class="fc">&nbsp;    val capacity = ((fieldCount * 4L + 2) / 3).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()</b>
+<b class="fc">&nbsp;    return factory.call(type, listOf(intLiteral(capacity)))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Anchor the map in one local so every put and the final return share a single
+&nbsp; * instance. Keep storage local to the method even for singleton entities.
+&nbsp; */
+<b class="fc">&nbsp;private fun FirSession.snapshotVariable(type: ConeKotlinType, init: FirExpression) = buildProperty {</b>
+<b class="fc">&nbsp;    resolvePhase = FirResolvePhase.BODY_RESOLVE</b>
+<b class="fc">&nbsp;    moduleData = this@snapshotVariable.moduleData</b>
+<b class="fc">&nbsp;    origin = FirDeclarationOrigin.Plugin(KronosEntityKey)</b>
+<b class="fc">&nbsp;    isLocal = true</b>
+<b class="fc">&nbsp;    isVar = false</b>
+<b class="fc">&nbsp;    status = FirResolvedDeclarationStatusImpl(Visibilities.Local, Modality.FINAL, EffectiveVisibility.Local)</b>
+<b class="fc">&nbsp;    name = snapshotName</b>
+<b class="fc">&nbsp;    symbol = FirLocalPropertySymbol()</b>
+<b class="fc">&nbsp;    returnTypeRef = buildResolvedTypeRef { coneType = type }</b>
+<b class="fc">&nbsp;    initializer = init</b>
+<b class="fc">&nbsp;}</b>
+&nbsp;
+&nbsp;/** Each use has its own FIR node, bound to the already initialized local. */
+<b class="fc">&nbsp;private fun FirProperty.readSnapshot(type: ConeKotlinType) = buildPropertyAccessExpression {</b>
+<b class="fc">&nbsp;    coneTypeOrNull = type</b>
+<b class="fc">&nbsp;    calleeReference = buildResolvedNamedReference {</b>
+<b class="fc">&nbsp;        name = this@readSnapshot.name</b>
+<b class="fc">&nbsp;        resolvedSymbol = this@readSnapshot.symbol</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;}</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

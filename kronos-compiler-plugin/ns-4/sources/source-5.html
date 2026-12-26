@@ -1,0 +1,261 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > StaticSyntaxSymbols</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.symbols</a>
+</div>
+
+<h1>Coverage Summary for Class: StaticSyntaxSymbols (com.kotlinorm.compiler.backend.symbols)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">StaticSyntaxSymbols</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (13/13)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    61.8%
+  </span>
+  <span class="absValue">
+    (21/34)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (65/65)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.2%
+  </span>
+  <span class="absValue">
+    (882/889)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.symbols
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import com.kotlinorm.compiler.utils.PhysicalSelectionFqName
+&nbsp;import com.kotlinorm.compiler.utils.SelectPackageFqName
+&nbsp;import com.kotlinorm.compiler.utils.SqlOrderingClassId
+&nbsp;import com.kotlinorm.compiler.utils.SqlOrderingItemClassId
+&nbsp;import com.kotlinorm.compiler.utils.StringFqName
+&nbsp;import com.kotlinorm.compiler.utils.SyntaxExprPackageFqName
+&nbsp;import com.kotlinorm.compiler.utils.SyntaxSqlExprColumnClassId
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrEnumEntry
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrConstructorSymbol
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.types.classFqName
+&nbsp;import org.jetbrains.kotlin.ir.util.constructors
+&nbsp;import org.jetbrains.kotlin.ir.util.isVararg
+&nbsp;import org.jetbrains.kotlin.name.CallableId
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;import org.jetbrains.kotlin.name.FqName
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;
+&nbsp;// constructorAggregate takes the function name, physical column and output alias.
+&nbsp;private const val CONSTRUCTOR_AGGREGATE_ARITY = 3
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve the optional JVM syntax ABI once in this compilation. A changed constructor
+&nbsp; * or absent helper disables only sites that use it. No symbol crosses compiler sessions.
+&nbsp; */
+<b class="fc">&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)</b>
+<b class="fc">&nbsp;internal class StaticSyntaxSymbols(private val context: IrPluginContext) {</b>
+<b class="fc">&nbsp;    private val statementPackage = FqName(&quot;com.kotlinorm.syntax.statement&quot;)</b>
+<b class="fc">&nbsp;    private val limitPackage = FqName(&quot;com.kotlinorm.syntax.limit&quot;)</b>
+<b class="fc">&nbsp;    private fun grouping(name: String) = ClassId(FqName(&quot;com.kotlinorm.syntax.group&quot;), FqName(name), isLocal = false)</b>
+<b class="fc">&nbsp;    private fun paging(name: String) = ClassId(limitPackage, FqName(name), isLocal = false)</b>
+<b class="fc">&nbsp;    private fun expression(name: String) = ClassId(SyntaxExprPackageFqName, FqName(name), isLocal = false)</b>
+<b class="fc">&nbsp;    private fun statement(name: String) = ClassId(statementPackage, FqName(name), isLocal = false)</b>
+&nbsp;
+<b class="fc">&nbsp;    val column by constructor(SyntaxSqlExprColumnClassId, &quot;tableName&quot;, &quot;columnName&quot;, &quot;qualifier&quot;, &quot;identifier&quot;)</b>
+<b class="fc">&nbsp;    val binary by constructor(expression(&quot;SqlExpr.Binary&quot;), &quot;left&quot;, &quot;operator&quot;, &quot;right&quot;)</b>
+<b class="fc">&nbsp;    val parameter by constructor(expression(&quot;SqlExpr.Parameter&quot;), &quot;parameter&quot;, &quot;expandAsList&quot;)</b>
+<b class="fc">&nbsp;    val slot by constructor(expression(&quot;SqlParameter.SlotRef&quot;), &quot;callSiteId&quot;, &quot;slotId&quot;)</b>
+<b class="fc">&nbsp;    val named by constructor(expression(&quot;SqlParameter.Named&quot;), &quot;name&quot;)</b>
+<b class="fc">&nbsp;    val membership by constructor(expression(&quot;SqlExpr.In&quot;), &quot;expr&quot;, &quot;in&quot;, &quot;withNot&quot;)</b>
+<b class="fc">&nbsp;    val values by constructor(expression(&quot;SqlInRightOperand.Values&quot;), &quot;items&quot;)</b>
+<b class="fc">&nbsp;    val number by constructor(expression(&quot;SqlExpr.NumberLiteral&quot;), &quot;number&quot;)</b>
+<b class="fc">&nbsp;    val limit by constructor(paging(&quot;SqlLimit&quot;), &quot;offset&quot;, &quot;fetch&quot;)</b>
+<b class="fc">&nbsp;    val fetch by constructor(paging(&quot;SqlFetch&quot;), &quot;limit&quot;, &quot;unit&quot;, &quot;mode&quot;)</b>
+<b class="fc">&nbsp;    val fetchRows by enumEntry(paging(&quot;SqlFetchUnit&quot;), &quot;RowCount&quot;)</b>
+<b class="fc">&nbsp;    val fetchOnly by enumEntry(paging(&quot;SqlFetchMode&quot;), &quot;Only&quot;)</b>
+<b class="fc">&nbsp;    val group by constructor(grouping(&quot;SqlGroup&quot;), &quot;quantifier&quot;, &quot;items&quot;)</b>
+<b class="fc">&nbsp;    val groupItem by constructor(grouping(&quot;SqlGroupingItem.Expr&quot;), &quot;item&quot;)</b>
+<b class="fc">&nbsp;    val ordering by constructor(SqlOrderingItemClassId, &quot;expr&quot;, &quot;ordering&quot;, &quot;nullsOrdering&quot;)</b>
+<b class="fc">&nbsp;    val projection by constructor(statement(&quot;SqlSelectItem.Expr&quot;), &quot;expr&quot;, &quot;alias&quot;, &quot;metadata&quot;)</b>
+<b class="fc">&nbsp;    val source by constructor(statement(&quot;SqlSelectItemSource&quot;), &quot;tableName&quot;, &quot;columnName&quot;, &quot;qualifier&quot;, &quot;identifier&quot;)</b>
+<b class="fc">&nbsp;    val metadata by constructor(</b>
+<b class="fc">&nbsp;        statement(&quot;SqlSelectItemAliasMetadata&quot;), &quot;outputName&quot;, &quot;expression&quot;, &quot;scope&quot;, &quot;source&quot;, &quot;userReferenceable&quot;</b>
+&nbsp;    )
+&nbsp;
+<b class="fc">&nbsp;    val ascending by enumEntry(SqlOrderingClassId, &quot;Asc&quot;)</b>
+<b class="fc">&nbsp;    val descending by enumEntry(SqlOrderingClassId, &quot;Desc&quot;)</b>
+<b class="fc">&nbsp;    val sourceScope by enumEntry(statement(&quot;SqlSelectItemSourceScope&quot;), &quot;Source&quot;)</b>
+<b class="fc">&nbsp;    val selectedScope by enumEntry(statement(&quot;SqlSelectItemSourceScope&quot;), &quot;Selected&quot;)</b>
+<b class="fc">&nbsp;    val identifier by stringFunction(</b>
+<b class="fc">&nbsp;        &quot;com.kotlinorm.database&quot;, &quot;snapshotIdentifier&quot;, 1, FqName(&quot;com.kotlinorm.syntax.SqlIdentifier&quot;)</b>
+&nbsp;    )
+<b class="fc">&nbsp;    val constructorColumns by lazy {</b>
+<b class="fc">&nbsp;        val id = CallableId(SelectPackageFqName, Name.identifier(&quot;constructorColumns&quot;))</b>
+<b class="fc">&nbsp;        context.referenceFunctions(id).singleOrNull { symbol -&gt;</b>
+<b class="fc">&nbsp;            val parameter = symbol.owner.parameters.singleOrNull()</b>
+<b class="pc">&nbsp;            parameter?.varargElementType?.classFqName == FqName(&quot;kotlin.Pair&quot;) &amp;&amp;</b>
+<b class="fc">&nbsp;                symbol.owner.returnType.classFqName == FqName(&quot;kotlin.collections.List&quot;)</b>
+&nbsp;        }
+&nbsp;    }
+<b class="fc">&nbsp;    val unaryProjection by stringFunction(</b>
+<b class="fc">&nbsp;        SelectPackageFqName.asString(), &quot;constructorAggregate&quot;, CONSTRUCTOR_AGGREGATE_ARITY,</b>
+<b class="fc">&nbsp;        statement(&quot;SqlSelectItem.Expr&quot;).asSingleFqName()</b>
+&nbsp;    )
+<b class="fc">&nbsp;    val functionSelection by stringFunction(</b>
+<b class="fc">&nbsp;        SelectPackageFqName.asString(), &quot;generatedFunctionSelection&quot;, 2, PhysicalSelectionFqName</b>
+&nbsp;    )
+<b class="fc">&nbsp;    val nullaryProjection by stringFunction(</b>
+<b class="fc">&nbsp;        &quot;com.kotlinorm.functions&quot;, &quot;compiledNullaryProjection&quot;, 2, statement(&quot;SqlSelectItem.Expr&quot;).asSingleFqName()</b>
+&nbsp;    )
+&nbsp;
+&nbsp;    // SQL IN retains this list for the life of its class. Use the immutable singleton
+&nbsp;    // overload, never a vararg array that a caller could expose as a mutable view.
+<b class="fc">&nbsp;    val singleton by lazy {</b>
+<b class="fc">&nbsp;        context.referenceFunctions(KotlinStdlib.listOfFunction).singleOrNull {</b>
+<b class="fc">&nbsp;            val parameter = it.owner.parameters.singleOrNull()</b>
+<b class="pc">&nbsp;            parameter != null &amp;&amp; !parameter.isVararg &amp;&amp; it.owner.typeParameters.size == 1</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Check the complete parameter order before assigning positional IR arguments. */
+<b class="fc">&nbsp;    private fun constructor(id: ClassId, vararg names: String): Lazy&lt;IrConstructorSymbol?&gt; = lazy {</b>
+<b class="pc">&nbsp;        context.referenceClass(id)?.constructors?.singleOrNull { constructor -&gt;</b>
+<b class="fc">&nbsp;            val parameters = constructor.owner.parameters</b>
+<b class="pc">&nbsp;            parameters.size == names.size &amp;&amp; parameters.indices.all { parameters[it].name.asString() == names[it] }</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private fun enumEntry(id: ClassId, name: String) = lazy {</b>
+<b class="pc">&nbsp;        context.referenceClass(id)?.owner?.declarations?.filterIsInstance&lt;IrEnumEntry&gt;()</b>
+<b class="fc">&nbsp;            ?.singleOrNull { it.name.asString() == name }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Reject unrelated or inaccessible overloads before building a static initializer. */
+&nbsp;    private fun stringFunction(
+&nbsp;        pkg: String,
+&nbsp;        name: String,
+&nbsp;        count: Int,
+&nbsp;        result: FqName
+<b class="fc">&nbsp;    ): Lazy&lt;IrSimpleFunctionSymbol?&gt; = lazy {</b>
+<b class="fc">&nbsp;        val id = CallableId(FqName(pkg), Name.identifier(name))</b>
+<b class="fc">&nbsp;        context.referenceFunctions(id).singleOrNull {</b>
+<b class="fc">&nbsp;            val function = it.owner</b>
+<b class="fc">&nbsp;            val visibility = function.visibility</b>
+<b class="pc">&nbsp;            (visibility == DescriptorVisibilities.PUBLIC || visibility == DescriptorVisibilities.INTERNAL) &amp;&amp;</b>
+<b class="pc">&nbsp;                function.typeParameters.isEmpty() &amp;&amp; function.returnType.classFqName == result &amp;&amp;</b>
+<b class="pc">&nbsp;                function.parameters.size == count &amp;&amp; function.parameters.all { p -&gt; p.type.classFqName == StringFqName }</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,305 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > CheckedResultColumns</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.task</a>
+</div>
+
+<h1>Coverage Summary for Class: CheckedResultColumns (com.kotlinorm.beans.task)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CheckedResultColumns</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    80%
+  </span>
+  <span class="absValue">
+    (4/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.3%
+  </span>
+  <span class="absValue">
+    (5/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.3%
+  </span>
+  <span class="absValue">
+    (14/15)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    89.2%
+  </span>
+  <span class="absValue">
+    (107/120)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
+&nbsp;
+&nbsp;package com.kotlinorm.beans.task
+&nbsp;
+&nbsp;import com.kotlinorm.annotations.InternalKronosApi
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.parser.NamedParameterUtils.parseSqlStatement
+&nbsp;import com.kotlinorm.enums.KOperationType
+&nbsp;import com.kotlinorm.exceptions.ConflictingResultColumnLabels
+&nbsp;import com.kotlinorm.interfaces.KAtomicQueryTask
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.utils.StaticTypeInfo
+&nbsp;import com.kotlinorm.wrappers.hasFixedResultLabels
+&nbsp;import kotlin.reflect.KType
+&nbsp;
+&nbsp;/**
+&nbsp; * Immutable execution metadata for one query, apart from the mutable SQL text and stash.
+&nbsp; *
+&nbsp; * [targetType] is the logical result type consumed by the data-source wrapper. The
+&nbsp; * [resultColumns] map carries projection metadata to the single decode boundary; its keys
+&nbsp; * are planned result labels and therefore may not differ only by case. [stash] transports
+&nbsp; * operation-local binding metadata and is forwarded unchanged to the JDBC statement context.
+&nbsp; *
+&nbsp; * [listParameterOccurrences] identifies named-parameter occurrences that may expand to
+&nbsp; * multiple JDBC positions. It is interpreted together with [paramMap] by [parsed].
+&nbsp; *
+&nbsp; * @property sql named-parameter SQL to execute
+&nbsp; * @property paramMap values keyed by SQL parameter name
+&nbsp; * @property operationType query operation classification
+&nbsp; * @property statement optional structured query that produced [sql]
+&nbsp; * @property targetType complete logical result type, including generic arguments and nullability
+&nbsp; * @property stash mutable operation-local metadata shared with the data-source wrapper
+&nbsp; * @property resultColumns exact planned result labels and their logical decode metadata
+&nbsp; * @property listParameterOccurrences named-parameter occurrence indexes eligible for expansion
+&nbsp; * @property targetTypeInfo compiler-generated static metadata for [targetType], when available
+&nbsp; * @throws ConflictingResultColumnLabels when distinct metadata keys differ only by case
+&nbsp; */
+&nbsp;data class KronosAtomicQueryTask(
+&nbsp;    override var sql: String,
+&nbsp;    override val paramMap: Map&lt;String, Any?&gt; = mapOf(),
+&nbsp;    override val operationType: KOperationType = KOperationType.SELECT,
+&nbsp;    override val statement: SqlQuery? = null,
+&nbsp;    override val targetType: KType,
+&nbsp;    override val stash: MutableMap&lt;String, Any?&gt; = mutableMapOf(),
+&nbsp;    @InternalKronosApi
+&nbsp;    override val resultColumns: Map&lt;String, ResultColumnMetadata&gt; = emptyMap(),
+&nbsp;    val listParameterOccurrences: Set&lt;Int&gt; = emptySet(),
+&nbsp;    override val targetTypeInfo: StaticTypeInfo? = null
+&nbsp;) : KAtomicQueryTask {
+&nbsp;
+&nbsp;    init {
+&nbsp;        when {
+&nbsp;            resultColumns.size &lt;= 1 || resultColumns is CheckedResultColumns -&gt; Unit
+&nbsp;            resultColumns is ProjectionResultColumns -&gt; resultColumns.checkLabels()
+&nbsp;            else -&gt; checkTaskLabels(resultColumns)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Materializes named SQL and parameters into the exact JDBC SQL, value order, and
+&nbsp;     * parameter-name order used by binding.
+&nbsp;     *
+&nbsp;     * @return parsed JDBC statement metadata for this query
+&nbsp;     */
+&nbsp;    override fun parsed() = parseSqlStatement(sql, paramMap, listParameterOccurrences)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A constructor&#39;s expression arguments have no entity target to merge. Store
+&nbsp; * up to two source descriptors directly, keeping labels detached from mutable
+&nbsp; * fields. JDBC normally reads by exact label and never requests the entries.
+&nbsp; */
+&nbsp;internal class ProjectionResultColumns(
+&nbsp;    private val first: ResultColumnMetadata,
+&nbsp;    private val second: ResultColumnMetadata?
+&nbsp;) : AbstractMap&lt;String, ResultColumnMetadata&gt;() {
+&nbsp;    private val firstLabel = requireNotNull(first.columnLabel)
+&nbsp;    private val secondLabel = second?.let { requireNotNull(it.columnLabel) }
+&nbsp;
+&nbsp;    override val size: Int get() = if (second == null) 1 else 2
+&nbsp;    override fun containsKey(key: String): Boolean = get(key) != null
+&nbsp;    override fun get(key: String): ResultColumnMetadata? = when (key) {
+&nbsp;        firstLabel -&gt; first
+&nbsp;        secondLabel -&gt; second
+&nbsp;        else -&gt; null
+&nbsp;    }
+&nbsp;
+&nbsp;    // Materialize a read-only ordered view only for explicit map iteration.
+&nbsp;    override val entries get() = buildMap {
+&nbsp;        put(firstLabel, first)
+&nbsp;        if (secondLabel != null &amp;&amp; second != null) put(secondLabel, second)
+&nbsp;    }.entries
+&nbsp;
+&nbsp;    /** Keep the same lowercase comparison and exception order as wider projections. */
+&nbsp;    fun checkLabels() {
+&nbsp;        if (secondLabel != null &amp;&amp; firstLabel.lowercase() == secondLabel.lowercase()) {
+&nbsp;            throw ConflictingResultColumnLabels(listOf(firstLabel, secondLabel))
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A planner-owned immutable map has unique exact keys. If every label is
+&nbsp; * lowercase ASCII already, folding cannot introduce any new equality. Keep
+&nbsp; * custom maps on their original single traversal, including observable views.
+&nbsp; */
+&nbsp;private fun checkTaskLabels(columns: Map&lt;String, ResultColumnMetadata&gt;) {
+&nbsp;    val labels = columns.keys
+&nbsp;    if (columns.hasFixedResultLabels() &amp;&amp; labels.all { it.isFoldedAscii() }) return
+&nbsp;    checkResultLabels(labels)
+&nbsp;}
+&nbsp;
+&nbsp;/** Non-ASCII labels need full Unicode lowercasing, which can change the string length. */
+&nbsp;private fun String.isFoldedAscii(): Boolean {
+&nbsp;    for (character in this) if (character &gt; &#39;\u007f&#39; || character in &#39;A&#39;..&#39;Z&#39;) return false
+&nbsp;    return true
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A valid projection only needs a set of normalized labels. Build diagnostic groups
+&nbsp; * on failure so several collisions still report the first group in declaration order.
+&nbsp; */
+&nbsp;private fun checkResultLabels(labels: Set&lt;String&gt;) {
+&nbsp;    val seen = HashSet&lt;String&gt;(labels.size + labels.size / HASH_CAPACITY_DIVISOR + 1)
+&nbsp;    for (label in labels) {
+&nbsp;        if (!seen.add(label.lowercase())) {
+&nbsp;            val first = labels.groupBy(String::lowercase).values.first { it.size &gt; 1 }
+&nbsp;            throw ConflictingResultColumnLabels(first)
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Only this immutable map can carry a completed label check between tasks. The
+&nbsp; * underlying fields are the original metadata objects. Their declared type and
+&nbsp; * storage are fixed, but a change of property name requires a fresh label map.
+&nbsp; */
+<b class="fc">&nbsp;@OptIn(InternalKronosApi::class)</b>
+&nbsp;internal class CheckedResultColumns(fields: List&lt;Field&gt;) : AbstractMap&lt;String, ResultColumnMetadata&gt;() {
+<b class="fc">&nbsp;    private val labels = Array(fields.size) { fields[it].name }</b>
+<b class="fc">&nbsp;    private val byLabel = buildMap {</b>
+<b class="fc">&nbsp;        fields.forEachIndexed { index, field -&gt;</b>
+<b class="fc">&nbsp;            val label = labels[index]</b>
+<b class="pc">&nbsp;            put(label, ResultColumnMetadata(requireNotNull(field.kType), field, columnLabel = label))</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+<b class="fc">&nbsp;    init {</b>
+<b class="fc">&nbsp;        if (byLabel.size &gt; 1) checkResultLabels(byLabel.keys)</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+<b class="fc">&nbsp;    override val entries get() = byLabel.entries</b>
+<b class="fc">&nbsp;    override fun get(key: String): ResultColumnMetadata? = byLabel[key]</b>
+<b class="nc">&nbsp;    override fun containsKey(key: String): Boolean = byLabel.containsKey(key)</b>
+&nbsp;
+&nbsp;    /** Compare captured strings, not mutable field references, before reusing a checked label set. */
+<b class="fc">&nbsp;    fun matches(fields: List&lt;Field&gt;): Boolean = labels.indices.all { labels[it] == fields[it].name }</b>
+&nbsp;}
+&nbsp;
+&nbsp;// At the default load factor, reserve one extra bucket for every three entries.
+&nbsp;private const val HASH_CAPACITY_DIVISOR = 3
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

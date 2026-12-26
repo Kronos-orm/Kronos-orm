@@ -1,0 +1,230 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > FoldRowsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.task</a>
+</div>
+
+<h1>Coverage Summary for Class: FoldRowsKt (com.kotlinorm.beans.task)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">FoldRowsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    50%
+  </span>
+  <span class="absValue">
+    (1/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    80%
+  </span>
+  <span class="absValue">
+    (8/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    80%
+  </span>
+  <span class="absValue">
+    (40/50)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">FoldRowsKt$foldRows$1$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (10/10)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    50%
+  </span>
+  <span class="absValue">
+    (1/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    81.8%
+  </span>
+  <span class="absValue">
+    (9/11)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.3%
+  </span>
+  <span class="absValue">
+    (50/60)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.beans.task
+&nbsp;
+&nbsp;import com.kotlinorm.enums.QueryType
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.interfaces.KronosRow
+&nbsp;import com.kotlinorm.interfaces.KronosRowFoldingDataSourceWrapper
+&nbsp;import com.kotlinorm.interfaces.requireKronosRowMapping
+&nbsp;import kotlin.jvm.JvmName
+&nbsp;
+&nbsp;/** Use the connector supplied by the surrounding context, exactly as the row mapper does. */
+&nbsp;context(wrapper: KronosDataSourceWrapper)
+&nbsp;@JvmName(&quot;foldRowsInContext&quot;)
+&nbsp;fun &lt;A&gt; KronosQueryTask.foldRows(initial: A, operation: (A, KronosRow) -&gt; A): A =
+<b class="fc">&nbsp;    foldRows(initial, wrapper, operation)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Reduce active rows in result order, for example to group an ordered JOIN by parent id.
+&nbsp; * JDBC performs one pass without storing an intermediate list. A connector providing only
+&nbsp; * row mapping can still reduce the rows through its synchronous mapper.
+&nbsp; *
+&nbsp; * Read all required values inside [operation]. The row expires on callback exit, even on
+&nbsp; * failure. Empty queries return [initial]. Successful hooks receive the final accumulator
+&nbsp; * with [QueryType.Fold]. A failure stops iteration and skips the successful after hooks.
+&nbsp; *
+&nbsp; * @throws UnsupportedOperationException for cascades or connectors without live row mapping.
+&nbsp; */
+&nbsp;fun &lt;A&gt; KronosQueryTask.foldRows(
+&nbsp;    initial: A,
+<b class="nc">&nbsp;    wrapper: KronosDataSourceWrapper? = null,</b>
+&nbsp;    operation: (A, KronosRow) -&gt; A
+&nbsp;): A {
+<b class="fc">&nbsp;    requireKronosRowMapping()</b>
+<b class="fc">&nbsp;    return executeQuery(wrapper, QueryType.Fold) { dataSource, task -&gt;</b>
+<b class="pc">&nbsp;        if (dataSource is KronosRowFoldingDataSourceWrapper) {</b>
+<b class="nc">&nbsp;            dataSource.foldRows(task, initial, operation)</b>
+&nbsp;        } else {
+&nbsp;            // Keep older row connectors usable without retaining live rows or converting
+&nbsp;            // them to maps. Only the connector&#39;s list of Unit results is discarded.
+<b class="fc">&nbsp;            var result = initial</b>
+<b class="fc">&nbsp;            dataSource.requireKronosRowMapping().toList&lt;Unit&gt;(task) { row -&gt; result = operation(result, row) }</b>
+<b class="fc">&nbsp;            result</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

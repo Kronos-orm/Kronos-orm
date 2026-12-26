@@ -1,0 +1,222 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityStrategyGeneratorKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityStrategyGeneratorKt (com.kotlinorm.compiler.backend.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityStrategyGeneratorKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    85.7%
+  </span>
+  <span class="absValue">
+    (12/14)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (26/26)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98%
+  </span>
+  <span class="absValue">
+    (239/244)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:Suppress(&quot;DEPRECATION&quot;)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.symbols.fieldConstructorSymbol
+&nbsp;import com.kotlinorm.compiler.backend.symbols.kronosCommonStrategyConstructorSymbol
+&nbsp;import com.kotlinorm.compiler.backend.symbols.kronosObjectSymbol
+&nbsp;import com.kotlinorm.compiler.backend.utils.entityProperties
+&nbsp;import com.kotlinorm.compiler.utils.EntityStrategy
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
+&nbsp;import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
+&nbsp;import org.jetbrains.kotlin.ir.builders.irBoolean
+&nbsp;import org.jetbrains.kotlin.ir.builders.irCall
+&nbsp;import org.jetbrains.kotlin.ir.builders.irExprBody
+&nbsp;import org.jetbrains.kotlin.ir.builders.irGetObject
+&nbsp;import org.jetbrains.kotlin.ir.builders.irString
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrProperty
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrConst
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrExpression
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrExpressionBody
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.util.hasAnnotation
+&nbsp;import org.jetbrains.kotlin.ir.util.isAnnotation
+&nbsp;
+&nbsp;/**
+&nbsp; * @LogicDelete on a property supplies the field for __logicDelete.
+&nbsp; * The class-level @LogicDelete(false) disables it even if a property enables it.
+&nbsp; * Without either override the generated initializer reads Kronos.logicDeleteStrategy.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext)
+&nbsp;internal fun DeclarationIrBuilder.createKronosSpecialField(irClass: IrClass, strategy: EntityStrategy): IrExpressionBody =
+<b class="fc">&nbsp;    irExprBody(buildKronosSpecialField(irClass, strategy))</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve a model&#39;s configured strategy and the field it targets, then construct the strategy with
+&nbsp; * that field&#39;s generated metadata. Return the disabled strategy when neither a field annotation nor a
+&nbsp; * global default applies.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext)
+&nbsp;private fun IrBuilderWithScope.buildKronosSpecialField(irClass: IrClass, strategy: EntityStrategy): IrExpression {
+<b class="fc">&nbsp;    val annotationFqName = strategy.annotation</b>
+<b class="fc">&nbsp;    if (irClass.annotations.firstOrNull { it.isAnnotation(annotationFqName) }.explicitlyDisabled()) {</b>
+<b class="fc">&nbsp;        return irCall(kronosCommonStrategyConstructorSymbol).apply {</b>
+<b class="fc">&nbsp;            arguments[0] = irBoolean(false)</b>
+<b class="fc">&nbsp;            arguments[1] = irCall(fieldConstructorSymbol).apply {</b>
+<b class="fc">&nbsp;                arguments[0] = irString(&quot;&quot;)</b>
+<b class="fc">&nbsp;                arguments[1] = irString(&quot;&quot;)</b>
+<b class="fc">&nbsp;            }</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    val prop = irClass.entityProperties.firstOrNull { it.hasAnnotation(annotationFqName) }</b>
+<b class="fc">&nbsp;    if (prop != null) {</b>
+<b class="fc">&nbsp;        val annotation = prop.annotations.firstOrNull { it.isAnnotation(annotationFqName) }</b>
+<b class="fc">&nbsp;        val fieldExpr = buildFieldFromProperty(prop, irClass)</b>
+<b class="fc">&nbsp;        return irCall(kronosCommonStrategyConstructorSymbol).apply {</b>
+<b class="fc">&nbsp;            arguments[0] = irBoolean(!annotation.explicitlyDisabled())</b>
+<b class="fc">&nbsp;            arguments[1] = fieldExpr</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    // No annotated property — return the global default from Kronos object
+<b class="pc">&nbsp;    val getter = kronosObjectSymbol.owner.declarations</b>
+<b class="fc">&nbsp;        .filterIsInstance&lt;IrProperty&gt;()</b>
+<b class="fc">&nbsp;        .first { it.name == strategy.defaultProperty }</b>
+<b class="fc">&nbsp;        .getter ?: error(&quot;Kronos.${strategy.defaultProperty} getter is missing&quot;)</b>
+<b class="fc">&nbsp;    return irCall(getter.symbol).apply {</b>
+<b class="fc">&nbsp;        dispatchReceiver = irGetObject(kronosObjectSymbol)</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;}
+&nbsp;
+&nbsp;private fun IrConstructorCall?.explicitlyDisabled(): Boolean =
+<b class="pc">&nbsp;    (this?.arguments?.getOrNull(0) as? IrConst)?.value == false</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

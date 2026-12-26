@@ -1,0 +1,663 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > SchemaChange</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.ddl</a>
+</div>
+
+<h1>Coverage Summary for Class: SchemaChange (com.kotlinorm.orm.ddl)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">SchemaChange</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (45/45)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.ddl
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KTableIndex
+&nbsp;import com.kotlinorm.beans.dsl.KSelectable
+&nbsp;import com.kotlinorm.beans.task.KronosActionTask
+&nbsp;import com.kotlinorm.beans.task.KronosActionTask.Companion.merge
+&nbsp;import com.kotlinorm.beans.task.KronosActionTask.Companion.toKronosActionTask
+&nbsp;import com.kotlinorm.beans.task.KronosAtomicActionTask
+&nbsp;import com.kotlinorm.database.DatabaseCreateTable
+&nbsp;import com.kotlinorm.database.DatabaseSyncTable
+&nbsp;import com.kotlinorm.database.SqlManager.renderStatement
+&nbsp;import com.kotlinorm.database.SqlManager.statementsOf
+&nbsp;import com.kotlinorm.enums.DBType
+&nbsp;import com.kotlinorm.enums.KColumnType
+&nbsp;import com.kotlinorm.enums.KOperationType
+&nbsp;import com.kotlinorm.enums.PrimaryKeyType
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.orm.union.UnionClause
+&nbsp;import com.kotlinorm.syntax.SqlIdentifier
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlType
+&nbsp;import com.kotlinorm.syntax.statement.SqlColumnDefinition
+&nbsp;import com.kotlinorm.syntax.statement.SqlDdlStatement
+&nbsp;import com.kotlinorm.syntax.statement.SqlDmlStatement
+&nbsp;import com.kotlinorm.syntax.statement.SqlStatement
+&nbsp;import com.kotlinorm.syntax.statement.SqlIndexDefinition
+&nbsp;import com.kotlinorm.syntax.statement.SqlPrimaryKeyMode
+&nbsp;import com.kotlinorm.syntax.table.SqlTable
+&nbsp;import com.kotlinorm.utils.DataSourceUtil.orDefault
+&nbsp;import com.kotlinorm.utils.createKPojo
+&nbsp;import com.kotlinorm.utils.resolveRuntimeMetadata
+&nbsp;
+&nbsp;class TableOperation(private val wrapper: KronosDataSourceWrapper) {
+&nbsp;    val dataSource by lazy { wrapper.orDefault() }
+&nbsp;
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Query table existence
+&nbsp;     *
+&nbsp;     * @param instance Table instance
+&nbsp;     */
+&nbsp;    inline fun &lt;reified T : KPojo&gt; exists(instance: T = createKPojo&lt;T&gt;()) =
+&nbsp;        queryTableExistence(instance.__tableName, dataSource)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Query table existence
+&nbsp;     *
+&nbsp;     * @param tableName Table name
+&nbsp;     */
+&nbsp;    fun exists(tableName: String) = queryTableExistence(tableName, dataSource)
+&nbsp;
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Create table
+&nbsp;     *
+&nbsp;     * @param instance Table instance
+&nbsp;     */
+&nbsp;    inline fun &lt;reified T : KPojo&gt; createTable(instance: T = createKPojo&lt;T&gt;()) {
+&nbsp;        createPlan(instance).execute()
+&nbsp;    }
+&nbsp;
+&nbsp;    @PublishedApi
+&nbsp;    internal inline fun &lt;reified T : KPojo&gt; createPlan(instance: T): SchemaChange {
+&nbsp;        val metadata = instance.resolveRuntimeMetadata()
+&nbsp;        val statements = statementsOf(dataSource.dbType).createTable(
+&nbsp;            DatabaseCreateTable(
+&nbsp;                tableName = metadata.tableName,
+&nbsp;                tableComment = instance.__tableComment,
+&nbsp;                columns = metadata.allColumns,
+&nbsp;                indexes = metadata.tableIndexes
+&nbsp;            )
+&nbsp;        )
+&nbsp;        return SchemaChange(this, statements, KOperationType.CREATE)
+&nbsp;    }
+&nbsp;
+&nbsp;    inline fun &lt;reified T : KPojo&gt; createTable(
+&nbsp;        instance: T = createKPojo&lt;T&gt;(),
+&nbsp;        query: KSelectable&lt;*&gt;
+&nbsp;    ) {
+&nbsp;        buildCreateTableAsSelectTask(instance, query).execute(dataSource)
+&nbsp;    }
+&nbsp;
+&nbsp;    inline fun &lt;reified T : KPojo&gt; createTable(
+&nbsp;        instance: T = createKPojo&lt;T&gt;(),
+&nbsp;        query: UnionClause&lt;*&gt;
+&nbsp;    ) {
+&nbsp;        buildCreateTableAsSelectTask(instance, query).execute(dataSource)
+&nbsp;    }
+&nbsp;
+&nbsp;    inline fun &lt;reified T : KPojo&gt; buildCreateTableAsSelectTask(
+&nbsp;        instance: T = createKPojo&lt;T&gt;(),
+&nbsp;        query: KSelectable&lt;*&gt;
+&nbsp;    ): KronosActionTask {
+&nbsp;        return buildCreateTableAsSelectTaskForQuery(instance.__tableName, query)
+&nbsp;    }
+&nbsp;
+&nbsp;    inline fun &lt;reified T : KPojo&gt; buildCreateTableAsSelectTask(
+&nbsp;        instance: T = createKPojo&lt;T&gt;(),
+&nbsp;        query: UnionClause&lt;*&gt;
+&nbsp;    ): KronosActionTask {
+&nbsp;        return buildCreateTableAsSelectTaskForQuery(instance.__tableName, query)
+&nbsp;    }
+&nbsp;
+&nbsp;    @PublishedApi
+&nbsp;    internal fun buildCreateTableAsSelectTaskForQuery(
+&nbsp;        tableName: String,
+&nbsp;        query: KSelectable&lt;*&gt;
+&nbsp;    ): KronosActionTask {
+&nbsp;        val plan = query.toSqlQueryPlan(dataSource)
+&nbsp;        val statement = SqlDdlStatement.CreateTableAsSelect(
+&nbsp;            tableName = SqlIdentifier.of(tableName),
+&nbsp;            query = plan.query
+&nbsp;        )
+&nbsp;        return buildCreateTableAsSelectTaskFromQuery(
+&nbsp;            statement,
+&nbsp;            plan.parameters,
+&nbsp;            query.pojo.resolveRuntimeMetadata().fieldMap + plan.parameterFields
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    fun buildCreateTableAsSelectTaskFromQuery(
+&nbsp;        statement: SqlDdlStatement.CreateTableAsSelect,
+&nbsp;        parameterValues: Map&lt;String, Any?&gt; = emptyMap(),
+&nbsp;        fieldsMap: Map&lt;String, Field&gt; = emptyMap()
+&nbsp;    ): KronosActionTask {
+&nbsp;        val rendered = renderStatement(dataSource, statement, parameterValues, fieldsMap)
+&nbsp;        return KronosAtomicActionTask(
+&nbsp;            rendered.sql,
+&nbsp;            rendered.parameters,
+&nbsp;            KOperationType.CREATE,
+&nbsp;            statement = statement,
+&nbsp;            listParameterOccurrences = rendered.listParameterOccurrences
+&nbsp;        ).toKronosActionTask()
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Drop table
+&nbsp;     *
+&nbsp;     * @param instance Table instance
+&nbsp;     */
+&nbsp;    inline fun &lt;reified T : KPojo&gt; dropTable(instance: T = createKPojo&lt;T&gt;()) =
+&nbsp;        buildDropTableTask(instance.__tableName).execute(dataSource)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Drop table
+&nbsp;     *
+&nbsp;     * @param tableNames Table names
+&nbsp;     */
+&nbsp;    fun dropTable(vararg tableNames: String) =
+&nbsp;        tableNames.map { buildDropTableTask(it) }
+&nbsp;            .merge()
+&nbsp;            .execute(dataSource)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Truncate table
+&nbsp;     *
+&nbsp;     * @param instance Table instance
+&nbsp;     * @param restartIdentity Whether to reset the auto-increment value，only for `PostgreSQL` and `sqlite` for `reset auto increment`, default is `true`
+&nbsp;     */
+&nbsp;    inline fun &lt;reified T : KPojo&gt; truncateTable(
+&nbsp;        instance: T = createKPojo&lt;T&gt;(),
+&nbsp;        restartIdentity: Boolean = true
+&nbsp;    ) = buildTruncateTableTask(instance.__tableName, restartIdentity).execute(dataSource)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Truncate table
+&nbsp;     *
+&nbsp;     * @param tableName Table name
+&nbsp;     * @param restartIdentity Whether to reset the auto-increment value，only for `PostgreSQL` and `sqlite` for `reset auto increment`, default is `true`
+&nbsp;     */
+&nbsp;    fun truncateTable(vararg tableName: String, restartIdentity: Boolean = true) =
+&nbsp;        tableName.map { name -&gt;
+&nbsp;            buildTruncateTableTask(name, restartIdentity).atomicTasks
+&nbsp;        }.flatten().toKronosActionTask().execute(dataSource)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Synchronize table structure
+&nbsp;     *
+&nbsp;     * @param instance Table instance
+&nbsp;     * @return `true` when the table already existed and was synchronized; `false` when it was created
+&nbsp;     */
+&nbsp;    inline fun &lt;reified T : KPojo&gt; syncTable(instance: T = createKPojo&lt;T&gt;()): Boolean =
+&nbsp;        diff(instance).execute()
+&nbsp;
+&nbsp;    /** Plan only the requested changes to an existing table. No schema reads or writes. */
+&nbsp;    inline fun &lt;reified T : KPojo&gt; alterTable(
+&nbsp;        instance: T = createKPojo&lt;T&gt;(),
+&nbsp;        block: TableAlteration&lt;T&gt;.() -&gt; Unit
+&nbsp;    ): SchemaChange {
+&nbsp;        val metadata = instance.resolveRuntimeMetadata()
+&nbsp;        return TableAlteration&lt;T&gt;(
+&nbsp;            this,
+&nbsp;            metadata.tableName,
+&nbsp;            metadata.allColumns.forDdlSync(dataSource.dbType),
+&nbsp;            metadata.primaryKey
+&nbsp;        ).apply(block).plan()
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Read the database schema and plan the same statements that syncTable would execute. */
+&nbsp;    inline fun &lt;reified T : KPojo&gt; diff(instance: T = createKPojo&lt;T&gt;()): SchemaChange {
+&nbsp;        // 表名
+&nbsp;        val metadata = instance.resolveRuntimeMetadata()
+&nbsp;        val tableName = metadata.tableName
+&nbsp;
+&nbsp;        // 不存在就创建
+&nbsp;        if (!queryTableExistence(tableName, dataSource)) {
+&nbsp;            return createPlan(instance)
+&nbsp;        }
+&nbsp;        // 数据库类型
+&nbsp;        val dbType = dataSource.dbType
+&nbsp;
+&nbsp;        // 实体类列信息
+&nbsp;        val kronosColumns = metadata.allColumns.forDdlSync(dbType)
+&nbsp;        // 从实例中获取索引(oracle 需要 转大写)
+&nbsp;        val kronosIndexes = metadata.tableIndexes
+&nbsp;        val originalTableComment = queryTableComment(tableName, dataSource)
+&nbsp;        val tableComment = instance.__tableComment
+&nbsp;
+&nbsp;        // 获取实际表字段信息
+&nbsp;        val tableColumns = queryTableColumns(tableName, dataSource)
+&nbsp;        // 获取实际表索引信息
+&nbsp;        val tableIndexes = queryTableIndexes(tableName, dataSource)
+&nbsp;
+&nbsp;        // 新增、修改、删除字段
+&nbsp;        val diffColumns = columnDiffer(dbType, kronosColumns, tableColumns).apply { doLog(tableName) }
+&nbsp;        val diffIndexes = indexDiffer(kronosIndexes, tableIndexes, dbType)
+&nbsp;
+&nbsp;        val statements = statementsOf(dataSource.dbType).syncTable(
+&nbsp;            DatabaseSyncTable(
+&nbsp;                tableName,
+&nbsp;                originalTableComment,
+&nbsp;                tableComment,
+&nbsp;                kronosColumns,
+&nbsp;                tableColumns,
+&nbsp;                diffColumns,
+&nbsp;                kronosIndexes,
+&nbsp;                tableIndexes,
+&nbsp;                diffIndexes
+&nbsp;            )
+&nbsp;        )
+&nbsp;        return SchemaChange(this, statements, KOperationType.ALTER)
+&nbsp;    }
+&nbsp;
+&nbsp;    @PublishedApi
+&nbsp;    internal fun executeDdlStatements(statements: List&lt;SqlStatement&gt;, operationType: KOperationType) {
+&nbsp;        val (concurrent, transactional) = statements.partition { it.isConcurrentIndexStatement() }
+&nbsp;        if (transactional.isNotEmpty()) {
+&nbsp;            transactional.map { it.toActionTask(operationType) }.toKronosActionTask().execute(dataSource)
+&nbsp;        }
+&nbsp;        concurrent.forEach { dataSource.update(it.toActionTask(operationType)) }
+&nbsp;    }
+&nbsp;
+&nbsp;    @PublishedApi
+&nbsp;    internal fun List&lt;Field&gt;.forDdlSync(dbType: DBType): List&lt;Field&gt; =
+&nbsp;        if (dbType == DBType.Oracle) {
+&nbsp;            map { it.copy(columnName = it.columnName.uppercase()) }
+&nbsp;        } else {
+&nbsp;            this
+&nbsp;        }
+&nbsp;
+&nbsp;    private fun SqlStatement.isConcurrentIndexStatement(): Boolean =
+&nbsp;        this is SqlDdlStatement.CreateIndex &amp;&amp; concurrently
+&nbsp;
+&nbsp;    private fun SqlStatement.toActionTask(operationType: KOperationType): KronosAtomicActionTask {
+&nbsp;        val rendered = renderStatement(dataSource, this)
+&nbsp;        return KronosAtomicActionTask(
+&nbsp;            rendered.sql,
+&nbsp;            rendered.parameters,
+&nbsp;            operationType,
+&nbsp;            statement = this,
+&nbsp;            listParameterOccurrences = rendered.listParameterOccurrences
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    @PublishedApi
+&nbsp;    internal fun Field.toSqlColumnDefinition(): SqlColumnDefinition =
+&nbsp;        SqlColumnDefinition(
+&nbsp;            name = SqlIdentifier.of(columnName),
+&nbsp;            type = type.toSqlType(length, scale),
+&nbsp;            nullable = nullable,
+&nbsp;            primaryKey = primaryKey.toSqlPrimaryKeyMode(),
+&nbsp;            defaultValue = defaultValue?.let { SqlExpr.StringLiteral(it) }
+&nbsp;        )
+&nbsp;
+&nbsp;    @PublishedApi
+&nbsp;    internal fun KTableIndex.toSqlIndexDefinition(): SqlIndexDefinition {
+&nbsp;        val normalizedType = type.uppercase()
+&nbsp;        val normalizedMethod = method.uppercase()
+&nbsp;        return SqlIndexDefinition(
+&nbsp;            name = SqlIdentifier.of(name),
+&nbsp;            columns = columns.map { SqlIdentifier.of(it) },
+&nbsp;            unique = normalizedType == &quot;UNIQUE&quot; || normalizedMethod == &quot;UNIQUE&quot;,
+&nbsp;            method = method.takeUnless {
+&nbsp;                it.isBlank() ||
+&nbsp;                    it.equals(&quot;UNIQUE&quot;, ignoreCase = true) ||
+&nbsp;                    it.equals(type, ignoreCase = true)
+&nbsp;            }
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    inline fun &lt;reified T : KPojo&gt; buildCreateTableStatement(
+&nbsp;        instance: T = createKPojo&lt;T&gt;()
+&nbsp;    ): SqlDdlStatement.CreateTable {
+&nbsp;        val metadata = instance.resolveRuntimeMetadata()
+&nbsp;        return SqlDdlStatement.CreateTable(
+&nbsp;            tableName = SqlIdentifier.of(metadata.tableName),
+&nbsp;            columns = metadata.allColumns
+&nbsp;                .map { it.toSqlColumnDefinition() },
+&nbsp;            indexes = metadata.tableIndexes.map { it.toSqlIndexDefinition() },
+&nbsp;            comment = instance.__tableComment
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    inline fun &lt;reified T : KPojo&gt; buildCreateTableAsSelectStatement(
+&nbsp;        instance: T = createKPojo&lt;T&gt;(),
+&nbsp;        query: KSelectable&lt;*&gt;,
+&nbsp;        parameterValues: MutableMap&lt;String, Any?&gt; = mutableMapOf()
+&nbsp;    ): SqlDdlStatement.CreateTableAsSelect {
+&nbsp;        return buildCreateTableAsSelectSyntaxStatement(instance.__tableName, query, parameterValues)
+&nbsp;    }
+&nbsp;
+&nbsp;    inline fun &lt;reified T : KPojo&gt; buildCreateTableAsSelectStatement(
+&nbsp;        instance: T = createKPojo&lt;T&gt;(),
+&nbsp;        query: UnionClause&lt;*&gt;,
+&nbsp;        parameterValues: MutableMap&lt;String, Any?&gt; = mutableMapOf(),
+&nbsp;        parameterFields: MutableMap&lt;String, Field&gt; = mutableMapOf()
+&nbsp;    ): SqlDdlStatement.CreateTableAsSelect {
+&nbsp;        return buildCreateTableAsSelectSyntaxStatement(instance.__tableName, query, parameterValues, parameterFields)
+&nbsp;    }
+&nbsp;
+&nbsp;    @PublishedApi
+&nbsp;    internal fun buildCreateTableAsSelectSyntaxStatement(
+&nbsp;        tableName: String,
+&nbsp;        query: KSelectable&lt;*&gt;,
+&nbsp;        parameterValues: MutableMap&lt;String, Any?&gt;,
+&nbsp;        parameterFields: MutableMap&lt;String, Field&gt; = mutableMapOf()
+&nbsp;    ): SqlDdlStatement.CreateTableAsSelect {
+&nbsp;        val plan = query.toSqlQueryPlan(dataSource)
+&nbsp;        parameterValues.putAll(plan.parameters)
+&nbsp;        parameterFields.putAll(plan.parameterFields)
+&nbsp;        return SqlDdlStatement.CreateTableAsSelect(
+&nbsp;            tableName = SqlIdentifier.of(tableName),
+&nbsp;            query = plan.query
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    @PublishedApi
+&nbsp;    internal fun buildCreateTableAsSelectSyntaxStatement(
+&nbsp;        tableName: String,
+&nbsp;        query: UnionClause&lt;*&gt;,
+&nbsp;        parameterValues: MutableMap&lt;String, Any?&gt;,
+&nbsp;        parameterFields: MutableMap&lt;String, Field&gt;
+&nbsp;    ): SqlDdlStatement.CreateTableAsSelect {
+&nbsp;        return buildCreateTableAsSelectSyntaxStatement(
+&nbsp;            tableName,
+&nbsp;            query as KSelectable&lt;*&gt;,
+&nbsp;            parameterValues,
+&nbsp;            parameterFields
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    fun buildDropTableStatement(tableName: String, ifExists: Boolean = false): SqlDdlStatement.DropTable =
+&nbsp;        SqlDdlStatement.DropTable(
+&nbsp;            tableName = SqlIdentifier.of(tableName),
+&nbsp;            ifExists = ifExists
+&nbsp;        )
+&nbsp;
+&nbsp;    inline fun &lt;reified T : KPojo&gt; buildDropTableStatement(
+&nbsp;        instance: T = createKPojo&lt;T&gt;(),
+&nbsp;        ifExists: Boolean = false
+&nbsp;    ): SqlDdlStatement.DropTable =
+&nbsp;        buildDropTableStatement(instance.__tableName, ifExists)
+&nbsp;
+&nbsp;    fun buildDropTableTask(tableName: String): KronosActionTask {
+&nbsp;        return statementsOf(dataSource.dbType)
+&nbsp;            .dropTable(tableName, true)
+&nbsp;            .map { it.toActionTask(KOperationType.DROP) }
+&nbsp;            .toKronosActionTask()
+&nbsp;            .doBeforeExecute { wrapper -&gt;
+&nbsp;                if (wrapper.dbType == DBType.Oracle &amp;&amp; !queryTableExistence(tableName, wrapper)) {
+&nbsp;                    atomicTasks.clear()
+&nbsp;                }
+&nbsp;            }
+&nbsp;    }
+&nbsp;
+&nbsp;    fun buildTruncateTableStatement(tableName: String, restartIdentity: Boolean = true): SqlDmlStatement.Truncate =
+&nbsp;        SqlDmlStatement.Truncate(
+&nbsp;            table = SqlTable.Ident(tableName),
+&nbsp;            restartIdentity = restartIdentity
+&nbsp;        )
+&nbsp;
+&nbsp;    inline fun &lt;reified T : KPojo&gt; buildTruncateTableStatement(
+&nbsp;        instance: T = createKPojo&lt;T&gt;(),
+&nbsp;        restartIdentity: Boolean = true
+&nbsp;    ): SqlDmlStatement.Truncate =
+&nbsp;        buildTruncateTableStatement(instance.__tableName, restartIdentity)
+&nbsp;
+&nbsp;    fun buildTruncateTableTask(tableName: String, restartIdentity: Boolean = true): KronosActionTask {
+&nbsp;        return statementsOf(dataSource.dbType)
+&nbsp;            .truncateTable(tableName, restartIdentity)
+&nbsp;            .map { it.toActionTask(KOperationType.TRUNCATE) }
+&nbsp;            .toKronosActionTask()
+&nbsp;    }
+&nbsp;
+&nbsp;    fun buildCreateIndexStatement(
+&nbsp;        indexName: String,
+&nbsp;        tableName: String,
+&nbsp;        columns: List&lt;String&gt;,
+&nbsp;        unique: Boolean = false
+&nbsp;    ): SqlDdlStatement.CreateIndex =
+&nbsp;        SqlDdlStatement.CreateIndex(
+&nbsp;            indexName = SqlIdentifier.of(indexName),
+&nbsp;            tableName = SqlIdentifier.of(tableName),
+&nbsp;            columns = columns.map { SqlIdentifier.of(it) },
+&nbsp;            unique = unique
+&nbsp;        )
+&nbsp;
+&nbsp;    fun buildDropIndexStatement(indexName: String, tableName: String): SqlDdlStatement.DropIndex =
+&nbsp;        SqlDdlStatement.DropIndex(
+&nbsp;            indexName = SqlIdentifier.of(indexName),
+&nbsp;            tableName = SqlIdentifier.of(tableName)
+&nbsp;        )
+&nbsp;
+&nbsp;    fun buildAddColumnStatement(
+&nbsp;        tableName: String,
+&nbsp;        column: SqlColumnDefinition
+&nbsp;    ): SqlDdlStatement.AlterTable.AddColumn =
+&nbsp;        SqlDdlStatement.AlterTable.AddColumn(
+&nbsp;            tableName = SqlIdentifier.of(tableName),
+&nbsp;            column = column
+&nbsp;        )
+&nbsp;
+&nbsp;    fun buildDropColumnStatement(tableName: String, columnName: String): SqlDdlStatement.AlterTable.DropColumn =
+&nbsp;        SqlDdlStatement.AlterTable.DropColumn(
+&nbsp;            tableName = SqlIdentifier.of(tableName),
+&nbsp;            columnName = SqlIdentifier.of(columnName)
+&nbsp;        )
+&nbsp;
+&nbsp;    fun buildModifyColumnStatement(
+&nbsp;        tableName: String,
+&nbsp;        column: SqlColumnDefinition
+&nbsp;    ): SqlDdlStatement.AlterTable.ModifyColumn =
+&nbsp;        SqlDdlStatement.AlterTable.ModifyColumn(
+&nbsp;            tableName = SqlIdentifier.of(tableName),
+&nbsp;            column = column
+&nbsp;        )
+&nbsp;
+&nbsp;    private fun PrimaryKeyType.toSqlPrimaryKeyMode(): SqlPrimaryKeyMode =
+&nbsp;        when (this) {
+&nbsp;            PrimaryKeyType.NOT -&gt; SqlPrimaryKeyMode.NotPrimary
+&nbsp;            PrimaryKeyType.DEFAULT -&gt; SqlPrimaryKeyMode.Primary
+&nbsp;            PrimaryKeyType.IDENTITY -&gt; SqlPrimaryKeyMode.Identity
+&nbsp;            PrimaryKeyType.UUID -&gt; SqlPrimaryKeyMode.Uuid
+&nbsp;            PrimaryKeyType.SNOWFLAKE -&gt; SqlPrimaryKeyMode.Snowflake
+&nbsp;            PrimaryKeyType.CUSTOM -&gt; SqlPrimaryKeyMode.Primary
+&nbsp;        }
+&nbsp;
+&nbsp;    private fun KColumnType.toSqlType(length: Int, scale: Int): SqlType =
+&nbsp;        when (this) {
+&nbsp;            KColumnType.BIT -&gt; SqlType.Boolean
+&nbsp;            KColumnType.TINYINT,
+&nbsp;            KColumnType.SMALLINT,
+&nbsp;            KColumnType.INT,
+&nbsp;            KColumnType.MEDIUMINT,
+&nbsp;            KColumnType.YEAR,
+&nbsp;            KColumnType.SERIAL -&gt; SqlType.Int
+&nbsp;            KColumnType.BIGINT -&gt; SqlType.Long
+&nbsp;            KColumnType.REAL,
+&nbsp;            KColumnType.FLOAT -&gt; SqlType.Float
+&nbsp;            KColumnType.DOUBLE -&gt; SqlType.Double
+&nbsp;            KColumnType.DECIMAL,
+&nbsp;            KColumnType.NUMERIC -&gt; SqlType.Decimal((length to scale).takeIf { length &gt; 0 })
+&nbsp;            KColumnType.CHAR,
+&nbsp;            KColumnType.VARCHAR,
+&nbsp;            KColumnType.NCHAR,
+&nbsp;            KColumnType.NVARCHAR -&gt; SqlType.Varchar(length.takeIf { it &gt; 0 })
+&nbsp;            KColumnType.TEXT,
+&nbsp;            KColumnType.LONGTEXT,
+&nbsp;            KColumnType.MEDIUMTEXT,
+&nbsp;            KColumnType.CLOB,
+&nbsp;            KColumnType.NCLOB -&gt; SqlType.Named(type)
+&nbsp;            KColumnType.DATE -&gt; SqlType.Date
+&nbsp;            KColumnType.TIME -&gt; SqlType.Time()
+&nbsp;            KColumnType.DATETIME,
+&nbsp;            KColumnType.TIMESTAMP -&gt; SqlType.Timestamp()
+&nbsp;            KColumnType.JSON -&gt; SqlType.Json
+&nbsp;            KColumnType.GEOMETRY -&gt; SqlType.Geometry
+&nbsp;            KColumnType.POINT -&gt; SqlType.Point
+&nbsp;            KColumnType.LINESTRING -&gt; SqlType.LineString
+&nbsp;            KColumnType.BINARY,
+&nbsp;            KColumnType.VARBINARY,
+&nbsp;            KColumnType.LONGVARBINARY,
+&nbsp;            KColumnType.BLOB,
+&nbsp;            KColumnType.MEDIUMBLOB,
+&nbsp;            KColumnType.LONGBLOB,
+&nbsp;            KColumnType.UUID,
+&nbsp;            KColumnType.ENUM,
+&nbsp;            KColumnType.SET,
+&nbsp;            KColumnType.XML,
+&nbsp;            KColumnType.UNDEFINED -&gt; SqlType.Named(type)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;/** A snapshot of planned DDL. Previewing it never executes DDL. */
+<b class="fc">&nbsp;class SchemaChange @PublishedApi internal constructor(</b>
+<b class="fc">&nbsp;    private val owner: TableOperation,</b>
+<b class="fc">&nbsp;    private val statements: List&lt;SqlStatement&gt;,</b>
+<b class="fc">&nbsp;    private val operation: KOperationType</b>
+&nbsp;) {
+<b class="fc">&nbsp;    fun toSql(): List&lt;String&gt; = statements.map { renderStatement(owner.dataSource, it).sql }</b>
+&nbsp;
+&nbsp;    /** Returns false for a create plan and true for an alteration plan. */
+&nbsp;    fun execute(): Boolean {
+<b class="fc">&nbsp;        owner.executeDdlStatements(statements, operation)</b>
+<b class="fc">&nbsp;        return operation != KOperationType.CREATE</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

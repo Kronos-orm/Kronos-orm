@@ -1,0 +1,348 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > SelectSyntaxKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.select</a>
+</div>
+
+<h1>Coverage Summary for Class: SelectSyntaxKt (com.kotlinorm.orm.select)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">SelectSyntaxKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (17/17)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.9%
+  </span>
+  <span class="absValue">
+    (47/56)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.2%
+  </span>
+  <span class="absValue">
+    (56/57)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.2%
+  </span>
+  <span class="absValue">
+    (536/569)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">SelectSyntaxKt$cursorComparison$$inlined$getOrBuild$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+  <tr>
+    <td class="name">SelectSyntaxKt$orderingItem$$inlined$getOrBuild$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+  <tr>
+    <td class="name">SelectSyntaxKt$pageLimit$$inlined$getOrBuild$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    85%
+  </span>
+  <span class="absValue">
+    (17/20)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.9%
+  </span>
+  <span class="absValue">
+    (47/56)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.2%
+  </span>
+  <span class="absValue">
+    (56/57)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.2%
+  </span>
+  <span class="absValue">
+    (536/569)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.select
+&nbsp;
+&nbsp;import com.kotlinorm.database.snapshotColumn
+&nbsp;import com.kotlinorm.database.snapshotIdentifier
+&nbsp;import com.kotlinorm.orm.sql.CompiledSqlAstCache
+&nbsp;import com.kotlinorm.orm.sql.totalCountSelectItem
+&nbsp;import com.kotlinorm.syntax.SqlIdentifier
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.group.SqlGroup
+&nbsp;import com.kotlinorm.syntax.group.SqlGroupingItem
+&nbsp;import com.kotlinorm.syntax.limit.SqlLimit
+&nbsp;import com.kotlinorm.syntax.order.SqlOrdering
+&nbsp;import com.kotlinorm.syntax.order.SqlOrderingItem
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItem
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemSource
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
+&nbsp;import com.kotlinorm.syntax.table.SqlTable
+&nbsp;import com.kotlinorm.syntax.table.SqlTableAlias
+&nbsp;
+&nbsp;/** Count planning only needs an immutable constant when the original projection is dispensable. */
+<b class="fc">&nbsp;internal val countProjection = listOf(totalCountSelectItem())</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Share physical FROM leaves across fresh single-table and joined queries. A database and
+&nbsp; * a table remain distinct identifier parts even if either contains a dot. A database plus
+&nbsp; * an alias needs three independent strings, so leave that less common shape uncached.
+&nbsp; */
+&nbsp;internal fun physicalTable(database: String?, name: String, alias: String?): SqlTable.Ident {
+<b class="fc">&nbsp;    if (database == null) {</b>
+<b class="fc">&nbsp;        return CompiledSqlAstCache.getOrBuildNamed(&quot;physicalTable&quot;, 0L, alias, name) { qualifier, table -&gt;</b>
+<b class="fc">&nbsp;            SqlTable.Ident(table, qualifier?.let(::SqlTableAlias), identifier = table.snapshotIdentifier())</b>
+&nbsp;        }
+&nbsp;    }
+<b class="fc">&nbsp;    if (alias == null) {</b>
+<b class="fc">&nbsp;        return CompiledSqlAstCache.getOrBuildNamed(&quot;physicalTable&quot;, 1L, database, name) { schema, table -&gt;</b>
+<b class="pc">&nbsp;            SqlTable.Ident(&quot;$schema.$table&quot;, identifier = SqlIdentifier.of(requireNotNull(schema), table))</b>
+&nbsp;        }
+&nbsp;    }
+<b class="fc">&nbsp;    return SqlTable.Ident(&quot;$database.$name&quot;, SqlTableAlias(alias), identifier = SqlIdentifier.of(database, name))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Only rebuild a column from strings when its identifiers have exactly the default boundaries. */
+&nbsp;internal fun SqlExpr.Column.hasSimpleIdentifiers(): Boolean =
+<b class="pc">&nbsp;    identifier.parts.size == 1 &amp;&amp; identifier.last == columnName &amp;&amp;</b>
+<b class="pc">&nbsp;        if (tableName == null) qualifier == null else qualifier?.let { it.parts.size == 1 &amp;&amp; it.last == tableName } == true</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * SelectContext stores expression keys only. Rebind them once in source order, retaining duplicate
+&nbsp; * keys and the original immutable group if all keys remain valid. A changed alias must affect
+&nbsp; * only the current query, even when the original group came from a compiler-owned static field.
+&nbsp; */
+&nbsp;internal inline fun SqlGroup.mapGroupKeys(rewrite: (SqlExpr) -&gt; SqlExpr): SqlGroup {
+<b class="fc">&nbsp;    for (index in items.indices) {</b>
+<b class="fc">&nbsp;        val original = (items[index] as SqlGroupingItem.Expr).item</b>
+<b class="fc">&nbsp;        val replacement = rewrite(original)</b>
+<b class="fc">&nbsp;        if (replacement === original) continue</b>
+<b class="fc">&nbsp;        if (items.size == 1) return copy(items = listOf(SqlGroupingItem.Expr(replacement)))</b>
+&nbsp;
+&nbsp;        // Do not re-evaluate earlier keys. Each bind can reserve parameters for a nested query.
+<b class="fc">&nbsp;        return copy(items = buildList(items.size) {</b>
+<b class="fc">&nbsp;            for (before in 0 until index) add(items[before])</b>
+<b class="fc">&nbsp;            add(SqlGroupingItem.Expr(replacement))</b>
+<b class="fc">&nbsp;            for (after in index + 1 until items.size) {</b>
+<b class="fc">&nbsp;                val key = items[after] as SqlGroupingItem.Expr</b>
+<b class="fc">&nbsp;                val next = rewrite(key.item)</b>
+<b class="pc">&nbsp;                add(if (next === key.item) key else SqlGroupingItem.Expr(next))</b>
+&nbsp;            }
+<b class="fc">&nbsp;        })</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return this</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Keep expressions with dynamic values or custom qualifiers out of the shared grouping cache. */
+&nbsp;internal fun singleGroup(expr: SqlExpr): SqlGroup {
+<b class="pc">&nbsp;    if (expr !is SqlExpr.Column || !expr.hasSimpleIdentifiers()) {</b>
+<b class="fc">&nbsp;        return SqlGroup(items = listOf(SqlGroupingItem.Expr(expr)))</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return CompiledSqlAstCache.getOrBuildNamed(&quot;singleGroup&quot;, 0L, expr.tableName, expr.columnName) { table, name -&gt;</b>
+<b class="fc">&nbsp;        val column = snapshotColumn(table, name)</b>
+<b class="fc">&nbsp;        SqlGroup(items = listOf(SqlGroupingItem.Expr(column)))</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Direction belongs to the ORDER BY node even when the same selector is reused in both orders. */
+&nbsp;internal fun orderingItem(expr: SqlExpr, direction: SqlOrdering): SqlOrderingItem {
+<b class="fc">&nbsp;    if (expr !is SqlExpr.Column || !expr.hasSimpleIdentifiers()) return SqlOrderingItem(expr, direction)</b>
+<b class="fc">&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;orderColumn&quot;, direction.ordinal.toLong(), expr.tableName, expr.columnName) {</b>
+<b class="fc">&nbsp;        SqlOrderingItem(snapshotColumn(expr.tableName, expr.columnName), direction)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Cache pagination literals by their exact numeric pair. A missing offset differs from OFFSET 0. */
+<b class="fc">&nbsp;internal fun pageLimit(size: Int, offset: Int? = null): SqlLimit {</b>
+<b class="fc">&nbsp;    val shape = (size.toLong() shl Int.SIZE_BITS) or ((offset ?: -1).toLong() and PAGE_OFFSET_MASK)</b>
+<b class="fc">&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;pageLimit&quot;, shape xor (shape ushr Int.SIZE_BITS), null, &quot;&quot;) {</b>
+<b class="fc">&nbsp;        SqlLimit.limit(size, offset)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A seek over one physical key can reuse its comparison across page requests. A renamed
+&nbsp; * parameter or a direction change selects a different entry. Nonstandard source columns
+&nbsp; * retain their original structured identifiers, including database-qualified aliases.
+&nbsp; */
+&nbsp;internal fun cursorComparison(column: SqlExpr.Column, direction: SqlOrdering, parameter: String): SqlExpr.Binary {
+<b class="fc">&nbsp;    val operator = if (direction == SqlOrdering.Desc) SqlBinaryOperator.LessThan else SqlBinaryOperator.GreaterThan</b>
+<b class="pc">&nbsp;    if (column.tableName != null || !column.hasSimpleIdentifiers()) {</b>
+<b class="nc">&nbsp;        return SqlExpr.Binary(column, operator, SqlExpr.Parameter(SqlParameter.Named(parameter)))</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;cursorColumn&quot;, direction.ordinal.toLong(), parameter, column.columnName) {</b>
+<b class="fc">&nbsp;        val key = snapshotColumn(null, column.columnName)</b>
+<b class="fc">&nbsp;        SqlExpr.Binary(key, operator, SqlExpr.Parameter(SqlParameter.Named(parameter)))</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Cache the final labeled column in one lookup. No Field, callback, or row data escapes. */
+&nbsp;internal fun projectedColumn(name: String, alias: String?): SqlSelectItem.Expr =
+<b class="fc">&nbsp;    CompiledSqlAstCache.getOrBuildNamed(&quot;projectColumn&quot;, 0L, alias, name) { label, column -&gt;</b>
+<b class="fc">&nbsp;        physicalColumnItem(column, label)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;/** Default columns use a property alias only when it differs from the physical name. */
+&nbsp;internal fun physicalColumn(name: String, column: String): SqlSelectItem.Expr =
+<b class="fc">&nbsp;    physicalColumnItem(column, name.takeIf { it != column })</b>
+&nbsp;
+&nbsp;/** Both default and explicit projections share the same immutable source identifier. */
+&nbsp;private fun physicalColumnItem(name: String, alias: String?): SqlSelectItem.Expr {
+<b class="fc">&nbsp;    val column = snapshotColumn(null, name)</b>
+<b class="fc">&nbsp;    val source = SqlSelectItemSource(null, name, identifier = column.identifier)</b>
+<b class="fc">&nbsp;    return columnItem(column, alias, alias ?: name, source)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Keep alias resolution metadata identical for cached columns and explicitly bound items. */
+&nbsp;internal fun columnItem(
+&nbsp;    expr: SqlExpr,
+&nbsp;    alias: String?,
+&nbsp;    outputName: String,
+&nbsp;    source: SqlSelectItemSource
+<b class="fc">&nbsp;) = SqlSelectItem.Expr(</b>
+<b class="fc">&nbsp;    expr = expr,</b>
+<b class="fc">&nbsp;    alias = alias,</b>
+<b class="fc">&nbsp;    metadata = SqlSelectItemAliasMetadata(</b>
+<b class="fc">&nbsp;        outputName = outputName,</b>
+<b class="fc">&nbsp;        expression = expr,</b>
+<b class="fc">&nbsp;        scope = if (alias == null) SqlSelectItemSourceScope.Source else SqlSelectItemSourceScope.Selected,</b>
+<b class="fc">&nbsp;        source = source,</b>
+<b class="fc">&nbsp;        userReferenceable = true</b>
+&nbsp;    )
+&nbsp;)
+&nbsp;
+&nbsp;private const val PAGE_OFFSET_MASK = 0xffff_ffffL
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

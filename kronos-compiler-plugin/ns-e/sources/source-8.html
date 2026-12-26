@@ -1,0 +1,327 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityHydrationGeneratorKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityHydrationGeneratorKt (com.kotlinorm.compiler.fir.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityHydrationGeneratorKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (12/12)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    61.8%
+  </span>
+  <span class="absValue">
+    (21/34)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (69/69)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.6%
+  </span>
+  <span class="absValue">
+    (479/496)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.MappedEntityField
+&nbsp;import com.kotlinorm.compiler.fir.utils.isConcreteRuntimeType
+&nbsp;import com.kotlinorm.compiler.utils.GET_SAFE_VALUE_PARAMETER_COUNT
+&nbsp;import com.kotlinorm.compiler.utils.GetSafeValueId
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+&nbsp;import org.jetbrains.kotlin.fir.expressions.ExhaustivenessStatus
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirOperation
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.FirVariableAssignmentBuilder
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildElseIfTrueCondition
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildTypeOperatorCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildUnitExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildVariableAssignment
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildWhenBranch
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildWhenExpression
+&nbsp;import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+&nbsp;import org.jetbrains.kotlin.fir.scopes.FirScope
+&nbsp;import org.jetbrains.kotlin.fir.scopes.impl.declaredMemberScope
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;import org.jetbrains.kotlin.name.StandardClassIds
+&nbsp;import org.jetbrains.kotlin.types.ConstantValueKind
+&nbsp;import org.jetbrains.kotlin.util.OperatorNameConventions
+&nbsp;
+&nbsp;/**
+&nbsp; * Generate the equivalent of `if (map.containsKey(&quot;name&quot;)) this.name = map[&quot;name&quot;] as? String`
+&nbsp; * for each mapped field. The safe variant replaces the map read with Kronos&#39;s codec call.
+&nbsp; *
+&nbsp; * The guard preserves absent fields and still allows a present null to be assigned.
+&nbsp; * The return cast follows the KPojo contract, where an override returns the same
+&nbsp; * instance through the caller&#39;s type parameter. Only the raw map read uses a safe
+&nbsp; * cast. A decoded value must conform to the exact storage type.
+&nbsp; */
+&nbsp;internal fun generateEntityHydration(
+&nbsp;    session: FirSession,
+&nbsp;    body: EntityBodyBuilder,
+&nbsp;    fields: List&lt;MappedEntityField&gt;,
+&nbsp;    decode: Boolean,
+&nbsp;): FirBlock? {
+<b class="pc">&nbsp;    val mapScope = session.mapScope() ?: return null</b>
+<b class="pc">&nbsp;    val containsKey = mapScope.singleArgumentFunction(KotlinStdlib.mapContainsKey) ?: return null</b>
+<b class="pc">&nbsp;    val readValue = mapScope.valueReader(session, body, fields, decode) ?: return null</b>
+&nbsp;    // Decoder results must match storage exactly. Only raw values use safe casts.
+<b class="fc">&nbsp;    val operation = if (decode) FirOperation.AS else FirOperation.SAFE_AS</b>
+<b class="fc">&nbsp;    return buildBlock {</b>
+<b class="fc">&nbsp;        coneTypeOrNull = body.resultType</b>
+<b class="fc">&nbsp;        for (field in fields) {</b>
+<b class="fc">&nbsp;            val present = containsKey.call(</b>
+<b class="fc">&nbsp;                session.builtinTypes.booleanType.coneType,</b>
+<b class="fc">&nbsp;                listOf(stringLiteral(field.property.name.asString())),</b>
+<b class="fc">&nbsp;                receiver = body.parameter(0)</b>
+&nbsp;            )
+<b class="fc">&nbsp;            val fieldType = if (decode) field.property.storageType else body.safeCastType(field.property)</b>
+<b class="fc">&nbsp;            statements += assignWhenPresent(session, present) {</b>
+<b class="fc">&nbsp;                lValue = body.access(field.property)</b>
+&nbsp;                // The conversion call belongs inside the branch so absent fields never invoke a codec.
+<b class="fc">&nbsp;                rValue = readValue(field).castTo(fieldType, operation)</b>
+&nbsp;            }
+&nbsp;        }
+<b class="fc">&nbsp;        statements += body.returnStatement(body.receiver().castTo(body.resultType, FirOperation.AS))</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Select the raw Map.get path or the codec path once before visiting the mapped properties. */
+&nbsp;private fun FirScope.valueReader(
+&nbsp;    session: FirSession,
+&nbsp;    body: EntityBodyBuilder,
+&nbsp;    fields: List&lt;MappedEntityField&gt;,
+&nbsp;    decode: Boolean,
+&nbsp;): ((MappedEntityField) -&gt; FirExpression)? {
+<b class="fc">&nbsp;    if (decode) return session.safeValueReader(body, fields)</b>
+<b class="pc">&nbsp;    val get = singleArgumentFunction(OperatorNameConventions.GET) ?: return null</b>
+<b class="fc">&nbsp;    return directMapValue(session, body, get)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Resolve Map once per generated method so containsKey and get share the same declared scope. */
+&nbsp;private fun FirSession.mapScope(): FirScope? {
+<b class="pc">&nbsp;    val mapClass = symbolProvider.getClassLikeSymbolByClassId(StandardClassIds.Map) as? FirRegularClassSymbol ?: return null</b>
+<b class="fc">&nbsp;    return declaredMemberScope(mapClass.fir, memberRequiredPhase = FirResolvePhase.STATUS)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve the decoder and reified type supplier once for the entire safe reader.
+&nbsp; * An unbound property type would produce an unusable typeOf argument, so refuse
+&nbsp; * the method as a whole before attaching any field assignments.
+&nbsp; */
+&nbsp;private fun FirSession.safeValueReader(
+&nbsp;    body: EntityBodyBuilder,
+&nbsp;    fields: List&lt;MappedEntityField&gt;,
+&nbsp;): ((MappedEntityField) -&gt; FirExpression)? {
+<b class="pc">&nbsp;    if (fields.any { !it.property.storageType.isConcreteRuntimeType(this) }) return null</b>
+&nbsp;    // Resolve exact overloads before assembling the per-field call expressions.
+<b class="pc">&nbsp;    val decoder = topLevelFunctions(GetSafeValueId)</b>
+<b class="pc">&nbsp;        .singleOrNull { it.fir.valueParameters.size == GET_SAFE_VALUE_PARAMETER_COUNT } ?: return null</b>
+<b class="pc">&nbsp;    val typeOf = topLevelFunctions(KotlinStdlib.typeOf)</b>
+<b class="pc">&nbsp;        .singleOrNull { it.fir.valueParameters.isEmpty() &amp;&amp; it.fir.typeParameters.size == 1 } ?: return null</b>
+<b class="fc">&nbsp;    return decodedValue(body, decoder, typeOf)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Map&#39;s get and containsKey are declared members. Select a unique unary overload before emitting calls. */
+&nbsp;private fun FirScope.singleArgumentFunction(name: Name): FirNamedFunctionSymbol? {
+<b class="fc">&nbsp;    val candidates = mutableListOf&lt;FirNamedFunctionSymbol&gt;()</b>
+<b class="pc">&nbsp;    processFunctionsByName(name) { if (it.fir.valueParameters.size == 1) candidates += it }</b>
+<b class="fc">&nbsp;    return candidates.singleOrNull()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** A statement-shaped FIR when represents an if guard around one assignment. */
+&nbsp;private fun assignWhenPresent(
+&nbsp;    session: FirSession,
+&nbsp;    condition: FirExpression,
+&nbsp;    assignment: FirVariableAssignmentBuilder.() -&gt; Unit,
+<b class="fc">&nbsp;) = buildWhenExpression {</b>
+<b class="fc">&nbsp;    val unitType = session.builtinTypes.unitType.coneType</b>
+<b class="fc">&nbsp;    coneTypeOrNull = unitType</b>
+<b class="fc">&nbsp;    usedAsExpression = false</b>
+<b class="fc">&nbsp;    exhaustivenessStatus = ExhaustivenessStatus.ProperlyExhaustive</b>
+<b class="fc">&nbsp;    branches += buildWhenBranch(false) {</b>
+<b class="fc">&nbsp;        this.condition = condition</b>
+<b class="fc">&nbsp;        result = buildBlock {</b>
+<b class="fc">&nbsp;            coneTypeOrNull = unitType</b>
+<b class="fc">&nbsp;            statements += buildVariableAssignment(assignment)</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;    branches += buildWhenBranch(false) {</b>
+&nbsp;        // Missing keys preserve the current value. An explicit null went through the write branch.
+<b class="fc">&nbsp;        this.condition = buildElseIfTrueCondition {}</b>
+<b class="fc">&nbsp;        result = buildBlock {</b>
+<b class="fc">&nbsp;            coneTypeOrNull = unitType</b>
+<b class="fc">&nbsp;            statements += buildUnitExpression {}</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;}</b>
+&nbsp;
+&nbsp;/** Read the present value as Any? before the caller applies the field&#39;s safe cast. */
+&nbsp;private fun directMapValue(
+&nbsp;    session: FirSession,
+&nbsp;    body: EntityBodyBuilder,
+&nbsp;    get: FirNamedFunctionSymbol,
+<b class="fc">&nbsp;): (MappedEntityField) -&gt; FirExpression = { field -&gt;</b>
+<b class="fc">&nbsp;    get.call(</b>
+<b class="fc">&nbsp;        session.builtinTypes.nullableAnyType.coneType,</b>
+<b class="fc">&nbsp;        listOf(stringLiteral(field.property.name.asString())),</b>
+<b class="fc">&nbsp;        receiver = body.parameter(0)</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/** Decode with the exact property KType and serialization flag passed by the backend mapper. */
+&nbsp;private fun decodedValue(
+&nbsp;    body: EntityBodyBuilder,
+&nbsp;    decoder: FirNamedFunctionSymbol,
+&nbsp;    typeOf: FirNamedFunctionSymbol,
+<b class="fc">&nbsp;): (MappedEntityField) -&gt; FirExpression = { field -&gt;</b>
+<b class="fc">&nbsp;    val valueType = typeOf.call(typeOf.resolvedReturnType, emptyList(), typeArgument = field.property.storageType)</b>
+<b class="fc">&nbsp;    decoder.call(</b>
+<b class="fc">&nbsp;        decoder.resolvedReturnType,</b>
+<b class="fc">&nbsp;        listOf(</b>
+<b class="fc">&nbsp;            body.receiver(), valueType, body.parameter(0), stringLiteral(field.property.name.asString()),</b>
+<b class="fc">&nbsp;            buildLiteralExpression(null, ConstantValueKind.Boolean, field.serialized, setType = true),</b>
+&nbsp;        )
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/** Represent the cast directly, preserving its nullable result in FIR2IR. */
+<b class="fc">&nbsp;private fun FirExpression.castTo(type: ConeKotlinType, cast: FirOperation) = buildTypeOperatorCall {</b>
+<b class="fc">&nbsp;    operation = cast</b>
+<b class="fc">&nbsp;    coneTypeOrNull = type</b>
+<b class="fc">&nbsp;    conversionTypeRef = buildResolvedTypeRef { coneType = type }</b>
+<b class="fc">&nbsp;    argumentList = intrinsicOperands(this@castTo)</b>
+<b class="fc">&nbsp;}</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

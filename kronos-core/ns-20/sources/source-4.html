@@ -1,0 +1,264 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > ConstructorColumnsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.select</a>
+</div>
+
+<h1>Coverage Summary for Class: ConstructorColumnsKt (com.kotlinorm.orm.select)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ConstructorColumnsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    68.8%
+  </span>
+  <span class="absValue">
+    (33/48)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (40/40)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    88.1%
+  </span>
+  <span class="absValue">
+    (334/379)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
+&nbsp;
+&nbsp;package com.kotlinorm.orm.select
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSelect.ProjectionItem
+&nbsp;import com.kotlinorm.beans.dsl.PhysicalSelection
+&nbsp;import com.kotlinorm.beans.dsl.SourceBinding
+&nbsp;import com.kotlinorm.database.snapshotColumn
+&nbsp;import com.kotlinorm.functions.KronosFunctionExpressions
+&nbsp;import com.kotlinorm.functions.compiledColumn
+&nbsp;import com.kotlinorm.functions.namedFunctionExpression
+&nbsp;import com.kotlinorm.functions.resolveColumn
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.interfaces.KronosRow
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItem
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
+&nbsp;import com.kotlinorm.types.ToSelect
+&nbsp;import kotlin.reflect.KType
+&nbsp;
+&nbsp;/** Freeze the compiler&#39;s argument order once. Neither the source entity nor the DTO mapper is shared. */
+&nbsp;@PublishedApi
+&nbsp;internal fun constructorColumns(vararg items: Pair&lt;String, SqlSelectItem.Expr&gt;): List&lt;Pair&lt;String, SqlSelectItem.Expr&gt;&gt; =
+<b class="fc">&nbsp;    buildList(items.size) { addAll(items) }</b>
+&nbsp;
+&nbsp;/** A built-in aggregate such as max(it.amount) needs only one frozen column and its output label. */
+&nbsp;@PublishedApi
+&nbsp;internal fun constructorAggregate(name: String, column: String, alias: String): SqlSelectItem.Expr {
+<b class="fc">&nbsp;    val expression = namedFunctionExpression(name, listOf(snapshotColumn(null, column)))</b>
+<b class="fc">&nbsp;    return SqlSelectItem.Expr(</b>
+<b class="fc">&nbsp;        expression, alias, SqlSelectItemAliasMetadata(alias, expression, SqlSelectItemSourceScope.Aggregate)</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * For select { Summary(it.region, count() as Long) }, bind the compiler&#39;s ordered syntax directly.
+&nbsp; * The marker types, mapper and clause are the same as for a general constructor projection.
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;internal fun &lt;T : KPojo, R : Any&gt; T.selectConstructorColumns(
+&nbsp;    items: List&lt;Pair&lt;String, SqlSelectItem.Expr&gt;&gt;,
+&nbsp;    mapper: (KronosRow) -&gt; R,
+&nbsp;    markerType: KType,
+&nbsp;    nullableMarkerType: KType,
+&nbsp;    resultType: KType
+&nbsp;): ConstructorSelectClause&lt;T, R&gt; =
+<b class="fc">&nbsp;    selectConstructorColumns(items, mapper, markerType, nullableMarkerType, resultType, null)</b>
+&nbsp;
+&nbsp;/** The compiler supplies either null or the immediate terminal token, never a second projection. */
+&nbsp;@PublishedApi
+&nbsp;internal fun &lt;T : KPojo, R : Any&gt; T.selectConstructorColumns(
+&nbsp;    items: List&lt;Pair&lt;String, SqlSelectItem.Expr&gt;&gt;,
+&nbsp;    mapper: (KronosRow) -&gt; R,
+&nbsp;    markerType: KType,
+&nbsp;    nullableMarkerType: KType,
+&nbsp;    resultType: KType,
+&nbsp;    selection: ToSelect&lt;T, Any?&gt;
+&nbsp;): ConstructorSelectClause&lt;T, R&gt; {
+<b class="fc">&nbsp;    val query = SelectClause&lt;T, KPojo, T&gt;(this, selection, markerType, nullableMarkerType)</b>
+<b class="fc">&nbsp;    query.context.withSourceScope { query.captureConstructorColumns(items) }</b>
+<b class="fc">&nbsp;    return ConstructorSelectClause(query, resultType, compilerConstructorMapper(mapper))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Read each field exactly once and in constructor order. If a relation or a routed source needs
+&nbsp; * the general partitioner, convert only the captured prefix. Never replay descriptor getters.
+&nbsp; * A later getter may also change the alias or a previously recorded field, so verify all columns
+&nbsp; * again before adopting the physical selection.
+&nbsp; */
+&nbsp;private fun SelectClause&lt;*, *, *&gt;.captureConstructorColumns(items: List&lt;Pair&lt;String, SqlSelectItem.Expr&gt;&gt;) {
+<b class="fc">&nbsp;    val binding = context.sourceBinding</b>
+<b class="pc">&nbsp;    var physical = if (binding.requiresRebinding || binding.derived) null else PhysicalSelection()</b>
+<b class="fc">&nbsp;    var records: MutableList&lt;ProjectionItem&gt;? = null</b>
+<b class="fc">&nbsp;    for (index in items.indices) {</b>
+<b class="fc">&nbsp;        val (property, candidate) = items[index]</b>
+<b class="fc">&nbsp;        val record = captureConstructorItem(binding, physical, property, candidate) ?: continue</b>
+<b class="fc">&nbsp;        if (records == null) {</b>
+<b class="pc">&nbsp;            records = physical?.records() ?: ArrayList(items.size)</b>
+<b class="fc">&nbsp;            physical = null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        records.add(record)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    finishConstructorColumns(records, physical)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Return a record only when the physical prefix cannot absorb this item. */
+&nbsp;private fun SelectClause&lt;*, *, *&gt;.captureConstructorItem(
+&nbsp;    binding: SourceBinding,
+&nbsp;    target: PhysicalSelection?,
+&nbsp;    property: String,
+&nbsp;    candidate: SqlSelectItem.Expr
+&nbsp;): ProjectionItem? {
+<b class="fc">&nbsp;    if (candidate.expr is SqlExpr.Column) {</b>
+<b class="fc">&nbsp;        val source = compiledColumn(pojo, property)</b>
+<b class="pc">&nbsp;        val label = checkNotNull(candidate.metadata).outputName</b>
+<b class="fc">&nbsp;        val field = source.copy(name = label)</b>
+<b class="fc">&nbsp;        if (target?.appendColumn(field, candidate) == true) return null</b>
+<b class="fc">&nbsp;        return ProjectionItem.FieldItem(field, binding.projectionColumn(source), label)</b>
+&nbsp;    }
+&nbsp;    // A nullary aggregate has no source property and must not trigger __columns.
+<b class="pc">&nbsp;    val item = if (property.isEmpty()) candidate else binding.bindAggregate(pojo, property, candidate)</b>
+<b class="pc">&nbsp;    if (target?.append(item) == true) return null</b>
+<b class="fc">&nbsp;    return ProjectionItem.SelectItemValue(item)</b>
+&nbsp;}
+&nbsp;
+&nbsp;private fun SelectClause&lt;*, *, *&gt;.finishConstructorColumns(
+&nbsp;    records: MutableList&lt;ProjectionItem&gt;?,
+&nbsp;    physical: PhysicalSelection?
+&nbsp;) {
+<b class="pc">&nbsp;    if (records == null &amp;&amp; physical != null &amp;&amp; adoptProjection(physical)) return</b>
+<b class="pc">&nbsp;    context.setProjectionItems(records ?: checkNotNull(physical).records(), null)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Keep qualification identical to a unary SQL function in the ordinary DSL, including an
+&nbsp; * enclosing JOIN. Only the current invocation receives the replacement column and metadata.
+&nbsp; */
+&nbsp;private fun SourceBinding.bindAggregate(owner: KPojo, property: String, item: SqlSelectItem.Expr): SqlSelectItem.Expr {
+<b class="fc">&nbsp;    val bound = bindField(compiledColumn(owner, property))</b>
+<b class="pc">&nbsp;    val qualifier = alias ?: if (KronosFunctionExpressions.fieldArgumentsAreQualified()) {</b>
+<b class="pc">&nbsp;        bound.tableName.takeIf { it.isNotBlank() }</b>
+<b class="fc">&nbsp;    } else null</b>
+<b class="fc">&nbsp;    val function = item.expr as SqlExpr.Function</b>
+<b class="fc">&nbsp;    val original = function.args.single()</b>
+<b class="fc">&nbsp;    val column = original.resolveColumn(qualifier, columnName(bound))</b>
+<b class="fc">&nbsp;    if (column === original) return item</b>
+&nbsp;    // Keep the output metadata and SQL expression on precisely the same argument tree.
+<b class="fc">&nbsp;    val expression = function.copy(args = listOf(column))</b>
+<b class="pc">&nbsp;    return item.copy(expr = expression, metadata = checkNotNull(item.metadata).copy(expression = expression))</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

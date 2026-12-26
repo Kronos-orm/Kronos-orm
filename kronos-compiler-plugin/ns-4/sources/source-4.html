@@ -1,0 +1,263 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ProviderSymbolsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.symbols</a>
+</div>
+
+<h1>Coverage Summary for Class: ProviderSymbolsKt (com.kotlinorm.compiler.backend.symbols)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProviderSymbolsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    85.7%
+  </span>
+  <span class="absValue">
+    (12/14)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    83.3%
+  </span>
+  <span class="absValue">
+    (30/36)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    88.5%
+  </span>
+  <span class="absValue">
+    (116/131)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:Suppress(&quot;DEPRECATION&quot;)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.symbols
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.utils.EnumFactoryFqName
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedTypeProviderFqName
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedTypeRegistrarFqName
+&nbsp;import com.kotlinorm.compiler.utils.KPojoFactoryFqName
+&nbsp;import com.kotlinorm.compiler.utils.StaticContainerKindClassId
+&nbsp;import com.kotlinorm.compiler.utils.StaticContainerKindFqName
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeArgumentClassId
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeArgumentFqName
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeInfoClassId
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeInfoFqName
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeMetadataRegistryClassId
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeMetadataRegistryFqName
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeRefClassId
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeRefFqName
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeVarianceClassId
+&nbsp;import com.kotlinorm.compiler.utils.StaticTypeVarianceFqName
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrConstructorSymbol
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;
+&nbsp;
+&nbsp;/**
+&nbsp; * Generated type provider and registrar symbols.
+&nbsp; */
+&nbsp;context(context: IrPluginContext)
+&nbsp;val generatedTypeProviderSymbol: IrClassSymbol
+<b class="fc">&nbsp;    get() = requiredClass(</b>
+<b class="fc">&nbsp;        ClassId.topLevel(GeneratedTypeProviderFqName),</b>
+<b class="fc">&nbsp;        &quot;GeneratedTypeProvider interface not found: ${GeneratedTypeProviderFqName.asString()}&quot;</b>
+&nbsp;    )
+&nbsp;
+&nbsp;context(context: IrPluginContext)
+&nbsp;val generatedTypeRegistrarSymbol: IrClassSymbol
+<b class="fc">&nbsp;    get() = requiredClass(</b>
+<b class="fc">&nbsp;        ClassId.topLevel(GeneratedTypeRegistrarFqName),</b>
+<b class="fc">&nbsp;        &quot;GeneratedTypeRegistrar interface not found: ${GeneratedTypeRegistrarFqName.asString()}&quot;</b>
+&nbsp;    )
+&nbsp;
+&nbsp;context(context: IrPluginContext)
+&nbsp;val kPojoFactorySymbol: IrClassSymbol
+<b class="fc">&nbsp;    get() = requiredClass(</b>
+<b class="fc">&nbsp;        ClassId.topLevel(KPojoFactoryFqName),</b>
+<b class="fc">&nbsp;        &quot;KPojoFactory interface not found: ${KPojoFactoryFqName.asString()}&quot;</b>
+&nbsp;    )
+&nbsp;
+&nbsp;context(context: IrPluginContext)
+&nbsp;val enumFactorySymbol: IrClassSymbol
+<b class="fc">&nbsp;    get() = requiredClass(</b>
+<b class="fc">&nbsp;        ClassId.topLevel(EnumFactoryFqName),</b>
+<b class="fc">&nbsp;        &quot;EnumFactory interface not found: ${EnumFactoryFqName.asString()}&quot;</b>
+&nbsp;    )
+&nbsp;
+&nbsp;/**
+&nbsp; * Static type metadata symbols emitted into generated Field construction.
+&nbsp; */
+&nbsp;context(context: IrPluginContext)
+&nbsp;val staticTypeInfoClassSymbol: IrClassSymbol
+<b class="fc">&nbsp;    get() = requiredClass(</b>
+<b class="fc">&nbsp;        StaticTypeInfoClassId,</b>
+<b class="fc">&nbsp;        &quot;StaticTypeInfo class not found: ${StaticTypeInfoFqName.asString()}&quot;</b>
+&nbsp;    )
+&nbsp;
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext)
+&nbsp;val staticTypeInfoConstructorSymbol: IrConstructorSymbol
+<b class="fc">&nbsp;    get() = staticTypeInfoClassSymbol.requiredConstructor(&quot;StaticTypeInfo constructor not found&quot;)</b>
+&nbsp;
+&nbsp;context(context: IrPluginContext)
+&nbsp;val staticTypeRefClassSymbol: IrClassSymbol
+<b class="fc">&nbsp;    get() = requiredClass(</b>
+<b class="fc">&nbsp;        StaticTypeRefClassId,</b>
+<b class="fc">&nbsp;        &quot;StaticTypeRef class not found: ${StaticTypeRefFqName.asString()}&quot;</b>
+&nbsp;    )
+&nbsp;
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext)
+&nbsp;val staticTypeRefConstructorSymbol: IrConstructorSymbol
+<b class="fc">&nbsp;    get() = staticTypeRefClassSymbol.requiredConstructor(&quot;StaticTypeRef constructor not found&quot;)</b>
+&nbsp;
+&nbsp;context(context: IrPluginContext)
+&nbsp;val staticTypeArgumentClassSymbol: IrClassSymbol
+<b class="fc">&nbsp;    get() = requiredClass(</b>
+<b class="fc">&nbsp;        StaticTypeArgumentClassId,</b>
+<b class="fc">&nbsp;        &quot;StaticTypeArgument class not found: ${StaticTypeArgumentFqName.asString()}&quot;</b>
+&nbsp;    )
+&nbsp;
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext)
+&nbsp;val staticTypeArgumentConstructorSymbol: IrConstructorSymbol
+<b class="fc">&nbsp;    get() = staticTypeArgumentClassSymbol.requiredConstructor(&quot;StaticTypeArgument constructor not found&quot;)</b>
+&nbsp;
+&nbsp;context(context: IrPluginContext)
+&nbsp;val staticTypeVarianceSymbol: IrClassSymbol
+<b class="fc">&nbsp;    get() = requiredClass(</b>
+<b class="fc">&nbsp;        StaticTypeVarianceClassId,</b>
+<b class="fc">&nbsp;        &quot;StaticTypeVariance enum not found: ${StaticTypeVarianceFqName.asString()}&quot;</b>
+&nbsp;    )
+&nbsp;
+&nbsp;context(context: IrPluginContext)
+&nbsp;val staticContainerKindSymbol: IrClassSymbol
+<b class="fc">&nbsp;    get() = requiredClass(</b>
+<b class="fc">&nbsp;        StaticContainerKindClassId,</b>
+<b class="fc">&nbsp;        &quot;StaticContainerKind enum not found: ${StaticContainerKindFqName.asString()}&quot;</b>
+&nbsp;    )
+&nbsp;
+&nbsp;context(context: IrPluginContext)
+&nbsp;val staticTypeMetadataRegistryClassSymbol: IrClassSymbol
+<b class="nc">&nbsp;    get() = requiredClass(</b>
+<b class="nc">&nbsp;        StaticTypeMetadataRegistryClassId,</b>
+<b class="nc">&nbsp;        &quot;StaticTypeMetadataRegistry class not found: ${StaticTypeMetadataRegistryFqName.asString()}&quot;</b>
+&nbsp;    )
+&nbsp;
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext)
+&nbsp;val registerGeneratedTypeMetadataSymbol: IrSimpleFunctionSymbol
+<b class="nc">&nbsp;    get() = staticTypeMetadataRegistryClassSymbol.requiredFunction(</b>
+<b class="nc">&nbsp;        &quot;registerGeneratedTypeMetadata&quot;,</b>
+<b class="nc">&nbsp;        &quot;StaticTypeMetadataRegistry.registerGeneratedTypeMetadata method not found&quot;</b>
+&nbsp;    )
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

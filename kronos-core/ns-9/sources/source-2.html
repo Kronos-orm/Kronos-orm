@@ -1,0 +1,271 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > DefaultSelectColumns</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.cache</a>
+</div>
+
+<h1>Coverage Summary for Class: DefaultSelectColumns (com.kotlinorm.cache)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">DefaultSelectColumns</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.9%
+  </span>
+  <span class="absValue">
+    (26/28)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (21/21)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.5%
+  </span>
+  <span class="absValue">
+    (202/203)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">DefaultSelectColumns$Projection</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    50%
+  </span>
+  <span class="absValue">
+    (1/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (46/46)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90%
+  </span>
+  <span class="absValue">
+    (27/30)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (27/27)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.6%
+  </span>
+  <span class="absValue">
+    (248/249)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
+&nbsp;
+&nbsp;package com.kotlinorm.cache
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.task.CheckedResultColumns
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItem
+&nbsp;import kotlin.concurrent.Volatile
+&nbsp;
+&nbsp;/**
+&nbsp; * The existing metadata LRU owns these columns and their two independent snapshots.
+&nbsp; * Neither snapshot retains a query, parameter value, receiver, wrapper or callback.
+&nbsp; * Only ordinary fields have stable accessors. Custom subclasses keep their original
+&nbsp; * lookup frequency and never enter this path.
+&nbsp; */
+&nbsp;internal class DefaultSelectColumns(
+<b class="fc">&nbsp;    private val columns: List&lt;Field&gt;,</b>
+<b class="fc">&nbsp;    private val resultFields: List&lt;Field&gt; = columns</b>
+&nbsp;) : AbstractList&lt;Field&gt;() {
+<b class="fc">&nbsp;    override val size: Int get() = columns.size</b>
+<b class="fc">&nbsp;    override fun get(index: Int): Field = columns[index]</b>
+&nbsp;
+&nbsp;    @Volatile private var projection: Projection? = null
+&nbsp;    @Volatile private var results: CheckedResultColumns? = null
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Reuse only unqualified physical columns. Each caller owns the outer list so
+&nbsp;     * appending pagination fields or editing a previously returned query is isolated.
+&nbsp;     * Capture the spelling separately because Field equality ignores some mutations.
+&nbsp;     */
+&nbsp;    fun selectItems(create: (String, String) -&gt; SqlSelectItem.Expr): List&lt;SqlSelectItem&gt; {
+<b class="fc">&nbsp;        val previous = projection</b>
+<b class="fc">&nbsp;        if (previous != null &amp;&amp; previous.matches(columns)) return ArrayList(previous.items)</b>
+&nbsp;
+&nbsp;        // Publish the private snapshot only after every identifier has been validated.
+<b class="fc">&nbsp;        val names = Array(size) { columns[it].name }</b>
+<b class="fc">&nbsp;        val physical = Array(size) { columns[it].columnName }</b>
+&nbsp;        // Pass the captured spellings to the builder. Never read mutable fields a
+&nbsp;        // second time and accidentally publish an expression under another key.
+<b class="fc">&nbsp;        val items = List(size) { create(names[it], physical[it]) }</b>
+<b class="fc">&nbsp;        projection = Projection(names, physical, items)</b>
+<b class="fc">&nbsp;        return ArrayList(items)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * SQL contains only physical columns, but the result metadata also lists relations
+&nbsp;     * in declaration order. Require the entire target to match by identity before
+&nbsp;     * skipping the regular merge. An ignored field or replacement cache entry must
+&nbsp;     * still go through KSelectable, even when the visible SQL names are identical.
+&nbsp;     */
+&nbsp;    fun resultColumns(target: Set&lt;Field&gt;): CheckedResultColumns? {
+<b class="fc">&nbsp;        if (target.size != resultFields.size) return null</b>
+<b class="fc">&nbsp;        var index = 0</b>
+<b class="fc">&nbsp;        for (field in target) {</b>
+<b class="pc">&nbsp;            if (field !== resultFields[index++] || field.kType == null || field.name.isBlank()) return null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val previous = results</b>
+<b class="fc">&nbsp;        if (previous != null &amp;&amp; previous.matches(resultFields)) return previous</b>
+&nbsp;
+&nbsp;        // A relation renamed to a physical label can change which descriptor wins
+&nbsp;        // on the second pass. Only cache the unambiguous merge for such entities.
+<b class="fc">&nbsp;        val checked = CheckedResultColumns(resultFields)</b>
+<b class="fc">&nbsp;        if (resultFields !== columns &amp;&amp; checked.size != resultFields.size) return null</b>
+<b class="fc">&nbsp;        results = checked</b>
+<b class="fc">&nbsp;        return checked</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private class Projection(</b>
+<b class="fc">&nbsp;        val names: Array&lt;String&gt;,</b>
+<b class="fc">&nbsp;        val physical: Array&lt;String&gt;,</b>
+<b class="fc">&nbsp;        val items: List&lt;SqlSelectItem.Expr&gt;</b>
+&nbsp;    ) {
+&nbsp;        /** Read live labels so renaming a cached Field invalidates both alias and expression. */
+<b class="fc">&nbsp;        fun matches(fields: List&lt;Field&gt;): Boolean = fields.indices.all { index -&gt;</b>
+<b class="pc">&nbsp;            fields[index].name == names[index] &amp;&amp; fields[index].columnName == physical[index]</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

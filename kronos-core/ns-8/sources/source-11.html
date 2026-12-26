@@ -1,0 +1,530 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > MapTargets</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.task</a>
+</div>
+
+<h1>Coverage Summary for Class: MapTargets (com.kotlinorm.beans.task)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">MapTargets</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (20/20)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
+&nbsp;
+&nbsp;package com.kotlinorm.beans.task
+&nbsp;
+&nbsp;import com.kotlinorm.enums.QueryType
+&nbsp;import com.kotlinorm.enums.QueryType.First
+&nbsp;import com.kotlinorm.enums.QueryType.ToList
+&nbsp;import com.kotlinorm.enums.QueryType.ToMap
+&nbsp;import com.kotlinorm.enums.QueryType.ToMapList
+&nbsp;import com.kotlinorm.beans.dsl.SqlSlotBindings
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.interfaces.KronosRow
+&nbsp;import com.kotlinorm.interfaces.KronosRowFirstResult
+&nbsp;import com.kotlinorm.interfaces.requireKronosRowMapping
+&nbsp;import com.kotlinorm.types.QueryTaskEventList
+&nbsp;import com.kotlinorm.utils.DataSourceUtil.orDefault
+&nbsp;import com.kotlinorm.utils.StaticTypeInfo
+&nbsp;import com.kotlinorm.utils.logAndReturn
+&nbsp;import kotlin.jvm.JvmName
+&nbsp;import kotlin.jvm.JvmSynthetic
+&nbsp;import kotlin.reflect.KType
+&nbsp;import kotlin.reflect.typeOf
+&nbsp;
+&nbsp;/**
+&nbsp; * Executable facade around one [KronosAtomicQueryTask].
+&nbsp; *
+&nbsp; * Each typed terminal on a reusable task copies it with the requested logical [KType], invokes
+&nbsp; * hooks and global query events in a deterministic order, and delegates execution to one
+&nbsp; * [KronosDataSourceWrapper]. Result decoding is performed by the wrapper from that complete type
+&nbsp; * and the task&#39;s result-column metadata.
+&nbsp; *
+&nbsp; * @property atomicTask planned SQL, parameters, target type, and result metadata
+&nbsp; */
+&nbsp;class KronosQueryTask(val atomicTask: KronosAtomicQueryTask) {
+&nbsp;    /** Hook invoked immediately before global before-query events. Its return value is ignored. */
+&nbsp;    var beforeQuery: (KronosQueryTask.() -&gt; Any?)? = null
+&nbsp;
+&nbsp;    /** Hook invoked after global after-query events with the decoded result. Its return value is ignored. */
+&nbsp;    var afterQuery: (Any?.(QueryType, KronosDataSourceWrapper) -&gt; Any?)? = null
+&nbsp;
+&nbsp;    /** Set by query features whose post-processing requires materialized KPojo results. */
+&nbsp;    internal var supportsKronosRowMapping: Boolean = true
+&nbsp;
+&nbsp;    /** Prepared parameter slots required only when an internal feature re-renders [atomicTask.statement]. */
+&nbsp;    internal var preparedSqlSlots: SqlSlotBindings? = null
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Replaces the operation-local before-query hook.
+&nbsp;     *
+&nbsp;     * @return this task for fluent configuration
+&nbsp;     */
+&nbsp;    fun doBeforeQuery(beforeQuery: KronosQueryTask.() -&gt; Any?): KronosQueryTask {
+&nbsp;        this.beforeQuery = beforeQuery
+&nbsp;        return this
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Replaces the operation-local after-query hook.
+&nbsp;     *
+&nbsp;     * @return this task for fluent configuration
+&nbsp;     */
+&nbsp;    fun doAfterQuery(afterQuery: (Any?.(QueryType, KronosDataSourceWrapper) -&gt; Any?)): KronosQueryTask {
+&nbsp;        this.afterQuery = afterQuery
+&nbsp;        return this
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;executeQueryInContext&quot;)
+&nbsp;    inline fun &lt;T&gt; executeQuery(
+&nbsp;        queryType: QueryType,
+&nbsp;        task: KronosAtomicQueryTask = atomicTask,
+&nbsp;        crossinline queryAction: (KronosDataSourceWrapper, KronosAtomicQueryTask) -&gt; T
+&nbsp;    ): T = executeQuery&lt;T&gt;(wrapper, queryType, task, queryAction)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Executes [queryAction] with the explicit wrapper or Kronos default wrapper.
+&nbsp;     *
+&nbsp;     * Hook order is local-before, global-before, execution/logging, global-after, local-after.
+&nbsp;     * Exceptions propagate immediately and therefore skip the remaining later stages.
+&nbsp;     *
+&nbsp;     * @param wrapper wrapper to use, or `null` to resolve the configured default
+&nbsp;     * @param queryType terminal operation classification passed to logging and hooks
+&nbsp;     * @param task atomic task passed to events and execution
+&nbsp;     * @param queryAction wrapper-specific execution operation
+&nbsp;     * @return the exact result returned by [queryAction]
+&nbsp;     */
+&nbsp;    inline fun &lt;T&gt; executeQuery(
+&nbsp;        wrapper: KronosDataSourceWrapper?,
+&nbsp;        queryType: QueryType,
+&nbsp;        task: KronosAtomicQueryTask = atomicTask,
+&nbsp;        crossinline queryAction: (KronosDataSourceWrapper, KronosAtomicQueryTask) -&gt; T
+&nbsp;    ): T {
+&nbsp;        val dataSource = wrapper.orDefault()
+&nbsp;        beforeQuery?.invoke(this)
+&nbsp;        notifyQueryEvents(QueryEvent.beforeQueryEvents, task, dataSource)
+&nbsp;
+&nbsp;        val result = task.logAndReturn(queryAction(dataSource, task), queryType)
+&nbsp;
+&nbsp;        notifyQueryEvents(QueryEvent.afterQueryEvents, task, dataSource)
+&nbsp;        afterQuery?.invoke(result, queryType, dataSource)
+&nbsp;        return result
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Share iteration code across inlined terminals. Empty registries need no
+&nbsp;     * iterator. The caller reads each registry at its original execution point
+&nbsp;     * so a newly installed after hook can observe the current result.
+&nbsp;     */
+&nbsp;    @PublishedApi
+&nbsp;    @JvmSynthetic
+&nbsp;    internal fun notifyQueryEvents(
+&nbsp;        events: QueryTaskEventList,
+&nbsp;        task: KronosAtomicQueryTask,
+&nbsp;        dataSource: KronosDataSourceWrapper
+&nbsp;    ) {
+&nbsp;        if (events.isNotEmpty()) events.forEach { it(task, dataSource) }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A wrapper or query hook may rewrite the execution SQL. Keep that text
+&nbsp;     * isolated even for an identical target, and share the planned columns and
+&nbsp;     * stash. A supplied descriptor always takes precedence over the plan.
+&nbsp;     */
+&nbsp;    private fun taskForResult(type: KType, info: StaticTypeInfo?): KronosAtomicQueryTask =
+&nbsp;        atomicTask.copy(
+&nbsp;            targetType = type,
+&nbsp;            targetTypeInfo = info ?: atomicTask.targetTypeInfo?.takeIf { atomicTask.targetType == type }
+&nbsp;        )
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toListInContext&quot;)
+&nbsp;    fun toList(
+&nbsp;        targetType: KType,
+&nbsp;        queryType: QueryType = ToList,
+&nbsp;        targetTypeInfo: StaticTypeInfo? = null
+&nbsp;    ): List&lt;Any?&gt; = toList(wrapper, targetType, queryType, targetTypeInfo)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Executes the query and decodes every row as [targetType].
+&nbsp;     *
+&nbsp;     * @param wrapper wrapper to use, or `null` to resolve the configured default
+&nbsp;     * @param targetType complete row type, including generic arguments and nullability
+&nbsp;     * @param targetTypeInfo compiler-generated static metadata for [targetType], when available
+&nbsp;     * @param queryType terminal operation classification used by hooks and logging
+&nbsp;     * @return decoded rows in result-set order
+&nbsp;     */
+&nbsp;    fun toList(
+&nbsp;        wrapper: KronosDataSourceWrapper?,
+&nbsp;        targetType: KType,
+&nbsp;        queryType: QueryType = ToList,
+&nbsp;        targetTypeInfo: StaticTypeInfo? = null
+&nbsp;    ): List&lt;Any?&gt; = executeList(wrapper, queryType, taskForResult(targetType, targetTypeInfo))
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Callers must supply a private execution task. A reusable plan always makes
+&nbsp;     * a copy. A direct select has already allocated its only task with the final
+&nbsp;     * type. Both paths go through the same hooks, logging and wrapper.
+&nbsp;     */
+&nbsp;    @JvmSynthetic
+&nbsp;    internal fun executeList(
+&nbsp;        wrapper: KronosDataSourceWrapper?,
+&nbsp;        queryType: QueryType,
+&nbsp;        task: KronosAtomicQueryTask
+&nbsp;    ): List&lt;Any?&gt; = executeQuery(wrapper, queryType, task) { dataSource, queryTask -&gt;
+&nbsp;        dataSource.toList(queryTask)
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toListInContext&quot;)
+&nbsp;    fun &lt;T&gt; toList(mapper: (KronosRow) -&gt; T): List&lt;T&gt; = toList&lt;T&gt;(wrapper, mapper)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Executes the query and maps each active database row without materializing the selected type first.
+&nbsp;     *
+&nbsp;     * The wrapper must implement [com.kotlinorm.interfaces.KronosRowMappingDataSourceWrapper].
+&nbsp;     */
+&nbsp;    fun &lt;T&gt; toList(
+&nbsp;        wrapper: KronosDataSourceWrapper? = null,
+&nbsp;        mapper: (KronosRow) -&gt; T
+&nbsp;    ): List&lt;T&gt; {
+&nbsp;        requireKronosRowMapping()
+&nbsp;        return executeQuery(wrapper, ToList) { dataSource, queryTask -&gt;
+&nbsp;            dataSource.requireKronosRowMapping().toList(queryTask, mapper)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstInContext&quot;)
+&nbsp;    fun first(
+&nbsp;        targetType: KType,
+&nbsp;        queryType: QueryType = First,
+&nbsp;        required: Boolean = !targetType.isMarkedNullable,
+&nbsp;        targetTypeInfo: StaticTypeInfo? = null
+&nbsp;    ): Any? = first(wrapper, targetType, queryType, required, targetTypeInfo)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Executes the query and decodes the first row as [targetType].
+&nbsp;     *
+&nbsp;     * @param wrapper wrapper to use, or `null` to resolve the configured default
+&nbsp;     * @param targetType complete logical result type
+&nbsp;     * @param targetTypeInfo compiler-generated static metadata for [targetType], when available
+&nbsp;     * @param queryType terminal operation classification used by hooks and logging
+&nbsp;     * @param required whether an empty result must throw; defaults from target nullability
+&nbsp;     * @return decoded first row, or `null` when no row exists and [required] is false
+&nbsp;     * @throws NoSuchElementException when no row exists and [required] is true
+&nbsp;     */
+&nbsp;    fun first(
+&nbsp;        wrapper: KronosDataSourceWrapper?,
+&nbsp;        targetType: KType,
+&nbsp;        queryType: QueryType = First,
+&nbsp;        required: Boolean = !targetType.isMarkedNullable,
+&nbsp;        targetTypeInfo: StaticTypeInfo? = null
+&nbsp;    ): Any? = executeFirst(wrapper, queryType, required, taskForResult(targetType, targetTypeInfo))
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Execute a private first-row task. A direct terminal has no separate plan
+&nbsp;     * to read when a hook or driver rewrites the SQL. Save its diagnostic text
+&nbsp;     * before dispatch. A reusable plan still exposes local hook edits on error.
+&nbsp;     */
+&nbsp;    @JvmSynthetic
+&nbsp;    internal fun executeFirst(
+&nbsp;        wrapper: KronosDataSourceWrapper?,
+&nbsp;        queryType: QueryType,
+&nbsp;        required: Boolean,
+&nbsp;        task: KronosAtomicQueryTask
+&nbsp;    ): Any? {
+&nbsp;        val originalSql = if (task === atomicTask) task.sql else null
+&nbsp;        val result = executeQuery(wrapper, queryType, task) { dataSource, queryTask -&gt;
+&nbsp;            dataSource.first(queryTask)
+&nbsp;        }
+&nbsp;        if (result == null &amp;&amp; required) {
+&nbsp;            throw NoSuchElementException(&quot;No result found for query: ${originalSql ?: atomicTask.sql}&quot;)
+&nbsp;        }
+&nbsp;        return result
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstInContext&quot;)
+&nbsp;    fun &lt;T&gt; first(mapper: (KronosRow) -&gt; T): T = first&lt;T&gt;(wrapper, mapper)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Executes the query and maps its first active database row.
+&nbsp;     *
+&nbsp;     * The wrapper advances at most one row. An empty result raises [NoSuchElementException].
+&nbsp;     */
+&nbsp;    fun &lt;T&gt; first(
+&nbsp;        wrapper: KronosDataSourceWrapper? = null,
+&nbsp;        mapper: (KronosRow) -&gt; T
+&nbsp;    ): T {
+&nbsp;        return when (val result = firstRow(wrapper, mapper)) {
+&nbsp;            KronosRowFirstResult.Empty -&gt; throw NoSuchElementException(&quot;No result found for query: ${atomicTask.sql}&quot;)
+&nbsp;            is KronosRowFirstResult.Present -&gt; result.value
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstOrNullInContext&quot;)
+&nbsp;    fun &lt;T&gt; firstOrNull(mapper: (KronosRow) -&gt; T): T? = firstOrNull&lt;T&gt;(wrapper, mapper)
+&nbsp;
+&nbsp;    /** Executes the query and maps its first active database row, or returns null when no row exists. */
+&nbsp;    fun &lt;T&gt; firstOrNull(
+&nbsp;        wrapper: KronosDataSourceWrapper? = null,
+&nbsp;        mapper: (KronosRow) -&gt; T
+&nbsp;    ): T? {
+&nbsp;        return when (val result = firstRow(wrapper, mapper)) {
+&nbsp;            KronosRowFirstResult.Empty -&gt; null
+&nbsp;            is KronosRowFirstResult.Present -&gt; result.value
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun &lt;T&gt; firstRow(
+&nbsp;        wrapper: KronosDataSourceWrapper?,
+&nbsp;        mapper: (KronosRow) -&gt; T
+&nbsp;    ): KronosRowFirstResult&lt;T&gt; {
+&nbsp;        requireKronosRowMapping()
+&nbsp;        var rowResult: KronosRowFirstResult&lt;T&gt;? = null
+&nbsp;        executeQuery(wrapper, First) { dataSource, queryTask -&gt;
+&nbsp;            val result = dataSource.requireKronosRowMapping().first(queryTask, mapper)
+&nbsp;            rowResult = result
+&nbsp;            when (result) {
+&nbsp;                KronosRowFirstResult.Empty -&gt; null
+&nbsp;                is KronosRowFirstResult.Present -&gt; result.value
+&nbsp;            }
+&nbsp;        }
+&nbsp;        return checkNotNull(rowResult)
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toMapListInContext&quot;)
+&nbsp;    fun toMapList(): List&lt;Map&lt;String, Any?&gt;&gt; = toMapList(wrapper)
+&nbsp;
+&nbsp;    /** Returns every row as a raw, string-keyed map without a declared value type. */
+&nbsp;    @Suppress(&quot;UNCHECKED_CAST&quot;)
+&nbsp;    fun toMapList(wrapper: KronosDataSourceWrapper? = null): List&lt;Map&lt;String, Any?&gt;&gt; {
+&nbsp;        return toList(wrapper, MapTargets.row, ToMapList, null) as List&lt;Map&lt;String, Any?&gt;&gt;
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toListInContext&quot;)
+&nbsp;    inline fun &lt;reified T&gt; toList(targetTypeInfo: StaticTypeInfo? = null): List&lt;T&gt; =
+&nbsp;        toList&lt;T&gt;(wrapper, targetTypeInfo)
+&nbsp;
+&nbsp;    /** Executes and decodes every row using the complete reified type [T]. */
+&nbsp;    @Suppress(&quot;UNCHECKED_CAST&quot;)
+&nbsp;    inline fun &lt;reified T&gt; toList(
+&nbsp;        wrapper: KronosDataSourceWrapper? = null,
+&nbsp;        targetTypeInfo: StaticTypeInfo? = null
+&nbsp;    ): List&lt;T&gt; {
+&nbsp;        return toList(wrapper, typeOf&lt;T&gt;(), ToList, targetTypeInfo) as List&lt;T&gt;
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toMapInContext&quot;)
+&nbsp;    fun toMap(): Map&lt;String, Any?&gt; = toMap(wrapper)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Returns the first row as a raw map.
+&nbsp;     *
+&nbsp;     * @throws NoSuchElementException when the query returns no rows
+&nbsp;     */
+&nbsp;    @Suppress(&quot;UNCHECKED_CAST&quot;)
+&nbsp;    fun toMap(wrapper: KronosDataSourceWrapper? = null): Map&lt;String, Any?&gt; {
+&nbsp;        return first(wrapper, MapTargets.row, ToMap, required = true, targetTypeInfo = null) as Map&lt;String, Any?&gt;
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toMapOrNullInContext&quot;)
+&nbsp;    fun toMapOrNull(): Map&lt;String, Any?&gt;? = toMapOrNull(wrapper)
+&nbsp;
+&nbsp;    /** Returns the first row as a raw map, or `null` when the query returns no rows. */
+&nbsp;    @Suppress(&quot;UNCHECKED_CAST&quot;)
+&nbsp;    fun toMapOrNull(wrapper: KronosDataSourceWrapper? = null): Map&lt;String, Any?&gt;? {
+&nbsp;        return first(wrapper, MapTargets.optionalRow, ToMap, required = false, targetTypeInfo = null) as Map&lt;String, Any?&gt;?
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstInContext&quot;)
+&nbsp;    inline fun &lt;reified T&gt; first(targetTypeInfo: StaticTypeInfo? = null): T = first&lt;T&gt;(wrapper, targetTypeInfo)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Decodes the first row using the complete reified type [T].
+&nbsp;     *
+&nbsp;     * @throws NoSuchElementException when the query returns no rows
+&nbsp;     */
+&nbsp;    @Suppress(&quot;UNCHECKED_CAST&quot;)
+&nbsp;    inline fun &lt;reified T&gt; first(
+&nbsp;        wrapper: KronosDataSourceWrapper? = null,
+&nbsp;        targetTypeInfo: StaticTypeInfo? = null
+&nbsp;    ): T {
+&nbsp;        return first(wrapper, typeOf&lt;T&gt;(), targetTypeInfo = targetTypeInfo) as T
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstOrNullInContext&quot;)
+&nbsp;    inline fun &lt;reified T&gt; firstOrNull(targetTypeInfo: StaticTypeInfo? = null): T? =
+&nbsp;        firstOrNull&lt;T&gt;(wrapper, targetTypeInfo)
+&nbsp;
+&nbsp;    /** Decodes the first row as nullable [T], returning `null` for an empty result. */
+&nbsp;    inline fun &lt;reified T&gt; firstOrNull(
+&nbsp;        wrapper: KronosDataSourceWrapper? = null,
+&nbsp;        targetTypeInfo: StaticTypeInfo? = null
+&nbsp;    ): T? {
+&nbsp;        return first(wrapper, typeOf&lt;T?&gt;(), First, false, targetTypeInfo) as T?
+&nbsp;    }
+&nbsp;
+&nbsp;    internal fun requireKronosRowMapping() {
+&nbsp;        if (!supportsKronosRowMapping) {
+&nbsp;            throw UnsupportedOperationException(&quot;KronosRow mapping does not support cascade queries&quot;)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    companion object {
+&nbsp;        fun KronosAtomicQueryTask.toKronosQueryTask(): KronosQueryTask {
+&nbsp;            return KronosQueryTask(this)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    operator fun component1(): String {
+&nbsp;        return atomicTask.sql
+&nbsp;    }
+&nbsp;
+&nbsp;    operator fun component2(): Map&lt;String, Any?&gt; {
+&nbsp;        return atomicTask.paramMap
+&nbsp;    }
+&nbsp;
+&nbsp;    operator fun component3() = this
+&nbsp;}
+&nbsp;
+&nbsp;/** Materialize the two fixed map signatures only when a map terminal is used. */
+&nbsp;private object MapTargets {
+<b class="fc">&nbsp;    val row = typeOf&lt;Map&lt;String, Any?&gt;&gt;()</b>
+<b class="fc">&nbsp;    val optionalRow = typeOf&lt;Map&lt;String, Any?&gt;?&gt;()</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

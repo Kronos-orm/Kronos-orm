@@ -1,0 +1,272 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityFactoryResolverKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityFactoryResolverKt (com.kotlinorm.compiler.fir.resolvers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityFactoryResolverKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (16/16)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    89.6%
+  </span>
+  <span class="absValue">
+    (43/48)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.3%
+  </span>
+  <span class="absValue">
+    (36/37)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.2%
+  </span>
+  <span class="absValue">
+    (268/273)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.isKPojoClass
+&nbsp;import org.jetbrains.kotlin.descriptors.ClassKind
+&nbsp;import org.jetbrains.kotlin.descriptors.Modality
+&nbsp;import org.jetbrains.kotlin.descriptors.Visibilities
+&nbsp;import org.jetbrains.kotlin.descriptors.Visibility
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirClass
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirConstructor
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataKey
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationDataRegistry
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirRegularClass
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+&nbsp;import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+&nbsp;import org.jetbrains.kotlin.fir.scopes.impl.declaredMemberScope
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;
+&nbsp;/**
+&nbsp; * Determines which entity constructors a generated provider can invoke without arguments.
+&nbsp; *
+&nbsp; * ```kotlin
+&nbsp; * data class User(val id: Long = 0) : KPojo
+&nbsp; * ```
+&nbsp; *
+&nbsp; * Resolved result
+&nbsp; *
+&nbsp; * ```text
+&nbsp; * User() → eligible for the generated factory
+&nbsp; * ```
+&nbsp; *
+&nbsp; * Visibility of enclosing classes also matters. A local class can capture values, so the backend checks
+&nbsp; * its actual captures.
+&nbsp; */
+<b class="fc">&nbsp;internal var FirClass.factoryCandidate: Boolean? by FirDeclarationDataRegistry.data(FactoryCandidateKey)</b>
+&nbsp;    private set
+&nbsp;
+&nbsp;/** The provider can only name an enum if all enclosing source classes are visible. */
+&nbsp;private object EnumVisibilityKey : FirDeclarationDataKey()
+<b class="fc">&nbsp;internal var FirClass.enumProviderVisibility: Boolean? by FirDeclarationDataRegistry.data(EnumVisibilityKey)</b>
+&nbsp;    private set
+&nbsp;
+&nbsp;/** Record the source decision before backend lowering changes declaration visibility. */
+&nbsp;internal fun FirRegularClass.captureEnumVisibility(session: FirSession) {
+<b class="fc">&nbsp;    enumProviderVisibility = isAccessibleFromGeneratedProvider(session)</b>
+&nbsp;}
+&nbsp;
+&nbsp;private object FactoryCandidateKey : FirDeclarationDataKey()
+&nbsp;private object FactoryConstructorKey : FirDeclarationDataKey()
+&nbsp;
+<b class="fc">&nbsp;internal var FirConstructor.factoryCallable: Boolean? by FirDeclarationDataRegistry.data(FactoryConstructorKey)</b>
+&nbsp;    private set
+&nbsp;
+&nbsp;internal fun Visibility.isAccessibleFromGeneratedProvider(): Boolean =
+<b class="fc">&nbsp;    this == Visibilities.Public || this == Visibilities.Internal</b>
+&nbsp;
+&nbsp;private fun FirRegularClass.isConcreteEntityClass(): Boolean =
+<b class="fc">&nbsp;    classKind == ClassKind.CLASS &amp;&amp;</b>
+<b class="fc">&nbsp;        status.modality != Modality.ABSTRACT &amp;&amp;</b>
+<b class="fc">&nbsp;        status.modality != Modality.SEALED &amp;&amp;</b>
+<b class="fc">&nbsp;        !status.isInner</b>
+&nbsp;
+<b class="fc">&nbsp;private fun FirRegularClass.hasFactoryShape(): Boolean = isConcreteEntityClass() &amp;&amp; typeParameters.isEmpty()</b>
+&nbsp;
+&nbsp;private fun FirConstructor.acceptsFactoryCall(): Boolean =
+<b class="fc">&nbsp;    status.visibility.isAccessibleFromGeneratedProvider() &amp;&amp; valueParameters.all { it.defaultValue != null }</b>
+&nbsp;
+&nbsp;/** Keep overload eligibility on each declaration so the provider retains its original emission order. */
+&nbsp;internal fun FirRegularClass.captureEntityFactory(session: FirSession) {
+<b class="fc">&nbsp;    val eligible = hasFactoryShape()</b>
+<b class="fc">&nbsp;    factoryCandidate = when {</b>
+<b class="fc">&nbsp;        !eligible -&gt; false</b>
+<b class="fc">&nbsp;        isLocal -&gt; null // Actual captures are checked in IR.</b>
+<b class="fc">&nbsp;        else -&gt; isAccessibleFromGeneratedProvider(session)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    if (eligible) forEachFactoryConstructor(session) { it.factoryCallable = it.acceptsFactoryCall() }</b>
+&nbsp;}
+&nbsp;
+&nbsp;// Cascade and visibility checks may run before the target class checker.
+&nbsp;internal fun FirRegularClass.hasGeneratedProviderConstructor(session: FirSession): Boolean {
+<b class="fc">&nbsp;    var found = false</b>
+<b class="fc">&nbsp;    forEachFactoryConstructor(session) {</b>
+<b class="fc">&nbsp;        if (it.factoryCallable ?: it.acceptsFactoryCall()) found = true</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return found</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Query only constructor symbols at STATUS. A factory never needs to resolve ordinary class members. */
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;private fun FirRegularClass.forEachFactoryConstructor(session: FirSession, action: (FirConstructor) -&gt; Unit) {
+<b class="fc">&nbsp;    val scope = session.declaredMemberScope(this, memberRequiredPhase = FirResolvePhase.STATUS)</b>
+<b class="fc">&nbsp;    scope.processDeclaredConstructors { action(it.fir) }</b>
+&nbsp;}
+&nbsp;
+&nbsp;internal fun FirRegularClass.hasCascadeReferenceFactory(session: FirSession): Boolean =
+<b class="pc">&nbsp;    requiresGeneratedKPojoFactory(session) &amp;&amp; isAccessibleFromGeneratedProvider(session)</b>
+&nbsp;
+&nbsp;internal fun FirRegularClass.isGeneratedProviderKPojoCandidate(session: FirSession): Boolean =
+<b class="fc">&nbsp;    isConcreteEntityClass() &amp;&amp;</b>
+<b class="pc">&nbsp;        isKPojoClass(session) &amp;&amp;</b>
+<b class="fc">&nbsp;        isAccessibleFromGeneratedProvider(session, allowLocalClass = true)</b>
+&nbsp;
+&nbsp;internal fun FirRegularClass.requiresGeneratedKPojoFactory(session: FirSession): Boolean =
+<b class="fc">&nbsp;    hasFactoryShape() &amp;&amp; !isLocal &amp;&amp; isKPojoClass(session) &amp;&amp; hasGeneratedProviderConstructor(session)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Check visibility from the separate declaration that registers generated factories.
+&nbsp; * A public nested entity can still be inaccessible through a private enclosing class,
+&nbsp; * so inspect each owner through the FIR symbol provider. Local classes have a separate
+&nbsp; * path whose callers opt in before the backend validates their actual captures.
+&nbsp; */
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;internal fun FirRegularClass.isAccessibleFromGeneratedProvider(
+&nbsp;    session: FirSession,
+<b class="fc">&nbsp;    allowLocalClass: Boolean = false,</b>
+&nbsp;): Boolean {
+<b class="fc">&nbsp;    if (isLocal) return allowLocalClass</b>
+<b class="fc">&nbsp;    var current: FirRegularClass? = this</b>
+<b class="fc">&nbsp;    while (current != null) {</b>
+<b class="fc">&nbsp;        if (!current.status.visibility.isAccessibleFromGeneratedProvider()) {</b>
+<b class="fc">&nbsp;            return false</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val outerClassId = current.symbol.classId.outerClassId ?: return true</b>
+<b class="pc">&nbsp;        current = session.symbolProvider.getClassLikeSymbolByClassId(outerClassId)?.fir as? FirRegularClass</b>
+<b class="nc">&nbsp;            ?: return false</b>
+&nbsp;    }
+&nbsp;    return true
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

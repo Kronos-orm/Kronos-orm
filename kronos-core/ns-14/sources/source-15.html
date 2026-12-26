@@ -1,0 +1,384 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > SelectAstBindingsKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.functions</a>
+</div>
+
+<h1>Coverage Summary for Class: SelectAstBindingsKt (com.kotlinorm.functions)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">SelectAstBindingsKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (16/16)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    68.1%
+  </span>
+  <span class="absValue">
+    (64/94)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.6%
+  </span>
+  <span class="absValue">
+    (88/93)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.9%
+  </span>
+  <span class="absValue">
+    (641/764)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.functions
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KTableForCondition
+&nbsp;import com.kotlinorm.beans.dsl.SourceBinding
+&nbsp;import com.kotlinorm.beans.dsl.SqlSlotBindings
+&nbsp;import com.kotlinorm.beans.dsl.comparisonParameterBaseName
+&nbsp;import com.kotlinorm.beans.dsl.comparisonTableName
+&nbsp;import com.kotlinorm.database.isFrozenLabel
+&nbsp;import com.kotlinorm.database.snapshotColumn
+&nbsp;import com.kotlinorm.enums.KOperationType
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.orm.select.ConstructorSelectClause
+&nbsp;import com.kotlinorm.orm.select.SelectClause
+&nbsp;import com.kotlinorm.orm.select.SelectOrderItem
+&nbsp;import com.kotlinorm.orm.select.qualifySourceAliasIfPresent
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.group.SqlGroup
+&nbsp;import com.kotlinorm.syntax.group.SqlGroupingItem
+&nbsp;import com.kotlinorm.syntax.order.SqlOrderingItem
+&nbsp;import kotlin.reflect.KType
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind a compiler-owned comparison, e.g. { it.id == key }. The property name resolves
+&nbsp; * live metadata while the AST owns the operator, identifiers and placeholder. Only
+&nbsp; * stable, non-null inputs reach this entry. Nullable or gated expressions keep their
+&nbsp; * normal callback, including the choice between IS NULL and a bound comparison.
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;internal fun &lt;S : KPojo, R : KPojo, C : KPojo&gt; SelectClause&lt;S, R, C&gt;.bindWhere(
+&nbsp;    predicate: SqlExpr.Binary, name: String, value: Any, source: KType?
+&nbsp;): SelectClause&lt;S, R, C&gt; {
+<b class="fc">&nbsp;    context.withSourceScope {</b>
+<b class="fc">&nbsp;        val binding = context.sourceBinding</b>
+<b class="fc">&nbsp;        val operation = context.operationType</b>
+<b class="fc">&nbsp;        val field = compiledColumn(pojo, name)</b>
+<b class="pc">&nbsp;        require(predicate.operator !is SqlBinaryOperator.UnsafeCustom)</b>
+<b class="fc">&nbsp;        if (source != null) {</b>
+<b class="fc">&nbsp;            val slots = SqlSlotBindings()</b>
+<b class="fc">&nbsp;            context.captureSlotCondition(slots.bindColumn(binding, predicate, field, value, source), slots)</b>
+&nbsp;        } else {
+<b class="fc">&nbsp;            bindNamedCondition(binding, operation, predicate, field, value)</b>
+&nbsp;        }
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;    return this</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A caller that can patch a parameter needs the same public name as the DSL
+&nbsp; * recorder. Keep allocation for write-select and patchable predicates out of
+&nbsp; * the typed-slot entry. The caller still owns the original source frame.
+&nbsp; */
+&nbsp;private fun &lt;S : KPojo&gt; SelectClause&lt;S, *, *&gt;.bindNamedCondition(
+&nbsp;    binding: SourceBinding, operation: KOperationType, predicate: SqlExpr.Binary, field: Field, value: Any
+&nbsp;) {
+<b class="pc">&nbsp;    if (operation == KOperationType.SELECT) {</b>
+<b class="fc">&nbsp;        val key = field.comparisonParameterBaseName(predicate.operator)</b>
+<b class="fc">&nbsp;        val condition = predicate.bindNamed(binding, field, key)</b>
+<b class="fc">&nbsp;        context.captureNamedPredicate(condition.qualifySourceAliasIfPresent(context.sourceTableAlias), key, value, field)</b>
+&nbsp;        return
+&nbsp;    }
+&nbsp;    // An internal write-select keeps its regular parameter allocator.
+<b class="nc">&nbsp;    val table = KTableForCondition&lt;S&gt;(binding)</b>
+<b class="nc">&nbsp;    table.operationType = operation</b>
+<b class="nc">&nbsp;    val key = table.recordComparisonParameter(field, value, predicate.operator)</b>
+<b class="nc">&nbsp;    table.addCondition(predicate.bindNamed(binding, field, key))</b>
+<b class="nc">&nbsp;    context.capturePredicate(table, false)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind a conjunction or disjunction in source order. The left operand must resolve
+&nbsp; * its column and slot before the right descriptor is read. Publish neither value if
+&nbsp; * a getter fails. Only changed children require a new parent.
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;internal fun &lt;S : KPojo, R : KPojo, C : KPojo&gt; SelectClause&lt;S, R, C&gt;.bindWhere(
+&nbsp;    predicate: SqlExpr.Binary, firstName: String, firstValue: Any, source: KType,
+&nbsp;    secondName: String, secondValue: Any
+&nbsp;): SelectClause&lt;S, R, C&gt; {
+<b class="fc">&nbsp;    context.withSourceScope {</b>
+<b class="fc">&nbsp;        val binding = context.sourceBinding</b>
+<b class="fc">&nbsp;        val slots = SqlSlotBindings()</b>
+<b class="fc">&nbsp;        val first = predicate.left as SqlExpr.Binary</b>
+<b class="fc">&nbsp;        val second = predicate.right as SqlExpr.Binary</b>
+<b class="pc">&nbsp;        require(predicate.operator === SqlBinaryOperator.And || predicate.operator === SqlBinaryOperator.Or)</b>
+<b class="pc">&nbsp;        require(first.operator !is SqlBinaryOperator.UnsafeCustom &amp;&amp; second.operator !is SqlBinaryOperator.UnsafeCustom)</b>
+<b class="fc">&nbsp;        val left = slots.bindColumn(binding, first, compiledColumn(pojo, firstName), firstValue, source)</b>
+<b class="fc">&nbsp;        val right = slots.bindColumn(binding, second, compiledColumn(pojo, secondName), secondValue, source)</b>
+<b class="fc">&nbsp;        context.captureSlotCondition(predicate.withOperands(left, right), slots)</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;    return this</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind one leaf inside the original callback. Read the live column after the Kotlin
+&nbsp; * RHS, exactly as compiledColumnComparison does. Each leaf carries its own source
+&nbsp; * type and slot, including when neighboring comparisons use different Kotlin types.
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;internal fun bindColumnComparison(
+&nbsp;    scope: KTableForCondition&lt;*&gt;, predicate: SqlExpr.Binary,
+&nbsp;    owner: KPojo, name: String, value: Any?, source: KType
+&nbsp;): SqlExpr.Binary {
+<b class="pc">&nbsp;    require(predicate.operator !is SqlBinaryOperator.UnsafeCustom)</b>
+<b class="fc">&nbsp;    val field = compiledColumn(owner, name)</b>
+<b class="fc">&nbsp;    return scope.compiledSqlSlots.bindColumn(scope.sourceBinding, predicate, field, value, source)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** A named comparison evaluates the field before its RHS and keeps the callback&#39;s suffix allocator. */
+&nbsp;@PublishedApi
+&nbsp;internal fun bindFieldComparison(
+&nbsp;    scope: KTableForCondition&lt;*&gt;, predicate: SqlExpr.Binary, field: Field, value: Any
+&nbsp;): SqlExpr.Binary {
+<b class="pc">&nbsp;    require(predicate.operator !is SqlBinaryOperator.UnsafeCustom)</b>
+<b class="fc">&nbsp;    val key = scope.recordComparisonParameter(field, value, predicate.operator)</b>
+<b class="fc">&nbsp;    return predicate.bindNamed(scope.sourceBinding, field, key)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * IR emits one call per logical parent after evaluating its children in source order.
+&nbsp; * A missing condition disappears, while SQL FALSE remains an ordinary operand. Compare
+&nbsp; * only the immediate child references, never rescan a subtree or look up another AST.
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;internal fun bindLogicalPredicate(
+&nbsp;    predicate: SqlExpr.Binary, left: SqlExpr?, right: SqlExpr?
+&nbsp;): SqlExpr? {
+<b class="pc">&nbsp;    require(predicate.operator === SqlBinaryOperator.And || predicate.operator === SqlBinaryOperator.Or)</b>
+<b class="fc">&nbsp;    if (left == null) return right</b>
+<b class="pc">&nbsp;    if (right == null) return left</b>
+<b class="fc">&nbsp;    return predicate.withOperands(left, right)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Runtime renames, rebased slots or omitted inputs rebuild only the affected path. */
+&nbsp;private fun SqlExpr.Binary.withOperands(lhs: SqlExpr, rhs: SqlExpr): SqlExpr.Binary =
+<b class="fc">&nbsp;    if (left === lhs &amp;&amp; right === rhs) this else copy(left = lhs, right = rhs)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind a typed leaf against this invocation&#39;s source and conversion policy.
+&nbsp; * Equality with null changes the SQL shape and has no parameter. Other operators
+&nbsp; * retain a typed slot even when the supplied Kotlin value happens to be null.
+&nbsp; */
+&nbsp;private fun SqlSlotBindings.bindColumn(
+&nbsp;    binding: SourceBinding?, predicate: SqlExpr.Binary, field: Field, value: Any?, source: KType
+&nbsp;): SqlExpr.Binary {
+<b class="pc">&nbsp;    val bound = binding?.bindField(field) ?: field</b>
+<b class="fc">&nbsp;    val table = binding.comparisonTableName(field, bound)</b>
+<b class="pc">&nbsp;    val column = predicate.left.resolveColumn(table, binding?.columnName(bound) ?: bound.columnName)</b>
+<b class="fc">&nbsp;    if (value == null) {</b>
+<b class="fc">&nbsp;        val operator = predicate.operator</b>
+<b class="pc">&nbsp;        if (operator === SqlBinaryOperator.Equal || operator === SqlBinaryOperator.NotEqual) {</b>
+<b class="fc">&nbsp;            return SqlExpr.Binary(column, SqlBinaryOperator.Is(operator === SqlBinaryOperator.NotEqual), SqlExpr.NullLiteral)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;    // A routed column and a rebased placeholder can change together. Publish
+&nbsp;    // both in a single copy, preserving the compiler&#39;s node on the common path.
+<b class="fc">&nbsp;    val parameter = predicate.right as SqlExpr.Parameter</b>
+<b class="fc">&nbsp;    val original = parameter.parameter as SqlParameter.SlotRef</b>
+<b class="fc">&nbsp;    val slot = bindOperandValue(original, value, bound, source, null)</b>
+<b class="fc">&nbsp;    return predicate.withOperands(column, if (slot === original) parameter else SqlExpr.Parameter(slot))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Preserve the public patch name, including Min/Max suffixes and a runtime rename. */
+&nbsp;private fun SqlExpr.Binary.bindNamed(binding: SourceBinding?, field: Field, key: String): SqlExpr.Binary {
+<b class="pc">&nbsp;    val table = if (binding != null) binding.columnTableName(field) else field.tableName.takeIf { it.isNotBlank() }</b>
+<b class="pc">&nbsp;    val column = left.resolveColumn(table, binding?.columnName(field) ?: field.columnName)</b>
+<b class="fc">&nbsp;    val parameter = right as SqlExpr.Parameter</b>
+<b class="pc">&nbsp;    val value = if (!parameter.expandAsList &amp;&amp; (parameter.parameter as? SqlParameter.Named)?.name == key) parameter</b>
+<b class="fc">&nbsp;    else SqlExpr.Parameter(SqlParameter.Named(key))</b>
+<b class="fc">&nbsp;    return withOperands(column, value)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Retain the original ordering node and the live field used by cursor pagination.
+&nbsp; * A generated sort receiver may differ from the source entity. Recheck the source
+&nbsp; * after its getter runs, since a correlated query can introduce a new alias.
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;internal fun &lt;S : KPojo, R : KPojo, C : KPojo&gt; SelectClause&lt;S, R, C&gt;.bindOrder(
+&nbsp;    order: SqlOrderingItem, name: String
+&nbsp;): SelectClause&lt;S, R, C&gt; {
+<b class="fc">&nbsp;    context.withSourceScope {</b>
+<b class="fc">&nbsp;        val binding = context.sourceBinding</b>
+<b class="pc">&nbsp;        require(order.nullsOrdering == null)</b>
+<b class="fc">&nbsp;        val field = compiledColumn(context.receiverPojo, name)</b>
+<b class="fc">&nbsp;        val bound = binding.bindField(field)</b>
+<b class="fc">&nbsp;        val qualifier = if (binding.derived) binding.alias else null</b>
+<b class="fc">&nbsp;        val column = order.expr.resolveColumn(qualifier, binding.columnName(bound))</b>
+<b class="fc">&nbsp;        val syntax = if (column === order.expr) order else order.copy(expr = column)</b>
+<b class="fc">&nbsp;        val live = context.sourceBinding.bindField(field)</b>
+<b class="pc">&nbsp;        context.orderByItems = listOf(SelectOrderItem.FieldItem(live, checkNotNull(order.ordering), column, syntax))</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;    return this</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind the single source property in groupBy { it.region }. Capture the binding before the
+&nbsp; * getter runs, just like the callback. Recheck the live alias afterwards in case a nested
+&nbsp; * query qualified the source. The normal path retains the entire compiler-owned group.
+&nbsp; */
+&nbsp;@PublishedApi
+&nbsp;internal fun &lt;S : KPojo, R : KPojo, C : KPojo&gt; SelectClause&lt;S, R, C&gt;.bindGroup(
+&nbsp;    group: SqlGroup, name: String
+&nbsp;): SelectClause&lt;S, R, C&gt; {
+<b class="fc">&nbsp;    context.withSourceScope {</b>
+<b class="fc">&nbsp;        val binding = context.sourceBinding</b>
+<b class="fc">&nbsp;        val field = compiledColumn(pojo, name)</b>
+<b class="fc">&nbsp;        val bound = binding.bindField(field)</b>
+<b class="pc">&nbsp;        val qualifier = if (binding.derived) binding.alias else null</b>
+<b class="fc">&nbsp;        val original = (group.items.single() as SqlGroupingItem.Expr).item</b>
+<b class="fc">&nbsp;        val column = original.resolveColumn(qualifier, binding.columnName(bound))</b>
+<b class="fc">&nbsp;        val key = context.groupColumn(column, field)</b>
+<b class="fc">&nbsp;        context.grouping = if (key === original) group else group.copy(items = listOf(SqlGroupingItem.Expr(key)))</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;    return this</b>
+&nbsp;}
+&nbsp;
+&nbsp;@PublishedApi
+&nbsp;internal fun &lt;S : KPojo, R : Any&gt; ConstructorSelectClause&lt;S, R&gt;.bindGroup(
+&nbsp;    group: SqlGroup, name: String
+<b class="fc">&nbsp;): ConstructorSelectClause&lt;S, R&gt; = apply { query.bindGroup(group, name) }</b>
+&nbsp;
+&nbsp;/** Never retain caller-owned identifier parts, even if the display names currently match. */
+&nbsp;internal fun SqlExpr.resolveColumn(table: String?, name: String): SqlExpr.Column {
+<b class="pc">&nbsp;    if (this is SqlExpr.Column &amp;&amp; tableName == table &amp;&amp; columnName == name &amp;&amp; identifier.isFrozenLabel(name)) {</b>
+<b class="pc">&nbsp;        val matchesTable = if (table == null) qualifier == null else qualifier?.isFrozenLabel(table) == true</b>
+<b class="pc">&nbsp;        if (matchesTable) return this</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return snapshotColumn(table, name)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Constructor queries keep their mapper and expose only the underlying clause to binding. */
+&nbsp;@PublishedApi
+&nbsp;internal fun &lt;S : KPojo, R : Any&gt; ConstructorSelectClause&lt;S, R&gt;.bindWhere(
+&nbsp;    predicate: SqlExpr.Binary, name: String, value: Any, source: KType?
+<b class="fc">&nbsp;): ConstructorSelectClause&lt;S, R&gt; = apply { query.bindWhere(predicate, name, value, source) }</b>
+&nbsp;
+&nbsp;@PublishedApi
+&nbsp;internal fun &lt;S : KPojo, R : Any&gt; ConstructorSelectClause&lt;S, R&gt;.bindWhere(
+&nbsp;    predicate: SqlExpr.Binary, firstName: String, firstValue: Any, source: KType,
+&nbsp;    secondName: String, secondValue: Any
+<b class="fc">&nbsp;): ConstructorSelectClause&lt;S, R&gt; = apply {</b>
+<b class="fc">&nbsp;    query.bindWhere(predicate, firstName, firstValue, source, secondName, secondValue)</b>
+<b class="fc">&nbsp;}</b>
+&nbsp;
+&nbsp;@PublishedApi
+&nbsp;internal fun &lt;S : KPojo, R : Any&gt; ConstructorSelectClause&lt;S, R&gt;.bindOrder(
+&nbsp;    order: SqlOrderingItem, name: String
+<b class="fc">&nbsp;): ConstructorSelectClause&lt;S, R&gt; = apply { query.bindOrder(order, name) }</b>
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

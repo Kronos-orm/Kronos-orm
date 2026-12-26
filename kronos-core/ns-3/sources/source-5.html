@@ -1,0 +1,510 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > KSelectable</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.dsl</a>
+</div>
+
+<h1>Coverage Summary for Class: KSelectable (com.kotlinorm.beans.dsl)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">KSelectable</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    73.5%
+  </span>
+  <span class="absValue">
+    (36/49)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    82.7%
+  </span>
+  <span class="absValue">
+    (81/98)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    86.4%
+  </span>
+  <span class="absValue">
+    (102/118)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    85.1%
+  </span>
+  <span class="absValue">
+    (816/959)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2025 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.beans.dsl
+&nbsp;
+&nbsp;import com.kotlinorm.annotations.InternalKronosApi
+&nbsp;import com.kotlinorm.beans.task.KronosQueryTask
+&nbsp;import com.kotlinorm.beans.task.ProjectionResultColumns
+&nbsp;import com.kotlinorm.beans.task.ResultColumnMetadata
+&nbsp;import com.kotlinorm.cache.DefaultSelectColumns
+&nbsp;import com.kotlinorm.cache.kPojoAllFieldsCache
+&nbsp;import com.kotlinorm.enums.QueryType
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.interfaces.KronosRow
+&nbsp;import com.kotlinorm.orm.insert.InsertClause
+&nbsp;import com.kotlinorm.orm.sql.SqlQueryPlan
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.types.ToInsertSelect
+&nbsp;import com.kotlinorm.utils.DataSourceUtil.orDefault
+&nbsp;import com.kotlinorm.utils.StaticTypeInfo
+&nbsp;import com.kotlinorm.utils.createKPojo
+&nbsp;import com.kotlinorm.utils.isDynamicKPojoMarker
+&nbsp;import com.kotlinorm.wrappers.fixedResultColumns
+&nbsp;import kotlin.jvm.JvmName
+&nbsp;import kotlin.jvm.JvmSynthetic
+&nbsp;import kotlin.reflect.KType
+&nbsp;import kotlin.reflect.typeOf
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve the connector once per terminal operation. SQL planning, rendering, execution
+&nbsp; * and cascade loading must see the same tenant. Never remember a route on the query
+&nbsp; * itself, since the next invocation can run under a different request.
+&nbsp; */
+<b class="fc">&nbsp;abstract class KSelectable&lt;Selected : KPojo&gt;(</b>
+<b class="fc">&nbsp;    internal open val pojo: KPojo</b>
+&nbsp;) {
+&nbsp;    @PublishedApi
+&nbsp;    internal abstract val selectedType: KType
+&nbsp;
+&nbsp;    @PublishedApi
+&nbsp;    internal open val nullableSelectedType: KType
+<b class="fc">&nbsp;        get() = selectedType</b>
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;buildInContext&quot;)
+<b class="nc">&nbsp;    fun build(): KronosQueryTask = build(wrapper)</b>
+&nbsp;
+<b class="fc">&nbsp;    abstract fun build(wrapper: KronosDataSourceWrapper? = null): KronosQueryTask</b>
+&nbsp;
+&nbsp;    @PublishedApi
+<b class="fc">&nbsp;    internal abstract fun toSqlQueryPlan(wrapper: KronosDataSourceWrapper? = null): SqlQueryPlan</b>
+&nbsp;
+&nbsp;    @PublishedApi
+<b class="nc">&nbsp;    internal open fun prepareFirstResult() = Unit</b>
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toListInContext&quot;)
+<b class="nc">&nbsp;    fun &lt;R&gt; toList(mapper: (KronosRow) -&gt; R): List&lt;R&gt; = toList&lt;R&gt;(wrapper, mapper)</b>
+&nbsp;
+&nbsp;    /** Maps each result row directly through a wrapper-provided [KronosRow] cursor. */
+&nbsp;    fun &lt;R&gt; toList(
+<b class="fc">&nbsp;        wrapper: KronosDataSourceWrapper? = null,</b>
+&nbsp;        mapper: (KronosRow) -&gt; R
+&nbsp;    ): List&lt;R&gt; {
+<b class="fc">&nbsp;        val dataSource = wrapper.orDefault()</b>
+<b class="fc">&nbsp;        return build(dataSource).toList(dataSource, mapper)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstInContext&quot;)
+&nbsp;    @Suppress(&quot;INVISIBLE_REFERENCE&quot;, &quot;INVISIBLE_MEMBER&quot;)
+&nbsp;    @kotlin.internal.LowPriorityInOverloadResolution
+<b class="nc">&nbsp;    inline fun &lt;reified T&gt; first(targetTypeInfo: StaticTypeInfo? = null): T = first&lt;T&gt;(wrapper, targetTypeInfo)</b>
+&nbsp;
+&nbsp;    @Suppress(&quot;INVISIBLE_REFERENCE&quot;, &quot;INVISIBLE_MEMBER&quot;)
+&nbsp;    @kotlin.internal.LowPriorityInOverloadResolution
+<b class="fc">&nbsp;    inline fun &lt;reified T&gt; first(</b>
+<b class="fc">&nbsp;        wrapper: KronosDataSourceWrapper? = null,</b>
+<b class="nc">&nbsp;        targetTypeInfo: StaticTypeInfo? = null</b>
+<b class="fc">&nbsp;    ): T = firstAs(wrapper, typeOf&lt;T&gt;(), targetTypeInfo) as T</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Keep only the reified type and cast at each typed call site. The shared
+&nbsp;     * terminal applies the first-row limit, resolves one tenant for planning and
+&nbsp;     * execution, then uses the requested type&#39;s nullability for an empty result.
+&nbsp;     */
+&nbsp;    @PublishedApi
+&nbsp;    @JvmSynthetic
+&nbsp;    internal fun firstAs(
+&nbsp;        wrapper: KronosDataSourceWrapper?,
+&nbsp;        targetType: KType,
+&nbsp;        targetTypeInfo: StaticTypeInfo?
+&nbsp;    ): Any? {
+<b class="fc">&nbsp;        prepareFirstResult()</b>
+<b class="fc">&nbsp;        val dataSource = wrapper.orDefault()</b>
+<b class="fc">&nbsp;        return firstResult(dataSource, targetType, !targetType.isMarkedNullable, targetTypeInfo)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Preserve custom build hooks unless the selectable owns the complete execution task. */
+&nbsp;    @JvmSynthetic
+&nbsp;    internal open fun firstResult(
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        targetType: KType,
+&nbsp;        required: Boolean,
+&nbsp;        targetTypeInfo: StaticTypeInfo?
+<b class="fc">&nbsp;    ): Any? = build(dataSource).first(dataSource, targetType, QueryType.First, required, targetTypeInfo)</b>
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstInContext&quot;)
+<b class="nc">&nbsp;    fun first(): Selected = first(wrapper)</b>
+&nbsp;
+&nbsp;    @JvmName(&quot;firstProjection&quot;)
+&nbsp;    @Suppress(&quot;UNCHECKED_CAST&quot;)
+<b class="fc">&nbsp;    fun first(wrapper: KronosDataSourceWrapper? = null): Selected {</b>
+<b class="fc">&nbsp;        prepareFirstResult()</b>
+<b class="fc">&nbsp;        val dataSource = wrapper.orDefault()</b>
+<b class="fc">&nbsp;        val type = selectedType</b>
+<b class="fc">&nbsp;        return firstResult(dataSource, type, !type.isMarkedNullable, null) as Selected</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstInContext&quot;)
+<b class="nc">&nbsp;    fun &lt;R&gt; first(mapper: (KronosRow) -&gt; R): R = first&lt;R&gt;(wrapper, mapper)</b>
+&nbsp;
+&nbsp;    /** Maps the first result row directly through a wrapper-provided [KronosRow] cursor. */
+&nbsp;    fun &lt;R&gt; first(
+<b class="nc">&nbsp;        wrapper: KronosDataSourceWrapper? = null,</b>
+&nbsp;        mapper: (KronosRow) -&gt; R
+&nbsp;    ): R {
+<b class="fc">&nbsp;        prepareFirstResult()</b>
+<b class="fc">&nbsp;        val dataSource = wrapper.orDefault()</b>
+<b class="fc">&nbsp;        return build(dataSource).first(dataSource, mapper)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstOrNullInContext&quot;)
+&nbsp;    @Suppress(&quot;INVISIBLE_REFERENCE&quot;, &quot;INVISIBLE_MEMBER&quot;)
+&nbsp;    @kotlin.internal.LowPriorityInOverloadResolution
+<b class="nc">&nbsp;    inline fun &lt;reified T&gt; firstOrNull(targetTypeInfo: StaticTypeInfo? = null): T? =</b>
+<b class="nc">&nbsp;        firstOrNull&lt;T&gt;(wrapper, targetTypeInfo)</b>
+&nbsp;
+&nbsp;    @Suppress(&quot;INVISIBLE_REFERENCE&quot;, &quot;INVISIBLE_MEMBER&quot;)
+&nbsp;    @kotlin.internal.LowPriorityInOverloadResolution
+<b class="fc">&nbsp;    inline fun &lt;reified T&gt; firstOrNull(</b>
+<b class="fc">&nbsp;        wrapper: KronosDataSourceWrapper? = null,</b>
+<b class="nc">&nbsp;        targetTypeInfo: StaticTypeInfo? = null</b>
+<b class="fc">&nbsp;    ): T? = firstAs(wrapper, typeOf&lt;T?&gt;(), targetTypeInfo) as T?</b>
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstOrNullInContext&quot;)
+<b class="nc">&nbsp;    fun firstOrNull(): Selected? = firstOrNull(wrapper)</b>
+&nbsp;
+&nbsp;    @JvmName(&quot;firstProjectionOrNull&quot;)
+&nbsp;    @Suppress(&quot;UNCHECKED_CAST&quot;)
+<b class="fc">&nbsp;    fun firstOrNull(wrapper: KronosDataSourceWrapper? = null): Selected? {</b>
+<b class="fc">&nbsp;        prepareFirstResult()</b>
+<b class="fc">&nbsp;        val dataSource = wrapper.orDefault()</b>
+<b class="fc">&nbsp;        return firstResult(dataSource, nullableSelectedType, false, null) as Selected?</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;firstOrNullInContext&quot;)
+<b class="nc">&nbsp;    fun &lt;R&gt; firstOrNull(mapper: (KronosRow) -&gt; R): R? = firstOrNull&lt;R&gt;(wrapper, mapper)</b>
+&nbsp;
+&nbsp;    /** Maps the first result row directly through a wrapper-provided [KronosRow] cursor. */
+&nbsp;    fun &lt;R&gt; firstOrNull(
+<b class="fc">&nbsp;        wrapper: KronosDataSourceWrapper? = null,</b>
+&nbsp;        mapper: (KronosRow) -&gt; R
+&nbsp;    ): R? {
+<b class="fc">&nbsp;        prepareFirstResult()</b>
+<b class="fc">&nbsp;        val dataSource = wrapper.orDefault()</b>
+<b class="fc">&nbsp;        return build(dataSource).firstOrNull(dataSource, mapper)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    context(wrapper: KronosDataSourceWrapper)
+&nbsp;    @JvmName(&quot;toSqlQueryInContext&quot;)
+<b class="nc">&nbsp;    fun toSqlQuery(): SqlQuery = toSqlQuery(wrapper)</b>
+&nbsp;
+<b class="fc">&nbsp;    open fun toSqlQuery(wrapper: KronosDataSourceWrapper? = null): SqlQuery = toSqlQueryPlan(wrapper).query</b>
+&nbsp;
+<b class="fc">&nbsp;    internal open fun buildTotalCountTask(wrapper: KronosDataSourceWrapper? = null): KronosQueryTask =</b>
+<b class="nc">&nbsp;        error(&quot;Total count is not supported for ${this::class.simpleName}.&quot;)</b>
+&nbsp;
+<b class="fc">&nbsp;    internal open fun outputStableKeyCandidates(): List&lt;List&lt;String&gt;&gt; = emptyList()</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Collect target types and source storage policies directly into the task&#39;s result map.
+&nbsp;     * Generated scalar and expression labels come from the selected type. Physical fields
+&nbsp;     * take precedence for aliases, but a missing source KType must not erase a typed result.
+&nbsp;     * A closed [scalar] supplies the same label and descriptor as a one-entry index.
+&nbsp;     * Only a wider target or a mismatched label needs that index for the full merge.
+&nbsp;     */
+&nbsp;    @OptIn(InternalKronosApi::class)
+&nbsp;    internal fun resultColumns(
+<b class="fc">&nbsp;        fieldsByLabel: Map&lt;String, Field&gt; = emptyMap(),</b>
+<b class="fc">&nbsp;        defaultColumns: List&lt;Field&gt; = emptyList(),</b>
+<b class="fc">&nbsp;        scalar: PhysicalSelection? = null</b>
+&nbsp;    ): Map&lt;String, ResultColumnMetadata&gt; {
+<b class="fc">&nbsp;        val type = selectedType</b>
+<b class="fc">&nbsp;        val target = if (type.isDynamicKPojoMarker()) null else kPojoAllFieldsCache[type]</b>
+<b class="fc">&nbsp;        if (target == null &amp;&amp; defaultColumns.isEmpty()) {</b>
+&nbsp;            // A constructor has no target declarations to reconcile. Keep the
+&nbsp;            // generated scalar capture intact until it actually needs a map.
+<b class="fc">&nbsp;            if (fieldsByLabel.size &lt;= 2) {</b>
+<b class="pc">&nbsp;                if (scalar != null) return scalarColumns(checkNotNull(scalar.singleField), scalar.singleLabel)</b>
+<b class="fc">&nbsp;                return projectionResultColumns(fieldsByLabel)</b>
+&nbsp;            }
+&nbsp;            // Preserve reads from caller-owned default lists even when currently empty.
+<b class="pc">&nbsp;            if (defaultColumns === emptyList&lt;Field&gt;()) return wideProjectionColumns(scalar?.fields ?: fieldsByLabel)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return entityResultColumns(target, defaultColumns, fieldsByLabel, scalar)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Resolve generated aliases and implicit columns only for queries with a target or defaults. */
+&nbsp;    @OptIn(InternalKronosApi::class)
+&nbsp;    private fun entityResultColumns(
+&nbsp;        target: Set&lt;Field&gt;?,
+&nbsp;        defaultColumns: List&lt;Field&gt;,
+&nbsp;        fieldsByLabel: Map&lt;String, Field&gt;,
+&nbsp;        scalar: PhysicalSelection?
+&nbsp;    ): Map&lt;String, ResultColumnMetadata&gt; {
+<b class="pc">&nbsp;        if (defaultColumns is DefaultSelectColumns &amp;&amp; fieldsByLabel.isEmpty() &amp;&amp; target != null) {</b>
+<b class="pc">&nbsp;            defaultColumns.resultColumns(target)?.let { return it }</b>
+&nbsp;        }
+&nbsp;        // A single generated label cannot collide with itself. Resolve its final field
+&nbsp;        // before allocating descriptors, but keep custom getters on the ordinary path.
+<b class="pc">&nbsp;        if (defaultColumns.isEmpty() &amp;&amp; target?.size == 1 &amp;&amp; fieldsByLabel.size &lt;= 1) {</b>
+<b class="fc">&nbsp;            singleResultColumn(target.first(), fieldsByLabel, scalar)?.let { return it }</b>
+&nbsp;        }
+<b class="pc">&nbsp;        return mergeResultColumns(target, defaultColumns, scalar?.fields ?: fieldsByLabel)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A lone typed argument needs its captured label and live conversion policy only. */
+&nbsp;    @OptIn(InternalKronosApi::class)
+&nbsp;    private fun scalarColumns(field: Field, label: String): Map&lt;String, ResultColumnMetadata&gt; {
+<b class="fc">&nbsp;        val first = field.resultDescriptor(label) ?: return emptyMap()</b>
+<b class="fc">&nbsp;        return ProjectionResultColumns(first, null)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * The source map already has one entry per output label. An empty target
+&nbsp;     * means there is no previous metadata to inspect or override. Preserve the
+&nbsp;     * encounter order and omit untyped expressions exactly as the merge does.
+&nbsp;     */
+&nbsp;    @OptIn(InternalKronosApi::class)
+&nbsp;    private fun wideProjectionColumns(fields: Map&lt;String, Field&gt;): Map&lt;String, ResultColumnMetadata&gt; =
+<b class="fc">&nbsp;        fixedResultColumns {</b>
+<b class="fc">&nbsp;            for ((label, field) in fields) {</b>
+<b class="fc">&nbsp;                val descriptor = field.resultDescriptor(label) ?: continue</b>
+<b class="fc">&nbsp;                put(label, descriptor)</b>
+&nbsp;            }
+&nbsp;        }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Only explicit field arguments provide metadata for a constructor. Preserve
+&nbsp;     * the encounter order, omitting untyped fields just as the full merge does.
+&nbsp;     * A computed argument like COUNT has no source descriptor.
+&nbsp;     */
+&nbsp;    @OptIn(InternalKronosApi::class)
+&nbsp;    private fun projectionResultColumns(fields: Map&lt;String, Field&gt;): Map&lt;String, ResultColumnMetadata&gt; {
+<b class="pc">&nbsp;        if (fields.isEmpty()) return emptyMap()</b>
+<b class="fc">&nbsp;        if (fields is ProjectionFieldPair) return fields.pairResultColumns()</b>
+<b class="fc">&nbsp;        var first: ResultColumnMetadata? = null</b>
+<b class="fc">&nbsp;        for ((label, field) in fields) {</b>
+<b class="fc">&nbsp;            val column = field.resultDescriptor(label) ?: continue</b>
+<b class="fc">&nbsp;            if (first != null) return ProjectionResultColumns(first, column)</b>
+<b class="fc">&nbsp;            first = column</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return if (first == null) emptyMap() else ProjectionResultColumns(first, null)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Resolve both fields in order without materializing the pair&#39;s map entries. */
+&nbsp;    @OptIn(InternalKronosApi::class)
+&nbsp;    private fun ProjectionFieldPair.pairResultColumns(): Map&lt;String, ResultColumnMetadata&gt; {
+<b class="fc">&nbsp;        val first = firstField.resultDescriptor(firstLabel)</b>
+<b class="fc">&nbsp;        val second = secondField.resultDescriptor(secondLabel)</b>
+<b class="fc">&nbsp;        return when {</b>
+<b class="fc">&nbsp;            first != null -&gt; ProjectionResultColumns(first, second)</b>
+<b class="fc">&nbsp;            second != null -&gt; ProjectionResultColumns(second, null)</b>
+<b class="fc">&nbsp;            else -&gt; emptyMap()</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A computed expression without a declared field type has no physical descriptor. */
+&nbsp;    @OptIn(InternalKronosApi::class)
+&nbsp;    private fun Field.resultDescriptor(label: String): ResultColumnMetadata? =
+<b class="fc">&nbsp;        kType?.let { ResultColumnMetadata(it, this, columnLabel = label) }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Merge potentially overlapping declarations only when a cached or single descriptor
+&nbsp;     * cannot represent the result. The first declaration establishes order, and a typed
+&nbsp;     * source field supplies the final conversion policy without moving the label.
+&nbsp;     */
+&nbsp;    @OptIn(InternalKronosApi::class)
+&nbsp;    private fun mergeResultColumns(
+&nbsp;        target: Iterable&lt;Field&gt;?,
+&nbsp;        defaultColumns: List&lt;Field&gt;,
+&nbsp;        fieldsByLabel: Map&lt;String, Field&gt;
+&nbsp;    ): Map&lt;String, ResultColumnMetadata&gt; =
+<b class="fc">&nbsp;        fixedResultColumns {</b>
+<b class="fc">&nbsp;            target?.forEach { field -&gt;</b>
+<b class="pc">&nbsp;                val label = field.name.ifBlank { field.columnName }</b>
+<b class="fc">&nbsp;                putResultColumn(label, field)</b>
+<b class="fc">&nbsp;            }</b>
+&nbsp;            // Resolve duplicate dynamic labels before examining the final declaration&#39;s type.
+<b class="fc">&nbsp;            if (defaultColumns.any { it.kType == null }) {</b>
+<b class="fc">&nbsp;                defaultColumns.associateBy { it.name }.forEach { (label, field) -&gt; putResultColumn(label, field) }</b>
+&nbsp;            } else {
+<b class="fc">&nbsp;                defaultColumns.forEach { field -&gt; putResultColumn(field.name, field) }</b>
+&nbsp;            }
+<b class="fc">&nbsp;            fieldsByLabel.forEach { (label, field) -&gt; putResultColumn(label, field) }</b>
+&nbsp;        }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * For a one-column projection the source may replace the generated field&#39;s
+&nbsp;     * storage and date policies. Without a source type the generated descriptor
+&nbsp;     * wins. Return null to run the full merge for a second label or any subclass
+&nbsp;     * whose accessors could make the intermediate descriptor observable.
+&nbsp;     */
+&nbsp;    @OptIn(InternalKronosApi::class)
+&nbsp;    private fun singleResultColumn(
+&nbsp;        target: Field,
+&nbsp;        fieldsByLabel: Map&lt;String, Field&gt;,
+&nbsp;        scalar: PhysicalSelection?
+&nbsp;    ): Map&lt;String, ResultColumnMetadata&gt;? {
+<b class="pc">&nbsp;        if (target::class != Field::class) return null</b>
+<b class="pc">&nbsp;        val label = target.name.ifBlank { target.columnName }</b>
+<b class="fc">&nbsp;        val field = if (scalar == null &amp;&amp; fieldsByLabel.isEmpty()) target else {</b>
+<b class="fc">&nbsp;            val source = singleSourceField(label, fieldsByLabel, scalar) ?: return null</b>
+<b class="pc">&nbsp;            if (source::class != Field::class) return null</b>
+<b class="fc">&nbsp;            if (source.kType != null) source else target</b>
+&nbsp;        }
+&nbsp;        // The label is captured here, so a cursor can safely bind it once.
+<b class="fc">&nbsp;        return scalarColumns(field, label)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Differently cased labels still need the normal ambiguity check in the full merge. */
+&nbsp;    private fun singleSourceField(
+&nbsp;        label: String, fieldsByLabel: Map&lt;String, Field&gt;, scalar: PhysicalSelection?
+<b class="fc">&nbsp;    ): Field? = when {</b>
+<b class="fc">&nbsp;        scalar == null -&gt; fieldsByLabel[label]</b>
+<b class="pc">&nbsp;        scalar.singleLabel == label -&gt; checkNotNull(scalar.singleField)</b>
+<b class="fc">&nbsp;        else -&gt; null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Most default fields already came from the same cached column instance. */
+&nbsp;    @OptIn(InternalKronosApi::class)
+&nbsp;    private fun MutableMap&lt;String, ResultColumnMetadata&gt;.putResultColumn(label: String, field: Field) {
+<b class="fc">&nbsp;        val type = field.kType ?: return</b>
+<b class="fc">&nbsp;        if (get(label)?.field !== field) put(label, ResultColumnMetadata(type, field, columnLabel = label))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    @Suppress(&quot;UNUSED&quot;)
+<b class="nc">&nbsp;    fun alias(@Suppress(&quot;UNUSED_PARAMETER&quot;) alias: String): KSelectable&lt;Selected&gt; = this</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Builds an INSERT SELECT clause using this query&#39;s Selected row type as the value-mapping receiver.
+&nbsp;     */
+<b class="fc">&nbsp;    inline fun &lt;reified Target : KPojo&gt; insertInto(</b>
+<b class="fc">&nbsp;        noinline values: ToInsertSelect&lt;Selected, Any?&gt; = null</b>
+<b class="fc">&nbsp;    ): InsertClause&lt;Target&gt; = insert&lt;Target&gt;(values)</b>
+&nbsp;
+<b class="fc">&nbsp;    inline fun &lt;reified Target : KPojo&gt; insert(</b>
+<b class="fc">&nbsp;        noinline values: ToInsertSelect&lt;Selected, Any?&gt; = null</b>
+&nbsp;    ): InsertClause&lt;Target&gt; {
+<b class="fc">&nbsp;        return InsertClause(createKPojo&lt;Target&gt;()).fromSource(this, values)</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

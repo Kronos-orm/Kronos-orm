@@ -1,0 +1,175 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > CompiledFunctionArguments</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.dsl.function</a>
+</div>
+
+<h1>Coverage Summary for Class: CompiledFunctionArguments (com.kotlinorm.compiler.fir.dsl.function)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CompiledFunctionArguments</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    64.3%
+  </span>
+  <span class="absValue">
+    (9/14)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    90.2%
+  </span>
+  <span class="absValue">
+    (55/61)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.dsl.function
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.stringLiteralValue
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
+&nbsp;
+&nbsp;/**
+&nbsp; * For lower(user.name), both compiledFunction(&quot;lower&quot;, column) and its cached overload
+&nbsp; * describe the same operands. Preserve the original name expression so each caller
+&nbsp; * can apply its existing literal rules without evaluating a user expression.
+&nbsp; */
+<b class="fc">&nbsp;internal class CompiledFunctionArguments(val name: FirExpression, val values: List&lt;FirExpression&gt;) {</b>
+&nbsp;    /** Nested functions and multi-argument SQL must retain the general expression tree. */
+<b class="fc">&nbsp;    fun singleColumn(): FirFunctionCall? = values.singleOrNull()?.columnHelper()</b>
+&nbsp;
+&nbsp;    /** Projection labels may be wrapped in FIR statements that still resolve to literal strings. */
+&nbsp;    fun projectionColumn(): CompiledColumn? {
+<b class="pc">&nbsp;        val arguments = singleColumn()?.argumentList?.arguments ?: return null</b>
+<b class="pc">&nbsp;        val owner = arguments.firstOrNull() ?: return null</b>
+<b class="pc">&nbsp;        val name = arguments.getOrNull(1)?.stringLiteralValue() ?: return null</b>
+<b class="fc">&nbsp;        return CompiledColumn(owner, name)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Decode only resolved Kronos helper symbols. The cached overload adds a call-site id
+&nbsp; * before the SQL name, and both forms store the actual SQL operands in the next vararg.
+&nbsp; */
+&nbsp;internal fun FirFunctionCall.compiledFunctionArguments(): CompiledFunctionArguments? {
+&nbsp;    val nameIndex = when (callable()?.callableId?.asSingleFqName()) {
+&nbsp;        CompiledHelper.FUNCTION.fqName -&gt; 0
+&nbsp;        CompiledHelper.CACHED_FUNCTION.fqName -&gt; 1
+&nbsp;        else -&gt; return null
+&nbsp;    }
+&nbsp;    val arguments = argumentList.arguments
+&nbsp;    val name = arguments.getOrNull(nameIndex) ?: return null
+&nbsp;    val values = arguments.getOrNull(nameIndex + 1) as? FirVarargArgumentsExpression ?: return null
+&nbsp;    return CompiledFunctionArguments(name, values.arguments)
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

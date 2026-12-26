@@ -1,0 +1,364 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > MutationAstKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.statement</a>
+</div>
+
+<h1>Coverage Summary for Class: MutationAstKt (com.kotlinorm.orm.statement)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">MutationAstKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (9/9)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.7%
+  </span>
+  <span class="absValue">
+    (11/12)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.4%
+  </span>
+  <span class="absValue">
+    (38/39)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.6%
+  </span>
+  <span class="absValue">
+    (172/178)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">MutationAstKt$activeRowPredicate$$inlined$getOrBuild$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+  <tr>
+    <td class="name">MutationAstKt$assignment$$inlined$getOrBuild$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+  <tr>
+    <td class="name">MutationAstKt$mutationKey$$inlined$getOrBuild$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+  <tr>
+    <td class="name">MutationAstKt$mutationParameter$$inlined$getOrBuild$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+  <tr>
+    <td class="name">MutationAstKt$mutationTable$$inlined$getOrBuild$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+  <tr>
+    <td class="name">MutationAstKt$mutationTarget$$inlined$getOrBuild$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+  <tr>
+    <td class="name">MutationAstKt$slotAssignment$$inlined$getOrBuild$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    56.2%
+  </span>
+  <span class="absValue">
+    (9/16)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.7%
+  </span>
+  <span class="absValue">
+    (11/12)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.4%
+  </span>
+  <span class="absValue">
+    (38/39)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.6%
+  </span>
+  <span class="absValue">
+    (172/178)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;)
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.statement
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.database.physicalSnapshot
+&nbsp;import com.kotlinorm.database.snapshotColumn
+&nbsp;import com.kotlinorm.database.snapshotIdentifier
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.orm.select.SelectQueryCache
+&nbsp;import com.kotlinorm.orm.sql.CompiledSqlAstCache
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.statement.SqlAssignmentTarget
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.syntax.statement.SqlUpdateSetPair
+&nbsp;import com.kotlinorm.syntax.table.SqlTable
+&nbsp;import com.kotlinorm.utils.databaseBooleanLiteral
+&nbsp;import kotlin.concurrent.atomics.ExperimentalAtomicApi
+&nbsp;import kotlin.concurrent.atomics.atomicArrayOfNulls
+&nbsp;
+&nbsp;/** A routed table is resolved before lookup. Never capture the entity or its metadata. */
+&nbsp;internal fun mutationTable(tableName: String): SqlTable.Ident =
+<b class="fc">&nbsp;    CompiledSqlAstCache.getOrBuild(&quot;mutation_table&quot;, 0L, null, tableName) {</b>
+<b class="fc">&nbsp;        SqlTable.Ident(tableName, identifier = tableName.snapshotIdentifier())</b>
+&nbsp;    }
+&nbsp;
+&nbsp;/** Reuse the target and parameter together. A strategy&#39;s actual value belongs to OrmContext. */
+<b class="fc">&nbsp;internal fun Field.namedAssignment(name: String, increment: Boolean = false): SqlUpdateSetPair =</b>
+<b class="fc">&nbsp;    assignment(name, if (increment) SqlBinaryOperator.Plus else null)</b>
+&nbsp;
+&nbsp;/** The same column and parameter can be used with different directions in separate updates. */
+&nbsp;internal fun Field.assignment(name: String, operation: SqlBinaryOperator?): SqlUpdateSetPair {
+<b class="fc">&nbsp;    val shape = when (operation) {</b>
+<b class="fc">&nbsp;        null -&gt; 0L</b>
+<b class="fc">&nbsp;        SqlBinaryOperator.Plus -&gt; 1L</b>
+<b class="pc">&nbsp;        SqlBinaryOperator.Minus -&gt; 2L</b>
+<b class="nc">&nbsp;        else -&gt; error(&quot;Only += and -= are supported for a named arithmetic assignment&quot;)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    val column = columnName</b>
+<b class="fc">&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;mutation_assignment&quot;, shape, name, column) {</b>
+<b class="fc">&nbsp;        val parameter = SqlExpr.Parameter(SqlParameter.Named(name))</b>
+<b class="fc">&nbsp;        val value = if (operation != null) {</b>
+<b class="fc">&nbsp;            SqlExpr.Binary(snapshotColumn(null, column), operation, parameter)</b>
+<b class="fc">&nbsp;        } else parameter</b>
+<b class="fc">&nbsp;        SqlUpdateSetPair(SqlAssignmentTarget.Column(column.snapshotIdentifier()), value)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Reuse the complete FIR SET target and placeholder. Binding values remain in UpdateClause. */
+&nbsp;internal fun Field.slotAssignment(parameter: SqlExpr.Parameter): SqlUpdateSetPair {
+<b class="fc">&nbsp;    val slot = parameter.parameter as SqlParameter.SlotRef</b>
+<b class="fc">&nbsp;    val column = columnName</b>
+<b class="fc">&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;mutation_set_slot&quot;, slot.slotId.toLong(), slot.callSiteId, column) {</b>
+<b class="fc">&nbsp;        SqlUpdateSetPair(SqlAssignmentTarget.Column(column.snapshotIdentifier()), parameter)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Native booleans and numeric flags are different SQL, even for the same column. */
+&nbsp;internal fun Field.activeRowPredicate(wrapper: KronosDataSourceWrapper): SqlExpr.Binary {
+<b class="fc">&nbsp;    val column = columnName</b>
+<b class="fc">&nbsp;    val literal = databaseBooleanLiteral(wrapper, this, false)</b>
+<b class="fc">&nbsp;    val shape = if (literal is SqlExpr.BooleanLiteral) 1L else 0L</b>
+<b class="fc">&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;mutation_active_row&quot;, shape, null, column) {</b>
+<b class="fc">&nbsp;        SqlExpr.Binary(snapshotColumn(null, column), SqlBinaryOperator.Equal, literal)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** The by selector keeps Kotlin parameter names independent from physical column naming. */
+&nbsp;internal fun Field.mutationKey(): SqlExpr.Binary {
+<b class="fc">&nbsp;    val parameter = name</b>
+<b class="fc">&nbsp;    val column = columnName</b>
+<b class="fc">&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;mutation_key&quot;, 0L, parameter, column) {</b>
+<b class="fc">&nbsp;        SqlExpr.Binary(</b>
+<b class="fc">&nbsp;            snapshotColumn(null, column),</b>
+<b class="fc">&nbsp;            SqlBinaryOperator.Equal,</b>
+<b class="fc">&nbsp;            SqlExpr.Parameter(SqlParameter.Named(parameter))</b>
+<b class="fc">&nbsp;        )</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Keep the target reusable even when an assignment contains a runtime-dependent subquery. */
+&nbsp;internal fun Field.mutationTarget(): SqlAssignmentTarget.Column {
+<b class="fc">&nbsp;    val column = columnName</b>
+<b class="fc">&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;mutation_target&quot;, 0L, null, column) {</b>
+<b class="fc">&nbsp;        SqlAssignmentTarget.Column(column.snapshotIdentifier())</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Insert column order is dynamic. Only the individual name placeholder is reusable. */
+&nbsp;internal fun Field.mutationParameter(): SqlExpr.Parameter {
+<b class="fc">&nbsp;    val parameter = name</b>
+<b class="fc">&nbsp;    return CompiledSqlAstCache.getOrBuild(&quot;mutation_parameter&quot;, 0L, null, parameter) {</b>
+<b class="fc">&nbsp;        SqlExpr.Parameter(SqlParameter.Named(parameter))</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve assignment subqueries after parameter renaming and slot import. The target
+&nbsp; * column selects a bucket only. Different routing, filtering or placeholders require
+&nbsp; * an exact match of the entire SELECT. Execution-local pair identity stays independent
+&nbsp; * because a later SET on the same target can replace its slot bindings.
+&nbsp; */
+&nbsp;@OptIn(ExperimentalAtomicApi::class)
+&nbsp;internal object MutationSubqueries {
+&nbsp;    private const val SIZE = 128
+&nbsp;    private val expressions = atomicArrayOfNulls&lt;SqlExpr.Subquery&gt;(SIZE)
+&nbsp;
+&nbsp;    /** Reuse the planner snapshot, or freeze a renamed physical query on the first use. */
+&nbsp;    fun expression(column: String, query: SqlQuery): SqlExpr.Subquery {
+&nbsp;        if (query !is SqlQuery.Select) return SqlExpr.Subquery(query)
+&nbsp;        val index = column.hashCode() and (SIZE - 1)
+&nbsp;        val previous = expressions.loadAt(index)
+&nbsp;        if (previous != null &amp;&amp; previous.query == query) return previous
+&nbsp;
+&nbsp;        // Queries with opaque SQL, mutable extension nodes or unknown bindings stay local.
+&nbsp;        val frozen = if (SelectQueryCache.owns(query)) query else {
+&nbsp;            query.physicalSnapshot() ?: return SqlExpr.Subquery(query)
+&nbsp;        }
+&nbsp;        val expression = SqlExpr.Subquery(frozen)
+&nbsp;        expressions.compareAndSetAt(index, previous, expression)
+&nbsp;        return expression
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

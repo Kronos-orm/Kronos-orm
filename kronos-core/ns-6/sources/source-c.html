@@ -1,0 +1,187 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > IndexedParametersKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.parser</a>
+</div>
+
+<h1>Coverage Summary for Class: IndexedParametersKt (com.kotlinorm.beans.parser)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+</tr>
+<tr>
+  <td class="name">IndexedParametersKt</td>
+    <td class="coverageStat"/>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.beans.parser
+&nbsp;
+&nbsp;import kotlin.concurrent.Volatile
+&nbsp;import kotlin.concurrent.atomics.AtomicReference
+&nbsp;import kotlin.concurrent.atomics.ExperimentalAtomicApi
+&nbsp;
+&nbsp;/** Immutable name lookup shared by executions of a validated scalar statement. */
+&nbsp;internal interface ParameterPositions {
+&nbsp;    val positions: Map&lt;String, Int&gt;
+&nbsp;
+&nbsp;    /** Mutable SQL hooks can change the spelling, order or multiplicity of the placeholders. */
+&nbsp;    fun matchesOrder(names: List&lt;String&gt;): Boolean
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Each execution owns its converted values. Only the template&#39;s ordered name-to-index
+&nbsp; * lookup is shared. JDBC reads by name, so the usual path needs no per-column map nodes.
+&nbsp; *
+&nbsp; * A logging or mutation hook may request live entries or edit the map before binding.
+&nbsp; * Hand those operations to one standard ordered map, preserving iterator removal and
+&nbsp; * entry updates without exposing the template&#39;s keys as a mutable view.
+&nbsp; */
+&nbsp;@OptIn(ExperimentalAtomicApi::class)
+&nbsp;internal open class IndexedParameters&lt;L : ParameterPositions&gt; private constructor(
+&nbsp;    internal val layout: L,
+&nbsp;    initial: Any?,
+&nbsp;    private val singleName: String?,
+&nbsp;    internal val singleExpansion: Set&lt;Int&gt;?
+&nbsp;) : AbstractMutableMap&lt;String, Any?&gt;(), OrderedSqlParameters {
+&nbsp;    constructor(layout: L, row: Array&lt;Any?&gt;) : this(layout, row, null, null)
+&nbsp;    constructor(layout: L, name: String, value: Any?, expansion: Set&lt;Int&gt;?) : this(layout, value, name, expansion)
+&nbsp;
+&nbsp;    // A single value can itself be null, an array or even a Map. The name, not
+&nbsp;    // the value&#39;s runtime type, distinguishes it from an array of multiple cells.
+&nbsp;    private object Retired
+&nbsp;
+&nbsp;    private val positions get() = layout.positions
+&nbsp;
+&nbsp;    @Volatile
+&nbsp;    private var indexed: Any? = initial
+&nbsp;
+&nbsp;    /** A retired row or empty list must use the ordinary parser before checkout. */
+&nbsp;    fun listWidth(name: String): Int {
+&nbsp;        val current = indexed
+&nbsp;        return if (singleName == name &amp;&amp; current is ArrayList&lt;*&gt;) current.size else 0
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Never expose the original array to a JDBC caller. An edited SQL layout or
+&nbsp;     * a live map view forces the parser to resolve the current names individually.
+&nbsp;     */
+&nbsp;    override fun copyValuesInOrder(names: List&lt;String&gt;): Array&lt;Any?&gt;? {
+&nbsp;        val source = indexed
+&nbsp;        if (source === Retired || !layout.matchesOrder(names)) return null
+&nbsp;        if (singleName != null) return arrayOf(source)
+&nbsp;        @Suppress(&quot;UNCHECKED_CAST&quot;)
+&nbsp;        return (source as Array&lt;Any?&gt;).copyOf()
+&nbsp;    }
+&nbsp;
+&nbsp;    // A scalar write normally goes straight to JDBC. Keep only a publication slot
+&nbsp;    // on that path, avoiding a Lazy delegate and its captured initializer on every row.
+&nbsp;    private val expanded = AtomicReference&lt;MutableMap&lt;String, Any?&gt;?&gt;(null)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A hook may request a mutable view long after the initial bind. Materialize in
+&nbsp;     * placeholder order and publish one map even if several observers inspect entries
+&nbsp;     * simultaneously. As with LinkedHashMap, concurrent writes need external locking.
+&nbsp;     */
+&nbsp;    private fun editable(): MutableMap&lt;String, Any?&gt; {
+&nbsp;        val source = indexed
+&nbsp;        if (source === Retired) return checkNotNull(expanded.load())
+&nbsp;        val count = positions.size
+&nbsp;        val candidate = LinkedHashMap&lt;String, Any?&gt;(count + (count + 2) / HASH_CAPACITY_DIVISOR)
+&nbsp;        if (singleName != null) {
+&nbsp;            candidate[singleName] = source
+&nbsp;        } else {
+&nbsp;            val row = source as Array&lt;*&gt;
+&nbsp;            for ((name, position) in positions) candidate[name] = row[position]
+&nbsp;        }
+&nbsp;
+&nbsp;        // Retire the array before returning any live view. A losing observer must also
+&nbsp;        // clear it so a subsequent parse sees edits even if the winner is suspended.
+&nbsp;        val map = if (expanded.compareAndSet(null, candidate)) candidate else checkNotNull(expanded.load())
+&nbsp;        indexed = Retired
+&nbsp;        return map
+&nbsp;    }
+&nbsp;
+&nbsp;    override val size: Int get() = if (indexed !== Retired) positions.size else editable().size
+&nbsp;
+&nbsp;    override fun containsKey(key: String): Boolean =
+&nbsp;        if (indexed !== Retired) positions.containsKey(key) else editable().containsKey(key)
+&nbsp;
+&nbsp;    override fun get(key: String): Any? {
+&nbsp;        val source = indexed
+&nbsp;        if (source === Retired) return editable()[key]
+&nbsp;        if (singleName != null) return if (key == singleName) source else null
+&nbsp;        val position = positions[key] ?: return null
+&nbsp;        return (source as Array&lt;*&gt;)[position]
+&nbsp;    }
+&nbsp;
+&nbsp;    override val entries: MutableSet&lt;MutableMap.MutableEntry&lt;String, Any?&gt;&gt; get() = editable().entries
+&nbsp;    override fun put(key: String, value: Any?): Any? = editable().put(key, value)
+&nbsp;    override fun remove(key: String): Any? = editable().remove(key)
+&nbsp;    override fun clear() = editable().clear()
+&nbsp;}
+&nbsp;
+&nbsp;private const val HASH_CAPACITY_DIVISOR = 3
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

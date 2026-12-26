@@ -1,0 +1,403 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityFieldExpressionBuilderKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityFieldExpressionBuilderKt (com.kotlinorm.compiler.fir.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityFieldExpressionBuilderKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (9/9)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    69.9%
+  </span>
+  <span class="absValue">
+    (95/136)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.4%
+  </span>
+  <span class="absValue">
+    (114/117)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94%
+  </span>
+  <span class="absValue">
+    (977/1039)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class, DirectDeclarationsAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.EntityFieldMetadata
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.EntityProperty
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.ResolvedEntity
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.annotationArrayElements
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.constantStrings
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.containsLocalEntityClassifier
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.hasResolvedArgumentMapping
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.resolveEntityField
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.resolvedEntityMapping
+&nbsp;import com.kotlinorm.compiler.model.MappingAction
+&nbsp;import com.kotlinorm.compiler.utils.CascadeAnnotationClassId
+&nbsp;import com.kotlinorm.compiler.utils.FieldClassId
+&nbsp;import com.kotlinorm.compiler.utils.FieldPolicySymbols
+&nbsp;import com.kotlinorm.compiler.utils.IgnoreRulesCompanionId
+&nbsp;import com.kotlinorm.compiler.utils.KCascadeClassId
+&nbsp;import com.kotlinorm.compiler.utils.KColumnTypeClassId
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import com.kotlinorm.compiler.utils.MappingAnnotations
+&nbsp;import com.kotlinorm.compiler.utils.NamingStrategyMembers
+&nbsp;import com.kotlinorm.compiler.utils.PrimaryKeyTypeClassId
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
+&nbsp;import org.jetbrains.kotlin.fir.declarations.extractEnumValueArgumentInfo
+&nbsp;import org.jetbrains.kotlin.fir.declarations.findArgumentByName
+&nbsp;import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnnotation
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.expressions.buildResolvedArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildVarargArgumentsExpression
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjectionOut
+&nbsp;import org.jetbrains.kotlin.fir.types.coneType
+&nbsp;import org.jetbrains.kotlin.fir.types.constructClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.constructType
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;
+&nbsp;/**
+&nbsp; * Construct a resolved Field call shared by the column list and field-specific strategies.
+&nbsp; * Unsupported generic, cascade, or metadata shapes return null so the caller
+&nbsp; * can keep the complete backend initializer without silently losing metadata.
+&nbsp; */
+&nbsp;internal fun ResolvedEntity.buildEntityFieldExpression(
+&nbsp;    property: EntityProperty,
+&nbsp;    descriptors: EntityTypeDescriptors?,
+&nbsp;): FirExpression? {
+<b class="pc">&nbsp;    val mapping = property.declaration.resolvedEntityMapping(session) ?: return null</b>
+<b class="pc">&nbsp;    val field = property.resolveEntityField(session, mapping) ?: return null</b>
+<b class="fc">&nbsp;    return field.toFieldExpression(this, descriptors)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Emit the resolved mapping exactly once. Delegated storage belongs to the delegate,
+&nbsp; * so it must never be exposed as the declared property&#39;s KType or static descriptor.
+&nbsp; */
+&nbsp;internal fun EntityFieldMetadata.toFieldExpression(
+&nbsp;    entity: ResolvedEntity,
+&nbsp;    descriptors: EntityTypeDescriptors?,
+<b class="fc">&nbsp;    template: ColumnTemplateNames? = null,</b>
+&nbsp;): FirExpression? {
+<b class="fc">&nbsp;    val session = entity.session</b>
+&nbsp;    // The concrete entity owns the naming policy, even for a property declared on a parent.
+<b class="pc">&nbsp;    val arguments = columnArguments(entity, template) ?: return null</b>
+<b class="fc">&nbsp;    arguments[&quot;tableName&quot;] = if (template?.inheritedTable == true) {</b>
+<b class="fc">&nbsp;        stringLiteral(entity.owner.classId.shortClassName.asString())</b>
+&nbsp;    } else {
+<b class="pc">&nbsp;        entity.tableNameExpression() ?: return null</b>
+&nbsp;    }
+<b class="fc">&nbsp;    property.getAnnotationByClassId(CascadeAnnotationClassId, session)?.let {</b>
+<b class="pc">&nbsp;        arguments[&quot;cascade&quot;] = it.buildCascade(session) ?: return null</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;    // Unannotated fields can share Core&#39;s immutable empty rules.
+<b class="pc">&nbsp;    if (ignored.isNotEmpty()) arguments[&quot;ignoreRules&quot;] = buildIgnoreRules(session, this) ?: return null</b>
+<b class="pc">&nbsp;    if (!addStorageMetadata(session, arguments, descriptors, insideHolder = template != null)) return null</b>
+<b class="fc">&nbsp;    return construct(session, FieldClassId, arguments)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind SQL column identity, type and dimensions before adding the table-specific
+&nbsp; * arguments. Missing explicit column names use the configured naming strategy.
+&nbsp; */
+&nbsp;private fun EntityFieldMetadata.columnArguments(
+&nbsp;    entity: ResolvedEntity,
+&nbsp;    template: ColumnTemplateNames?,
+&nbsp;): MutableMap&lt;String, FirExpression&gt;? {
+<b class="fc">&nbsp;    val session = entity.session</b>
+<b class="fc">&nbsp;    val field = this</b>
+<b class="fc">&nbsp;    val arguments = linkedMapOf&lt;String, FirExpression&gt;()</b>
+&nbsp;    // Explicit names win even when the concrete table also specifies a policy.
+<b class="fc">&nbsp;    val propertyName = property.name.asString()</b>
+<b class="fc">&nbsp;    arguments[&quot;columnName&quot;] = when {</b>
+<b class="fc">&nbsp;        field.columnName != null -&gt; stringLiteral(field.columnName)</b>
+<b class="pc">&nbsp;        template?.inheritedColumns?.contains(propertyName) == true -&gt; stringLiteral(propertyName)</b>
+<b class="pc">&nbsp;        else -&gt; entity.namingExpression(NamingStrategyMembers.column, propertyName, field.columnNaming) ?: return null</b>
+&nbsp;    }
+<b class="fc">&nbsp;    arguments[&quot;name&quot;] = stringLiteral(property.name.asString())</b>
+<b class="pc">&nbsp;    arguments[&quot;type&quot;] = enumEntry(session, KColumnTypeClassId, field.columnType) ?: return null</b>
+<b class="pc">&nbsp;    arguments[&quot;primaryKey&quot;] = enumEntry(session, PrimaryKeyTypeClassId, field.primaryKey) ?: return null</b>
+<b class="fc">&nbsp;    dateFormat?.let { arguments[&quot;dateFormat&quot;] = stringLiteral(it) }</b>
+&nbsp;    // Zero dimensions use the Field constructor defaults.
+<b class="fc">&nbsp;    arguments[&quot;isColumn&quot;] = booleanLiteral(field.isColumn)</b>
+<b class="fc">&nbsp;    if (field.length != 0) arguments[&quot;length&quot;] = intLiteral(field.length)</b>
+<b class="fc">&nbsp;    if (field.scale != 0) arguments[&quot;scale&quot;] = intLiteral(field.scale)</b>
+<b class="fc">&nbsp;    field.defaultValue?.let { arguments[&quot;defaultValue&quot;] = stringLiteral(it) }</b>
+<b class="fc">&nbsp;    arguments[&quot;nullable&quot;] = booleanLiteral(field.nullable)</b>
+<b class="fc">&nbsp;    arguments[&quot;serializable&quot;] = booleanLiteral(field.serialized)</b>
+<b class="fc">&nbsp;    return arguments</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Keep delegated properties free of storage metadata. A local class has an
+&nbsp; * exact KType even though it lacks a stable module-level descriptor key.
+&nbsp; */
+&nbsp;private fun EntityFieldMetadata.addStorageMetadata(
+&nbsp;    session: FirSession,
+&nbsp;    arguments: MutableMap&lt;String, FirExpression&gt;,
+&nbsp;    descriptors: EntityTypeDescriptors?,
+&nbsp;    insideHolder: Boolean,
+&nbsp;): Boolean {
+<b class="fc">&nbsp;    if (property.delegate != null) return true</b>
+&nbsp;    // Relationship KTypes belong to each row, not its template. The holder
+&nbsp;    // keeps the immutable structural descriptor even for recursive relationships.
+<b class="fc">&nbsp;    if (!insideHolder || isColumn) {</b>
+<b class="pc">&nbsp;        arguments[&quot;kType&quot;] = descriptors?.runtimeType(valueType, insideHolder)</b>
+<b class="fc">&nbsp;            ?: typeOfExpression(session, valueType) ?: return false</b>
+&nbsp;    }
+&nbsp;    // A local or anonymous entity cannot own a static nested classifier.
+<b class="fc">&nbsp;    val descriptor = if (descriptors == null) entityStaticTypeInfo(session, valueType) else descriptors.read(valueType, insideHolder)</b>
+<b class="fc">&nbsp;    if (descriptor == null) return valueType.containsLocalEntityClassifier(session)</b>
+<b class="fc">&nbsp;    arguments[&quot;typeInfo&quot;] = descriptor</b>
+<b class="fc">&nbsp;    return true</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Keep delegated and computed properties available for SQL metadata even when
+&nbsp; * no field can be assigned directly. Defer the list as a unit if an inherited
+&nbsp; * column or unresolved mapping could change the emitted order or field types.
+&nbsp; */
+&nbsp;internal fun ResolvedEntity.buildEntityColumnsExpression(descriptors: EntityTypeDescriptors?): FirExpression? {
+<b class="pc">&nbsp;    val columns = properties ?: return null</b>
+<b class="pc">&nbsp;    if (table == null) return null</b>
+&nbsp;    // An unresolved property invalidates the entire list. Only ALL actually excludes a field.
+<b class="fc">&nbsp;    val metadata = ArrayList&lt;EntityFieldMetadata&gt;(columns.size)</b>
+<b class="fc">&nbsp;    for (property in columns) {</b>
+<b class="pc">&nbsp;        val mapping = property.declaration.resolvedEntityMapping(session) ?: return null</b>
+&nbsp;        // A fully ignored column never needs SQL dimensions or codec metadata.
+<b class="fc">&nbsp;        if (mapping.ignores(MappingAction.ALL)) continue</b>
+<b class="pc">&nbsp;        metadata += property.resolveEntityField(session, mapping) ?: return null</b>
+&nbsp;    }
+&nbsp;    // Only all-static inputs can be placed in the private descriptor object.
+<b class="fc">&nbsp;    if (descriptors != null) generatedColumnList(metadata, descriptors)?.let { return it }</b>
+<b class="pc">&nbsp;    val fields = metadata.map { it.toFieldExpression(this, descriptors) ?: return null }</b>
+<b class="fc">&nbsp;    return listExpression(session, FieldClassId.constructClassLikeType(emptyArray(), false), fields, mutable = true)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Translate @Cascade into the corresponding KCascade constructor. The two property
+&nbsp; * arrays must be resolved together, and explicit empty arrays must remain distinct
+&nbsp; * from omitted options such as the default list of applicable operations.
+&nbsp; */
+&nbsp;private fun FirAnnotation.buildCascade(session: FirSession): FirExpression? {
+<b class="pc">&nbsp;    if (!hasResolvedArgumentMapping()) return null</b>
+<b class="fc">&nbsp;    val arguments = linkedMapOf&lt;String, FirExpression&gt;()</b>
+<b class="fc">&nbsp;    for (name in listOf(MappingAnnotations.cascadeProperties, MappingAnnotations.cascadeTargetProperties)) {</b>
+<b class="pc">&nbsp;        val values = constantStrings(session, name) ?: return null</b>
+<b class="fc">&nbsp;        arguments[name.asString()] = stringArray(session, values)</b>
+&nbsp;    }
+&nbsp;    // Omitted arguments use KCascade&#39;s constructor defaults at runtime.
+<b class="fc">&nbsp;    if (findArgumentByName(FieldPolicySymbols.defaultValue) != null) {</b>
+<b class="pc">&nbsp;        val values = constantStrings(session, FieldPolicySymbols.defaultValue) ?: return null</b>
+<b class="fc">&nbsp;        arguments[&quot;defaultValue&quot;] = stringArray(session, values)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    findArgumentByName(FieldPolicySymbols.usage)?.let {</b>
+<b class="pc">&nbsp;        arguments[&quot;usage&quot;] = enumArray(session, FieldPolicySymbols.operation, it) ?: return null</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;    findArgumentByName(FieldPolicySymbols.onDelete)?.let {</b>
+<b class="pc">&nbsp;        val name = it.extractEnumValueArgumentInfo()?.enumEntryName?.asString() ?: return null</b>
+<b class="pc">&nbsp;        arguments[&quot;onDelete&quot;] = enumEntry(session, FieldPolicySymbols.deleteAction, name) ?: return null</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;    return construct(session, KCascadeClassId, arguments)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Build a typed Array&lt;String&gt; expression for annotation string lists. */
+&nbsp;internal fun stringArray(session: FirSession, values: List&lt;String&gt;): FirExpression {
+<b class="fc">&nbsp;    val stringType = session.builtinTypes.stringType.coneType</b>
+<b class="fc">&nbsp;    return buildVarargArgumentsExpression {</b>
+<b class="fc">&nbsp;        coneElementTypeOrNull = stringType</b>
+<b class="fc">&nbsp;        coneTypeOrNull = KotlinStdlib.array.constructClassLikeType(</b>
+<b class="fc">&nbsp;            arrayOf(ConeKotlinTypeProjectionOut(stringType)), false</b>
+&nbsp;        )
+<b class="fc">&nbsp;        arguments += values.map(::stringLiteral)</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Build a typed enum array from resolved annotation enum constants. */
+&nbsp;private fun enumArray(session: FirSession, enumClassId: ClassId, expression: FirExpression): FirExpression? {
+<b class="pc">&nbsp;    val values = expression.annotationArrayElements() ?: return null</b>
+<b class="pc">&nbsp;    val enumClass = session.symbolProvider.getClassLikeSymbolByClassId(enumClassId) as? FirRegularClassSymbol</b>
+<b class="nc">&nbsp;        ?: return null</b>
+<b class="fc">&nbsp;    val enumType = enumClass.constructType(emptyArray(), false)</b>
+&nbsp;    // A missing enum constant invalidates the policy rather than narrowing its operations.
+<b class="fc">&nbsp;    val entries = values.map { value -&gt;</b>
+<b class="pc">&nbsp;        val name = value.extractEnumValueArgumentInfo()?.enumEntryName?.asString() ?: return null</b>
+<b class="pc">&nbsp;        enumEntry(session, enumClassId, name) ?: return null</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return buildVarargArgumentsExpression {</b>
+<b class="fc">&nbsp;        coneElementTypeOrNull = enumType</b>
+<b class="fc">&nbsp;        coneTypeOrNull = KotlinStdlib.array.constructClassLikeType(</b>
+<b class="fc">&nbsp;            arrayOf(ConeKotlinTypeProjectionOut(enumType)), false</b>
+&nbsp;        )
+<b class="fc">&nbsp;        arguments += entries</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Materialize immutable ignore rules through their public annotation factory. */
+&nbsp;private fun buildIgnoreRules(session: FirSession, field: EntityFieldMetadata): FirExpression? {
+<b class="pc">&nbsp;    if (field.ignored.isEmpty()) return null</b>
+<b class="pc">&nbsp;    val ignoreClass = session.symbolProvider.getClassLikeSymbolByClassId(IgnoreRulesCompanionId)</b>
+<b class="nc">&nbsp;        as? FirRegularClassSymbol ?: return null</b>
+<b class="pc">&nbsp;    val factory = ignoreClass.fir.declarations.filterIsInstance&lt;FirNamedFunction&gt;()</b>
+<b class="pc">&nbsp;        .singleOrNull { it.name.asString() == &quot;fromAnnotation&quot; &amp;&amp; it.valueParameters.size == 1 } ?: return null</b>
+<b class="fc">&nbsp;    val actionClassId = FieldPolicySymbols.ignoreAction</b>
+<b class="pc">&nbsp;    val actionClass = session.symbolProvider.getClassLikeSymbolByClassId(actionClassId)</b>
+<b class="nc">&nbsp;        as? FirRegularClassSymbol ?: return null</b>
+&nbsp;    // Pass the enum entries in annotation order. Core owns the runtime bit layout.
+<b class="fc">&nbsp;    val actionType = actionClass.constructType(emptyArray(), false)</b>
+<b class="pc">&nbsp;    val values = field.ignored.map { enumEntry(session, actionClassId, it) ?: return null }</b>
+<b class="fc">&nbsp;    val array = buildVarargArgumentsExpression {</b>
+<b class="fc">&nbsp;        coneElementTypeOrNull = actionType</b>
+<b class="fc">&nbsp;        coneTypeOrNull = KotlinStdlib.array.constructClassLikeType(</b>
+<b class="fc">&nbsp;            arrayOf(ConeKotlinTypeProjectionOut(actionType)), false</b>
+&nbsp;        )
+<b class="fc">&nbsp;        arguments += values</b>
+<b class="fc">&nbsp;    }</b>
+<b class="fc">&nbsp;    val receiver = objectQualifier(ignoreClass)</b>
+<b class="fc">&nbsp;    return buildFunctionCall {</b>
+<b class="fc">&nbsp;        coneTypeOrNull = factory.symbol.resolvedReturnType</b>
+<b class="fc">&nbsp;        explicitReceiver = receiver</b>
+<b class="fc">&nbsp;        dispatchReceiver = receiver</b>
+<b class="fc">&nbsp;        argumentList = buildResolvedArgumentList(</b>
+<b class="fc">&nbsp;            buildArgumentList { arguments += array },</b>
+<b class="fc">&nbsp;            linkedMapOf(array to factory.valueParameters.single()),</b>
+&nbsp;        )
+<b class="fc">&nbsp;        calleeReference = buildResolvedNamedReference {</b>
+<b class="fc">&nbsp;            name = factory.name</b>
+<b class="fc">&nbsp;            resolvedSymbol = factory.symbol</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

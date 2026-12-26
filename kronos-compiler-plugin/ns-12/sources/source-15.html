@@ -1,0 +1,525 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > FirPredicateCallResolver</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: FirPredicateCallResolver (com.kotlinorm.compiler.fir.resolvers)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">FirPredicateCallResolver</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (20/20)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    74.5%
+  </span>
+  <span class="absValue">
+    (146/196)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.1%
+  </span>
+  <span class="absValue">
+    (114/115)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.1%
+  </span>
+  <span class="absValue">
+    (1060/1151)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">FirPredicateCallResolver$Companion</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/6)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/6)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">FirPredicateCallResolver$isSafeRuntimePrefix$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (30/30)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    80%
+  </span>
+  <span class="absValue">
+    (24/30)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    75%
+  </span>
+  <span class="absValue">
+    (150/200)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    94.4%
+  </span>
+  <span class="absValue">
+    (119/126)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    91.8%
+  </span>
+  <span class="absValue">
+    (1090/1187)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.condition.IterableCondition
+&nbsp;import com.kotlinorm.compiler.fir.dsl.condition.gatedCondition
+&nbsp;import com.kotlinorm.compiler.fir.dsl.compiledCallSiteId
+&nbsp;import com.kotlinorm.compiler.fir.dsl.referencesRow
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.closedRangeReceiver
+&nbsp;import com.kotlinorm.compiler.fir.utils.collectionLiteralItemsOrNull
+&nbsp;import com.kotlinorm.compiler.fir.utils.isBooleanNot
+&nbsp;import com.kotlinorm.compiler.fir.utils.isMembershipSource
+&nbsp;import com.kotlinorm.compiler.fir.utils.isQuery
+&nbsp;import com.kotlinorm.compiler.fir.utils.lastExpression
+&nbsp;import com.kotlinorm.compiler.fir.utils.projectionStatementOrNull
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import com.kotlinorm.compiler.utils.KTableForConditionClassId
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import com.kotlinorm.compiler.utils.PredicateGate
+&nbsp;import org.jetbrains.kotlin.fir.FirElement
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirCollectionLiteral
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirReturnExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirStatement
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildBlock
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.types.resolvedType
+&nbsp;import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
+&nbsp;import org.jetbrains.kotlin.name.CallableId
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;import org.jetbrains.kotlin.util.OperatorNameConventions
+&nbsp;
+&nbsp;/**
+&nbsp; * Lower invokes such as it.name.startsWith(prefix) or it.age in 18..65.
+&nbsp; * A matching function name is only meaningful on the supported resolved callable.
+&nbsp; */
+<b class="fc">&nbsp;internal class FirPredicateCallResolver(</b>
+<b class="fc">&nbsp;    private val scalar: FirScalarExpressionResolver,</b>
+<b class="fc">&nbsp;    private val scope: () -&gt; FirExpression,</b>
+<b class="fc">&nbsp;    private val operands: FirPredicateOperandResolver,</b>
+<b class="fc">&nbsp;    private val predicate: (FirExpression, Boolean) -&gt; FirExpression?,</b>
+<b class="fc">&nbsp;    private val emit: (FirExpression, String, FirExpression, FirExpression, Boolean) -&gt; FirExpression?</b>
+&nbsp;) {
+<b class="fc">&nbsp;    private val calls get() = scalar.calls</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Separate predicate combinators from comparison operators. Use resolved callable identities
+&nbsp;     * before interpreting each overload so Kotlin operations of the same spelling keep their meaning.
+&nbsp;     */
+&nbsp;    fun resolve(call: FirFunctionCall, negated: Boolean): FirExpression? {
+<b class="pc">&nbsp;        val id = call.callable()?.callableId ?: return null</b>
+<b class="fc">&nbsp;        val method = id.callableName</b>
+<b class="fc">&nbsp;        val dsl = id.classId == KTableForConditionClassId</b>
+<b class="fc">&nbsp;        return when {</b>
+<b class="fc">&nbsp;            method in iterablePredicates -&gt; IterableCondition(scalar, scope).resolve(call, negated)</b>
+<b class="fc">&nbsp;            dsl &amp;&amp; method == exists -&gt; existence(call, negated)</b>
+<b class="pc">&nbsp;            id == KotlinStdlib.runFunction &amp;&amp; call.explicitReceiver == null -&gt; runtimeBlock(call, negated)</b>
+<b class="fc">&nbsp;            else -&gt; receiverPredicate(call, id, negated)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** EXISTS uses the query directly, without evaluating or converting its selected value. */
+&nbsp;    private fun existence(call: FirFunctionCall, negated: Boolean): FirExpression? {
+<b class="pc">&nbsp;        val query = call.argumentList.arguments.singleOrNull() ?: return null</b>
+<b class="fc">&nbsp;        val operator = calls.text(if (negated) &quot;NOT_EXISTS&quot; else &quot;EXISTS&quot;)</b>
+<b class="pc">&nbsp;        val site = call.compiledCallSiteId() ?: return calls.emit(call, CompiledHelper.EXISTS, scope(), query, operator)</b>
+<b class="fc">&nbsp;        return calls.emit(call, CompiledHelper.EXISTS, scope(), query, operator, calls.text(site))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Handle receiver operators before resolving a comparison. Negation changes the child
+&nbsp;     * predicate, whereas a dynamic gate controls whether the child contributes SQL at all.
+&nbsp;     */
+&nbsp;    private fun receiverPredicate(call: FirFunctionCall, id: CallableId, negated: Boolean): FirExpression? {
+<b class="fc">&nbsp;        val receiver = call.explicitReceiver ?: return null</b>
+<b class="fc">&nbsp;        if (id.isBooleanNot()) return predicate(receiver, !negated)</b>
+<b class="fc">&nbsp;        if (isRawCondition(id, receiver)) {</b>
+<b class="fc">&nbsp;            return calls.emit(call, CompiledHelper.RAW_CONDITION, scope(), receiver)</b>
+&nbsp;        }
+&nbsp;        // The gate runs in Kotlin, so it cannot depend on a database row.
+<b class="fc">&nbsp;        PredicateGate.resolve(id)?.let { gate -&gt;</b>
+<b class="pc">&nbsp;            val test = call.argumentList.arguments.singleOrNull() ?: return null</b>
+<b class="pc">&nbsp;            if (test.referencesRow(scalar.rows)) return null</b>
+<b class="fc">&nbsp;            val child = predicate(receiver, negated) ?: return null</b>
+<b class="fc">&nbsp;            return gatedCondition(call, test, child, gate == PredicateGate.EXCLUDE_IF)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return comparison(call, id, receiver, negated)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** An explicit raw condition must be independent of the placeholder row. */
+&nbsp;    private fun isRawCondition(id: CallableId, receiver: FirExpression): Boolean =
+<b class="fc">&nbsp;        id.classId == KTableForConditionClassId &amp;&amp; id.callableName == asSql &amp;&amp; !receiver.referencesRow(scalar.rows)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve range, tuple and collection membership before trying string patterns.
+&nbsp;     * Once a tuple is recognized, a failed subquery match must not become a scalar IN.
+&nbsp;     */
+&nbsp;    private fun comparison(
+&nbsp;        call: FirFunctionCall,
+&nbsp;        id: CallableId,
+&nbsp;        receiver: FirExpression,
+&nbsp;        negated: Boolean
+&nbsp;    ): FirExpression? {
+<b class="fc">&nbsp;        val args = call.argumentList.arguments</b>
+<b class="fc">&nbsp;        if (id.callableName == OperatorNameConventions.CONTAINS) {</b>
+&nbsp;            // Kotlin lowers both range checks and collection membership to contains.
+<b class="fc">&nbsp;            closedRange(call, negated)?.let { return it }</b>
+<b class="fc">&nbsp;            if (id.classId == KTableForConditionClassId || id.packageName == KotlinStdlib.collections) {</b>
+<b class="pc">&nbsp;                val argument = args.singleOrNull() ?: return null</b>
+<b class="fc">&nbsp;                if (receiver.isQuery()) {</b>
+<b class="fc">&nbsp;                    tupleItems(argument)?.let { return tupleMembership(call, receiver, it, negated) }</b>
+&nbsp;                }
+<b class="fc">&nbsp;                membershipColumn(receiver, argument)?.let { column -&gt;</b>
+<b class="fc">&nbsp;                    return emit(call, &quot;IN&quot;, column, receiver, negated)</b>
+&nbsp;                }
+&nbsp;            }
+&nbsp;        }
+<b class="fc">&nbsp;        val argument = patternArgument(id, args) ?: return null</b>
+<b class="fc">&nbsp;        return comparePattern(call, id, receiver, argument, negated)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** IN requires a column on the left and a collection or query independent of that row. */
+&nbsp;    private fun membershipColumn(receiver: FirExpression, argument: FirExpression): FirExpression? {
+<b class="pc">&nbsp;        val column = operands.resolve(argument)?.takeIf { it.column } ?: return null</b>
+<b class="pc">&nbsp;        if (!receiver.isMembershipSource() || receiver.referencesRow(scalar.rows)) return null</b>
+<b class="fc">&nbsp;        return column.expression</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Preserve the Kotlin prefix of a run block and lower its returned predicate. A prefix that
+&nbsp;     * depends on a row, or a return targeting another lambda, cannot be moved into this expression.
+&nbsp;     */
+&nbsp;    private fun runtimeBlock(call: FirFunctionCall, negated: Boolean): FirExpression? {
+<b class="pc">&nbsp;        val body = runtimeBody(call) ?: return null</b>
+&nbsp;        // A multi-statement inline lambda can retain local declarations and their symbol identities.
+&nbsp;        // Decline nested returns because their target would disappear with the original run call.
+<b class="fc">&nbsp;        val prefix = body.statements.dropLast(1)</b>
+<b class="fc">&nbsp;        if (prefix.any { !isSafeRuntimePrefix(it) }) return null</b>
+<b class="pc">&nbsp;        val value = predicate(body.lastExpression() as? FirExpression ?: return null, negated) ?: return null</b>
+<b class="fc">&nbsp;        if (prefix.isEmpty()) return value</b>
+<b class="fc">&nbsp;        return buildBlock {</b>
+<b class="fc">&nbsp;            source = call.source</b>
+<b class="fc">&nbsp;            coneTypeOrNull = value.resolvedType</b>
+<b class="fc">&nbsp;            statements += prefix</b>
+<b class="fc">&nbsp;            statements += value</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Inlining a run block must not redirect a non-local return to the condition callback. */
+&nbsp;    private fun runtimeBody(call: FirFunctionCall): FirBlock? {
+<b class="pc">&nbsp;        val argument = call.argumentList.arguments.singleOrNull()?.projectionStatementOrNull()</b>
+<b class="nc">&nbsp;            as? FirAnonymousFunctionExpression ?: return null</b>
+<b class="fc">&nbsp;        val lambda = argument.anonymousFunction</b>
+<b class="pc">&nbsp;        val body = lambda.body ?: return null</b>
+<b class="pc">&nbsp;        val last = body.statements.lastOrNull() ?: return null</b>
+<b class="pc">&nbsp;        val end = last as? FirReturnExpression</b>
+<b class="pc">&nbsp;        if (end != null &amp;&amp; end.target.labeledElement !== lambda) return null</b>
+&nbsp;
+<b class="fc">&nbsp;        return body</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Keep the Kotlin prefix only when none of its statements reads the placeholder row or
+&nbsp;     * carries an explicit return target. Both checks also apply inside local initializers.
+&nbsp;     */
+&nbsp;    private fun isSafeRuntimePrefix(statement: FirStatement): Boolean {
+<b class="fc">&nbsp;        var safe = true</b>
+<b class="fc">&nbsp;        statement.accept(object : FirDefaultVisitorVoid() {</b>
+&nbsp;            override fun visitElement(element: FirElement) {
+<b class="fc">&nbsp;                if (safe) element.acceptChildren(this)</b>
+&nbsp;            }
+&nbsp;
+&nbsp;            override fun visitReturnExpression(returnExpression: FirReturnExpression) {
+<b class="fc">&nbsp;                safe = false</b>
+&nbsp;            }
+&nbsp;
+&nbsp;            override fun visitPropertyAccessExpression(propertyAccessExpression: FirPropertyAccessExpression) {
+<b class="fc">&nbsp;                if (scalar.rows.contains(propertyAccessExpression)) safe = false</b>
+<b class="fc">&nbsp;                else visitElement(propertyAccessExpression)</b>
+&nbsp;            }
+&nbsp;        })
+<b class="fc">&nbsp;        return safe</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Accept tuple syntax and explicit standard-library list/array construction only. */
+&nbsp;    private fun tupleItems(expression: FirExpression): List&lt;FirStatement&gt;? {
+<b class="pc">&nbsp;        if (expression is FirCollectionLiteral) return expression.argumentList.arguments</b>
+<b class="pc">&nbsp;        val id = (expression as? FirFunctionCall)?.callable()?.callableId ?: return null</b>
+<b class="fc">&nbsp;        if (id !in KotlinStdlib.tupleFactories) return null</b>
+<b class="fc">&nbsp;        return expression.collectionLiteralItemsOrNull()</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve all tuple elements to columns before emitting the condition. Tuple membership
+&nbsp;     * requires at least two fields, in the same order as the subquery&#39;s projection.
+&nbsp;     */
+&nbsp;    private fun tupleMembership(
+&nbsp;        call: FirFunctionCall,
+&nbsp;        receiver: FirExpression,
+&nbsp;        tuple: List&lt;FirStatement&gt;,
+&nbsp;        negated: Boolean
+&nbsp;    ): FirExpression? {
+<b class="fc">&nbsp;        if (tuple.size &lt; 2) return null</b>
+<b class="fc">&nbsp;        val fields = tuple.map {</b>
+&nbsp;            // Core&#39;s tuple constructor consumes Fields. General SQL function operands
+&nbsp;            // cannot be passed through its vararg parameter.
+<b class="pc">&nbsp;            val field = it.projectionStatementOrNull() as? FirPropertyAccessExpression ?: return null</b>
+<b class="pc">&nbsp;            val owner = field.explicitReceiver as? FirPropertyAccessExpression ?: return null</b>
+<b class="pc">&nbsp;            if (!scalar.rows.contains(owner)) return null</b>
+<b class="pc">&nbsp;            scalar.read(field)?.takeIf { it.column }?.expression ?: return null</b>
+&nbsp;        }
+<b class="pc">&nbsp;        val args = calls.varargs(CompiledHelper.TUPLE_MEMBERSHIP, fields) ?: return null</b>
+<b class="fc">&nbsp;        val kind = calls.text(if (negated) &quot;NOT_IN&quot; else &quot;IN&quot;)</b>
+<b class="pc">&nbsp;        val site = calls.text(call.compiledCallSiteId().orEmpty())</b>
+<b class="fc">&nbsp;        return calls.emit(call, CompiledHelper.TUPLE_MEMBERSHIP, scope(), receiver, kind, site, args)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun patternArgument(id: CallableId, args: List&lt;FirExpression&gt;): FirExpression? {
+<b class="fc">&nbsp;        val text = id.packageName == KotlinStdlib.text</b>
+<b class="fc">&nbsp;        if (id.classId != KTableForConditionClassId &amp;&amp; !text) return null</b>
+<b class="fc">&nbsp;        if (args.size == 1) return args.first()</b>
+&nbsp;        // Kotlin text operations also accept an explicit ignoreCase = false.
+<b class="pc">&nbsp;        if (!text || args.size != 2) return null</b>
+<b class="fc">&nbsp;        return if ((args.last() as? FirLiteralExpression)?.value == false) args.first() else null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Choose an operator allowed by the declared callable and normalize side order. Text methods
+&nbsp;     * consume a column on the receiver; collection membership can instead put it in the argument.
+&nbsp;     */
+&nbsp;    private fun comparePattern(
+&nbsp;        call: FirFunctionCall,
+&nbsp;        id: CallableId,
+&nbsp;        receiver: FirExpression,
+&nbsp;        argument: FirExpression,
+&nbsp;        negated: Boolean
+&nbsp;    ): FirExpression? {
+<b class="pc">&nbsp;        val source = operands.resolve(receiver) ?: return null</b>
+<b class="fc">&nbsp;        if (isBoundedRange(id, source, argument)) {</b>
+<b class="fc">&nbsp;            return emit(call, dslMethods.getValue(id.callableName.asString()), source.expression, argument, negated)</b>
+&nbsp;        }
+<b class="pc">&nbsp;        val value = operands.resolve(argument) ?: return null</b>
+<b class="fc">&nbsp;        if (!source.column) {</b>
+&nbsp;            // Collection membership places the argument column on the left of IN.
+<b class="pc">&nbsp;            if (!isDslMembership(id, receiver, value)) return null</b>
+<b class="fc">&nbsp;            return emit(call, &quot;IN&quot;, value.expression, source.expression, negated)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val operators = if (id.classId == KTableForConditionClassId) dslMethods else textMethods</b>
+<b class="pc">&nbsp;        val kind = operators[id.callableName.asString()] ?: return null</b>
+<b class="fc">&nbsp;        return emit(call, kind, source.expression, value.expression, negated)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** The two endpoints of a DSL range are parameters, not SQL column references. */
+&nbsp;    private fun isBoundedRange(id: CallableId, source: Scalar, argument: FirExpression): Boolean =
+<b class="fc">&nbsp;        source.column &amp;&amp; id.classId == KTableForConditionClassId &amp;&amp; id.callableName in rangePredicates &amp;&amp;</b>
+<b class="fc">&nbsp;            argument is FirFunctionCall &amp;&amp; hasValueBounds(argument)</b>
+&nbsp;
+&nbsp;    /** Distinguish collection containment from the text operation with the same name. */
+&nbsp;    private fun isDslMembership(id: CallableId, receiver: FirExpression, value: Scalar): Boolean =
+<b class="pc">&nbsp;        value.column &amp;&amp; id.classId == KTableForConditionClassId &amp;&amp; id.callableName == OperatorNameConventions.CONTAINS &amp;&amp;</b>
+<b class="fc">&nbsp;            receiver.isMembershipSource()</b>
+&nbsp;
+&nbsp;    // A progression or an open-ended range may have a different upper bound or step.
+&nbsp;    private fun closedRange(call: FirFunctionCall, negated: Boolean): FirExpression? {
+<b class="fc">&nbsp;        val range = call.closedRangeReceiver() ?: return null</b>
+<b class="fc">&nbsp;        if (!hasValueBounds(range)) return null</b>
+<b class="pc">&nbsp;        val value = operands.resolve(call.argumentList.arguments.singleOrNull() ?: return null)</b>
+<b class="pc">&nbsp;            ?.takeIf { it.column } ?: return null</b>
+<b class="fc">&nbsp;        return emit(call, &quot;BETWEEN&quot;, value.expression, range, negated)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun hasValueBounds(range: FirFunctionCall): Boolean {
+<b class="pc">&nbsp;        val start = range.explicitReceiver ?: return false</b>
+<b class="pc">&nbsp;        val end = range.argumentList.arguments.singleOrNull() ?: return false</b>
+<b class="fc">&nbsp;        return operands.isKotlinValue(start) &amp;&amp; operands.isKotlinValue(end)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private companion object {
+<b class="pc">&nbsp;        val iterablePredicates = setOf(&quot;any&quot;, &quot;all&quot;, &quot;none&quot;).mapTo(hashSetOf(), Name::identifier)</b>
+<b class="pc">&nbsp;        val rangePredicates = setOf(&quot;between&quot;, &quot;notBetween&quot;).mapTo(hashSetOf(), Name::identifier)</b>
+<b class="pc">&nbsp;        val exists = Name.identifier(&quot;exists&quot;)</b>
+<b class="pc">&nbsp;        val asSql = Name.identifier(&quot;asSql&quot;)</b>
+<b class="pc">&nbsp;        val textMethods = mapOf(&quot;contains&quot; to &quot;CONTAINS&quot;, &quot;startsWith&quot; to &quot;STARTS&quot;, &quot;endsWith&quot; to &quot;ENDS&quot;)</b>
+<b class="pc">&nbsp;        val dslMethods = textMethods + mapOf(</b>
+<b class="fc">&nbsp;            &quot;notBetween&quot; to &quot;NOT_BETWEEN&quot;, &quot;notLike&quot; to &quot;NOT_LIKE&quot;, &quot;notRegexp&quot; to &quot;NOT_REGEXP&quot;,</b>
+<b class="fc">&nbsp;            &quot;between&quot; to &quot;BETWEEN&quot;, &quot;like&quot; to &quot;LIKE&quot;, &quot;regexp&quot; to &quot;REGEXP&quot;)</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,666 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > CursorConditionTemplate</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.select</a>
+</div>
+
+<h1>Coverage Summary for Class: CursorConditionTemplate (com.kotlinorm.orm.select)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CursorConditionTemplate</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (27/27)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.orm.select
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSelect
+&nbsp;import com.kotlinorm.beans.parser.NoneDataSourceWrapper
+&nbsp;import com.kotlinorm.cache.DefaultSelectColumns
+&nbsp;import com.kotlinorm.database.isFrozenLabel
+&nbsp;import com.kotlinorm.database.snapshotColumn
+&nbsp;import com.kotlinorm.enums.DBType
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.orm.sql.CompiledSqlAstCache
+&nbsp;import com.kotlinorm.orm.sql.SelectBindings
+&nbsp;import com.kotlinorm.orm.sql.SqlQueryPlan
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.group.SqlGroup
+&nbsp;import com.kotlinorm.syntax.group.SqlGroupingItem
+&nbsp;import com.kotlinorm.syntax.order.SqlOrdering
+&nbsp;import com.kotlinorm.syntax.order.SqlOrderingItem
+&nbsp;import com.kotlinorm.syntax.quantifier.SqlQuantifier
+&nbsp;import com.kotlinorm.syntax.statement.SqlLock
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItem
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemAliasMetadata
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemSource
+&nbsp;import com.kotlinorm.syntax.statement.SqlSelectItemSourceScope
+&nbsp;import com.kotlinorm.syntax.table.SqlTable
+&nbsp;import com.kotlinorm.syntax.table.SqlTableAlias
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.utils.databaseBooleanLiteral
+&nbsp;import kotlin.jvm.JvmInline
+&nbsp;
+&nbsp;/** The context owns all query-local state. Planning requires no second per-query object. */
+&nbsp;@JvmInline
+&nbsp;internal value class SelectPlanner(
+&nbsp;    private val context: SelectContext&lt;*, *, *&gt;
+&nbsp;) {
+&nbsp;    fun plan(dataSource: KronosDataSourceWrapper): SqlQueryPlan =
+&nbsp;        plan(dataSource, totalCount = false)
+&nbsp;
+&nbsp;    fun planTotalCount(dataSource: KronosDataSourceWrapper): SqlQueryPlan =
+&nbsp;        plan(dataSource, totalCount = true)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve projection aliases before ordering and preserve binding order across clauses.
+&nbsp;     * The count plan shares the same filtering rules, but omits pagination, locks and ordering.
+&nbsp;     */
+&nbsp;    private fun plan(dataSource: KronosDataSourceWrapper, totalCount: Boolean): SqlQueryPlan {
+&nbsp;        val bindings = context.snapshotBindings(forRender = false)
+&nbsp;        val query = planStatement(dataSource, bindings, totalCount)
+&nbsp;        return SqlQueryPlan(query, bindings.values, bindings.fields, bindings.boundSlots)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Defer the wrappers for an unqualified table and single sort/group keys. Resolve their
+&nbsp;     * expressions in the original order, including alias changes and any parameters added by
+&nbsp;     * a nested query. A cache miss uses those exact inputs without invoking user code again.
+&nbsp;     */
+&nbsp;    fun planStatement(
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        bindings: SelectBindings,
+&nbsp;        totalCount: Boolean
+&nbsp;    ): SqlQuery.Select {
+&nbsp;        val select = selectItems(dataSource, bindings, totalCount)
+&nbsp;        // Capture FROM before the dialect callback. A blank name still fails validation here.
+&nbsp;        val source = resolveSource(dataSource, bindings)
+&nbsp;
+&nbsp;        // The dialect can edit the order list. Bind a single expression before
+&nbsp;        // WHERE but leave its SQL wrapper to a cache miss. An arbitrary List
+&nbsp;        // may expose size reads, so only bypass the standard empty instance.
+&nbsp;        val supplied = if (totalCount) emptyList() else sqlServerPageOrderItems(dataSource)
+&nbsp;        val orders = context.orderByItems
+&nbsp;        val resolveOrder = supplied == null &amp;&amp; orders !== emptyList&lt;SelectOrderItem&gt;()
+&nbsp;        val single = if (resolveOrder) orders.singleOrNull() else null
+&nbsp;        val key = single?.orderExpression(select, dataSource, bindings)?.captureKey()
+&nbsp;        val ordering = supplied ?: if (resolveOrder &amp;&amp; orders.size &gt; 1) {
+&nbsp;            orderItems(orders, select, dataSource, bindings)
+&nbsp;        } else emptyList()
+&nbsp;
+&nbsp;        return finishStatement(select, source, single, key, ordering, totalCount, dataSource, bindings)
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun resolveSource(dataSource: KronosDataSourceWrapper, bindings: SelectBindings): SqlTable? {
+&nbsp;        val deferTable = !context.selectAll &amp;&amp; context.sourceQuery == null &amp;&amp; context.databaseName == null &amp;&amp;
+&nbsp;            context.effectiveSourceAlias() == null &amp;&amp; context.tableName.isNotBlank()
+&nbsp;        return if (deferTable) null else table(dataSource, bindings)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * The ordinary projection, scalar ordering and count paths share one physical
+&nbsp;     * lookup. Evaluate the remaining clauses after WHERE because a strategy can
+&nbsp;     * change grouping, pagination or locking while producing its SQL literal.
+&nbsp;     */
+&nbsp;    private fun finishStatement(
+&nbsp;        select: List&lt;SqlSelectItem&gt;,
+&nbsp;        source: SqlTable?,
+&nbsp;        single: SelectOrderItem?,
+&nbsp;        key: SqlExpr?,
+&nbsp;        ordering: List&lt;SqlOrderingItem&gt;,
+&nbsp;        totalCount: Boolean,
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        bindings: SelectBindings
+&nbsp;    ): SqlQuery.Select {
+&nbsp;        // All orders, including nested queries, have reserved their parameters.
+&nbsp;        // Read the live flags once before a strategy or cursor can change them.
+&nbsp;        val explicit = !context.selectAll
+&nbsp;        val quantifier = if (context.distinct) SqlQuantifier.Distinct else null
+&nbsp;        val predicate = where(dataSource, bindings)
+&nbsp;        val grouping = context.grouping?.let { bindGrouping(it) }
+&nbsp;        // A plain key cannot represent a quantified group, even if its expression is identical.
+&nbsp;        val groupKey = if (grouping != null &amp;&amp; grouping.quantifier == null) {
+&nbsp;            (grouping.items.singleOrNull() as? SqlGroupingItem.Expr)?.item
+&nbsp;        } else null
+&nbsp;        val having = context.having?.let(context::bindExpr)
+&nbsp;        val limit = context.limit.takeUnless { totalCount }
+&nbsp;        val lock = context.lock.takeUnless { totalCount }
+&nbsp;
+&nbsp;        // Cursor values, strategy fields and slots have already been resolved for this execution.
+&nbsp;        if (canLookupPhysical(source, explicit, ordering, grouping, groupKey, having, lock)) {
+&nbsp;            SelectQueryCache.findPhysical(
+&nbsp;                context.tableName, select, predicate, groupKey, key, single?.ordering, quantifier, limit
+&nbsp;            )?.let { return it }
+&nbsp;        }
+&nbsp;        return SelectQueryCache.assemble(
+&nbsp;            explicit = explicit,
+&nbsp;            quantifier = quantifier,
+&nbsp;            select = select,
+&nbsp;            from = source ?: physicalTable(null, context.tableName, null),
+&nbsp;            where = predicate,
+&nbsp;            groupBy = grouping,
+&nbsp;            having = having,
+&nbsp;            orderBy = if (single != null &amp;&amp; key != null) listOf(single.materializeOrder(key)) else ordering,
+&nbsp;            limit = limit,
+&nbsp;            lock = lock
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun canLookupPhysical(
+&nbsp;        source: SqlTable?,
+&nbsp;        explicit: Boolean,
+&nbsp;        ordering: List&lt;SqlOrderingItem&gt;,
+&nbsp;        grouping: SqlGroup?,
+&nbsp;        groupKey: SqlExpr?,
+&nbsp;        having: SqlExpr?,
+&nbsp;        lock: SqlLock?
+&nbsp;    ): Boolean = source == null &amp;&amp; explicit &amp;&amp; ordering.isEmpty() &amp;&amp; (grouping == null || groupKey != null) &amp;&amp;
+&nbsp;        having == null &amp;&amp; lock == null
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Before a later strategy callback can change a caller-owned identifier list, capture
+&nbsp;     * the same simple names as orderingItem and singleGroup. Generated keys are frozen
+&nbsp;     * already. Preserve custom multipart references without flattening their boundaries.
+&nbsp;     */
+&nbsp;    private fun SqlExpr.captureKey(): SqlExpr {
+&nbsp;        if (this !is SqlExpr.Column) return this
+&nbsp;        if (tableName == null &amp;&amp; qualifier == null &amp;&amp; identifier.isFrozenLabel(columnName)) return this
+&nbsp;        return if (hasSimpleIdentifiers()) snapshotColumn(tableName, columnName) else this
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Keep the multi-key rewrite loop outside the ungrouped planning path. */
+&nbsp;    private fun bindGrouping(group: SqlGroup): SqlGroup {
+&nbsp;        val single = group.items.size == 1
+&nbsp;        return group.mapGroupKeys { expression -&gt;
+&nbsp;            val bound = context.bindExpr(expression)
+&nbsp;            if (single) bound.captureKey() else bound
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Keep collection mapping off the single-key path and preserve nested query binding order. */
+&nbsp;    private fun orderItems(
+&nbsp;        orders: List&lt;SelectOrderItem&gt;,
+&nbsp;        select: List&lt;SqlSelectItem&gt;,
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        bindings: SelectBindings
+&nbsp;    ): List&lt;SqlOrderingItem&gt; =
+&nbsp;        orders.map { it.materializeOrder(it.orderExpression(select, dataSource, bindings)) }
+&nbsp;
+&nbsp;    /** A projected alias or a correlated source may supersede the originally emitted ordering. */
+&nbsp;    private fun SelectOrderItem.materializeOrder(key: SqlExpr): SqlOrderingItem {
+&nbsp;        val original = (this as? SelectOrderItem.FieldItem)?.syntax
+&nbsp;        if (original != null &amp;&amp; original.expr === key &amp;&amp; original.ordering == ordering) return original
+&nbsp;        return orderingItem(key, ordering)
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * One explicit projection only requires binding its item. Leave the loops for wider
+&nbsp;     * projections, count eligibility and pagination outside this path. A nested query
+&nbsp;     * may modify source bindings, so check the cursor fields after materialization.
+&nbsp;     */
+&nbsp;    private fun selectItems(
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        bindings: SelectBindings,
+&nbsp;        totalCount: Boolean
+&nbsp;    ): List&lt;SqlSelectItem&gt; {
+&nbsp;        if (totalCount &amp;&amp; canCountWithoutProjection()) return countProjection
+&nbsp;        val visible = physicalProjection() ?: materializeProjection(dataSource, bindings)
+&nbsp;        // A nested projection may have added cursor-only labels or changed aliases.
+&nbsp;        return if (totalCount || context.cursorOnlySelectFields.isEmpty()) visible else appendCursorItems(visible)
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun physicalProjection(): List&lt;SqlSelectItem&gt;? {
+&nbsp;        val physical = context.physicalSelection ?: return null
+&nbsp;        if (context.sourceQuery != null || context.effectiveSourceAlias() != null) return null
+&nbsp;        return if (context.matchesSelection(physical)) physical.items else null
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Keep mutable projection records and subquery materialization out of direct column selection. */
+&nbsp;    private fun materializeProjection(
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        bindings: SelectBindings
+&nbsp;    ): List&lt;SqlSelectItem&gt; {
+&nbsp;        val items = context.projectionItems
+&nbsp;        if (context.selectAll || items.size != 1) return collectionProjection(dataSource, bindings, items)
+&nbsp;        // A relation selected solely for cascading has no SQL expression.
+&nbsp;        val item = items[0].materializeItem(dataSource, bindings) ?: return emptyList()
+&nbsp;        return listOf(item)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Distinct rows and computed outputs can affect cardinality and must keep their projection. */
+&nbsp;    private fun canCountWithoutProjection(): Boolean {
+&nbsp;        if (context.distinct) return false
+&nbsp;        if (context.selectAll) return true
+&nbsp;        context.physicalSelection?.let { return it.fields.size == it.items.size }
+&nbsp;        return context.projectionItems.all { it is KTableForSelect.ProjectionItem.FieldItem }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Cursor-only labels are additional outputs of row fetching, never of the count query. */
+&nbsp;    private fun appendCursorItems(visible: List&lt;SqlSelectItem&gt;): List&lt;SqlSelectItem&gt; =
+&nbsp;        visible + context.cursorOnlySelectFields.map { (field, alias) -&gt; field.toCursorOnlySelectItem(alias) }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Default columns and explicit lists both preserve declaration order. Cached physical
+&nbsp;     * columns are reusable only for an unqualified table. Derived and correlated sources
+&nbsp;     * must bind names against the current query, even when their fields are unchanged.
+&nbsp;     */
+&nbsp;    private fun collectionProjection(
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        bindings: SelectBindings,
+&nbsp;        items: List&lt;KTableForSelect.ProjectionItem&gt;
+&nbsp;    ): List&lt;SqlSelectItem&gt; {
+&nbsp;        if (context.selectAll) {
+&nbsp;            val columns = context.defaultSelectColumns
+&nbsp;            if (columns is DefaultSelectColumns &amp;&amp; context.sourceQuery == null &amp;&amp; context.effectiveSourceAlias() == null) {
+&nbsp;                return columns.selectItems(::physicalColumn)
+&nbsp;            }
+&nbsp;            return columns.map { it.toPlannerSelectItem() }
+&nbsp;        }
+&nbsp;
+&nbsp;        // Each explicit subquery shares the same parameter namespace with the enclosing plan.
+&nbsp;        if (items.isEmpty()) return context.selectedFields.map { it.toPlannerSelectItem() }
+&nbsp;        return items.mapNotNullTo(ArrayList&lt;SqlSelectItem&gt;(items.size)) { it.materializeItem(dataSource, bindings) }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Rebind every explicit item against this plan&#39;s current source. A field
+&nbsp;     * requested solely for cascading is absent from selectedFields. Expressions
+&nbsp;     * and scalar subqueries participate in the same alias and parameter scopes
+&nbsp;     * regardless of whether they are the only projected item.
+&nbsp;     */
+&nbsp;    private fun KTableForSelect.ProjectionItem.materializeItem(
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        bindings: SelectBindings
+&nbsp;    ): SqlSelectItem? = when (this) {
+&nbsp;        is KTableForSelect.ProjectionItem.FieldItem -&gt;
+&nbsp;            field.takeIf { it in context.selectedFields }?.toPlannerSelectItem(expr?.let(context::bindExpr), outputName)
+&nbsp;        is KTableForSelect.ProjectionItem.SelectItemValue -&gt; context.bindSelectItem(item)
+&nbsp;        is KTableForSelect.ProjectionItem.ScalarSubqueryValue -&gt; {
+&nbsp;            // Apply the row limit after nested bindings have joined the outer namespace.
+&nbsp;            val nested = bindings.materialize(query, dataSource).let(terminal::applyTo)
+&nbsp;            scalarSubqueryItem(nested, alias)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun scalarSubqueryItem(query: SqlQuery, alias: String): SqlSelectItem.Expr {
+&nbsp;        val expr = SqlExpr.Subquery(query)
+&nbsp;        return SqlSelectItem.Expr(
+&nbsp;            expr = expr,
+&nbsp;            alias = alias,
+&nbsp;            metadata = SqlSelectItemAliasMetadata(
+&nbsp;                outputName = alias,
+&nbsp;                expression = expr,
+&nbsp;                scope = SqlSelectItemSourceScope.Selected
+&nbsp;            )
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Rebind explicit projections to the current query. A derived table exposes output
+&nbsp;     * labels instead of physical names. Explicit aliases take priority in either scope.
+&nbsp;     */
+&nbsp;    private fun Field.toPlannerSelectItem(
+&nbsp;        exprOverride: SqlExpr? = null,
+&nbsp;        resolvedOutputName: String? = null
+&nbsp;    ): SqlSelectItem.Expr {
+&nbsp;        val expr = exprOverride ?: toPlannerExpr()
+&nbsp;        val sourceOutputName = if (context.sourceQuery != null) {
+&nbsp;            context.sourceColumnName(this)
+&nbsp;        } else {
+&nbsp;            name.ifBlank { context.sourceColumnName(this) }
+&nbsp;        }
+&nbsp;        val outputName = resolvedOutputName ?: sourceOutputName
+&nbsp;        val alias = when {
+&nbsp;            outputName != sourceOutputName -&gt; outputName
+&nbsp;            context.sourceQuery != null -&gt; null
+&nbsp;            name != columnName -&gt; name
+&nbsp;            else -&gt; null
+&nbsp;        }
+&nbsp;        // Direct scalar and constructor projections use the same physical column on each
+&nbsp;        // invocation. Key its metadata by both labels, including the absence of AS.
+&nbsp;        if (context.sourceQuery == null &amp;&amp; context.effectiveSourceAlias() == null &amp;&amp;
+&nbsp;            expr is SqlExpr.Column &amp;&amp; expr.tableName == null &amp;&amp; expr.columnName == columnName &amp;&amp;
+&nbsp;            expr.hasSimpleIdentifiers() &amp;&amp; (alias != null || outputName == columnName)
+&nbsp;        ) {
+&nbsp;            return projectedColumn(expr.columnName, alias)
+&nbsp;        }
+&nbsp;        val source = SqlSelectItemSource(context.effectiveSourceAlias(), context.sourceColumnName(this))
+&nbsp;        return columnItem(expr, alias, alias ?: outputName, source)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Cursor-only columns carry source metadata but must not become user-visible order aliases. */
+&nbsp;    private fun Field.toCursorOnlySelectItem(alias: String): SqlSelectItem.Expr {
+&nbsp;        val expr = toPlannerExpr()
+&nbsp;        return SqlSelectItem.Expr(
+&nbsp;            expr = expr,
+&nbsp;            alias = alias,
+&nbsp;            metadata = SqlSelectItemAliasMetadata(
+&nbsp;                outputName = alias,
+&nbsp;                expression = expr,
+&nbsp;                scope = SqlSelectItemSourceScope.Selected,
+&nbsp;                source = SqlSelectItemSource(
+&nbsp;                    tableName = context.effectiveSourceAlias(),
+&nbsp;                    columnName = context.sourceColumnName(this)
+&nbsp;                ),
+&nbsp;                userReferenceable = false
+&nbsp;            )
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun Field.toPlannerExpr(): SqlExpr =
+&nbsp;        SqlExpr.Column(
+&nbsp;            tableName = context.effectiveSourceAlias(),
+&nbsp;            columnName = context.sourceColumnName(this)
+&nbsp;        )
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Preserve structured names even when the table or database contains a literal dot.
+&nbsp;     * For an unqualified source the physical name is already canonical, so no intermediate
+&nbsp;     * parts array, join buffer or second copy of the identifier is necessary.
+&nbsp;     */
+&nbsp;    private fun table(
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        bindings: SelectBindings
+&nbsp;    ): SqlTable {
+&nbsp;        context.sourceQuery?.let { query -&gt;
+&nbsp;            return SqlTable.Subquery(
+&nbsp;                query = bindings.materialize(query, dataSource),
+&nbsp;                alias = SqlTableAlias(context.sourceTableAlias ?: &quot;q&quot;)
+&nbsp;            )
+&nbsp;        }
+&nbsp;        return physicalTable(context.databaseName, context.tableName, context.effectiveSourceAlias())
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Read the strategy field after binding the user predicate. Soft deletion needs
+&nbsp;     * only the column and dialect-specific false literal, never a generated time or
+&nbsp;     * assignment value. Resolve the cursor last so a callback still observes its
+&nbsp;     * original position relative to the dialect and the live field metadata.
+&nbsp;     */
+&nbsp;    private fun where(dataSource: KronosDataSourceWrapper, bindings: SelectBindings): SqlExpr? {
+&nbsp;        val predicate = context.where?.let(context::bindExpr)
+&nbsp;        val field = context.logicDeleteStrategy?.field
+&nbsp;        if (field == null) {
+&nbsp;            // An ordinary predicate needs no cursor materialization or conjunction.
+&nbsp;            return if (context.cursorSpec == null) predicate else and(predicate, cursorCondition(bindings))
+&nbsp;        }
+&nbsp;        val active = SqlExpr.Binary(
+&nbsp;            SqlExpr.Column(tableName = context.effectiveSourceAlias(), columnName = context.sourceColumnName(field)),
+&nbsp;            SqlBinaryOperator.Equal,
+&nbsp;            databaseBooleanLiteral(dataSource, field, false)
+&nbsp;        )
+&nbsp;        return and(and(predicate, active), cursorCondition(bindings))
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Construct a lexicographic seek predicate. Each alternative constrains earlier fields
+&nbsp;     * to their cursor values and compares the next field using its own sorting direction.
+&nbsp;     * Keep the original Field for every named parameter so conversion uses its metadata.
+&nbsp;     */
+&nbsp;    private fun cursorCondition(bindings: SelectBindings): SqlExpr? {
+&nbsp;        val spec = context.cursorSpec ?: return null
+&nbsp;        if (spec.cursor == null) return null
+&nbsp;        val parameters = bindings.writableValues()
+&nbsp;        val parameterFields = bindings.writableFields()
+&nbsp;        require(context.orderByItems.isNotEmpty()) { &quot;Cursor pagination requires orderBy().&quot; }
+&nbsp;        val template = cursorTemplate(parameters)
+&nbsp;        for ((index, item) in template.fields.withIndex()) {
+&nbsp;            require(spec.values.containsKey(item.field.name)) {
+&nbsp;                &quot;Cursor token is missing orderBy field &#39;${item.field.name}&#39;.&quot;
+&nbsp;            }
+&nbsp;            val value = spec.values[item.field.name]
+&nbsp;                ?: error(&quot;Cursor token contains null for orderBy field &#39;${item.field.name}&#39;, which is not supported.&quot;)
+&nbsp;            val parameterName = template.parameterNames[index]
+&nbsp;            parameters[parameterName] = value
+&nbsp;            parameterFields[parameterName] = item.field
+&nbsp;        }
+&nbsp;        return template.expression
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A clause may be sorted again or receive new bindings after its first render. */
+&nbsp;    private fun cursorTemplate(parameters: Map&lt;String, Any?&gt;): CursorConditionTemplate {
+&nbsp;        val items = context.orderByItems
+&nbsp;        val alias = context.effectiveSourceAlias()
+&nbsp;        return context.cachedCursorCondition?.takeIf { cached -&gt;
+&nbsp;            cached.order === items &amp;&amp; cached.alias == alias &amp;&amp; cached.parameterNames.none { it in parameters }
+&nbsp;        } ?: buildCursorConditionTemplate(parameters).also { context.cachedCursorCondition = it }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Allocate names after nested queries and patches have claimed their bindings. The
+&nbsp;     * cursor must never overwrite an ordinary parameter named after an ordering column.
+&nbsp;     * Each key contributes a comparison and equalities for all preceding positions.
+&nbsp;     */
+&nbsp;    private fun buildCursorConditionTemplate(reserved: Map&lt;String, Any?&gt;): CursorConditionTemplate {
+&nbsp;        val fields = context.orderByItems.map { item -&gt;
+&nbsp;            require(item is SelectOrderItem.FieldItem) { &quot;Cursor pagination requires field-based orderBy items.&quot; }
+&nbsp;            item
+&nbsp;        }
+&nbsp;        val sourceAlias = context.effectiveSourceAlias()
+&nbsp;        val parameterNames = ArrayList&lt;String&gt;(fields.size)
+&nbsp;        for ((index, item) in fields.withIndex()) {
+&nbsp;            val name = item.field.name
+&nbsp;            val duplicate = fields.indices.any { it != index &amp;&amp; fields[it].field.name == name }
+&nbsp;            val base = if (duplicate) &quot;cursor_${name}_$index&quot; else &quot;cursor_$name&quot;
+&nbsp;            var candidate = base
+&nbsp;            var suffix = 0
+&nbsp;            while (candidate in reserved || candidate in parameterNames) candidate = &quot;$base@${++suffix}&quot;
+&nbsp;            parameterNames.add(candidate)
+&nbsp;        }
+&nbsp;        val expressions = fields.map { item -&gt;
+&nbsp;            item.expr ?: SqlExpr.Column(
+&nbsp;                tableName = sourceAlias,
+&nbsp;                columnName = context.sourceColumnName(item.field)
+&nbsp;            )
+&nbsp;        }
+&nbsp;        // The single-key case has no equality prefix and no OR alternatives.
+&nbsp;        if (fields.size == 1) {
+&nbsp;            val field = fields.single()
+&nbsp;            val column = expressions.single()
+&nbsp;            val condition = cursorComparison(column, field.ordering, parameterNames.single())
+&nbsp;            return CursorConditionTemplate(context.orderByItems, sourceAlias, fields, parameterNames, condition)
+&nbsp;        }
+&nbsp;        val parameters = parameterNames.map { SqlExpr.Parameter(SqlParameter.Named(it)) }
+&nbsp;        val equalities = fields.indices.map { index -&gt;
+&nbsp;            SqlExpr.Binary(expressions[index], SqlBinaryOperator.Equal, parameters[index])
+&nbsp;        }
+&nbsp;        val alternatives = ArrayList&lt;SqlExpr&gt;(fields.size)
+&nbsp;        for (index in fields.indices) {
+&nbsp;            var branch: SqlExpr = SqlExpr.Binary(
+&nbsp;                expressions[index],
+&nbsp;                if (fields[index].ordering == SqlOrdering.Desc) SqlBinaryOperator.LessThan
+&nbsp;                else SqlBinaryOperator.GreaterThan,
+&nbsp;                parameters[index]
+&nbsp;            )
+&nbsp;            for (previousIndex in 0 until index) {
+&nbsp;                branch = SqlExpr.Binary(equalities[previousIndex], SqlBinaryOperator.And, branch)
+&nbsp;            }
+&nbsp;            alternatives += branch
+&nbsp;        }
+&nbsp;        val expression = alternatives.reduce { left, right -&gt; SqlExpr.Binary(left, SqlBinaryOperator.Or, right) }
+&nbsp;        return CursorConditionTemplate(context.orderByItems, sourceAlias, fields, parameterNames, expression)
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun and(left: SqlExpr?, right: SqlExpr?): SqlExpr? =
+&nbsp;        when {
+&nbsp;            left == null -&gt; right
+&nbsp;            right == null -&gt; left
+&nbsp;            else -&gt; SqlExpr.Binary(left, SqlBinaryOperator.And, right)
+&nbsp;        }
+&nbsp;
+&nbsp;    /** SQL Server requires deterministic ordering for OFFSET. Use a primary key only if the caller supplied no order. */
+&nbsp;    private fun sqlServerPageOrderItems(dataSource: KronosDataSourceWrapper): List&lt;SqlOrderingItem&gt;? {
+&nbsp;        if (dataSource === NoneDataSourceWrapper) return null
+&nbsp;        if (dataSource.dbType != DBType.Mssql) return null
+&nbsp;        val limit = context.limit ?: return null
+&nbsp;        if (limit.offset == null || context.orderByItems.isNotEmpty()) return null
+&nbsp;        val primaryKey = context.primaryKey
+&nbsp;            ?: error(&quot;SQL Server page() requires orderBy() when no primary key is available for deterministic ordering.&quot;)
+&nbsp;        return listOf(
+&nbsp;            SqlOrderingItem(
+&nbsp;                expr = SqlExpr.Column(
+&nbsp;                    tableName = context.effectiveSourceAlias(),
+&nbsp;                    columnName = context.sourceColumnName(primaryKey)
+&nbsp;                ),
+&nbsp;                ordering = SqlOrdering.Asc
+&nbsp;            )
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Prefer a visible projection alias, otherwise bind the source expression or nested query in this plan. */
+&nbsp;    private fun SelectOrderItem.orderExpression(
+&nbsp;        selectItems: List&lt;SqlSelectItem&gt;,
+&nbsp;        dataSource: KronosDataSourceWrapper,
+&nbsp;        bindings: SelectBindings
+&nbsp;    ): SqlExpr = when (this) {
+&nbsp;        is SelectOrderItem.FieldItem -&gt;
+&nbsp;            selectItems.orderAliasExpr(field.name) ?: expr?.let(context::bindExpr) ?: field.toPlannerExpr()
+&nbsp;        is SelectOrderItem.ExprItem -&gt; context.bindExpr(expr)
+&nbsp;        is SelectOrderItem.SelectableItem -&gt; SqlExpr.Subquery(bindings.materialize(query, dataSource))
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Stop at the first referenceable label, including a physical source match. A later
+&nbsp;     * computed label must never shadow it. Scan directly without creating a sequence
+&nbsp;     * pipeline and intermediate iterators for each ordering field.
+&nbsp;     */
+&nbsp;    private fun List&lt;SqlSelectItem&gt;.orderAliasExpr(outputName: String): SqlExpr? {
+&nbsp;        for (index in indices) {
+&nbsp;            val metadata = (this[index] as? SqlSelectItem.Expr)?.metadata ?: continue
+&nbsp;            if (metadata.outputName != outputName || !metadata.userReferenceable) continue
+&nbsp;            return when (metadata.scope) {
+&nbsp;                SqlSelectItemSourceScope.Aggregate,
+&nbsp;                SqlSelectItemSourceScope.Window,
+&nbsp;                SqlSelectItemSourceScope.Selected -&gt; CompiledSqlAstCache.column(&quot;orderAlias&quot;, 0L, null, outputName)
+&nbsp;                else -&gt; null
+&nbsp;            }
+&nbsp;        }
+&nbsp;        return null
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** Immutable per-planner SQL shape with current cursor values kept outside the syntax tree. */
+<b class="fc">&nbsp;internal class CursorConditionTemplate(</b>
+<b class="fc">&nbsp;    val order: List&lt;SelectOrderItem&gt;,</b>
+<b class="fc">&nbsp;    val alias: String?,</b>
+<b class="fc">&nbsp;    val fields: List&lt;SelectOrderItem.FieldItem&gt;,</b>
+<b class="fc">&nbsp;    val parameterNames: List&lt;String&gt;,</b>
+<b class="fc">&nbsp;    val expression: SqlExpr</b>
+&nbsp;)
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

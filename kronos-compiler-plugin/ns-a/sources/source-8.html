@@ -1,0 +1,504 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > IterableCondition</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.dsl.condition</a>
+</div>
+
+<h1>Coverage Summary for Class: IterableCondition (com.kotlinorm.compiler.fir.dsl.condition)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">IterableCondition</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (22/22)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    82.1%
+  </span>
+  <span class="absValue">
+    (147/179)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99%
+  </span>
+  <span class="absValue">
+    (99/100)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.1%
+  </span>
+  <span class="absValue">
+    (983/1056)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">IterableCondition$Companion</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/2)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    0%
+  </span>
+  <span class="absValue">
+    (0/2)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">IterableCondition$StringMatch</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.5%
+  </span>
+  <span class="absValue">
+    (21/22)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (11/11)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.1%
+  </span>
+  <span class="absValue">
+    (108/109)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    92.9%
+  </span>
+  <span class="absValue">
+    (26/28)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.6%
+  </span>
+  <span class="absValue">
+    (168/201)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.3%
+  </span>
+  <span class="absValue">
+    (110/113)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.5%
+  </span>
+  <span class="absValue">
+    (1091/1167)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.dsl.condition
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.compiledCallSiteId
+&nbsp;import com.kotlinorm.compiler.fir.dsl.referencesRow
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
+&nbsp;import com.kotlinorm.compiler.fir.utils.Comparison
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.comparison
+&nbsp;import com.kotlinorm.compiler.fir.utils.isBooleanNot
+&nbsp;import com.kotlinorm.compiler.fir.utils.lastExpression
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import com.kotlinorm.compiler.utils.KTableForConditionClassId
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirBooleanOperatorExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirReturnExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+&nbsp;
+&nbsp;/**
+&nbsp; * Translate `tags.any { row.name.contains(it) }` and `ranges.all { row.age &gt;= it.min }`.
+&nbsp; * Only a resolved Iterable quantifier over captured values can expand to a SQL predicate.
+&nbsp; */
+<b class="fc">&nbsp;internal class IterableCondition(</b>
+<b class="fc">&nbsp;    private val scalar: FirScalarExpressionResolver,</b>
+<b class="fc">&nbsp;    private val scope: () -&gt; FirExpression</b>
+&nbsp;) {
+<b class="fc">&nbsp;    private val calls get() = scalar.calls</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Prefer a reusable element matcher when every leaf compares the lambda parameter
+&nbsp;     * directly. If a leaf needs property access, rebuild the whole tree with one typed
+&nbsp;     * mapper so all element getters run against the same runtime argument.
+&nbsp;     */
+&nbsp;    fun resolve(call: FirFunctionCall, negated: Boolean): FirExpression? {
+<b class="fc">&nbsp;        val name = call.iterableQuantifier() ?: return null</b>
+<b class="pc">&nbsp;        val values = call.explicitReceiver ?: return null</b>
+<b class="fc">&nbsp;        if (values.referencesRow(scalar.rows)) return null</b>
+<b class="fc">&nbsp;        return expand(call, values, name, negated)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Combine each element using the quantifier&#39;s connector and polarity. For example,
+&nbsp;     * none { p } expands to NOT p(a) AND NOT p(b) for two elements. Both the direct
+&nbsp;     * matcher and the typed mapper must use the same rule.
+&nbsp;     */
+&nbsp;    private fun expand(call: FirFunctionCall, values: FirExpression, name: String, negated: Boolean): FirExpression? {
+<b class="fc">&nbsp;        val argument = call.argumentList.arguments.singleOrNull() as? FirAnonymousFunctionExpression ?: return null</b>
+<b class="pc">&nbsp;        val parameter = argument.anonymousFunction.valueParameters.singleOrNull()?.symbol ?: return null</b>
+<b class="fc">&nbsp;        val expr = argument.predicateResult() ?: return null</b>
+&nbsp;
+&nbsp;        // none negates each element and joins with AND. Outer negation applies De Morgan.
+<b class="fc">&nbsp;        val invert = negated xor (name == &quot;none&quot;)</b>
+<b class="fc">&nbsp;        val combine = calls.text(connector(name == &quot;any&quot;, negated))</b>
+<b class="fc">&nbsp;        val predicate = predicateTree(expr, invert, CompiledHelper.ELEMENT_GROUP) { leaf, negative -&gt;</b>
+<b class="fc">&nbsp;            element(leaf, parameter, negative)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        if (predicate != null) {</b>
+<b class="fc">&nbsp;            return calls.emit(call, CompiledHelper.ITERABLE_CONDITION, scope(), values, combine, predicate)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        // Build the mapper only after the direct matcher has declined the complete tree.
+<b class="fc">&nbsp;        val mapper = ConditionElementLambda(argument)</b>
+<b class="fc">&nbsp;        val sql = predicateTree(expr, invert, CompiledHelper.PREDICATE) { leaf, negative -&gt;</b>
+<b class="fc">&nbsp;            mapped(leaf, mapper, negative)</b>
+<b class="fc">&nbsp;        } ?: return null</b>
+<b class="fc">&nbsp;        return mapper.emit(calls, call, listOf(scope(), values, combine), sql)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Negating a group swaps its connector as well as negating the individual operands. */
+&nbsp;    private fun connector(disjunction: Boolean, negated: Boolean) =
+<b class="fc">&nbsp;        if (disjunction xor negated) &quot;OR&quot; else &quot;AND&quot;</b>
+&nbsp;
+&nbsp;    /** Exclude same-named user functions, array overloads and members of unrelated classes. */
+&nbsp;    private fun FirFunctionCall.iterableQuantifier(): String? {
+<b class="pc">&nbsp;        val symbol = callable() ?: return null</b>
+<b class="pc">&nbsp;        val id = symbol.callableId ?: return null</b>
+<b class="pc">&nbsp;        if (id.packageName != KotlinStdlib.collections || id.classId != null) return null</b>
+<b class="pc">&nbsp;        if (!isIterableReceiver(symbol.fir.receiverParameter?.typeRef as? FirResolvedTypeRef)) return null</b>
+<b class="pc">&nbsp;        return id.callableName.asString().takeIf { it in quantifiers }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Collection extension overloads for arrays have different SQL binding semantics. */
+&nbsp;    private fun isIterableReceiver(ref: FirResolvedTypeRef?): Boolean =
+<b class="pc">&nbsp;        (ref?.coneType as? ConeClassLikeType)?.lookupTag?.classId == KotlinStdlib.iterable</b>
+&nbsp;
+&nbsp;    /** Replacing a multi-statement callback or a non-local return would lose Kotlin control flow. */
+&nbsp;    private fun FirAnonymousFunctionExpression.predicateResult(): FirExpression? {
+<b class="pc">&nbsp;        val body = anonymousFunction.body ?: return null</b>
+<b class="fc">&nbsp;        val statement = body.statements.singleOrNull() ?: return null</b>
+<b class="pc">&nbsp;        if (statement is FirReturnExpression &amp;&amp; statement.target.labeledElement !== anonymousFunction) return null</b>
+<b class="pc">&nbsp;        return body.lastExpression() as? FirExpression</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Share Boolean traversal between direct matchers and mapped predicates. Propagate
+&nbsp;     * negation to each leaf while reversing AND/OR. A missing child invalidates the
+&nbsp;     * entire group, since dropping a predicate would change which rows are selected.
+&nbsp;     */
+&nbsp;    private fun predicateTree(
+&nbsp;        expr: FirExpression,
+&nbsp;        negated: Boolean,
+&nbsp;        group: CompiledHelper,
+&nbsp;        leaf: (FirExpression, Boolean) -&gt; FirExpression?
+&nbsp;    ): FirExpression? {
+<b class="fc">&nbsp;        if (expr is FirBooleanOperatorExpression) {</b>
+<b class="fc">&nbsp;            val left = predicateTree(expr.leftOperand, negated, group, leaf) ?: return null</b>
+<b class="fc">&nbsp;            val right = predicateTree(expr.rightOperand, negated, group, leaf) ?: return null</b>
+<b class="fc">&nbsp;            val combine = connector(expr.kind.name != &quot;AND&quot;, negated)</b>
+&nbsp;            // Direct matchers are Kotlin functions. Only mapped SQL children can be cached.
+<b class="fc">&nbsp;            if (group == CompiledHelper.PREDICATE) {</b>
+<b class="pc">&nbsp;                expr.compiledCallSiteId()?.let { site -&gt;</b>
+<b class="fc">&nbsp;                    return calls.logicalPredicate(expr, site, combine, left, right)</b>
+&nbsp;                }
+&nbsp;            }
+<b class="fc">&nbsp;            return calls.emit(expr, group, scope(), calls.text(combine), left, right)</b>
+&nbsp;        }
+&nbsp;        // Only Kotlin Boolean.not is transparent. A user-defined not remains a leaf.
+<b class="pc">&nbsp;        if (expr is FirFunctionCall &amp;&amp; expr.callable()?.callableId?.isBooleanNot() == true) {</b>
+<b class="pc">&nbsp;            val receiver = expr.explicitReceiver ?: return null</b>
+<b class="fc">&nbsp;            return predicateTree(receiver, !negated, group, leaf)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return leaf(expr, negated)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Map a single comparison or string matcher. Reject a captured SQL row on the
+&nbsp;     * right because that operand would execute as Kotlin inside the generated mapper.
+&nbsp;     */
+&nbsp;    private fun mapped(expr: FirExpression, mapper: ConditionElementLambda, negated: Boolean): FirExpression? {
+<b class="fc">&nbsp;        val comparison = expr.comparison()</b>
+<b class="fc">&nbsp;        if (comparison != null) return mappedComparison(expr, comparison, mapper, negated)</b>
+<b class="fc">&nbsp;        val match = expr.stringMatch() ?: return null</b>
+<b class="fc">&nbsp;        return mappedMatch(expr, match, mapper, negated)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Bind the argument inside the generated mapper, once per collection element.
+&nbsp;     * Keep the SQL column outside the capture so a query property is never read
+&nbsp;     * from the placeholder entity at runtime.
+&nbsp;     */
+&nbsp;    private fun mappedMatch(
+&nbsp;        expr: FirExpression,
+&nbsp;        match: StringMatch,
+&nbsp;        mapper: ConditionElementLambda,
+&nbsp;        negated: Boolean
+&nbsp;    ): FirExpression? {
+<b class="fc">&nbsp;        val argument = match.arguments.singleOrNull() ?: return null</b>
+<b class="fc">&nbsp;        if (argument.referencesRow(scalar.rows)) return null</b>
+<b class="pc">&nbsp;        val column = scalar.read(match.field)?.takeIf { it.column } ?: return null</b>
+<b class="fc">&nbsp;        val value = mapper.capture(argument) ?: return null</b>
+&nbsp;
+&nbsp;        // LIKE and REGEXP have explicit negative operators. Text helpers use a polarity flag.
+<b class="fc">&nbsp;        val helper = predicateHelper(negated &amp;&amp; !match.hasNegativeOperator)</b>
+<b class="fc">&nbsp;        val matcher = match.mappedKind(negated)</b>
+<b class="fc">&nbsp;        return calls.emit(expr, helper, scope(), calls.text(matcher), column.expression, value)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Resolve the left column on the query row and bind the right operand to the
+&nbsp;     * collection element. Keep equality inversion explicit for Core&#39;s null policy.
+&nbsp;     */
+&nbsp;    private fun mappedComparison(
+&nbsp;        expr: FirExpression,
+&nbsp;        comparison: Comparison,
+&nbsp;        mapper: ConditionElementLambda,
+&nbsp;        negated: Boolean
+&nbsp;    ): FirExpression? {
+<b class="fc">&nbsp;        val column = rowColumn(comparison.left) ?: return null</b>
+<b class="fc">&nbsp;        val value = mapper.captureComparisonValue(comparison.right) ?: return null</b>
+&nbsp;
+&nbsp;        // Negating an ordered comparison uses the negative predicate runtime helper.
+<b class="pc">&nbsp;        val kind = comparison.predicateKind(negated) ?: return null</b>
+<b class="fc">&nbsp;        val invert = negated &amp;&amp; kind !in equalityOperators</b>
+<b class="fc">&nbsp;        val site = expr.compiledCallSiteId()</b>
+<b class="pc">&nbsp;        if (site == null) return calls.emit(expr, predicateHelper(invert), scope(), calls.text(kind), column, value)</b>
+<b class="fc">&nbsp;        return calls.emit(</b>
+<b class="fc">&nbsp;            expr, CompiledHelper.CACHED_PREDICATE, scope(), calls.text(site),</b>
+<b class="fc">&nbsp;            calls.text(kind), column, value, booleanArgument(invert)</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Reject row-dependent operands before capture, and leave null literals to the ordinary null policy. */
+&nbsp;    private fun ConditionElementLambda.captureComparisonValue(operand: FirExpression): FirExpression? {
+<b class="fc">&nbsp;        if (operand.referencesRow(scalar.rows)) return null</b>
+<b class="fc">&nbsp;        val value = capture(operand) ?: return null</b>
+<b class="fc">&nbsp;        return value.takeUnless { it is FirLiteralExpression &amp;&amp; it.value == null }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Reject unsupported comparison operators rather than converting them to equality. */
+&nbsp;    private fun Comparison.predicateKind(negated: Boolean): String? =
+<b class="pc">&nbsp;        when (kind) {</b>
+<b class="fc">&nbsp;            &quot;EQ&quot; -&gt; if (negated) &quot;NOT_EQ&quot; else &quot;EQ&quot;</b>
+<b class="fc">&nbsp;            &quot;NOT_EQ&quot; -&gt; if (negated) &quot;EQ&quot; else &quot;NOT_EQ&quot;</b>
+<b class="fc">&nbsp;            &quot;GT&quot;, &quot;GT_EQ&quot;, &quot;LT&quot;, &quot;LT_EQ&quot; -&gt; kind</b>
+<b class="nc">&nbsp;            else -&gt; null</b>
+&nbsp;        }
+&nbsp;
+&nbsp;    /** Invert the emitted predicate only if the operator itself has not already been inverted. */
+&nbsp;    private fun predicateHelper(negate: Boolean) =
+<b class="fc">&nbsp;        if (negate) CompiledHelper.NEGATIVE_PREDICATE else CompiledHelper.PREDICATE</b>
+&nbsp;
+&nbsp;    /** Require the exact lambda parameter, not an unrelated captured value with the same name. */
+&nbsp;    private fun element(expr: FirExpression, parameter: FirValueParameterSymbol, negated: Boolean): FirExpression? {
+<b class="fc">&nbsp;        val match = expr.stringMatch() ?: return null</b>
+<b class="fc">&nbsp;        val argument = match.directArgument() ?: return null</b>
+<b class="fc">&nbsp;        if (argument.callable() != parameter) return null</b>
+<b class="fc">&nbsp;        val column = rowColumn(match.field) ?: return null</b>
+<b class="fc">&nbsp;        val kind = if (negated) &quot;NOT_${match.kind}&quot; else match.kind</b>
+<b class="fc">&nbsp;        return calls.emit(expr, CompiledHelper.ELEMENT_MATCH, scope(), column, calls.text(kind))</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** A direct column must belong to a registered SQL row rather than the collection element. */
+&nbsp;    private fun rowColumn(expr: FirExpression): FirExpression? {
+<b class="fc">&nbsp;        val field = expr as? FirPropertyAccessExpression ?: return null</b>
+<b class="fc">&nbsp;        val row = field.explicitReceiver as? FirPropertyAccessExpression ?: return null</b>
+<b class="pc">&nbsp;        if (!scalar.rows.contains(row)) return null</b>
+<b class="pc">&nbsp;        return scalar.read(field)?.takeIf { it.column }?.expression</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Match only supported Kotlin text functions and condition DSL operators. */
+&nbsp;    private fun FirExpression.stringMatch(): StringMatch? {
+<b class="fc">&nbsp;        val call = this as? FirFunctionCall ?: return null</b>
+<b class="pc">&nbsp;        val id = call.callable()?.callableId ?: return null</b>
+<b class="fc">&nbsp;        val dsl = id.classId == KTableForConditionClassId</b>
+<b class="fc">&nbsp;        if (!dsl &amp;&amp; id.packageName != KotlinStdlib.text) return null</b>
+<b class="fc">&nbsp;        val field = call.explicitReceiver as? FirPropertyAccessExpression ?: return null</b>
+<b class="fc">&nbsp;        val kind = matchKind(id.callableName.asString(), dsl) ?: return null</b>
+<b class="fc">&nbsp;        return StringMatch(field, kind, call.argumentList.arguments, dsl)</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private data class StringMatch(</b>
+<b class="fc">&nbsp;        val field: FirPropertyAccessExpression,</b>
+<b class="fc">&nbsp;        val kind: String,</b>
+<b class="fc">&nbsp;        val arguments: List&lt;FirExpression&gt;,</b>
+<b class="fc">&nbsp;        val dsl: Boolean</b>
+&nbsp;    ) {
+<b class="fc">&nbsp;        val hasNegativeOperator get() = kind == &quot;LIKE&quot; || kind == &quot;REGEXP&quot;</b>
+&nbsp;
+&nbsp;        /** Only DSL operators carry their negation in the SQL operation name. */
+<b class="fc">&nbsp;        fun mappedKind(negated: Boolean) = if (negated &amp;&amp; hasNegativeOperator) &quot;NOT_$kind&quot; else kind</b>
+&nbsp;
+&nbsp;        /** Standard string matchers can spell out the default ignoreCase = false. */
+&nbsp;        fun directArgument(): FirPropertyAccessExpression? {
+<b class="fc">&nbsp;            if (arguments.size == 1) return arguments.first() as? FirPropertyAccessExpression</b>
+<b class="pc">&nbsp;            if (dsl || arguments.size != 2) return null</b>
+<b class="fc">&nbsp;            if ((arguments.last() as? FirLiteralExpression)?.value != false) return null</b>
+<b class="fc">&nbsp;            return arguments.first() as? FirPropertyAccessExpression</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    private fun matchKind(name: String, dsl: Boolean): String? = when (name) {</b>
+<b class="fc">&nbsp;        &quot;contains&quot; -&gt; &quot;CONTAINS&quot;</b>
+<b class="fc">&nbsp;        &quot;startsWith&quot; -&gt; &quot;STARTS&quot;</b>
+<b class="fc">&nbsp;        &quot;endsWith&quot; -&gt; &quot;ENDS&quot;</b>
+<b class="pc">&nbsp;        &quot;like&quot; -&gt; if (dsl) &quot;LIKE&quot; else null</b>
+<b class="pc">&nbsp;        &quot;regexp&quot; -&gt; if (dsl) &quot;REGEXP&quot; else null</b>
+<b class="fc">&nbsp;        else -&gt; null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private companion object {
+<b class="pc">&nbsp;        val equalityOperators = setOf(&quot;EQ&quot;, &quot;NOT_EQ&quot;)</b>
+<b class="pc">&nbsp;        val quantifiers = setOf(&quot;any&quot;, &quot;all&quot;, &quot;none&quot;)</b>
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

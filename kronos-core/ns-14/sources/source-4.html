@@ -1,0 +1,280 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > CompiledConditionKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.functions</a>
+</div>
+
+<h1>Coverage Summary for Class: CompiledConditionKt (com.kotlinorm.functions)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CompiledConditionKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    69.2%
+  </span>
+  <span class="absValue">
+    (9/13)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    74.5%
+  </span>
+  <span class="absValue">
+    (35/47)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    70.5%
+  </span>
+  <span class="absValue">
+    (31/44)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    70.5%
+  </span>
+  <span class="absValue">
+    (375/532)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.functions
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.dsl.KSelectable
+&nbsp;import com.kotlinorm.beans.dsl.KTableForCondition
+&nbsp;import com.kotlinorm.beans.dsl.KronosFunctionExpr
+&nbsp;import com.kotlinorm.cache.kPojoFieldMapCache
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;
+&nbsp;/**
+&nbsp; * Build the negated form through the same scope as the positive operator. This preserves the
+&nbsp; * operator&#39;s parameter base and the query-specific policy for null or empty values.
+&nbsp; */
+&nbsp;fun compiledNegativePredicate(scope: KTableForCondition&lt;*&gt;, kind: String, lhs: Any?, rhs: Any?): SqlExpr? {
+&nbsp;    // Retain function parameter metadata alongside its SQL expression.
+<b class="fc">&nbsp;    val function = lhs as? KronosFunctionExpr</b>
+<b class="fc">&nbsp;    val field = lhs as? Field ?: function?.let { Field(it.functionName, it.functionName) }</b>
+<b class="fc">&nbsp;    val left = function?.expr</b>
+<b class="fc">&nbsp;    return when (kind) {</b>
+<b class="fc">&nbsp;        &quot;IN&quot; -&gt; scope.inConditionExpr(field, left, true, rhs)</b>
+<b class="fc">&nbsp;        &quot;CONTAINS&quot; -&gt; scope.containsConditionExpr(field, left, true, rhs)</b>
+<b class="fc">&nbsp;        &quot;STARTS&quot; -&gt; scope.startsWithConditionExpr(field, left, true, rhs)</b>
+<b class="fc">&nbsp;        &quot;ENDS&quot; -&gt; scope.endsWithConditionExpr(field, left, true, rhs)</b>
+<b class="fc">&nbsp;        &quot;GT&quot; -&gt; scope.greaterThanConditionExpr(field, left, true, rhs)</b>
+<b class="fc">&nbsp;        &quot;GT_EQ&quot; -&gt; scope.greaterThanOrEqualConditionExpr(field, left, true, rhs)</b>
+<b class="fc">&nbsp;        &quot;LT&quot; -&gt; scope.lessThanConditionExpr(field, left, true, rhs)</b>
+<b class="fc">&nbsp;        &quot;LT_EQ&quot; -&gt; scope.lessThanOrEqualConditionExpr(field, left, true, rhs)</b>
+<b class="fc">&nbsp;        else -&gt; error(&quot;Unknown negated predicate $kind&quot;)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** A resolved site can share its value-free EXISTS node across executions. */
+&nbsp;fun compiledExists(
+<b class="nc">&nbsp;    scope: KTableForCondition&lt;*&gt;, query: KSelectable&lt;*&gt;, kind: String, site: String? = null</b>
+<b class="pc">&nbsp;): SqlExpr? = if (site == null) scope.existsExpr(query, kind == &quot;NOT_EXISTS&quot;)</b>
+<b class="fc">&nbsp;else scope.cachedExists(site, query, kind == &quot;NOT_EXISTS&quot;)</b>
+&nbsp;
+&nbsp;fun compiledRawCondition(scope: KTableForCondition&lt;*&gt;, value: Any?): SqlExpr? =
+<b class="pc">&nbsp;    scope.rawConditionExpr(null, null, false, (value as? KronosFunctionExpr)?.expr ?: value)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Expand a row shorthand using the query&#39;s source-value snapshot. Exclude only named SQL
+&nbsp; * columns so projection aliases, relation metadata and ignored properties cannot add terms.
+&nbsp; */
+&nbsp;fun compiledRowCondition(
+&nbsp;    scope: KTableForCondition&lt;*&gt;,
+&nbsp;    row: KPojo,
+&nbsp;    kind: String,
+&nbsp;    vararg excluded: String
+&nbsp;): SqlExpr? {
+<b class="pc">&nbsp;    return scope.andExpr(row.__columns.filter { it.isColumn &amp;&amp; it.name !in excluded }.map {</b>
+<b class="fc">&nbsp;        scope.equalConditionExpr(compiledColumn(row, it.name), null, kind == &quot;NOT_EQ&quot;, scope.sourceValueByFieldName(it.name))</b>
+&nbsp;    })
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledTupleMembership(
+&nbsp;    scope: KTableForCondition&lt;*&gt;,
+&nbsp;    query: KSelectable&lt;*&gt;,
+&nbsp;    kind: String,
+&nbsp;    site: String,
+&nbsp;    vararg fields: Field
+<b class="pc">&nbsp;): SqlExpr? = if (site.isEmpty()) {</b>
+<b class="nc">&nbsp;    scope.inConditionExpr(null, scope.tupleExpr(fields.asList()), kind == &quot;NOT_IN&quot;, query)</b>
+&nbsp;} else {
+<b class="fc">&nbsp;    scope.cachedTupleMembership(site, fields, query, kind == &quot;NOT_IN&quot;)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Follow relation field metadata without invoking a getter on the placeholder entity. */
+&nbsp;fun compiledRelatedColumn(owner: KPojo, vararg path: String): Field {
+<b class="nc">&nbsp;    var field = compiledColumn(owner, path.first())</b>
+<b class="nc">&nbsp;    for (index in 1 until path.size) {</b>
+<b class="nc">&nbsp;        val type = requireNotNull(field.kType) { &quot;Missing relation type for ${field.name}&quot; }</b>
+<b class="nc">&nbsp;        field = requireNotNull(kPojoFieldMapCache[type]).getValue(path[index])</b>
+&nbsp;    }
+<b class="nc">&nbsp;    return field</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Bind each column of the query row to the corresponding value of a captured entity. Read
+&nbsp; * properties by name because the map used by toDataMap can omit otherwise comparable columns.
+&nbsp; */
+&nbsp;fun compiledEntityEquality(scope: KTableForCondition&lt;*&gt;, owner: KPojo, other: KPojo, kind: String): SqlExpr? {
+<b class="nc">&nbsp;    return scope.andExpr(owner.__columns.filter { it.isColumn }.map {</b>
+<b class="nc">&nbsp;        scope.equalConditionExpr(compiledColumn(owner, it.name), null, kind == &quot;NOT_EQ&quot;, other[it.name])</b>
+&nbsp;    })
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Prepare the element matcher once and bind each value when the collection is traversed.
+&nbsp; * Negated text operations use the same per-operator parameter and no-value handling as scalar predicates.
+&nbsp; */
+&nbsp;fun compiledElementMatch(scope: KTableForCondition&lt;*&gt;, field: Field, kind: String): (Any?) -&gt; SqlExpr? =
+<b class="fc">&nbsp;    { value -&gt;</b>
+<b class="pc">&nbsp;        when (kind) {</b>
+&nbsp;            &quot;NOT_CONTAINS&quot;, &quot;NOT_STARTS&quot;, &quot;NOT_ENDS&quot; -&gt;
+<b class="fc">&nbsp;                compiledNegativePredicate(scope, kind.removePrefix(&quot;NOT_&quot;), field, value)</b>
+<b class="nc">&nbsp;            else -&gt; compiledPredicate(scope, kind, field, value)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve the connector once when building the element matcher. Both callbacks can
+&nbsp; * register bindings, so evaluate each exactly once even when one operand disappears.
+&nbsp; */
+&nbsp;fun compiledElementGroup(
+&nbsp;    scope: KTableForCondition&lt;*&gt;,
+&nbsp;    kind: String,
+&nbsp;    left: (Any?) -&gt; SqlExpr?,
+&nbsp;    right: (Any?) -&gt; SqlExpr?
+&nbsp;): (Any?) -&gt; SqlExpr? {
+<b class="fc">&nbsp;    val operator = when (kind) {</b>
+<b class="pc">&nbsp;        &quot;AND&quot; -&gt; SqlBinaryOperator.And</b>
+<b class="pc">&nbsp;        &quot;OR&quot; -&gt; SqlBinaryOperator.Or</b>
+<b class="nc">&nbsp;        else -&gt; error(&quot;Unknown iterable connective $kind&quot;)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return { value -&gt; scope.combineOperands(left(value), operator, right(value)) }</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledIterableCondition(
+&nbsp;    scope: KTableForCondition&lt;*&gt;,
+&nbsp;    values: Iterable&lt;*&gt;,
+&nbsp;    kind: String,
+&nbsp;    predicate: (Any?) -&gt; SqlExpr?
+<b class="nc">&nbsp;): SqlExpr? = compiledMappedCondition(scope, values, kind, predicate)</b>
+&nbsp;
+&nbsp;/** Preserve the source field&#39;s parameter name without changing the SQL function node. */
+&nbsp;fun compiledNativeOperand(function: KronosFunctionExpr, parameterName: String): KronosFunctionExpr =
+<b class="nc">&nbsp;    function.copy(functionName = parameterName)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Dispatch a typed element callback to the scope responsible for combining conditions. The
+&nbsp; * scope applies its empty-predicate policy after mapping, including when values are unavailable.
+&nbsp; */
+&nbsp;fun &lt;T&gt; compiledMappedCondition(
+&nbsp;    scope: KTableForCondition&lt;*&gt;,
+&nbsp;    values: Iterable&lt;T&gt;,
+&nbsp;    kind: String,
+&nbsp;    predicate: (T) -&gt; SqlExpr?
+<b class="fc">&nbsp;): SqlExpr? = when (kind) {</b>
+<b class="fc">&nbsp;    &quot;OR&quot; -&gt; scope.iterableAnyConditionExpr(values, predicate, false)</b>
+<b class="fc">&nbsp;    &quot;AND&quot; -&gt; scope.iterableAllConditionExpr(values, predicate, false)</b>
+<b class="fc">&nbsp;    else -&gt; error(&quot;Unknown iterable connective $kind&quot;)</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

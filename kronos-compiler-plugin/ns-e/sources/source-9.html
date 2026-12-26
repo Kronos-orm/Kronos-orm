@@ -1,0 +1,224 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityImplementationGeneratorKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityImplementationGeneratorKt (com.kotlinorm.compiler.fir.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityImplementationGeneratorKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    61.9%
+  </span>
+  <span class="absValue">
+    (26/42)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    95.5%
+  </span>
+  <span class="absValue">
+    (21/22)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.3%
+  </span>
+  <span class="absValue">
+    (180/193)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.entity.KronosEntityDeclarationGenerationExtension
+&nbsp;import com.kotlinorm.compiler.fir.entity.KronosEntityKey
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.ResolvedEntity
+&nbsp;import com.kotlinorm.compiler.fir.utils.canOwnEntityMembers
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirAnonymousObject
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirCallableDeclaration
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirProperty
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirRegularClass
+&nbsp;import org.jetbrains.kotlin.fir.extensions.declarationGenerators
+&nbsp;import org.jetbrains.kotlin.fir.extensions.extensionService
+&nbsp;import org.jetbrains.kotlin.fir.extensions.generatedMembers
+&nbsp;import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
+&nbsp;
+&nbsp;/**
+&nbsp; * Complete the plugin&#39;s own declarations during the compiler&#39;s resolved class check.
+&nbsp; * For example, a property declared as val age = 18 now has an Int return type and
+&nbsp; * a backing field, even if name lookup requested __columns before body resolution.
+&nbsp; *
+&nbsp; * The IDE can run diagnostics on partially resolved declarations concurrently.
+&nbsp; * It needs signatures only. Never force a member scope or write bodies in that session.
+&nbsp; * Missing inputs leave just the affected member available to backend generation.
+&nbsp; */
+&nbsp;internal fun FirRegularClass.generateEntityImplementations(session: FirSession) {
+<b class="fc">&nbsp;    if (session.lazyDeclarationResolver !== FirDummyCompilerLazyDeclarationResolver) return</b>
+<b class="pc">&nbsp;    if (!canOwnEntityMembers(session) || typeParameters.isNotEmpty()) return</b>
+&nbsp;
+&nbsp;    // Use Kotlin&#39;s generated member scope, which owns the symbols FIR2IR will consume.
+&nbsp;    // Source overrides, inherited members and declarations from other plugins are immutable here.
+<b class="fc">&nbsp;    val entity = ResolvedEntity(this, session)</b>
+<b class="fc">&nbsp;    val descriptors = EntityTypeDescriptors(this, session)</b>
+<b class="fc">&nbsp;    for (member in generatedMembers(session)) {</b>
+<b class="pc">&nbsp;        if ((member.origin as? FirDeclarationOrigin.Plugin)?.key !== KronosEntityKey) continue</b>
+<b class="fc">&nbsp;        entity.completeMember(member, descriptors)</b>
+&nbsp;    }
+&nbsp;    // Attach only after all references are known. No holder is emitted for empty models.
+<b class="fc">&nbsp;    descriptors.publish()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Kotlin&#39;s generatedMembers extension only visits FirRegularClass. An object
+&nbsp; * expression such as object : KPojo { var id = 1 } owns a FirAnonymousObject
+&nbsp; * instead. Publish fully implemented declarations directly on that object
+&nbsp; * before FIR2IR visits its members. A delegated implementation owns its methods.
+&nbsp; */
+&nbsp;@OptIn(DirectDeclarationsAccess::class)
+&nbsp;internal fun FirAnonymousObject.generateEntityImplementations(session: FirSession) {
+<b class="pc">&nbsp;    if (session.lazyDeclarationResolver !== FirDummyCompilerLazyDeclarationResolver) return</b>
+<b class="fc">&nbsp;    if (!canOwnEntityMembers(session)) return</b>
+<b class="pc">&nbsp;    val members = session.extensionService.declarationGenerators</b>
+<b class="fc">&nbsp;        .filterIsInstance&lt;KronosEntityDeclarationGenerationExtension&gt;().singleOrNull()</b>
+<b class="pc">&nbsp;        ?.anonymousMembers(this) ?: return</b>
+&nbsp;    // Do not expose partially generated declarations to Kotlin&#39;s subsequent checks.
+<b class="fc">&nbsp;    val entity = ResolvedEntity(this, session)</b>
+<b class="pc">&nbsp;    if (members.isNotEmpty() &amp;&amp; members.all { entity.completeMember(it, null) }) {</b>
+<b class="fc">&nbsp;        replaceDeclarations(declarations + members)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Fill only unimplemented members. A named class already owns the declaration,
+&nbsp; * whereas an anonymous object can still discard an incomplete group safely.
+&nbsp; */
+&nbsp;private fun ResolvedEntity.completeMember(
+&nbsp;    member: FirCallableDeclaration,
+&nbsp;    descriptors: EntityTypeDescriptors?,
+&nbsp;): Boolean =
+<b class="fc">&nbsp;    when (member) {</b>
+<b class="pc">&nbsp;        is FirNamedFunction -&gt; member.body != null ||</b>
+<b class="pc">&nbsp;            entityMethodBody(member)?.also(member::replaceBody) != null</b>
+<b class="pc">&nbsp;        is FirProperty -&gt; member.initializer != null ||</b>
+<b class="pc">&nbsp;            entityInitializer(member, descriptors)?.also(member::replaceInitializer) != null</b>
+<b class="nc">&nbsp;        else -&gt; false</b>
+&nbsp;    }
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

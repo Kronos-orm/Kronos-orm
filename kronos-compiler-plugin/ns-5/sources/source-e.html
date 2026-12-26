@@ -1,0 +1,672 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > StaticQueryLowering</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.transformers</a>
+</div>
+
+<h1>Coverage Summary for Class: StaticQueryLowering (com.kotlinorm.compiler.backend.transformers)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">StaticQueryLowering</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (19/19)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    78.3%
+  </span>
+  <span class="absValue">
+    (130/166)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99.2%
+  </span>
+  <span class="absValue">
+    (121/122)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.9%
+  </span>
+  <span class="absValue">
+    (1027/1060)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">StaticQueryLowering$Binding</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (5/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (27/27)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">StaticQueryLowering$Companion</td>
+<td class="coverageStat">
+  <span class="percent">
+    71.4%
+  </span>
+  <span class="absValue">
+    (10/14)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    71.4%
+  </span>
+  <span class="absValue">
+    (10/14)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    71.4%
+  </span>
+  <span class="absValue">
+    (10/14)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">StaticQueryLowering$Inputs</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (26/26)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.7%
+  </span>
+  <span class="absValue">
+    (179/191)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (88/88)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    98.6%
+  </span>
+  <span class="absValue">
+    (1107/1123)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    93.3%
+  </span>
+  <span class="absValue">
+    (56/60)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    86.6%
+  </span>
+  <span class="absValue">
+    (309/357)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.8%
+  </span>
+  <span class="absValue">
+    (224/229)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    97.6%
+  </span>
+  <span class="absValue">
+    (2171/2224)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;@file:Suppress(&quot;DEPRECATION&quot;)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.transformers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.utils.findAnnotation
+&nbsp;import com.kotlinorm.compiler.backend.utils.getAnnotationStringValue
+&nbsp;import com.kotlinorm.compiler.fir.projection.ProjectionSymbols
+&nbsp;import com.kotlinorm.compiler.utils.CompiledHelper
+&nbsp;import com.kotlinorm.compiler.utils.ConstructorSelectClauseClassId
+&nbsp;import com.kotlinorm.compiler.utils.EntityNamingSymbols
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedContextClassPrefix
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedProjectionClassPrefix
+&nbsp;import com.kotlinorm.compiler.utils.KTableForConditionFqName
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSelectFqName
+&nbsp;import com.kotlinorm.compiler.utils.KTableForSortFqName
+&nbsp;import com.kotlinorm.compiler.utils.PhysicalSelectionFqName
+&nbsp;import com.kotlinorm.compiler.utils.SelectClauseFqName
+&nbsp;import com.kotlinorm.compiler.utils.SelectGeneratedProjectionCallableId
+&nbsp;import com.kotlinorm.compiler.utils.SelectGroupByFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.SelectOrderByDescFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.SelectPackageFqName
+&nbsp;import com.kotlinorm.compiler.utils.SelectSortingFunctionNames
+&nbsp;import com.kotlinorm.compiler.utils.SelectTakeFunctionName
+&nbsp;import com.kotlinorm.compiler.utils.SqlOrderingItemFqName
+&nbsp;import com.kotlinorm.compiler.utils.SyntaxExprPackageFqName
+&nbsp;import com.kotlinorm.compiler.utils.SyntaxSqlExprFqName
+&nbsp;import com.kotlinorm.compiler.utils.WhereFunctionName
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
+&nbsp;import org.jetbrains.kotlin.descriptors.Modality
+&nbsp;import org.jetbrains.kotlin.ir.builders.irCall
+&nbsp;import org.jetbrains.kotlin.ir.builders.irNull
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrFile
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrParameterKind
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrCall
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrConst
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrExpression
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrGetObjectValue
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrTypeOperator
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
+&nbsp;import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.types.IrSimpleType
+&nbsp;import org.jetbrains.kotlin.ir.types.IrType
+&nbsp;import org.jetbrains.kotlin.ir.types.IrTypeProjection
+&nbsp;import org.jetbrains.kotlin.ir.types.classFqName
+&nbsp;import org.jetbrains.kotlin.ir.types.classOrNull
+&nbsp;import org.jetbrains.kotlin.ir.util.isNullable
+&nbsp;import org.jetbrains.kotlin.ir.util.kotlinFqName
+&nbsp;import org.jetbrains.kotlin.ir.util.properties
+&nbsp;import org.jetbrains.kotlin.name.CallableId
+&nbsp;import org.jetbrains.kotlin.name.FqName
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;import org.jetbrains.kotlin.types.Variance
+&nbsp;
+&nbsp;/**
+&nbsp; * FIR keeps the actual DSL callback for diagnostics and for every unsupported target.
+&nbsp; * In JVM IR consume a single closed recorder only after the receiver&#39;s generated types
+&nbsp; * have been linked. The receiver still runs first. Only syntax reaches the initializer.
+&nbsp; */
+<b class="fc">&nbsp;internal class StaticQueryLowering(private val context: IrPluginContext) {</b>
+<b class="fc">&nbsp;    val emitter = StaticQueryAstEmitter(context)</b>
+<b class="fc">&nbsp;    val immediate = ImmediateSelections(context)</b>
+<b class="fc">&nbsp;    private val projections = StaticProjectionPairLowering(context, emitter)</b>
+<b class="fc">&nbsp;    private val predicates = StaticPredicateLowering(context, emitter)</b>
+&nbsp;
+&nbsp;    fun finish(file: IrFile) {
+<b class="fc">&nbsp;        immediate.finish()</b>
+<b class="fc">&nbsp;        emitter.finish(file)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    fun lowerLiteralLimit(file: IrFile, call: IrCall): IrCall? =
+<b class="fc">&nbsp;        when (call.symbol.owner.name) {</b>
+<b class="fc">&nbsp;            SelectSkipFunctionName, SelectTakeFunctionName -&gt; emitter.lowerLiteralLimit(file, call, context)</b>
+<b class="fc">&nbsp;            else -&gt; null</b>
+&nbsp;        }
+&nbsp;
+&nbsp;    fun lower(file: IrFile, call: IrCall): IrExpression? {
+<b class="fc">&nbsp;        val name = call.symbol.owner.name</b>
+<b class="fc">&nbsp;        if (name in projectionRecorders) return projections.lower(file, call)</b>
+<b class="fc">&nbsp;        if (name == SelectGeneratedProjectionCallableId.callableName) return projection(file, call)</b>
+<b class="fc">&nbsp;        val scopeType = when (name) {</b>
+<b class="fc">&nbsp;            WhereFunctionName -&gt; KTableForConditionFqName</b>
+<b class="fc">&nbsp;            SelectGroupByFunctionName -&gt; KTableForSelectFqName</b>
+<b class="fc">&nbsp;            in SelectSortingFunctionNames -&gt; KTableForSortFqName</b>
+<b class="fc">&nbsp;            else -&gt; return null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return lowerClause(file, call, scopeType)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun lowerClause(file: IrFile, call: IrCall, scopeType: FqName): IrCall? {
+<b class="fc">&nbsp;        val function = call.symbol.owner</b>
+<b class="fc">&nbsp;        val owner = function.clauseOwner() ?: return null</b>
+<b class="fc">&nbsp;        val callback = StaticQueryCallback.match(call, scopeType) ?: return null</b>
+&nbsp;        // Logical predicates keep their original scope and bind inside the callback.
+<b class="fc">&nbsp;        if (function.name == WhereFunctionName &amp;&amp; callback.recorder.matches(CompiledHelper.LOGICAL_FILTER, 5)) {</b>
+<b class="fc">&nbsp;            return predicates.lower(file, call, callback)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        val types = call.receiverTypes(owner) ?: return null</b>
+<b class="fc">&nbsp;        val binding = clauseBinding(function.name, callback, types) ?: return null</b>
+<b class="fc">&nbsp;        val replacement = replace(file, call, types, binding) ?: return null</b>
+<b class="fc">&nbsp;        binding.propagateIfIndependent(replacement)</b>
+<b class="fc">&nbsp;        return replacement</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Only final, non-generic builder methods returning their own receiver can be replaced. */
+&nbsp;    private fun IrSimpleFunction.clauseOwner(): IrClass? {
+<b class="fc">&nbsp;        val owner = parent as? IrClass ?: return null</b>
+<b class="pc">&nbsp;        if (owner.modality != Modality.FINAL || owner.kotlinFqName !in clauseTypes ||</b>
+<b class="pc">&nbsp;            returnType.classOrNull != owner.symbol || typeParameters.isNotEmpty() ||</b>
+<b class="pc">&nbsp;            parameters.firstOrNull()?.kind != IrParameterKind.DispatchReceiver</b>
+<b class="fc">&nbsp;        ) return null</b>
+<b class="fc">&nbsp;        return owner</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Recover the extension&#39;s type arguments from the actual receiver, including its materialized sort context. */
+&nbsp;    private fun IrCall.receiverTypes(owner: IrClass): List&lt;IrType&gt;? {
+<b class="pc">&nbsp;        val receiver = arguments[0]?.type as? IrSimpleType ?: return null</b>
+<b class="pc">&nbsp;        if (receiver.classOrNull != owner.symbol || receiver.isNullable()) return null</b>
+<b class="fc">&nbsp;        return receiver.arguments.map {</b>
+<b class="fc">&nbsp;            val argument = it as? IrTypeProjection ?: return null</b>
+<b class="fc">&nbsp;            if (!argument.isConcreteRow()) return null</b>
+<b class="fc">&nbsp;            argument.type</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun IrTypeProjection.isConcreteRow() =
+<b class="pc">&nbsp;        variance == Variance.INVARIANT &amp;&amp; type.classOrNull != null &amp;&amp; !type.isNullable()</b>
+&nbsp;
+&nbsp;    private fun List&lt;IrType&gt;.physicalSource(): IrClass? {
+<b class="pc">&nbsp;        val source = firstOrNull()?.classOrNull?.owner ?: return null</b>
+<b class="fc">&nbsp;        return source.takeIf { it.canResolvePhysicalColumns() }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun clauseBinding(name: Name, callback: StaticQueryCallback, types: List&lt;IrType&gt;): Binding? {
+<b class="fc">&nbsp;        val source = types.physicalSource() ?: return null</b>
+<b class="fc">&nbsp;        val expected = if (name in SelectSortingFunctionNames) {</b>
+<b class="fc">&nbsp;            types.getOrNull(ProjectionSymbols.contextIndex) ?: types.first()</b>
+<b class="fc">&nbsp;        } else types.first()</b>
+<b class="pc">&nbsp;        if (!callback.acceptsRow(expected)) return null</b>
+<b class="fc">&nbsp;        val input = Inputs(callback.recorder, source)</b>
+<b class="fc">&nbsp;        return when (name) {</b>
+<b class="fc">&nbsp;            WhereFunctionName -&gt; input.where(callback, context)</b>
+<b class="fc">&nbsp;            SelectGroupByFunctionName -&gt; input.group(callback)</b>
+<b class="fc">&nbsp;            else -&gt; input.order(callback, name == SelectOrderByDescFunctionName)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Empty IN may evaluate the runtime no-value strategy using the source map. */
+&nbsp;    private fun Binding.propagateIfIndependent(replacement: IrCall) {
+<b class="fc">&nbsp;        if (nodeType == binaryType || id == bindOrder || id == bindGroup) immediate.propagate(replacement)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** The callback may still refer to the FIR stub for this very same generated context. */
+&nbsp;    private fun StaticQueryCallback.acceptsRow(expected: IrType): Boolean {
+<b class="fc">&nbsp;        if (row.type == expected) return true</b>
+<b class="pc">&nbsp;        val id = expected.classFqName ?: return false</b>
+<b class="pc">&nbsp;        return id.shortName().asString().startsWith(GeneratedContextClassPrefix) &amp;&amp;</b>
+<b class="pc">&nbsp;            !row.type.isNullable() &amp;&amp; row.type.classFqName == id</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun projection(file: IrFile, call: IrCall): IrExpression? {
+<b class="fc">&nbsp;        if (!call.symbol.owner.isSourceProjection()) return null</b>
+<b class="fc">&nbsp;        val callback = StaticQueryCallback.match(call, KTableForSelectFqName) ?: return null</b>
+<b class="pc">&nbsp;        val types = call.typeArguments.map { it ?: return null }</b>
+<b class="fc">&nbsp;        val root = callback.recorder</b>
+<b class="fc">&nbsp;        val binding = when {</b>
+<b class="fc">&nbsp;            root.matches(CompiledHelper.PROJECT_NULLARY_FUNCTION, 4) -&gt; root.nullaryProjection()</b>
+<b class="fc">&nbsp;            root.matches(CompiledHelper.PROJECT_FIELD, 4) -&gt; fieldProjection(callback, types)</b>
+<b class="fc">&nbsp;            else -&gt; null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return replace(file, call, types, binding ?: return null)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Exclude KSelectable&lt;S&gt; and database-qualified overloads. */
+&nbsp;    private fun IrSimpleFunction.isSourceProjection(): Boolean {
+<b class="fc">&nbsp;        if (kotlinFqName != SelectGeneratedProjectionCallableId.asSingleFqName() ||</b>
+<b class="pc">&nbsp;            typeParameters.size != ProjectionSymbols.typeCount</b>
+<b class="fc">&nbsp;        ) return false</b>
+<b class="pc">&nbsp;        val receiver = parameters.firstOrNull() ?: return false</b>
+<b class="pc">&nbsp;        return receiver.kind == IrParameterKind.ExtensionReceiver &amp;&amp; receiver.type.classOrNull == null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun IrCall.nullaryProjection(): Binding? {
+<b class="pc">&nbsp;        val name = text(1) ?: return null</b>
+<b class="pc">&nbsp;        val alias = text(2) ?: return null</b>
+<b class="pc">&nbsp;        if (name !in staticNullaryFunctions || text(3)?.startsWith(&quot;fir_&quot;) != true) return null</b>
+&nbsp;        // Blank explicit labels still require ordinary runtime name allocation.
+<b class="pc">&nbsp;        if (alias.isNotEmpty() &amp;&amp; alias.isBlank()) return null</b>
+<b class="fc">&nbsp;        val selection = StaticQueryAst.NullaryProjection(name, alias, standalone = true)</b>
+<b class="fc">&nbsp;        return Binding(selectExpression, selection, PhysicalSelectionFqName, emptyList())</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun fieldProjection(callback: StaticQueryCallback, types: List&lt;IrType&gt;): Binding? {
+<b class="pc">&nbsp;        val source = types.physicalSource() ?: return null</b>
+<b class="fc">&nbsp;        val root = callback.recorder</b>
+<b class="pc">&nbsp;        if (callback.row.type != types.first() || !root.reads(1, callback.row)) return null</b>
+<b class="fc">&nbsp;        val input = Inputs(root, source)</b>
+<b class="pc">&nbsp;        if (!input.site(3)) return null</b>
+<b class="pc">&nbsp;        val name = root.text(2) ?: return null</b>
+<b class="fc">&nbsp;        val item = StaticQueryAst.Projection(input.column(name) ?: return null, name)</b>
+<b class="fc">&nbsp;        return Binding(SelectGeneratedProjectionCallableId, item, selectItemType, listOf(root.arguments[2]!!), position = 2)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Resolve the exact extension overload before publishing a field. Missing runtime support retains the recorder. */
+&nbsp;    private fun IrSimpleFunction.acceptsBinding(old: IrSimpleFunction, typeCount: Int, binding: Binding): Boolean =
+<b class="fc">&nbsp;        typeParameters.size == typeCount &amp;&amp;</b>
+<b class="fc">&nbsp;            parameters.size == binding.inputs.size + 2 &amp;&amp;</b>
+<b class="pc">&nbsp;            parameters[0].kind == IrParameterKind.ExtensionReceiver &amp;&amp;</b>
+<b class="pc">&nbsp;            parameters[0].type.classFqName == old.parameters[0].type.classFqName &amp;&amp;</b>
+<b class="fc">&nbsp;            parameters[binding.position].type.classFqName == binding.nodeType</b>
+&nbsp;
+&nbsp;    private fun replace(file: IrFile, call: IrCall, types: List&lt;IrType&gt;, binding: Binding): IrCall? {
+<b class="fc">&nbsp;        val old = call.symbol.owner</b>
+<b class="pc">&nbsp;        val target = context.referenceFunctions(binding.id).singleOrNull {</b>
+<b class="fc">&nbsp;            it.owner.acceptsBinding(old, types.size, binding)</b>
+<b class="nc">&nbsp;        } ?: return null</b>
+<b class="fc">&nbsp;        val node = emitter.emit(file, call, binding.ast) ?: return null</b>
+<b class="fc">&nbsp;        val builder = DeclarationIrBuilder(context, call.symbol, call.startOffset, call.endOffset)</b>
+<b class="fc">&nbsp;        val result = builder.irCall(target)</b>
+<b class="fc">&nbsp;        result.type = if (old.parameters[0].kind == IrParameterKind.DispatchReceiver) call.arguments[0]!!.type else call.type</b>
+<b class="fc">&nbsp;        for (index in types.indices) result.typeArguments[index] = types[index]</b>
+<b class="fc">&nbsp;        result.arguments[0] = call.arguments[0]</b>
+<b class="fc">&nbsp;        var next = 0</b>
+<b class="fc">&nbsp;        for (index in 1 until result.arguments.size) {</b>
+<b class="fc">&nbsp;            result.arguments[index] = if (index == binding.position) node else binding.inputs[next++]</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return result</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    internal class Binding(
+<b class="fc">&nbsp;        val id: CallableId,</b>
+<b class="fc">&nbsp;        val ast: StaticQueryAst,</b>
+<b class="fc">&nbsp;        val nodeType: FqName,</b>
+<b class="fc">&nbsp;        val inputs: List&lt;IrExpression&gt;,</b>
+<b class="fc">&nbsp;        val position: Int = 1</b>
+&nbsp;    )
+&nbsp;
+&nbsp;    /** Core validates these candidate names against each live Field, including aliases and runtime naming. */
+<b class="fc">&nbsp;    internal class Inputs(private val call: IrCall, private val source: IrClass) {</b>
+<b class="fc">&nbsp;        private val args get() = call.arguments</b>
+&nbsp;
+&nbsp;        /** Only a single source field recorder can be removed without reordering callback effects. */
+&nbsp;        fun group(callback: StaticQueryCallback): Binding? {
+<b class="pc">&nbsp;            if (!call.matches(CompiledHelper.PROJECT_FIELD, 4) || !call.reads(1, callback.row) || !site(3)) return null</b>
+<b class="fc">&nbsp;            val field = text(2) ?: return null</b>
+<b class="fc">&nbsp;            val node = StaticQueryAst.Group(column(field) ?: return null)</b>
+<b class="fc">&nbsp;            return Binding(bindGroup, node, groupType, listOf(args[2]!!))</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        fun order(callback: StaticQueryCallback, descending: Boolean): Binding? {
+<b class="fc">&nbsp;            if (!call.matches(CompiledHelper.SORT_COLUMN, 6) || !call.reads(1, callback.row) ||</b>
+<b class="fc">&nbsp;                !site(4) || literal(5) != 0x0001_0003L</b>
+<b class="fc">&nbsp;            ) return null</b>
+<b class="fc">&nbsp;            val direction = orderDirection(descending) ?: return null</b>
+<b class="fc">&nbsp;            val column = column(text(2) ?: return null) ?: return null</b>
+<b class="fc">&nbsp;            return Binding(bindOrder, StaticQueryAst.Order(column, direction), SqlOrderingItemFqName, listOf(args[2]!!))</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        /** An explicit asc()/desc() overrides the enclosing clause&#39;s default. */
+<b class="fc">&nbsp;        private fun orderDirection(descending: Boolean): Boolean? = when (text(3)) {</b>
+<b class="fc">&nbsp;            &quot;asc&quot; -&gt; false</b>
+<b class="fc">&nbsp;            &quot;desc&quot; -&gt; true</b>
+<b class="fc">&nbsp;            &quot;&quot; -&gt; descending</b>
+<b class="fc">&nbsp;            else -&gt; null</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        fun where(callback: StaticQueryCallback, context: IrPluginContext): Binding? {
+<b class="fc">&nbsp;            if (call.matches(CompiledHelper.FILTER, 2)) return membership(callback)</b>
+<b class="pc">&nbsp;            if (args.size &lt; 2 || !site(1)) return null</b>
+<b class="fc">&nbsp;            return when {</b>
+<b class="fc">&nbsp;                call.matches(CompiledHelper.FIELD_FILTER, 5) -&gt; fieldFilter(callback, context)</b>
+<b class="fc">&nbsp;                call.matches(CompiledHelper.COLUMN_FILTER, 7) -&gt; columnFilter(callback)</b>
+<b class="fc">&nbsp;                call.matches(CompiledHelper.COLUMN_PAIR_FILTER, 7) -&gt; pairFilter(callback)</b>
+<b class="fc">&nbsp;                else -&gt; null</b>
+&nbsp;            }
+&nbsp;        }
+&nbsp;
+&nbsp;        /** A null source type requests the original named comparison and its patchable label. */
+&nbsp;        private fun fieldFilter(callback: StaticQueryCallback, context: IrPluginContext): Binding? {
+<b class="fc">&nbsp;            val field = args[3].recordedField(callback.row) ?: return null</b>
+<b class="fc">&nbsp;            if (!callback.fixed(args[4])) return null</b>
+<b class="pc">&nbsp;            val node = comparison(1, true, field.text(1) ?: return null) ?: return null</b>
+<b class="fc">&nbsp;            val builder = DeclarationIrBuilder(context, call.symbol, call.startOffset, call.endOffset)</b>
+<b class="fc">&nbsp;            return Binding(bindWhere, node, binaryType, listOf(field.arguments[1]!!, args[4]!!, builder.irNull()))</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        private fun columnFilter(callback: StaticQueryCallback): Binding? {
+<b class="fc">&nbsp;            if (!call.reads(3, callback.row) || !callback.fixed(args[5]) || !scalarSource(args[6])) return null</b>
+<b class="fc">&nbsp;            val node = comparison(1, false, text(4) ?: return null) ?: return null</b>
+<b class="fc">&nbsp;            return Binding(bindWhere, node, binaryType, listOf(args[4]!!, args[5]!!, args[6]!!))</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        /** Unpack only compiler-generated operands whose captured values are safe to lift. */
+&nbsp;        private fun operand(index: Int, callback: StaticQueryCallback): Inputs? {
+<b class="fc">&nbsp;            val inner = args[index] as? IrCall ?: return null</b>
+<b class="fc">&nbsp;            if (!inner.matches(CompiledHelper.COLUMN_OPERAND, 4)) return null</b>
+<b class="fc">&nbsp;            val input = Inputs(inner, source)</b>
+<b class="fc">&nbsp;            if (!input.site(0) || !callback.fixed(input.args[3])) return null</b>
+<b class="fc">&nbsp;            return input</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        /** Eliminate both operand factories and bind the original scalar values in source order. */
+&nbsp;        private fun pairFilter(callback: StaticQueryCallback): Binding? {
+<b class="fc">&nbsp;            if (!call.reads(3, callback.row) || !scalarSource(args[5])) return null</b>
+<b class="fc">&nbsp;            val left = operand(4, callback) ?: return null</b>
+<b class="fc">&nbsp;            val right = operand(6, callback) ?: return null</b>
+<b class="fc">&nbsp;            if (left.text(0) == right.text(0)) return null</b>
+<b class="fc">&nbsp;            return pairBinding(left, right)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        private fun pairBinding(left: Inputs, right: Inputs): Binding? {
+<b class="fc">&nbsp;            val connective = connective(2) ?: return null</b>
+<b class="pc">&nbsp;            val first = left.comparison(0, false, left.text(2) ?: return null) ?: return null</b>
+<b class="fc">&nbsp;            val second = right.comparison(0, false, right.text(2) ?: return null) ?: return null</b>
+<b class="fc">&nbsp;            val node = StaticQueryAst.Pair(first, connective, second)</b>
+<b class="fc">&nbsp;            val values = listOf(left.args[2]!!, left.args[3]!!, args[5]!!, right.args[2]!!, right.args[3]!!)</b>
+<b class="fc">&nbsp;            return Binding(bindWhere, node, binaryType, values)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        private fun membership(callback: StaticQueryCallback): Binding? {
+<b class="fc">&nbsp;            val inner = args[1] as? IrCall ?: return null</b>
+<b class="fc">&nbsp;            if (!inner.matches(CompiledHelper.FIELD_MEMBERSHIP, 5) || !inner.reads(0, callback.scope)) return null</b>
+<b class="fc">&nbsp;            val field = inner.arguments[2].recordedField(callback.row) ?: return null</b>
+<b class="pc">&nbsp;            val values = inner.arguments[3] ?: return null</b>
+<b class="fc">&nbsp;            if (!callback.fixed(values) || values.type.classFqName !in StaticPredicateLowering.collections) return null</b>
+<b class="fc">&nbsp;            return Inputs(inner, source).membershipBinding(field, values)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        /** The nested membership recorder owns both the site and the negation flag. */
+&nbsp;        private fun membershipBinding(field: IrCall, values: IrExpression): Binding? {
+<b class="fc">&nbsp;            if (!site(1)) return null</b>
+<b class="pc">&nbsp;            val node = membership(field.text(1) ?: return null) ?: return null</b>
+<b class="fc">&nbsp;            return Binding(bindWhere, node, membershipType, listOf(field.arguments[1]!!, values))</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        fun membership(name: String): StaticQueryAst.Membership? {
+<b class="fc">&nbsp;            val column = column(name) ?: return null</b>
+<b class="fc">&nbsp;            val negated = literal(4) as? Boolean ?: return null</b>
+<b class="pc">&nbsp;            return StaticQueryAst.Membership(table() ?: return null, column, name + &quot;List&quot;, negated)</b>
+&nbsp;        }
+&nbsp;
+<b class="fc">&nbsp;        fun connective(index: Int) = operator(index, logicalOperators)</b>
+&nbsp;
+&nbsp;        /** A named comparison retains its public label. The slot form always starts at zero in its own site. */
+&nbsp;        fun comparison(index: Int, named: Boolean, name: String): StaticQueryAst.Comparison? {
+<b class="fc">&nbsp;            val op = operator(index + 1, comparisons) ?: return null</b>
+<b class="fc">&nbsp;            val column = column(name) ?: return null</b>
+<b class="fc">&nbsp;            val suffix = parameterSuffix(op)</b>
+<b class="fc">&nbsp;            return StaticQueryAst.Comparison(</b>
+<b class="pc">&nbsp;                table() ?: return null, column, op,</b>
+<b class="fc">&nbsp;                if (named) null else text(index), if (named) name + suffix else null</b>
+&nbsp;            )
+&nbsp;        }
+&nbsp;
+<b class="fc">&nbsp;        private fun parameterSuffix(op: IrClassSymbol): String = when (op.owner.name.asString()) {</b>
+<b class="fc">&nbsp;            &quot;GreaterThan&quot;, &quot;GreaterThanEqual&quot; -&gt; &quot;Min&quot;</b>
+<b class="fc">&nbsp;            &quot;LessThan&quot;, &quot;LessThanEqual&quot; -&gt; &quot;Max&quot;</b>
+<b class="fc">&nbsp;            else -&gt; &quot;&quot;</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        private fun table(): String? {
+<b class="fc">&nbsp;            val annotation = source.findAnnotation(EntityNamingSymbols.table.asSingleFqName())</b>
+<b class="fc">&nbsp;            return getAnnotationStringValue(annotation).orEmpty().ifEmpty { source.name.asString() }.simpleIdentifier()</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        fun column(name: String): String? {
+<b class="fc">&nbsp;            val property = source.properties.firstOrNull { it.name.asString() == name } ?: return null</b>
+<b class="fc">&nbsp;            val annotation = property.findAnnotation(EntityNamingSymbols.column.asSingleFqName())</b>
+<b class="fc">&nbsp;            return getAnnotationStringValue(annotation).orEmpty().ifEmpty { name }.simpleIdentifier()</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        private fun operand(index: Int): IrExpression? {
+<b class="fc">&nbsp;            val raw = args[index]</b>
+<b class="fc">&nbsp;            return if (raw is IrTypeOperatorCall &amp;&amp; raw.operator == IrTypeOperator.IMPLICIT_CAST) raw.argument else raw</b>
+&nbsp;        }
+&nbsp;
+&nbsp;        fun scalarSource(value: IrExpression?): Boolean =
+<b class="fc">&nbsp;            value is IrCall &amp;&amp; value.arguments.isEmpty() &amp;&amp; value.symbol.owner.kotlinFqName in scalarSources</b>
+&nbsp;
+&nbsp;        private fun operator(index: Int, allowed: Set&lt;String&gt;): IrClassSymbol? {
+<b class="pc">&nbsp;            val symbol = (operand(index) as? IrGetObjectValue)?.symbol ?: return null</b>
+<b class="fc">&nbsp;            val id = symbol.owner.kotlinFqName</b>
+<b class="fc">&nbsp;            return symbol.takeIf { id.parent() == operatorType &amp;&amp; id.shortName().asString() in allowed }</b>
+&nbsp;        }
+&nbsp;
+<b class="pc">&nbsp;        private fun literal(index: Int): Any? = (args[index] as? IrConst)?.value</b>
+<b class="fc">&nbsp;        private fun text(index: Int) = call.text(index)</b>
+<b class="fc">&nbsp;        fun site(index: Int): Boolean = text(index)?.let { it.startsWith(&quot;fir_&quot;) &amp;&amp; it.simpleIdentifier() != null } == true</b>
+<b class="pc">&nbsp;        private fun String.simpleIdentifier(): String? = takeIf { length in 1..128 &amp;&amp; all { c -&gt;</b>
+<b class="fc">&nbsp;            c in &#39;a&#39;..&#39;z&#39; || c in &#39;A&#39;..&#39;Z&#39; || c in &#39;0&#39;..&#39;9&#39; || c == &#39;_&#39;</b>
+<b class="fc">&nbsp;        } }</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    private companion object {
+<b class="pc">&nbsp;        val functions = CompiledHelper.COLUMN.fqName.parent()</b>
+<b class="pc">&nbsp;        val clauseTypes = setOf(SelectClauseFqName, ConstructorSelectClauseClassId.asSingleFqName())</b>
+<b class="fc">&nbsp;        val bindWhere = CallableId(functions, Name.identifier(&quot;bindWhere&quot;))</b>
+<b class="fc">&nbsp;        val bindGroup = CallableId(functions, Name.identifier(&quot;bindGroup&quot;))</b>
+<b class="fc">&nbsp;        val groupType = FqName(&quot;com.kotlinorm.syntax.group.SqlGroup&quot;)</b>
+<b class="fc">&nbsp;        val bindOrder = CallableId(functions, Name.identifier(&quot;bindOrder&quot;))</b>
+<b class="fc">&nbsp;        val binaryType = SyntaxSqlExprFqName.child(Name.identifier(&quot;Binary&quot;))</b>
+<b class="fc">&nbsp;        val membershipType = SyntaxSqlExprFqName.child(Name.identifier(&quot;In&quot;))</b>
+<b class="fc">&nbsp;        val operatorType = SyntaxExprPackageFqName.child(Name.identifier(&quot;SqlBinaryOperator&quot;))</b>
+<b class="pc">&nbsp;        val selectExpression = CallableId(SelectPackageFqName, Name.identifier(&quot;selectGeneratedExpression&quot;))</b>
+<b class="pc">&nbsp;        val selectItemType = FqName(&quot;com.kotlinorm.syntax.statement.SqlSelectItem.Expr&quot;)</b>
+<b class="fc">&nbsp;        val scalarSources = setOf(</b>
+<b class="fc">&nbsp;            CompiledHelper.INT_SOURCE.fqName, CompiledHelper.LONG_SOURCE.fqName,</b>
+<b class="fc">&nbsp;            CompiledHelper.STRING_SOURCE.fqName, CompiledHelper.BOOLEAN_SOURCE.fqName</b>
+&nbsp;        )
+<b class="fc">&nbsp;        val comparisons = setOf(&quot;Equal&quot;, &quot;NotEqual&quot;, &quot;LessThan&quot;, &quot;LessThanEqual&quot;, &quot;GreaterThan&quot;, &quot;GreaterThanEqual&quot;)</b>
+<b class="fc">&nbsp;        val logicalOperators = setOf(&quot;And&quot;, &quot;Or&quot;)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A generated projection can still be a lazy FIR stub during this traversal.
+&nbsp; * Resolving its properties before projection materialization fails inside FIR2IR.
+&nbsp; * Its output names belong to the derived source, so bind them on that source.
+&nbsp; */
+&nbsp;internal fun IrClass.canResolvePhysicalColumns(): Boolean =
+&nbsp;    !name.asString().startsWith(GeneratedProjectionClassPrefix)
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

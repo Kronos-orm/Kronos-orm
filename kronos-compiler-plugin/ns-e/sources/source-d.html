@@ -1,0 +1,233 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityMetadataGeneratorKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityMetadataGeneratorKt (com.kotlinorm.compiler.fir.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityMetadataGeneratorKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    78.1%
+  </span>
+  <span class="absValue">
+    (25/32)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.6%
+  </span>
+  <span class="absValue">
+    (28/29)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.7%
+  </span>
+  <span class="absValue">
+    (267/276)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.EntityStrategySelection
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.ResolvedEntity
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.resolveEntityStrategy
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.resolvedEntityIndexes
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.resolvedTableComment
+&nbsp;import com.kotlinorm.compiler.utils.EntityStrategy
+&nbsp;import com.kotlinorm.compiler.utils.FieldClassId
+&nbsp;import com.kotlinorm.compiler.utils.KPojoMembers
+&nbsp;import com.kotlinorm.compiler.utils.KTableIndexClassId
+&nbsp;import com.kotlinorm.compiler.utils.KronosCommonStrategyClassId
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirProperty
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.resolve.defaultType
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.constructClassLikeType
+&nbsp;
+&nbsp;/**
+&nbsp; * Initialize metadata once the source entity and its annotations have resolved.
+&nbsp; * For example, `User` uses `typeOf&lt;User&gt;()` and the table comment comes
+&nbsp; * from the declaration in the source file that owns the class.
+&nbsp; */
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;internal fun ResolvedEntity.entityInitializer(
+&nbsp;    property: FirProperty,
+&nbsp;    descriptors: EntityTypeDescriptors?,
+&nbsp;): FirExpression? {
+<b class="fc">&nbsp;    return when (property.name) {</b>
+<b class="fc">&nbsp;        KPojoMembers.columns -&gt; buildEntityColumnsExpression(descriptors)</b>
+<b class="fc">&nbsp;        KPojoMembers.tableName -&gt; tableNameExpression()</b>
+<b class="fc">&nbsp;        KPojoMembers.tableIndexes -&gt; buildTableIndexes(session, owner)</b>
+&nbsp;        // The checker has captured KDoc using the containing source file. Local
+&nbsp;        // classes need no second lookup through a package-level classifier index.
+<b class="fc">&nbsp;        KPojoMembers.tableComment -&gt; stringLiteral(declaration.resolvedTableComment())</b>
+&nbsp;        // defaultType retains the owner&#39;s own type parameters, including outer class parameters.
+<b class="pc">&nbsp;        KPojoMembers.type -&gt; descriptors?.runtimeType(owner.defaultType()) ?: typeOfExpression(session, owner.defaultType())</b>
+<b class="pc">&nbsp;        else -&gt; EntityStrategy.byMember[property.name]?.let { entityStrategy(it, descriptors) }</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A disabled class uses an empty field. A disabled property still identifies
+&nbsp; * its column, so build the same Field metadata used by __columns in that case.
+&nbsp; * Only an entity without either override reads the runtime Kronos setting.
+&nbsp; */
+&nbsp;private fun ResolvedEntity.entityStrategy(
+&nbsp;    strategy: EntityStrategy,
+&nbsp;    descriptors: EntityTypeDescriptors?,
+&nbsp;): FirExpression? {
+<b class="pc">&nbsp;    val selection = resolveEntityStrategy(strategy.annotation) ?: return null</b>
+&nbsp;    // A disabled class has no selected column. A disabled property retains its field metadata.
+<b class="pc">&nbsp;    val field = when (selection) {</b>
+<b class="fc">&nbsp;        EntityStrategySelection.Global -&gt; return kronosPropertyAccess(session, strategy.defaultProperty)</b>
+<b class="fc">&nbsp;        EntityStrategySelection.Disabled -&gt; construct(</b>
+<b class="fc">&nbsp;            session, FieldClassId, mapOf(&quot;columnName&quot; to stringLiteral(&quot;&quot;), &quot;name&quot; to stringLiteral(&quot;&quot;))</b>
+&nbsp;        )
+<b class="pc">&nbsp;        is EntityStrategySelection.Property -&gt; buildEntityFieldExpression(selection.property, descriptors)</b>
+<b class="nc">&nbsp;    } ?: return null</b>
+<b class="fc">&nbsp;    val enabled = selection is EntityStrategySelection.Property &amp;&amp; selection.enabled</b>
+<b class="fc">&nbsp;    return construct(</b>
+<b class="fc">&nbsp;        session, KronosCommonStrategyClassId, mapOf(&quot;enabled&quot; to booleanLiteral(enabled), &quot;field&quot; to field)</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Require the whole index list to be resolved before constructing any of it.
+&nbsp; * Keep annotation order and each index&#39;s column order intact, including for
+&nbsp; * composite indexes where that order affects how the database uses the index.
+&nbsp; */
+&nbsp;@OptIn(SymbolInternals::class)
+&nbsp;private fun buildTableIndexes(session: FirSession, owner: FirClassSymbol&lt;*&gt;): FirExpression? {
+<b class="pc">&nbsp;    val indexes = owner.fir.resolvedEntityIndexes(session) ?: return null</b>
+<b class="fc">&nbsp;    val indexType = KTableIndexClassId.constructClassLikeType(emptyArray(), false)</b>
+<b class="fc">&nbsp;    val entries = indexes.map { index -&gt;</b>
+<b class="pc">&nbsp;        construct(</b>
+<b class="fc">&nbsp;            session, KTableIndexClassId, mapOf(</b>
+<b class="fc">&nbsp;                &quot;name&quot; to stringLiteral(index.name),</b>
+<b class="fc">&nbsp;                &quot;columns&quot; to stringArray(session, index.columns),</b>
+<b class="fc">&nbsp;                &quot;type&quot; to stringLiteral(index.type),</b>
+<b class="fc">&nbsp;                &quot;method&quot; to stringLiteral(index.method),</b>
+<b class="fc">&nbsp;                &quot;concurrently&quot; to booleanLiteral(index.concurrently),</b>
+&nbsp;            )
+<b class="fc">&nbsp;        ) ?: return null</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return listExpression(session, indexType, entries, mutable = true)</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

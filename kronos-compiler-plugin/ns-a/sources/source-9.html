@@ -1,0 +1,495 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > KronosConditionCheckersExtension</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.dsl.condition</a>
+</div>
+
+<h1>Coverage Summary for Class: KronosConditionCheckersExtension (com.kotlinorm.compiler.fir.dsl.condition)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">KronosConditionCheckersExtension</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (19/19)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">KronosConditionCheckersExtension$declarationCheckers$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (8/8)
+  </span>
+</td>
+  </tr>
+  <tr>
+    <td class="name">KronosConditionCheckersExtension$expressionCheckers$1</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (19/19)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (3/3)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (46/46)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.dsl.condition
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.dsl.FirRuntimeCalls
+&nbsp;import com.kotlinorm.compiler.fir.dsl.RowBindings
+&nbsp;import com.kotlinorm.compiler.fir.transformers.FirSqlTransformer
+&nbsp;import com.kotlinorm.compiler.fir.utils.hasCompiledDslBody
+&nbsp;import com.kotlinorm.compiler.fir.dsl.hasRowCondition
+&nbsp;import com.kotlinorm.compiler.fir.dsl.function.SqlFunctionChecker
+&nbsp;import com.kotlinorm.compiler.fir.dsl.function.sqlFunctionKind
+&nbsp;import com.kotlinorm.compiler.fir.dsl.insert.InsertRowsChecker
+&nbsp;import com.kotlinorm.compiler.fir.utils.effectiveReceiver
+&nbsp;import com.kotlinorm.compiler.fir.utils.callable
+&nbsp;import com.kotlinorm.compiler.fir.utils.callbackCandidates
+&nbsp;import com.kotlinorm.compiler.fir.utils.dslBody
+&nbsp;import com.kotlinorm.compiler.fir.utils.isConditionCallback
+&nbsp;import com.kotlinorm.compiler.fir.utils.isKPojoLikeType
+&nbsp;import com.kotlinorm.compiler.fir.utils.isBooleanNot
+&nbsp;import com.kotlinorm.compiler.fir.utils.receiverClassId
+&nbsp;import com.kotlinorm.compiler.utils.FunctionKind
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import com.kotlinorm.compiler.utils.DslReceiverClassIds
+&nbsp;import com.kotlinorm.compiler.utils.KTableForConditionClassId
+&nbsp;import com.kotlinorm.compiler.utils.KotlinValueOperand
+&nbsp;import com.kotlinorm.compiler.utils.PredicateGate
+&nbsp;import com.kotlinorm.compiler.utils.isJoinSourceClassId
+&nbsp;import com.kotlinorm.compiler.utils.isWriteFilter
+&nbsp;import com.kotlinorm.compiler.utils.isOrmOperation
+&nbsp;import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
+&nbsp;import org.jetbrains.kotlin.diagnostics.reportOn
+&nbsp;import org.jetbrains.kotlin.fir.FirElement
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.declaration.DeclarationCheckers
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckers
+&nbsp;import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirFunctionCallChecker
+&nbsp;import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirBooleanOperatorExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirCheckedSafeCallSubject
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirReturnExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirSafeCallExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirSmartCastExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirWhenExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirWrappedExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
+&nbsp;import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.fir.symbols.SymbolInternals
+&nbsp;import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirAnonymousFunctionSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirVariableSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.isBooleanOrNullableBoolean
+&nbsp;import org.jetbrains.kotlin.fir.types.classId
+&nbsp;import org.jetbrains.kotlin.fir.types.resolvedType
+&nbsp;import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
+&nbsp;import org.jetbrains.kotlin.name.CallableId
+&nbsp;
+&nbsp;/**
+&nbsp; * Registers condition diagnostics that must be visible in FIR and the IDE.
+&nbsp; */
+<b class="fc">&nbsp;class KronosConditionCheckersExtension(session: FirSession) : FirAdditionalCheckersExtension(session) {</b>
+<b class="fc">&nbsp;    override val declarationCheckers: DeclarationCheckers = object : DeclarationCheckers() {</b>
+<b class="fc">&nbsp;        override val anonymousFunctionCheckers = setOf(InsertRowsChecker)</b>
+&nbsp;    }
+&nbsp;
+<b class="fc">&nbsp;    override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {</b>
+<b class="fc">&nbsp;        override val functionCallCheckers: Set&lt;FirFunctionCallChecker&gt; = setOf(KronosConditionSourceChecker, SqlFunctionChecker)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/** A property of a captured entity is ambiguous in SQL unless explicitly bound as a Kotlin value.
+&nbsp; * Check the original callback so generated calls cannot hide its source references.
+&nbsp; */
+&nbsp;private object KronosConditionSourceChecker : FirFunctionCallChecker(MppCheckerKind.Common) {
+&nbsp;    /**
+&nbsp;     * Check entity where predicates at their declaration, even if the caller saves the filtered
+&nbsp;     * rows and performs the mutation later. Query-only where overloads remain independent.
+&nbsp;     */
+&nbsp;    @OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    override fun check(expression: FirFunctionCall) {
+&nbsp;        val operation = expression.callable()?.callableId ?: return
+&nbsp;        if (!operation.isOrmOperation()) return
+&nbsp;        val write = operation.isWriteFilter(expression.resolvedType.classId)
+&nbsp;        for (argument in expression.argumentList.arguments) {
+&nbsp;            // Follow stored callbacks for mutations without checking unrelated source aliases.
+&nbsp;            for ((lambda, reusable) in argument.callbackCandidates()) {
+&nbsp;                if (!lambda.isConditionCallback()) continue
+&nbsp;                checkPredicate(lambda, operation, write, reusable)
+&nbsp;            }
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Check mutation safety even for stored predicates. Generic callers may postpone receiver
+&nbsp;     * inference beyond call refinement, so complete pending CLI bodies only after diagnostics.
+&nbsp;     */
+&nbsp;    @OptIn(SymbolInternals::class, UnresolvedExpressionTypeAccess::class)
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkPredicate(lambda: FirAnonymousFunction, operation: CallableId, write: Boolean, reusable: Boolean) {
+&nbsp;        if (write) checkWritePredicates(lambda)
+&nbsp;        if (!reusable) checkConditionLambda(lambda)
+&nbsp;        if (lambda.hasCompiledDslBody) return
+&nbsp;        if (context.session.lazyDeclarationResolver !== FirDummyCompilerLazyDeclarationResolver) return
+&nbsp;        FirSqlTransformer(FirRuntimeCalls(context.session)).completePredicate(lambda, reusable, operation)
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Inspect every predicate statement, including explicit and implicit callback returns. */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkWritePredicates(lambda: FirAnonymousFunction) {
+&nbsp;        val row = lambda.valueParameters.singleOrNull()?.symbol ?: return
+&nbsp;        for (statement in lambda.dslBody?.statements.orEmpty()) {
+&nbsp;            if (statement is FirExpression) checkWriteOperand(statement, row)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * A user extension such as `it.age.gt(18)` can look like a SQL comparison while
+&nbsp;     * executing only against the placeholder row. Inspect both logical operands and
+&nbsp;     * report the offending call, leaving unrelated Kotlin computations untouched.
+&nbsp;     */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkWriteOperand(value: FirExpression, row: FirVariableSymbol&lt;*&gt;) {
+&nbsp;        when (value) {
+&nbsp;            is FirBooleanOperatorExpression -&gt; {
+&nbsp;                checkWriteOperand(value.leftOperand, row)
+&nbsp;                checkWriteOperand(value.rightOperand, row)
+&nbsp;            }
+&nbsp;            // Branch results contribute SQL even when a captured value selects the branch.
+&nbsp;            is FirWhenExpression -&gt; value.branches.forEach { branch -&gt;
+&nbsp;                for (statement in branch.result.statements) {
+&nbsp;                    if (statement is FirExpression) checkWriteOperand(statement, row)
+&nbsp;                }
+&nbsp;            }
+&nbsp;            is FirReturnExpression -&gt; checkWriteOperand(value.result, row)
+&nbsp;            is FirFunctionCall -&gt; checkWriteCall(value, row)
+&nbsp;            else -&gt; Unit
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Inspect the SQL operand of negation and dynamic gates without visiting the Kotlin gate argument. */
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkWriteCall(call: FirFunctionCall, row: FirVariableSymbol&lt;*&gt;) {
+&nbsp;        val id = call.callable()?.callableId ?: return
+&nbsp;        if (id.isBooleanNot() || PredicateGate.resolve(id) != null) {
+&nbsp;            call.explicitReceiver?.let { checkWriteOperand(it, row) }
+&nbsp;        } else if (call.isUntranslatedComparison(row)) {
+&nbsp;            reporter.reportOn(call.source, KronosConditionDiagnostics.IGNORED_WRITE_CONDITION)
+&nbsp;        }
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Reject application predicates on a row field regardless of spelling. Only resolved
+&nbsp;     * calls in predicate position qualify. A Kotlin helper producing a comparison parameter
+&nbsp;     * is legal and is never visited as a standalone predicate.
+&nbsp;     */
+&nbsp;    @OptIn(UnresolvedExpressionTypeAccess::class)
+&nbsp;    private fun FirFunctionCall.isUntranslatedComparison(row: FirVariableSymbol&lt;*&gt;): Boolean {
+&nbsp;        val id = callable()?.callableId ?: return false
+&nbsp;        if (!resolvedType.isBooleanOrNullableBoolean || id.classId == KTableForConditionClassId) return false
+&nbsp;        // Standard operators and registered functions have dedicated SQL resolvers.
+&nbsp;        if (id.packageName in predicatePackages || sqlFunctionKind() != FunctionKind.OTHER) return false
+&nbsp;        val receiver = explicitReceiver as? FirPropertyAccessExpression
+&nbsp;        if (receiver?.receiverExpression()?.rootVariableSymbol() == row) return true
+&nbsp;        return argumentList.arguments.any { it.receiverExpression()?.rootVariableSymbol() == row }
+&nbsp;    }
+&nbsp;
+&nbsp;    private val predicatePackages = setOf(KotlinStdlib.root, KotlinStdlib.collections, KotlinStdlib.ranges, KotlinStdlib.text)
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Collect the row and correlated outer sources before visiting the original callback. Nested
+&nbsp;     * scopes contribute their own parameters separately so the visitor can check exact symbols.
+&nbsp;     */
+&nbsp;    @OptIn(SymbolInternals::class)
+&nbsp;    context(context: CheckerContext, reporter: DiagnosticReporter)
+&nbsp;    private fun checkConditionLambda(lambda: FirAnonymousFunction) {
+&nbsp;        val sourceSymbols = linkedSetOf&lt;FirValueParameterSymbol&gt;()
+&nbsp;        sourceSymbols += lambda.valueParameters.map { it.symbol }
+&nbsp;        sourceSymbols += context.containingDeclarations
+&nbsp;            .asSequence()
+&nbsp;            .filterIsInstance&lt;FirAnonymousFunctionSymbol&gt;()
+&nbsp;            .map { it.fir }
+&nbsp;            .filter { it.isSourceDslLambda() }
+&nbsp;            .flatMap { it.valueParameters }
+&nbsp;            .map { it.symbol }
+&nbsp;            .toList()
+&nbsp;        lambda.dslBody?.accept(
+&nbsp;            ConditionSourceVisitor(context.session, sourceSymbols) { access -&gt;
+&nbsp;                reporter.reportOn(
+&nbsp;                    access.source,
+&nbsp;                    KronosConditionDiagnostics.UNREGISTERED_CONDITION_SOURCE
+&nbsp;                )
+&nbsp;            }
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    private fun FirAnonymousFunction.isSourceDslLambda(): Boolean {
+&nbsp;        val receiver = receiverClassId() ?: return false
+&nbsp;        return receiver in DslReceiverClassIds || receiver.isJoinSourceClassId()
+&nbsp;    }
+&nbsp;
+&nbsp;    private class ConditionSourceVisitor(
+&nbsp;        private val session: FirSession,
+&nbsp;        private val sourceSymbols: Set&lt;FirValueParameterSymbol&gt;,
+&nbsp;        private val report: (FirPropertyAccessExpression) -&gt; Unit,
+&nbsp;    ) : FirDefaultVisitorVoid() {
+&nbsp;        override fun visitElement(element: FirElement) {
+&nbsp;            element.acceptChildren(this)
+&nbsp;        }
+&nbsp;
+&nbsp;        override fun visitAnonymousFunctionExpression(anonymousFunctionExpression: FirAnonymousFunctionExpression) {
+&nbsp;            if (anonymousFunctionExpression.anonymousFunction.isSourceDslLambda()) return
+&nbsp;            anonymousFunctionExpression.acceptChildren(this)
+&nbsp;        }
+&nbsp;
+&nbsp;        /**
+&nbsp;         * Traverse both ordinary calls and DSL gates. The gate&#39;s test is evaluated by Kotlin,
+&nbsp;         * so only the SQL receiver participates in source-column validation.
+&nbsp;         */
+&nbsp;        override fun visitFunctionCall(functionCall: FirFunctionCall) {
+&nbsp;            // The gate argument is evaluated by Kotlin. Only the guarded receiver belongs to SQL.
+&nbsp;            if (PredicateGate.resolve(functionCall.callable()?.callableId) == null) {
+&nbsp;                functionCall.acceptChildren(this)
+&nbsp;                return
+&nbsp;            }
+&nbsp;
+&nbsp;            listOfNotNull(functionCall.explicitReceiver, functionCall.extensionReceiver)
+&nbsp;                .distinct()
+&nbsp;                .forEach { receiver -&gt; receiver.accept(this) }
+&nbsp;        }
+&nbsp;
+&nbsp;        /** Captured tests choose a Kotlin branch. Only SQL CASE guards require registered column owners. */
+&nbsp;        override fun visitWhenExpression(whenExpression: FirWhenExpression) {
+&nbsp;            val sql = whenExpression.hasRowCondition(RowBindings(sourceSymbols.toList(), isConflict = false))
+&nbsp;            if (sql) whenExpression.subjectVariable?.initializer?.accept(this)
+&nbsp;            for (branch in whenExpression.branches) {
+&nbsp;                if (sql) branch.condition.accept(this)
+&nbsp;                branch.result.accept(this)
+&nbsp;            }
+&nbsp;        }
+&nbsp;
+&nbsp;        /**
+&nbsp;         * Verify that a KPojo property&#39;s root belongs to this query or an enclosing query.
+&nbsp;         * An explicit .value escape allows a captured entity property to become a parameter.
+&nbsp;         */
+&nbsp;        @OptIn(SymbolInternals::class)
+&nbsp;        override fun visitPropertyAccessExpression(propertyAccessExpression: FirPropertyAccessExpression) {
+&nbsp;            // captured.id.value deliberately binds a parameter from outside the query.
+&nbsp;            if (propertyAccessExpression.callable()?.callableId == KotlinValueOperand) return
+&nbsp;
+&nbsp;            val property = propertyAccessExpression.callable() as? FirPropertySymbol
+&nbsp;            val ownerType = property?.fir?.dispatchReceiverType
+&nbsp;            if (ownerType?.isKPojoLikeType(session) == true) {
+&nbsp;                val root = propertyAccessExpression.receiverExpression()?.rootVariableSymbol()
+&nbsp;                if (root !is FirValueParameterSymbol || root !in sourceSymbols) {
+&nbsp;                    report(propertyAccessExpression)
+&nbsp;                    return
+&nbsp;                }
+&nbsp;            }
+&nbsp;
+&nbsp;            propertyAccessExpression.acceptChildren(this)
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;private fun FirExpression.receiverExpression(): FirExpression? = when (this) {
+&nbsp;    is FirPropertyAccessExpression -&gt; effectiveReceiver()
+&nbsp;    else -&gt; null
+&nbsp;}
+&nbsp;
+&nbsp;private fun FirExpression.rootVariableSymbol(): FirVariableSymbol&lt;*&gt;? = when (this) {
+&nbsp;    is FirPropertyAccessExpression -&gt; receiverExpression()?.rootVariableSymbol()
+&nbsp;        ?: (callable() as? FirVariableSymbol&lt;*&gt;)
+&nbsp;    is FirSmartCastExpression -&gt; originalExpression.rootVariableSymbol()
+&nbsp;    is FirWrappedExpression -&gt; expression.rootVariableSymbol()
+&nbsp;    is FirCheckedSafeCallSubject -&gt; originalReceiverRef.value.rootVariableSymbol()
+&nbsp;    // In a chained safe call, the previous safe call is the receiver of the next one.
+&nbsp;    is FirSafeCallExpression -&gt; receiver.rootVariableSymbol()
+&nbsp;    else -&gt; null
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

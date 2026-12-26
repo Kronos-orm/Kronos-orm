@@ -1,0 +1,254 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > SqlColumnType</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.resolvers</a>
+</div>
+
+<h1>Coverage Summary for Class: SqlColumnType (com.kotlinorm.compiler.fir.resolvers)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">SqlColumnType</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+    <td class="coverageStat"/>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (34/34)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.resolvers
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.utils.runtimeMetadataType
+&nbsp;import com.kotlinorm.compiler.model.EntityPropertyMapping
+&nbsp;import com.kotlinorm.compiler.model.columnTypeForClassifier
+&nbsp;import com.kotlinorm.compiler.utils.AnnotationFqNames
+&nbsp;import com.kotlinorm.compiler.utils.EntityNamingSymbols
+&nbsp;import com.kotlinorm.compiler.utils.MappingAnnotations
+&nbsp;import com.kotlinorm.compiler.utils.PrimaryKeyAnnotationClassId
+&nbsp;import com.kotlinorm.compiler.utils.entityMetadataNames
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirProperty
+&nbsp;import org.jetbrains.kotlin.fir.declarations.extractEnumValueArgumentInfo
+&nbsp;import org.jetbrains.kotlin.fir.declarations.findArgumentByName
+&nbsp;import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
+&nbsp;import org.jetbrains.kotlin.fir.expressions.FirAnnotation
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeKotlinType
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve source field literals that are stable before declaration generation.
+&nbsp; * For @ColumnType(DECIMAL, 10, 2), the constructor binds 10 and 2 to length and scale.
+&nbsp; * A missing optional argument uses the annotation default. A supplied argument whose value
+&nbsp; * is not yet available invalidates the whole mapping, including its inferred column type.
+&nbsp; */
+&nbsp;internal fun EntityProperty.resolveEntityField(
+&nbsp;    session: FirSession,
+&nbsp;    mapping: EntityPropertyMapping,
+&nbsp;): EntityFieldMetadata? = declaration.resolveFieldMetadata(session, storageType, publicType, mapping)
+&nbsp;
+&nbsp;/**
+&nbsp; * Infer SQL type from the actual stored value and determine relations from
+&nbsp; * the public property exposed to the DSL. Refuse partially resolved annotations.
+&nbsp; */
+&nbsp;private fun FirProperty.resolveFieldMetadata(
+&nbsp;    session: FirSession,
+&nbsp;    storageType: ConeKotlinType,
+&nbsp;    publicType: ConeKotlinType,
+&nbsp;    mapped: EntityPropertyMapping,
+&nbsp;): EntityFieldMetadata? {
+&nbsp;    if (name in entityMetadataNames) return null
+&nbsp;    val column = getAnnotationByClassId(EntityNamingSymbols.column, session)
+&nbsp;    val columnName = column?.let { it.mappingName(session) ?: return null }
+&nbsp;    val columnType = getAnnotationByClassId(FieldAnnotations.columnType, session)
+&nbsp;    val primary = getAnnotationByClassId(PrimaryKeyAnnotationClassId, session)
+&nbsp;    val date = getAnnotationByClassId(FieldAnnotations.dateFormat, session)
+&nbsp;    val default = getAnnotationByClassId(FieldAnnotations.default, session)
+&nbsp;    // An explicit annotation owns its entire type choice. Only an absent
+&nbsp;    // annotation can delegate to inference from the actual backing field.
+&nbsp;    val sqlType = columnType.resolveSqlType(session, storageType) ?: return null
+&nbsp;    val primaryKey = primary.primaryKeyType(session) ?: return null
+&nbsp;    return EntityFieldMetadata(
+&nbsp;        property = this,
+&nbsp;        valueType = storageType,
+&nbsp;        isColumn = mapped.isColumn(publicType.representsKPojoRelation(session)),
+&nbsp;        columnName = columnName?.takeIf { it.isNotEmpty() },
+&nbsp;        columnNaming = if (column == null) EntityNaming.Inherit else column.resolveNaming(session) ?: return null,
+&nbsp;        columnType = sqlType.name,
+&nbsp;        length = sqlType.length,
+&nbsp;        scale = sqlType.scale,
+&nbsp;        primaryKey = primaryKey,
+&nbsp;        dateFormat = date?.let { it.constantString(session, FieldAnnotations.pattern) ?: return null },
+&nbsp;        defaultValue = default?.let { it.constantString(session, FieldAnnotations.value) ?: return null },
+&nbsp;        nullable = getAnnotationByClassId(FieldAnnotations.nonNull, session) == null &amp;&amp; primary == null,
+&nbsp;        serialized = mapped.serialized,
+&nbsp;        ignored = mapped.ignored,
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/** SQL dimensions belong to the same annotation as the type and must resolve together. */
+<b class="fc">&nbsp;private data class SqlColumnType(val name: String, val length: Int = 0, val scale: Int = 0)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Infer the SQL type only for an unannotated property. Wait for Kotlin to
+&nbsp; * associate positional arguments with parameter names before reading the enum
+&nbsp; * or its optional dimensions, otherwise an unresolved type could be lost.
+&nbsp; */
+&nbsp;private fun FirAnnotation?.resolveSqlType(session: FirSession, storageType: ConeKotlinType): SqlColumnType? {
+&nbsp;    if (this == null) {
+&nbsp;        val classifier = (storageType.runtimeMetadataType(session) as? ConeClassLikeType)?.lookupTag?.classId
+&nbsp;        return SqlColumnType(columnTypeForClassifier(classifier?.asFqNameString()))
+&nbsp;    }
+&nbsp;    // Explicit dimensions are meaningful only after positional arguments have names.
+&nbsp;    if (!hasResolvedArgumentMapping()) return null
+&nbsp;    val name = findArgumentByName(FieldAnnotations.type)?.extractEnumValueArgumentInfo()?.enumEntryName ?: return null
+&nbsp;    return SqlColumnType(
+&nbsp;        name.asString(),
+&nbsp;        optionalDimension(session, FieldAnnotations.length) ?: return null,
+&nbsp;        optionalDimension(session, FieldAnnotations.scale) ?: return null,
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/** Preserve the first enabled primary-key policy in the order defined by Core. */
+&nbsp;private fun FirAnnotation?.primaryKeyType(session: FirSession): String? {
+&nbsp;    if (this == null) return &quot;NOT&quot;
+&nbsp;    if (!hasResolvedArgumentMapping()) return null
+&nbsp;    for ((name, key) in MappingAnnotations.primaryKeyOptions) {
+&nbsp;        if (findArgumentByName(name) == null) continue
+&nbsp;        if (constantBoolean(session, name) ?: return null) return key
+&nbsp;    }
+&nbsp;    return &quot;DEFAULT&quot;
+&nbsp;}
+&nbsp;
+&nbsp;/** Names from the Core mapping annotations, kept separate from Field constructor parameter names. */
+&nbsp;private object FieldAnnotations {
+&nbsp;    val type = Name.identifier(&quot;type&quot;)
+&nbsp;    val pattern = Name.identifier(&quot;pattern&quot;)
+&nbsp;    val value = Name.identifier(&quot;value&quot;)
+&nbsp;    val length = Name.identifier(&quot;length&quot;)
+&nbsp;    val scale = Name.identifier(&quot;scale&quot;)
+&nbsp;    val columnType = ClassId.topLevel(AnnotationFqNames.ColumnType)
+&nbsp;    val dateFormat = ClassId.topLevel(AnnotationFqNames.DateTimeFormat)
+&nbsp;    val default = ClassId.topLevel(AnnotationFqNames.Default)
+&nbsp;    val nonNull = ClassId.topLevel(AnnotationFqNames.NonNull)
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

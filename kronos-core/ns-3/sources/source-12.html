@@ -1,0 +1,243 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > ProjectionFieldPair</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.beans.dsl</a>
+</div>
+
+<h1>Coverage Summary for Class: ProjectionFieldPair (com.kotlinorm.beans.dsl)</h1>
+
+<table class="coverageStats">
+
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProjectionFieldPair</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (6/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.3%
+  </span>
+  <span class="absValue">
+    (10/12)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (18/18)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (119/119)
+  </span>
+</td>
+</tr>
+  <tr>
+    <td class="name">ProjectionFieldPair$SelectedPair</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (4/4)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.3%
+  </span>
+  <span class="absValue">
+    (5/6)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (7/7)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (58/58)
+  </span>
+</td>
+  </tr>
+<tr>
+  <td class="name"><strong>Total</strong></td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (10/10)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    83.3%
+  </span>
+  <span class="absValue">
+    (15/18)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (25/25)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (177/177)
+  </span>
+</td>
+</tr>
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;).
+&nbsp; * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.beans.dsl
+&nbsp;
+&nbsp;/**
+&nbsp; * Two different output labels, such as the arguments of Parent(id, name).
+&nbsp; * Labels belong to the query, fields retain their current conversion policies.
+&nbsp; * Never attach this view to a shared syntax node.
+&nbsp; */
+<b class="fc">&nbsp;internal class ProjectionFieldPair(</b>
+<b class="fc">&nbsp;    val firstLabel: String,</b>
+<b class="fc">&nbsp;    val firstField: Field,</b>
+<b class="fc">&nbsp;    val secondLabel: String,</b>
+<b class="fc">&nbsp;    val secondField: Field</b>
+&nbsp;) : AbstractMap&lt;String, Field&gt;() {
+<b class="fc">&nbsp;    override val size: Int get() = 2</b>
+<b class="fc">&nbsp;    override fun containsKey(key: String): Boolean = key == firstLabel || key == secondLabel</b>
+<b class="fc">&nbsp;    override fun get(key: String): Field? = when (key) {</b>
+<b class="fc">&nbsp;        firstLabel -&gt; firstField</b>
+<b class="fc">&nbsp;        secondLabel -&gt; secondField</b>
+<b class="fc">&nbsp;        else -&gt; null</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /** Dynamic callbacks and wider projections can still iterate in projection order. */
+<b class="fc">&nbsp;    override val entries get() = buildMap {</b>
+<b class="fc">&nbsp;        put(firstLabel, firstField)</b>
+<b class="fc">&nbsp;        put(secondLabel, secondField)</b>
+<b class="fc">&nbsp;    }.entries</b>
+&nbsp;
+&nbsp;    /** Custom equality or repeated physical fields retain ordinary set construction. */
+&nbsp;    fun asFieldSet(): Set&lt;Field&gt; =
+<b class="pc">&nbsp;        if (firstField::class == Field::class &amp;&amp; secondField::class == Field::class &amp;&amp; firstField != secondField) {</b>
+<b class="fc">&nbsp;            SelectedPair(firstField, secondField)</b>
+&nbsp;        } else {
+<b class="fc">&nbsp;            linkedSetOf(firstField, secondField)</b>
+&nbsp;        }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Keep the membership semantics of the previous LinkedHashSet if a caller
+&nbsp;     * later edits an alias, a column name or a table name. Ordinary planning
+&nbsp;     * only needs contains. Traversal is reserved for cascades and copies.
+&nbsp;     */
+<b class="fc">&nbsp;    private class SelectedPair(private val first: Field, private val second: Field) : AbstractSet&lt;Field&gt;() {</b>
+<b class="fc">&nbsp;        private val firstHash = first.hashCode()</b>
+<b class="fc">&nbsp;        private val secondHash = second.hashCode()</b>
+<b class="fc">&nbsp;        override val size: Int get() = 2</b>
+<b class="fc">&nbsp;        override fun iterator(): Iterator&lt;Field&gt; = listOf(first, second).iterator()</b>
+&nbsp;        override fun contains(element: Field): Boolean {
+<b class="fc">&nbsp;            val hash = element.hashCode()</b>
+<b class="pc">&nbsp;            return (firstHash == hash &amp;&amp; element == first) || (secondHash == hash &amp;&amp; element == second)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,610 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > CompiledSqlKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.functions</a>
+</div>
+
+<h1>Coverage Summary for Class: CompiledSqlKt (com.kotlinorm.functions)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">CompiledSqlKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93.3%
+  </span>
+  <span class="absValue">
+    (42/45)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    81.7%
+  </span>
+  <span class="absValue">
+    (179/219)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    93%
+  </span>
+  <span class="absValue">
+    (174/187)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    89.7%
+  </span>
+  <span class="absValue">
+    (1503/1675)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/*
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.functions
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.functions.KronosFunctionExpressions.asFunctionArgExpr
+&nbsp;import com.kotlinorm.beans.dsl.SqlSlotBinding
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSet
+&nbsp;import com.kotlinorm.beans.dsl.KTableForReference
+&nbsp;import com.kotlinorm.beans.dsl.KTableForInsertSelect
+&nbsp;import com.kotlinorm.beans.dsl.toRawSqlExpr
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSort
+&nbsp;import com.kotlinorm.syntax.order.SqlOrdering
+&nbsp;import com.kotlinorm.beans.dsl.KTableForCondition
+&nbsp;import com.kotlinorm.beans.dsl.KTableForSelect
+&nbsp;import com.kotlinorm.beans.dsl.KronosFunctionExpr
+&nbsp;import com.kotlinorm.interfaces.KPojo
+&nbsp;import com.kotlinorm.syntax.expr.SqlExpr
+&nbsp;import com.kotlinorm.syntax.expr.SqlParameter
+&nbsp;import com.kotlinorm.syntax.expr.SqlCaseBranch
+&nbsp;import com.kotlinorm.syntax.expr.SqlBinaryOperator
+&nbsp;import com.kotlinorm.utils.StaticTypeInfo
+&nbsp;import kotlin.reflect.KType
+&nbsp;import com.kotlinorm.syntax.SqlIdentifier
+&nbsp;import com.kotlinorm.orm.sql.CompiledSqlAstCache
+&nbsp;import com.kotlinorm.utils.firstColumnNamed
+&nbsp;
+&nbsp;/** Compiler entry points. The receiver is the actual source model, never its nullable field value. */
+&nbsp;fun compiledColumn(owner: KPojo, name: String): Field =
+<b class="fc">&nbsp;    owner.__columns.firstColumnNamed(name).forSource(owner)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Register one runtime value for an AST parameter slot emitted by FIR.
+&nbsp; *
+&nbsp; * Return the selected placeholder because an earlier subtree may already own the requested
+&nbsp; * slot. The caller must embed this parameter to preserve the binding after composition.
+&nbsp; */
+&nbsp;fun compiledBindSlot(
+&nbsp;    scope: KTableForCondition&lt;*&gt;,
+&nbsp;    callSiteId: String,
+&nbsp;    slotId: Int,
+&nbsp;    value: Any?,
+&nbsp;    field: Field?,
+&nbsp;    sourceType: KType?,
+&nbsp;    sourceTypeInfo: StaticTypeInfo?,
+<b class="fc">&nbsp;    elementSourceType: KType? = null,</b>
+<b class="fc">&nbsp;    elementSourceTypeInfo: StaticTypeInfo? = null</b>
+<b class="fc">&nbsp;): SqlExpr.Parameter = scope.bindCompiledSlot(</b>
+<b class="fc">&nbsp;    callSiteId, slotId, value, field, sourceType, sourceTypeInfo, elementSourceType, elementSourceTypeInfo</b>
+&nbsp;)
+&nbsp;
+&nbsp;/** Emit a scalar comparison through the shape cache without constructing candidate SQL nodes. */
+&nbsp;fun compiledScalarComparison(
+&nbsp;    scope: KTableForCondition&lt;*&gt;,
+&nbsp;    callSiteId: String,
+&nbsp;    shapeCode: Long,
+&nbsp;    operator: SqlBinaryOperator,
+&nbsp;    owner: KPojo,
+&nbsp;    fieldName: String,
+&nbsp;    value: Any?,
+&nbsp;    sourceType: KType?,
+&nbsp;    sourceTypeInfo: StaticTypeInfo?,
+<b class="fc">&nbsp;    functionName: String? = null</b>
+&nbsp;): SqlExpr {
+<b class="pc">&nbsp;    require(operator !is SqlBinaryOperator.UnsafeCustom)</b>
+<b class="fc">&nbsp;    return scope.compiledScalarComparison(</b>
+<b class="fc">&nbsp;        callSiteId, shapeCode, operator, owner, fieldName, value, sourceType, sourceTypeInfo, functionName</b>
+&nbsp;    )
+&nbsp;}
+&nbsp;
+&nbsp;/** INSERT SELECT resolves generated properties against each source branch by SQL output name. */
+&nbsp;fun compiledInsertOutput(owner: KPojo, name: String): Field =
+<b class="fc">&nbsp;    owner.__columns.firstColumnNamed(name).copy(columnName = name, tableName = &quot;&quot;)</b>
+&nbsp;
+&nbsp;fun compiledCurrent(owner: KPojo, name: String): SqlExpr =
+<b class="fc">&nbsp;    SqlExpr.Column(tableName = owner.__tableName, columnName = compiledColumn(owner, name).columnName)</b>
+&nbsp;
+&nbsp;fun compiledIncoming(owner: KPojo, name: String): SqlExpr =
+<b class="fc">&nbsp;    SqlExpr.ExcludedColumn(SqlIdentifier.of(compiledColumn(owner, name).columnName))</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Build a resolved SQL function from compiled operands. Kotlin substring starts at zero
+&nbsp; * and its optional end index is exclusive. Convert that overload to a one-based SQL start
+&nbsp; * and a length before rendering the dialect-specific substring call.
+&nbsp; */
+&nbsp;fun compiledFunction(name: String, vararg values: Any?): KronosFunctionExpr {
+<b class="fc">&nbsp;    val expression = buildFunction(name, values.map { it.asFunctionArgExpr() })</b>
+<b class="fc">&nbsp;    val label = if (name == &quot;kotlin.substringFrom&quot; || name == &quot;kotlin.substringRange&quot;) &quot;substr&quot; else name</b>
+<b class="fc">&nbsp;    return KronosFunctionExpr(expression, label)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Predicate and assignment boundaries still use the logical SQL name for field metadata. */
+&nbsp;fun compiledNamedExpression(expression: SqlExpr, name: String): KronosFunctionExpr =
+<b class="fc">&nbsp;    KronosFunctionExpr(expression, name)</b>
+&nbsp;
+&nbsp;/** Standalone DSL collectors have no query bindings. Their expression trees remain local. */
+&nbsp;fun compiledProjectionSite(scope: KTableForSelect&lt;*&gt;, callSiteId: String): String =
+<b class="pc">&nbsp;    if (scope.projectionSlots == null) &quot;&quot; else callSiteId</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Evaluate each captured operand once and store its declared type beside its execution value.
+&nbsp; * A null remains a literal for equality and CASE semantics. Non-null values use an immutable
+&nbsp; * placeholder, with a distinct id if a reusable selector appears twice in one statement.
+&nbsp; */
+&nbsp;fun compiledProjectionSlot(scope: KTableForSelect&lt;*&gt;, callSiteId: String, value: Any?, sourceType: KType): Any? {
+<b class="fc">&nbsp;    val slots = scope.projectionSlots ?: return value</b>
+<b class="fc">&nbsp;    if (value == null) return null</b>
+<b class="fc">&nbsp;    val slot = slots.availableSlot(SqlParameter.SlotRef(callSiteId, 0))</b>
+<b class="fc">&nbsp;    slots.bind(slot, SqlSlotBinding(value, field = null, sourceType = sourceType))</b>
+<b class="fc">&nbsp;    return CompiledSqlAstCache.parameterSlot(slot.callSiteId, slot.slotId)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Build a compiler-resolved SQL-only function subtree from cached child columns and
+&nbsp; * already cached child functions. Captured Kotlin operands contribute only parameter slots.
+&nbsp; * Standalone collectors send an empty site so their literal values never enter the cache.
+&nbsp; */
+&nbsp;fun compiledCachedFunction(callSiteId: String, name: String, vararg values: Any?): SqlExpr {
+<b class="fc">&nbsp;    if (callSiteId.isEmpty()) return buildFunction(name, values.map { it.asFunctionArgExpr() })</b>
+&nbsp;    // The Kotlin vararg already owns the arguments. Do not allocate a second array or
+&nbsp;    // convert the common unary, binary and ternary cases to lists on a cache hit.
+<b class="fc">&nbsp;    var first: SqlExpr? = null</b>
+<b class="fc">&nbsp;    var second: SqlExpr? = null</b>
+<b class="fc">&nbsp;    var third: SqlExpr? = null</b>
+<b class="fc">&nbsp;    val extraArguments = values.size - INLINE_FUNCTION_ARGUMENTS</b>
+<b class="fc">&nbsp;    val tail = if (extraArguments &gt; 0) ArrayList&lt;SqlExpr&gt;(extraArguments) else null</b>
+<b class="fc">&nbsp;    for (index in values.indices) {</b>
+<b class="pc">&nbsp;        val operand = cachedOperand(callSiteId, index, values[index])</b>
+<b class="nc">&nbsp;            ?: return buildFunction(name, values.map { it.asFunctionArgExpr() })</b>
+<b class="fc">&nbsp;        when (index) {</b>
+<b class="fc">&nbsp;            0 -&gt; first = operand</b>
+<b class="fc">&nbsp;            1 -&gt; second = operand</b>
+<b class="fc">&nbsp;            2 -&gt; third = operand</b>
+<b class="pc">&nbsp;            else -&gt; checkNotNull(tail).add(operand)</b>
+&nbsp;        }
+&nbsp;    }
+<b class="fc">&nbsp;    return CompiledSqlAstCache.scalar(callSiteId, &quot;function&quot;, name, first, second, third, tail, ::buildFunction)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Cache a scalar operator only when the compiler proved all operands value-free. */
+&nbsp;fun compiledCachedBinary(callSiteId: String, kind: String, left: Any?, right: Any?): SqlExpr {
+<b class="pc">&nbsp;    if (callSiteId.isNotEmpty()) {</b>
+<b class="fc">&nbsp;        val lhs = cachedOperand(callSiteId, 0, left)</b>
+<b class="fc">&nbsp;        val rhs = cachedOperand(callSiteId, 1, right)</b>
+<b class="pc">&nbsp;        if (lhs != null &amp;&amp; rhs != null) {</b>
+<b class="fc">&nbsp;            return CompiledSqlAstCache.scalar(callSiteId, &quot;binary&quot;, kind, lhs, rhs, null, null, ::buildConditional)</b>
+&nbsp;        }
+&nbsp;    }
+<b class="nc">&nbsp;    return buildConditional(kind, listOf(left.asFunctionArgExpr(), right.asFunctionArgExpr()))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Cache the bounds and negation together with the tested operand. */
+&nbsp;fun compiledCachedBetween(callSiteId: String, kind: String, value: Any?, start: Any?, end: Any?): SqlExpr =
+<b class="fc">&nbsp;    ternaryExpression(callSiteId, kind, value, start, end)</b>
+&nbsp;
+&nbsp;/** Preserve the order of CASE branches, including any existing fallback expression. */
+&nbsp;fun compiledCachedCase(callSiteId: String, test: Any?, result: Any?, fallback: Any?): SqlExpr =
+<b class="fc">&nbsp;    ternaryExpression(callSiteId, &quot;CASE&quot;, test, result, fallback)</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Both CASE and BETWEEN require three operands. An empty site or an opaque operand
+&nbsp; * keeps the expression local. On hits pass the nodes directly without a list or array.
+&nbsp; */
+&nbsp;private fun ternaryExpression(site: String, kind: String, a: Any?, b: Any?, c: Any?): SqlExpr {
+<b class="pc">&nbsp;    if (site.isNotEmpty()) {</b>
+<b class="fc">&nbsp;        val first = cachedOperand(site, 0, a)</b>
+<b class="fc">&nbsp;        val second = cachedOperand(site, 1, b)</b>
+<b class="fc">&nbsp;        val third = cachedOperand(site, 2, c)</b>
+<b class="pc">&nbsp;        if (first != null &amp;&amp; second != null &amp;&amp; third != null) {</b>
+<b class="fc">&nbsp;            return CompiledSqlAstCache.scalar(site, &quot;ternary&quot;, kind, first, second, third, null, ::buildConditional)</b>
+&nbsp;        }
+&nbsp;    }
+<b class="nc">&nbsp;    return buildConditional(kind, listOf(a.asFunctionArgExpr(), b.asFunctionArgExpr(), c.asFunctionArgExpr()))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** A non-capturing builder keeps cache lookups free of bound receiver references. */
+&nbsp;private fun buildConditional(kind: String, arguments: List&lt;SqlExpr&gt;): SqlExpr =
+<b class="fc">&nbsp;    if (kind == &quot;CASE&quot;) buildCase(arguments) else KronosFunctionExpressions.conditionalExpression(kind, arguments)</b>
+&nbsp;
+&nbsp;/** Keep the original order when flattening consecutive ELSE CASE clauses on a miss. */
+&nbsp;private fun buildCase(arguments: List&lt;SqlExpr&gt;): SqlExpr {
+<b class="fc">&nbsp;    val branch = SqlCaseBranch(arguments[0], arguments[1])</b>
+<b class="fc">&nbsp;    val tail = arguments[2] as? SqlExpr.Case</b>
+<b class="fc">&nbsp;    return if (tail == null) SqlExpr.Case(listOf(branch), arguments[2]) else {</b>
+<b class="fc">&nbsp;        val branches = buildList {</b>
+<b class="fc">&nbsp;            add(branch)</b>
+<b class="fc">&nbsp;            addAll(tail.branches)</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;        SqlExpr.Case(branches, tail.default)</b>
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Resolve a single compiler-approved operand. The cache key must use the current table
+&nbsp; * qualification and the exact slot reference. Caller-supplied SQL and opaque Kotlin
+&nbsp; * values keep the ordinary path, where they cannot enter a shared expression.
+&nbsp; */
+<b class="fc">&nbsp;private fun cachedOperand(site: String, index: Int, value: Any?): SqlExpr? = when (value) {</b>
+<b class="pc">&nbsp;    is Field -&gt; if (!value.isColumn) null else {</b>
+<b class="fc">&nbsp;        val table = value.tableName.takeIf {</b>
+<b class="pc">&nbsp;            KronosFunctionExpressions.fieldArgumentsAreQualified() &amp;&amp; it.isNotBlank()</b>
+&nbsp;        }
+<b class="fc">&nbsp;        CompiledSqlAstCache.column(site, FUNCTION_COLUMN_SHAPE_BASE + index, table, value.columnName)</b>
+&nbsp;    }
+<b class="pc">&nbsp;    is KronosFunctionExpr -&gt; value.expr</b>
+<b class="fc">&nbsp;    is SqlExpr -&gt; when (value) {</b>
+<b class="pc">&nbsp;        is SqlExpr.Parameter -&gt; value.takeIf { it.parameter is SqlParameter.SlotRef }</b>
+<b class="pc">&nbsp;        is SqlExpr.Function, is SqlExpr.Binary, is SqlExpr.Between, is SqlExpr.Case, is SqlExpr.Coalesce,</b>
+<b class="pc">&nbsp;        is SqlExpr.Column, is SqlExpr.ExcludedColumn, SqlExpr.NullLiteral,</b>
+<b class="pc">&nbsp;        is SqlExpr.StringLiteral, is SqlExpr.NumberLiteral, is SqlExpr.BooleanLiteral -&gt; value</b>
+<b class="nc">&nbsp;        else -&gt; null</b>
+&nbsp;    }
+<b class="fc">&nbsp;    null -&gt; SqlExpr.NullLiteral</b>
+<b class="pc">&nbsp;    is Boolean -&gt; SqlExpr.BooleanLiteral(value)</b>
+<b class="fc">&nbsp;    is Number -&gt; SqlExpr.NumberLiteral(value.toString())</b>
+<b class="pc">&nbsp;    is String -&gt; SqlExpr.StringLiteral(value)</b>
+<b class="nc">&nbsp;    is Char -&gt; SqlExpr.StringLiteral(value.toString())</b>
+<b class="nc">&nbsp;    else -&gt; null</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Keep Kotlin&#39;s zero-based substring start and exclusive end equivalent to SQL&#39;s
+&nbsp; * one-based start and length. Both ordinary and cached calls use this same builder.
+&nbsp; */
+&nbsp;private fun buildFunction(name: String, arguments: List&lt;SqlExpr&gt;): SqlExpr {
+<b class="fc">&nbsp;    if (name != &quot;kotlin.substringFrom&quot; &amp;&amp; name != &quot;kotlin.substringRange&quot;) {</b>
+<b class="fc">&nbsp;        return KronosFunctionExpressions.callExpression(name, arguments)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    val start = SqlExpr.Binary(arguments[1], SqlBinaryOperator.Plus, SqlExpr.NumberLiteral(&quot;1&quot;))</b>
+<b class="fc">&nbsp;    val length = if (name == &quot;kotlin.substringFrom&quot;) {</b>
+<b class="fc">&nbsp;        SqlExpr.Binary(SqlExpr.NumberLiteral(Int.MAX_VALUE.toString()), SqlBinaryOperator.Minus, start)</b>
+&nbsp;    } else {
+<b class="fc">&nbsp;        SqlExpr.Binary(arguments[2], SqlBinaryOperator.Minus, arguments[1])</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return KronosFunctionExpressions.callExpression(&quot;substr&quot;, listOf(arguments[0], start, length))</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledBinary(kind: String, left: Any?, right: Any?): KronosFunctionExpr =
+<b class="fc">&nbsp;    KronosFunctionExpressions.conditional(kind, listOf(left, right))</b>
+&nbsp;
+&nbsp;/** Preserve a closed range as a single SQL predicate in projections and CASE branches. */
+&nbsp;fun compiledBetween(kind: String, value: Any?, start: Any?, end: Any?): KronosFunctionExpr =
+<b class="nc">&nbsp;    KronosFunctionExpressions.conditional(kind, listOf(value, start, end))</b>
+&nbsp;
+&nbsp;/** A safe call yields null only when its receiver is null. Inside let the receiver is non-null. */
+&nbsp;fun compiledLetComparison(kind: String, receiver: Any, other: Any?): KronosFunctionExpr {
+<b class="pc">&nbsp;    if (other != null &amp;&amp; other !is Field &amp;&amp; other !is KronosFunctionExpr &amp;&amp; other !is SqlExpr) {</b>
+<b class="fc">&nbsp;        return compiledBinary(kind, receiver, other)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    val missing = compiledBinary(&quot;EQ&quot;, receiver, null)</b>
+<b class="fc">&nbsp;    val comparison = if (other == null) kind == &quot;NOT_EQ&quot;</b>
+<b class="fc">&nbsp;        else compiledBinary(if (kind == &quot;EQ&quot;) &quot;NULL_SAFE_EQ&quot; else &quot;NULL_SAFE_NE&quot;, receiver, other)</b>
+<b class="fc">&nbsp;    return compiledCase(missing, null, comparison)</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledLetPredicate(scope: KTableForCondition&lt;*&gt;, kind: String, receiver: Any, other: Any?): SqlExpr? {
+<b class="nc">&nbsp;    if (other == null || other is Field || other is KronosFunctionExpr || other is SqlExpr) {</b>
+<b class="nc">&nbsp;        return compiledLetComparison(kind, receiver, other).expr</b>
+&nbsp;    }
+<b class="nc">&nbsp;    return compiledPredicate(scope, kind, receiver, other)</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledCase(test: Any?, result: Any?, fallback: Any?): KronosFunctionExpr {
+<b class="fc">&nbsp;    val tail = (fallback as? KronosFunctionExpr)?.expr as? SqlExpr.Case</b>
+<b class="fc">&nbsp;    val head = KronosFunctionExpressions.conditional(&quot;CASE&quot;, listOf(test, result, fallback))</b>
+<b class="fc">&nbsp;    if (tail == null) return head</b>
+<b class="fc">&nbsp;    val branch = (head.expr as SqlExpr.Case).branches.single()</b>
+<b class="fc">&nbsp;    return head.copy(expr = SqlExpr.Case(listOf(branch) + tail.branches, tail.default))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Expand an explicit row projection using that row&#39;s source identity. */
+&nbsp;fun compiledAll(scope: KTableForSelect&lt;*&gt;, owner: KPojo): Any? {
+<b class="fc">&nbsp;    for (field in owner.__columns) {</b>
+<b class="pc">&nbsp;        if (!field.isColumn) continue</b>
+<b class="fc">&nbsp;        val projected = field.forSource(owner)</b>
+<b class="fc">&nbsp;        if (scope is KTableForSort&lt;*&gt;) scope.addSortField(projected) else scope.addField(projected)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Keep the projection label outside nested syntax and the shared AST cache. */
+&nbsp;fun compiledProjectExpression(scope: KTableForSelect&lt;*&gt;, expression: SqlExpr, alias: String): Any? {
+<b class="fc">&nbsp;    scope.addExpression(expression, alias)</b>
+<b class="fc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledProject(scope: KTableForSelect&lt;*&gt;, value: Any?, alias: String): Any? {
+<b class="fc">&nbsp;    when (value) {</b>
+<b class="fc">&nbsp;        is Field -&gt; scope.addField(if (alias.isEmpty()) value else value.copy(name = alias))</b>
+<b class="fc">&nbsp;        is KronosFunctionExpr -&gt; scope.addFunction(if (alias.isEmpty()) value else value.alias(alias))</b>
+<b class="fc">&nbsp;        is String -&gt; scope.addRawSql(value, alias.ifEmpty { null })</b>
+<b class="fc">&nbsp;        else -&gt; error(&quot;Unsupported projection value&quot;)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Add a selected field through the FIR shape cache while preserving its current Field metadata. */
+&nbsp;fun compiledProjectColumn(
+&nbsp;    scope: KTableForSelect&lt;*&gt;,
+&nbsp;    owner: KPojo,
+&nbsp;    name: String,
+&nbsp;    alias: String,
+&nbsp;    callSiteId: String,
+&nbsp;    shapeCode: Long
+&nbsp;): Any? {
+<b class="fc">&nbsp;    scope.addCompiledColumn(owner, name, alias, callSiteId, shapeCode)</b>
+<b class="fc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Add a unary registered SQL function over one source field through the syntax AST cache. */
+&nbsp;fun compiledProjectFunction(
+&nbsp;    scope: KTableForSelect&lt;*&gt;,
+&nbsp;    owner: KPojo,
+&nbsp;    fieldName: String,
+&nbsp;    functionName: String,
+&nbsp;    alias: String,
+&nbsp;    callSiteId: String,
+&nbsp;    shapeCode: Long
+&nbsp;): Any? {
+<b class="fc">&nbsp;    scope.addCompiledFunction(owner, fieldName, functionName, alias, callSiteId, shapeCode)</b>
+<b class="fc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledSourceValue(scope: KTableForCondition&lt;*&gt;, name: String): Any? =
+<b class="fc">&nbsp;    scope.sourceValueByFieldName(name)</b>
+&nbsp;
+&nbsp;/** Source WHERE treats a captured null as data. Resolve that shape before looking up the AST. */
+&nbsp;fun compiledFilterEquality(
+<b class="fc">&nbsp;    scope: KTableForCondition&lt;*&gt;, kind: String, lhs: Any?, rhs: Any?, site: String? = null</b>
+&nbsp;): SqlExpr? {
+<b class="fc">&nbsp;    val operation = when {</b>
+<b class="fc">&nbsp;        rhs != null -&gt; kind</b>
+<b class="fc">&nbsp;        kind == &quot;NOT_EQ&quot; || kind == &quot;NULL_SAFE_NE&quot; -&gt; &quot;NOT_NULL&quot;</b>
+<b class="fc">&nbsp;        else -&gt; &quot;NULL&quot;</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return if (site == null) compiledPredicate(scope, operation, lhs, rhs)</b>
+<b class="fc">&nbsp;    else compiledCachedPredicate(scope, site, operation, lhs, rhs, false)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Compose logical nodes from already-built SQL predicates. For a leaf, pass either the
+&nbsp; * field or scalar SQL expression into the condition scope so it can bind the right-hand
+&nbsp; * value with the same field metadata and parameter naming as an ordinary condition.
+&nbsp; */
+&nbsp;fun compiledPredicate(scope: KTableForCondition&lt;*&gt;, kind: String, lhs: Any?, rhs: Any?): SqlExpr? {
+<b class="fc">&nbsp;    return when (kind) {</b>
+<b class="fc">&nbsp;        &quot;AND&quot; -&gt; scope.andExpr(listOf(lhs as SqlExpr?, rhs as SqlExpr?))</b>
+<b class="fc">&nbsp;        &quot;OR&quot; -&gt; scope.orExpr(listOf(lhs as SqlExpr?, rhs as SqlExpr?))</b>
+&nbsp;        else -&gt; {
+<b class="fc">&nbsp;            val function = lhs as? KronosFunctionExpr</b>
+<b class="pc">&nbsp;            val field = lhs as? Field ?: function?.let { Field(it.functionName, it.functionName) }</b>
+<b class="fc">&nbsp;            scope.valuePredicate(kind, field, function?.expr, rhs)</b>
+&nbsp;        }
+&nbsp;    }
+&nbsp;}
+&nbsp;
+&nbsp;private fun KTableForCondition&lt;*&gt;.valuePredicate(kind: String, field: Field?, left: SqlExpr?, rhs: Any?): SqlExpr? =
+<b class="fc">&nbsp;    when (kind) {</b>
+<b class="fc">&nbsp;        &quot;BETWEEN&quot;, &quot;NOT_BETWEEN&quot; -&gt; betweenConditionExpr(field, left, kind == &quot;NOT_BETWEEN&quot;, rhs)</b>
+<b class="fc">&nbsp;        &quot;IN&quot; -&gt; inConditionExpr(field, left, false, rhs)</b>
+<b class="fc">&nbsp;        &quot;NULL&quot;, &quot;NOT_NULL&quot; -&gt; isNullConditionExpr(field, left, kind == &quot;NOT_NULL&quot;, null)</b>
+<b class="fc">&nbsp;        &quot;NULL_SAFE_EQ&quot;, &quot;NULL_SAFE_NE&quot; -&gt; nullableEquality(field, left, kind == &quot;NULL_SAFE_EQ&quot;, rhs)</b>
+<b class="fc">&nbsp;        &quot;EQ&quot;, &quot;NOT_EQ&quot; -&gt; equalConditionExpr(field, left, kind == &quot;NOT_EQ&quot;, rhs)</b>
+<b class="fc">&nbsp;        &quot;LT&quot;, &quot;LT_EQ&quot;, &quot;GT&quot;, &quot;GT_EQ&quot; -&gt; orderingPredicate(kind, field, left, rhs)</b>
+<b class="fc">&nbsp;        else -&gt; textPredicate(kind, field, left, rhs)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;private fun KTableForCondition&lt;*&gt;.textPredicate(kind: String, field: Field?, left: SqlExpr?, rhs: Any?): SqlExpr? =
+<b class="fc">&nbsp;    when (kind) {</b>
+<b class="fc">&nbsp;        &quot;LIKE&quot;, &quot;NOT_LIKE&quot; -&gt; likeConditionExpr(field, left, kind == &quot;NOT_LIKE&quot;, rhs)</b>
+<b class="fc">&nbsp;        &quot;REGEXP&quot;, &quot;NOT_REGEXP&quot; -&gt; regexpConditionExpr(field, left, kind == &quot;NOT_REGEXP&quot;, rhs)</b>
+<b class="fc">&nbsp;        &quot;CONTAINS&quot; -&gt; containsConditionExpr(field, left, false, rhs)</b>
+<b class="fc">&nbsp;        &quot;STARTS&quot; -&gt; startsWithConditionExpr(field, left, false, rhs)</b>
+<b class="fc">&nbsp;        &quot;ENDS&quot; -&gt; endsWithConditionExpr(field, left, false, rhs)</b>
+<b class="fc">&nbsp;        else -&gt; error(&quot;Unknown SQL predicate $kind&quot;)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;private fun KTableForCondition&lt;*&gt;.orderingPredicate(kind: String, field: Field?, left: SqlExpr?, rhs: Any?): SqlExpr? =
+<b class="pc">&nbsp;    when (kind) {</b>
+<b class="fc">&nbsp;        &quot;LT&quot; -&gt; lessThanConditionExpr(field, left, false, rhs)</b>
+<b class="fc">&nbsp;        &quot;LT_EQ&quot; -&gt; lessThanOrEqualConditionExpr(field, left, false, rhs)</b>
+<b class="fc">&nbsp;        &quot;GT&quot; -&gt; greaterThanConditionExpr(field, left, false, rhs)</b>
+<b class="fc">&nbsp;        &quot;GT_EQ&quot; -&gt; greaterThanOrEqualConditionExpr(field, left, false, rhs)</b>
+<b class="nc">&nbsp;        else -&gt; error(&quot;Unknown SQL ordering predicate $kind&quot;)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;private fun KTableForCondition&lt;*&gt;.nullableEquality(field: Field?, left: SqlExpr?, equal: Boolean, rhs: Any?): SqlExpr? {
+<b class="fc">&nbsp;    val comparison = equalConditionExpr(field, left, !equal, rhs)</b>
+<b class="fc">&nbsp;    if (rhs == null) return comparison</b>
+<b class="pc">&nbsp;    check(comparison is SqlExpr.Binary) { &quot;Expected binary equality for a nullable SQL operand&quot; }</b>
+<b class="fc">&nbsp;    return comparison.copy(operator = SqlBinaryOperator.IsDistinctFrom(withNot = equal))</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledFilter(scope: KTableForCondition&lt;*&gt;, predicate: SqlExpr?): Boolean? {
+<b class="fc">&nbsp;    scope.addCondition(predicate)</b>
+<b class="fc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Record ascending or descending ordering. When ordering by a complete row, every
+&nbsp; * mapped column inherits the direction and belongs to that row&#39;s query source.
+&nbsp; */
+&nbsp;fun compiledSort(scope: KTableForSort&lt;*&gt;, value: Any, direction: String): Any? {
+<b class="fc">&nbsp;    val order = when (direction) {</b>
+<b class="fc">&nbsp;        &quot;desc&quot; -&gt; SqlOrdering.Desc</b>
+<b class="fc">&nbsp;        &quot;asc&quot; -&gt; SqlOrdering.Asc</b>
+<b class="fc">&nbsp;        else -&gt; scope.defaultOrdering</b>
+&nbsp;    }
+<b class="fc">&nbsp;    when (value) {</b>
+<b class="fc">&nbsp;        is KPojo -&gt; for (field in value.__columns) {</b>
+<b class="pc">&nbsp;            if (field.isColumn) scope.addOrdered(field.forSource(value), order)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        is String -&gt; scope.addSortExpression(value.toRawSqlExpr(), order)</b>
+<b class="pc">&nbsp;        else -&gt; scope.addOrdered((value as? KronosFunctionExpr)?.expr ?: value, order)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Add a simple field ordering without constructing an intermediate column-expression node. */
+&nbsp;fun compiledSortColumn(
+&nbsp;    scope: KTableForSort&lt;*&gt;,
+&nbsp;    owner: KPojo,
+&nbsp;    name: String,
+&nbsp;    direction: String,
+&nbsp;    callSiteId: String,
+&nbsp;    shapeCode: Long
+&nbsp;): Any? {
+<b class="fc">&nbsp;    val ordering = when (direction) {</b>
+<b class="fc">&nbsp;        &quot;desc&quot; -&gt; SqlOrdering.Desc</b>
+<b class="fc">&nbsp;        &quot;asc&quot; -&gt; SqlOrdering.Asc</b>
+<b class="fc">&nbsp;        else -&gt; scope.defaultOrdering</b>
+&nbsp;    }
+<b class="fc">&nbsp;    scope.addCompiledColumn(owner, name, ordering, callSiteId, shapeCode)</b>
+<b class="fc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Add a cached unary SQL function to ORDER BY without constructing a wrapper per invocation. */
+&nbsp;fun compiledSortFunction(
+&nbsp;    scope: KTableForSort&lt;*&gt;,
+&nbsp;    owner: KPojo,
+&nbsp;    fieldName: String,
+&nbsp;    functionName: String,
+&nbsp;    direction: String,
+&nbsp;    callSiteId: String,
+&nbsp;    shapeCode: Long
+&nbsp;): Any? {
+<b class="nc">&nbsp;    scope.addCompiledFunctionSort(owner, fieldName, functionName, direction, callSiteId, shapeCode)</b>
+<b class="nc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Record exactly one projection row. Kotlin evaluates the vararg expressions in source order. */
+&nbsp;fun compiledInsertRow(scope: KTableForInsertSelect&lt;*&gt;, vararg cells: Any?): Any? {
+<b class="fc">&nbsp;    scope.addRow(cells.asList())</b>
+<b class="fc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledInsert(scope: KTableForInsertSelect&lt;*&gt;, value: Any?): Any? {
+<b class="fc">&nbsp;    scope.addValue(value)</b>
+<b class="fc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledReference(scope: KTableForReference&lt;*&gt;, owner: KPojo, name: String): Any? {
+<b class="fc">&nbsp;    scope.addField(compiledColumn(owner, name))</b>
+<b class="fc">&nbsp;    return null</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun compiledSet(scope: KTableForSet&lt;*&gt;, field: Field, value: Any?) {
+<b class="fc">&nbsp;    scope.setValue(field, value)</b>
+&nbsp;}
+&nbsp;
+&nbsp;fun &lt;T&gt; compiledAssignment(scope: KTableForSet&lt;*&gt;, field: Field, value: T): T {
+<b class="fc">&nbsp;    scope.setValue(field, value)</b>
+<b class="fc">&nbsp;    return value</b>
+&nbsp;}
+&nbsp;
+&nbsp;private const val INLINE_FUNCTION_ARGUMENTS = 3
+&nbsp;private const val FUNCTION_COLUMN_SHAPE_BASE = 0x0002_0001_0000_0000L
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,439 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > ProjectionDeclarationBuilder</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.fir.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: ProjectionDeclarationBuilder (com.kotlinorm.compiler.fir.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">ProjectionDeclarationBuilder</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (9/9)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    84.1%
+  </span>
+  <span class="absValue">
+    (37/44)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (122/122)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    99%
+  </span>
+  <span class="absValue">
+    (694/701)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;@file:Suppress(&quot;INVISIBLE_MEMBER&quot;, &quot;INVISIBLE_REFERENCE&quot;)
+&nbsp;
+&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.fir.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.fir.ide.ProjectionMemberSources
+&nbsp;import com.kotlinorm.compiler.fir.ide.generatedClassSource
+&nbsp;import com.kotlinorm.compiler.fir.ide.generatedMemberSources
+&nbsp;import com.kotlinorm.compiler.fir.projection.KronosProjectionField
+&nbsp;import com.kotlinorm.compiler.fir.projection.KronosProjectionGeneratedDeclarationKey
+&nbsp;import com.kotlinorm.compiler.fir.projection.KronosProjectionGeneratedMembers
+&nbsp;import com.kotlinorm.compiler.fir.projection.KronosProjectionModel
+&nbsp;import com.kotlinorm.compiler.fir.projection.KronosProjectionRegistry
+&nbsp;import com.kotlinorm.compiler.fir.projection.ProjectionStorageProperty
+&nbsp;import com.kotlinorm.compiler.fir.projection.fieldsFor
+&nbsp;import com.kotlinorm.compiler.fir.projection.nameFor
+&nbsp;import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
+&nbsp;import com.kotlinorm.compiler.utils.KPojoClassId
+&nbsp;import com.kotlinorm.compiler.utils.SerializeAnnotationClassId
+&nbsp;import org.jetbrains.kotlin.KtSourceElement
+&nbsp;import org.jetbrains.kotlin.descriptors.ClassKind
+&nbsp;import org.jetbrains.kotlin.descriptors.EffectiveVisibility
+&nbsp;import org.jetbrains.kotlin.descriptors.Modality
+&nbsp;import org.jetbrains.kotlin.descriptors.Visibilities
+&nbsp;import org.jetbrains.kotlin.fir.FirImplementationDetail
+&nbsp;import org.jetbrains.kotlin.fir.FirSession
+&nbsp;import org.jetbrains.kotlin.fir.containingClassForStaticMemberAttr
+&nbsp;import org.jetbrains.kotlin.fir.correspondingProperty
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirValueParameter
+&nbsp;import org.jetbrains.kotlin.fir.declarations.FirValueParameterKind
+&nbsp;import org.jetbrains.kotlin.fir.declarations.builder.FirPropertyBuilder
+&nbsp;import org.jetbrains.kotlin.fir.declarations.builder.buildPrimaryConstructor
+&nbsp;import org.jetbrains.kotlin.fir.declarations.builder.buildProperty
+&nbsp;import org.jetbrains.kotlin.fir.declarations.builder.buildRegularClass
+&nbsp;import org.jetbrains.kotlin.fir.declarations.builder.buildValueParameter
+&nbsp;import org.jetbrains.kotlin.fir.declarations.impl.FirDefaultPropertyBackingField
+&nbsp;import org.jetbrains.kotlin.fir.declarations.impl.FirDefaultPropertyGetter
+&nbsp;import org.jetbrains.kotlin.fir.declarations.impl.FirDefaultPropertySetter
+&nbsp;import org.jetbrains.kotlin.fir.declarations.impl.FirResolvedDeclarationStatusImpl
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildAnnotation
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildAnnotationArgumentMapping
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildLiteralExpression
+&nbsp;import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
+&nbsp;import org.jetbrains.kotlin.fir.extensions.ExperimentalTopLevelDeclarationsGenerationApi
+&nbsp;import org.jetbrains.kotlin.fir.moduleData
+&nbsp;import org.jetbrains.kotlin.fir.references.builder.buildPropertyFromParameterResolvedNamedReference
+&nbsp;import org.jetbrains.kotlin.fir.scopes.FirKotlinScopeProvider
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.ConeClassLikeLookupTagWithFixedSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirRegularPropertySymbol
+&nbsp;import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
+&nbsp;import org.jetbrains.kotlin.fir.types.constructClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeAttributes
+&nbsp;import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+&nbsp;import org.jetbrains.kotlin.fir.types.isMarkedNullable
+&nbsp;import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
+&nbsp;import org.jetbrains.kotlin.fir.types.constructClassType
+&nbsp;import org.jetbrains.kotlin.name.CallableId
+&nbsp;import org.jetbrains.kotlin.name.ClassId
+&nbsp;import org.jetbrains.kotlin.types.ConstantValueKind
+&nbsp;
+&nbsp;/**
+&nbsp; * Input: a resolved projection model and its fixed FIR symbol.
+&nbsp; * Output: a class declaration, constructor and properties. Hidden cascade keys have storage
+&nbsp; * but never become constructor arguments, destructuring components or SELECT columns.
+&nbsp; */
+&nbsp;@OptIn(FirImplementationDetail::class, ExperimentalTopLevelDeclarationsGenerationApi::class)
+&nbsp;internal object ProjectionDeclarationBuilder {
+&nbsp;    /**
+&nbsp;     * Build the class shell for a refined query result or its clause context.
+&nbsp;     * The model already contains the resolved field types and source anchors, so
+&nbsp;     * the shell starts at body resolution and shares the fixed symbol held by refinement.
+&nbsp;     * The KPojo supertype exposes the common entity operations during lookup.
+&nbsp;     */
+&nbsp;    fun buildProjectionClass(
+&nbsp;        session: FirSession,
+&nbsp;        symbol: FirRegularClassSymbol,
+&nbsp;        model: KronosProjectionModel,
+&nbsp;        classId: ClassId
+<b class="fc">&nbsp;    ) = buildRegularClass {</b>
+<b class="fc">&nbsp;        source = model.generatedClassSource(session, classId)</b>
+<b class="fc">&nbsp;        resolvePhase = FirResolvePhase.BODY_RESOLVE</b>
+<b class="fc">&nbsp;        moduleData = session.moduleData</b>
+<b class="fc">&nbsp;        origin = projectionOrigin()</b>
+<b class="fc">&nbsp;        scopeProvider = FirKotlinScopeProvider()</b>
+<b class="fc">&nbsp;        status = projectionStatus().apply {</b>
+<b class="fc">&nbsp;            isData = true</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;        classKind = ClassKind.CLASS</b>
+<b class="fc">&nbsp;        name = model.nameFor(classId)</b>
+&nbsp;        // Reuse the symbol returned by call refinement so type and declaration identity agree.
+<b class="fc">&nbsp;        this.symbol = symbol</b>
+<b class="fc">&nbsp;        superTypeRefs += buildResolvedTypeRef {</b>
+<b class="fc">&nbsp;            coneType = KPojoClassId.constructClassLikeType(emptyArray(), false)</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Build the constructor and properties that share this projection&#39;s model.
+&nbsp;     * For a reselect, trace aliases through the upstream projection to the original
+&nbsp;     * table so later consumers can recover the physical field and its storage rules.
+&nbsp;     * Hidden storage gets a property without a constructor parameter or public member.
+&nbsp;     */
+&nbsp;    fun buildMembers(
+&nbsp;        session: FirSession,
+&nbsp;        classSymbol: FirRegularClassSymbol,
+&nbsp;        model: KronosProjectionModel,
+&nbsp;    ): KronosProjectionGeneratedMembers {
+&nbsp;        // The constructor and properties must navigate to the same generated declaration.
+<b class="fc">&nbsp;        val sources = model.generatedMemberSources(session, classSymbol.classId)</b>
+<b class="fc">&nbsp;        val primaryConstructor = buildProjectionPrimaryConstructor(session, classSymbol, model, sources)</b>
+<b class="fc">&nbsp;        val parameters = primaryConstructor.valueParameters.associateBy { it.name }</b>
+&nbsp;        // A reselect inherits its original table even if a caller reads its result before
+&nbsp;        // the upstream select is visited by the backend.
+<b class="pc">&nbsp;        val sourceId = (model.sourceType as? ConeClassLikeType)?.lookupTag?.classId</b>
+<b class="pc">&nbsp;        val upstream = sourceId?.let { KronosProjectionRegistry.generatedMembers(session, it) }</b>
+<b class="pc">&nbsp;        val tableId = upstream?.tableId ?: sourceId</b>
+&nbsp;        // A derived table exposes upstream output labels, even when the original entity
+&nbsp;        // maps the corresponding Kotlin property to a different physical column.
+<b class="fc">&nbsp;        val baseContext = classSymbol.classId == model.contextClassId &amp;&amp; upstream == null &amp;&amp;</b>
+<b class="pc">&nbsp;            sourceId != null &amp;&amp; sourceId.packageFqName != GeneratedProjectionPackageFqName</b>
+&nbsp;        // Cascade keys have real storage, but must never participate in source lookup,
+&nbsp;        // constructor arguments, destructuring, or SQL projection arity.
+<b class="fc">&nbsp;        val storage = model.storageFields(classSymbol.classId).map { field -&gt;</b>
+<b class="fc">&nbsp;            val parameter = parameters[field.name]</b>
+<b class="fc">&nbsp;            val property = buildProjectionProperty(</b>
+<b class="fc">&nbsp;                session, classSymbol, field, parameter, sources.fields[field.name]</b>
+&nbsp;            )
+<b class="fc">&nbsp;            val sourceName = when {</b>
+<b class="fc">&nbsp;                !field.isSourceAlias -&gt; null</b>
+<b class="fc">&nbsp;                upstream == null -&gt; field.sourceName</b>
+<b class="pc">&nbsp;                else -&gt; upstream.storageByName[field.sourceName]?.sourceName</b>
+&nbsp;            }
+<b class="fc">&nbsp;            ProjectionStorageProperty(property, sourceName, sourceColumn = baseContext &amp;&amp; field.sourceMember)</b>
+&nbsp;        }
+<b class="fc">&nbsp;        return KronosProjectionGeneratedMembers(primaryConstructor, storage, sourceId, tableId, model.queryFile)</b>
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Describe the visible constructor parameters for Kotlin callers. Only nullable parameters
+&nbsp;     * have defaults. The factory&#39;s empty allocation is a separate backend constructor.
+&nbsp;     */
+&nbsp;    private fun buildProjectionPrimaryConstructor(
+&nbsp;        session: FirSession,
+&nbsp;        classSymbol: FirRegularClassSymbol,
+&nbsp;        model: KronosProjectionModel,
+&nbsp;        sources: ProjectionMemberSources
+<b class="fc">&nbsp;    ) = buildPrimaryConstructor {</b>
+<b class="fc">&nbsp;        source = sources.constructorSource</b>
+<b class="fc">&nbsp;        resolvePhase = FirResolvePhase.BODY_RESOLVE</b>
+<b class="fc">&nbsp;        moduleData = session.moduleData</b>
+<b class="fc">&nbsp;        origin = projectionOrigin()</b>
+<b class="fc">&nbsp;        status = projectionStatus()</b>
+<b class="fc">&nbsp;        isLocal = false</b>
+<b class="fc">&nbsp;        returnTypeRef = buildResolvedTypeRef {</b>
+<b class="fc">&nbsp;            coneType = ConeClassLikeLookupTagWithFixedSymbol(classSymbol.classId, classSymbol)</b>
+<b class="fc">&nbsp;                .constructClassType(emptyArray(), false, ConeAttributes.Empty)</b>
+<b class="fc">&nbsp;        }</b>
+<b class="fc">&nbsp;        symbol = FirConstructorSymbol(classSymbol.classId)</b>
+&nbsp;        // Hidden relation keys have storage but no public constructor parameter.
+<b class="fc">&nbsp;        valueParameters += model.fieldsFor(classSymbol.classId).map { field -&gt;</b>
+<b class="fc">&nbsp;            buildProjectionConstructorParameter(</b>
+<b class="fc">&nbsp;                session, symbol, field, sources.fields[field.name]</b>
+<b class="fc">&nbsp;            )</b>
+&nbsp;        }
+<b class="fc">&nbsp;    }.apply {</b>
+<b class="fc">&nbsp;        containingClassForStaticMemberAttr = ConeClassLikeLookupTagWithFixedSymbol(classSymbol.classId, classSymbol)</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Builds one constructor parameter for the generated data class.
+&nbsp;     * Nullable fields may use a null default. Non-null fields must keep a required
+&nbsp;     * constructor argument so FIR does not publish an invalid null default.
+&nbsp;     */
+&nbsp;    private fun buildProjectionConstructorParameter(
+&nbsp;        session: FirSession,
+&nbsp;        constructorSymbol: FirConstructorSymbol,
+&nbsp;        field: KronosProjectionField,
+&nbsp;        fallbackSource: KtSourceElement?,
+<b class="fc">&nbsp;    ) = buildValueParameter {</b>
+<b class="fc">&nbsp;        source = fallbackSource</b>
+<b class="fc">&nbsp;        resolvePhase = FirResolvePhase.BODY_RESOLVE</b>
+<b class="fc">&nbsp;        moduleData = session.moduleData</b>
+<b class="fc">&nbsp;        origin = projectionOrigin()</b>
+<b class="fc">&nbsp;        returnTypeRef = buildResolvedTypeRef { coneType = field.type }</b>
+<b class="fc">&nbsp;        this.name = field.name</b>
+<b class="fc">&nbsp;        this.symbol = FirValueParameterSymbol()</b>
+<b class="fc">&nbsp;        containingDeclarationSymbol = constructorSymbol</b>
+<b class="fc">&nbsp;        valueParameterKind = FirValueParameterKind.Regular</b>
+&nbsp;        // Kotlin types a null default as Nothing?, independently of the parameter type.
+<b class="fc">&nbsp;        defaultValue = if ((field.type as? ConeClassLikeType)?.isMarkedNullable == true) {</b>
+<b class="fc">&nbsp;            buildLiteralExpression(</b>
+<b class="fc">&nbsp;                source = null,</b>
+<b class="fc">&nbsp;                kind = ConstantValueKind.Null,</b>
+<b class="fc">&nbsp;                value = null,</b>
+<b class="fc">&nbsp;                setType = true</b>
+<b class="fc">&nbsp;            ).apply {</b>
+<b class="fc">&nbsp;                replaceConeTypeOrNull(session.builtinTypes.nullableNothingType.coneType)</b>
+<b class="fc">&nbsp;            }</b>
+&nbsp;        } else {
+<b class="fc">&nbsp;            null</b>
+&nbsp;        }
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Create a mutable property linked to its constructor parameter when visible. Carry the
+&nbsp;     * serialization marker on the property itself so FIR consumers of a reselected alias
+&nbsp;     * and the backend see the same storage contract, including for hidden cascade keys.
+&nbsp;     */
+&nbsp;    private fun buildProjectionProperty(
+&nbsp;        session: FirSession,
+&nbsp;        classSymbol: FirRegularClassSymbol,
+&nbsp;        field: KronosProjectionField,
+&nbsp;        constructorParameter: FirValueParameter?,
+&nbsp;        declarationSource: KtSourceElement?,
+<b class="fc">&nbsp;    ) = buildProperty {</b>
+<b class="fc">&nbsp;        source = declarationSource</b>
+<b class="fc">&nbsp;        resolvePhase = FirResolvePhase.BODY_RESOLVE</b>
+<b class="fc">&nbsp;        moduleData = session.moduleData</b>
+<b class="fc">&nbsp;        origin = projectionOrigin()</b>
+<b class="fc">&nbsp;        this.isLocal = false</b>
+&nbsp;        // Hydration-only cascade keys must remain private in published binary metadata too.
+<b class="fc">&nbsp;        status = projectionStatus(hidden = constructorParameter == null)</b>
+<b class="fc">&nbsp;        this.dispatchReceiverType = ConeClassLikeLookupTagWithFixedSymbol(classSymbol.classId, classSymbol)</b>
+<b class="fc">&nbsp;            .constructClassType(emptyArray(), false, ConeAttributes.Empty)</b>
+<b class="fc">&nbsp;        this.name = field.name</b>
+<b class="fc">&nbsp;        this.symbol = FirRegularPropertySymbol(CallableId(classSymbol.classId, field.name))</b>
+<b class="fc">&nbsp;        returnTypeRef = buildResolvedTypeRef { coneType = field.type }</b>
+&nbsp;        // This marker has no arguments. Its resolved class ID survives projection renaming.
+<b class="fc">&nbsp;        if (field.serialized) {</b>
+<b class="fc">&nbsp;            annotations += buildAnnotation {</b>
+<b class="fc">&nbsp;                annotationTypeRef = buildResolvedTypeRef {</b>
+<b class="fc">&nbsp;                    coneType = SerializeAnnotationClassId.constructClassLikeType(emptyArray(), false)</b>
+<b class="fc">&nbsp;                }</b>
+<b class="fc">&nbsp;                argumentMapping = buildAnnotationArgumentMapping {}</b>
+<b class="fc">&nbsp;            }</b>
+&nbsp;        }
+<b class="fc">&nbsp;        initializer = if (constructorParameter != null) {</b>
+<b class="fc">&nbsp;            buildPropertyAccessExpression {</b>
+<b class="fc">&nbsp;                source = null</b>
+<b class="fc">&nbsp;                coneTypeOrNull = field.type</b>
+<b class="fc">&nbsp;                calleeReference = buildPropertyFromParameterResolvedNamedReference {</b>
+<b class="fc">&nbsp;                    source = null</b>
+<b class="fc">&nbsp;                    this.name = field.name</b>
+<b class="fc">&nbsp;                    resolvedSymbol = constructorParameter.symbol</b>
+<b class="fc">&nbsp;                }</b>
+<b class="fc">&nbsp;            }</b>
+&nbsp;        } else {
+<b class="fc">&nbsp;            null</b>
+&nbsp;        }
+<b class="fc">&nbsp;        installProjectionStorage()</b>
+<b class="fc">&nbsp;    }.apply {</b>
+<b class="fc">&nbsp;        if (constructorParameter != null) {</b>
+<b class="fc">&nbsp;            constructorParameter.correspondingProperty = this</b>
+&nbsp;        }
+<b class="fc">&nbsp;    }</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Give projected aliases the same default accessors as a Kotlin var. The caller supplies
+&nbsp;     * the fixed receiver symbol and navigation source, which a class-ID lookup cannot recover
+&nbsp;     * for projections discovered during body resolution. Hidden cascade keys also need storage.
+&nbsp;     */
+&nbsp;    private fun FirPropertyBuilder.installProjectionStorage() {
+<b class="fc">&nbsp;        isVar = true</b>
+&nbsp;        // All three declarations must point at this property, even for aliases with identical types.
+<b class="fc">&nbsp;        backingField = FirDefaultPropertyBackingField(</b>
+<b class="fc">&nbsp;            moduleData, origin, source, mutableListOf(), returnTypeRef, isVar, symbol, status, FirResolvePhase.BODY_RESOLVE</b>
+&nbsp;        )
+<b class="fc">&nbsp;        getter = FirDefaultPropertyGetter(</b>
+<b class="fc">&nbsp;            source, moduleData, origin, returnTypeRef, symbol, status, resolvePhase = FirResolvePhase.BODY_RESOLVE</b>
+&nbsp;        )
+<b class="fc">&nbsp;        setter = FirDefaultPropertySetter(</b>
+<b class="fc">&nbsp;            source, moduleData, origin, returnTypeRef, symbol, status, resolvePhase = FirResolvePhase.BODY_RESOLVE</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Marks projection declarations as compiler-plugin generated.
+&nbsp;     */
+&nbsp;    private fun projectionOrigin(): FirDeclarationOrigin =
+<b class="fc">&nbsp;        FirDeclarationOrigin.Plugin(KronosProjectionGeneratedDeclarationKey)</b>
+&nbsp;
+&nbsp;    /**
+&nbsp;     * Only cascade keys without a constructor parameter are private to the projection.
+&nbsp;     */
+<b class="fc">&nbsp;    private fun projectionStatus(hidden: Boolean = false): FirResolvedDeclarationStatusImpl {</b>
+<b class="fc">&nbsp;        return FirResolvedDeclarationStatusImpl(</b>
+<b class="fc">&nbsp;            if (hidden) Visibilities.Private else Visibilities.Public,</b>
+<b class="fc">&nbsp;            Modality.FINAL,</b>
+<b class="fc">&nbsp;            if (hidden) EffectiveVisibility.PrivateInClass else EffectiveVisibility.Public</b>
+&nbsp;        )
+&nbsp;    }
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

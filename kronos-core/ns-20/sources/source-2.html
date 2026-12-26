@@ -1,0 +1,244 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-core Coverage Report > BindingFields</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-core<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.orm.select</a>
+</div>
+
+<h1>Coverage Summary for Class: BindingFields (com.kotlinorm.orm.select)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">BindingFields</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    66.7%
+  </span>
+  <span class="absValue">
+    (2/3)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (2/2)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    80%
+  </span>
+  <span class="absValue">
+    (4/5)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    77.8%
+  </span>
+  <span class="absValue">
+    (21/27)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:OptIn(com.kotlinorm.annotations.InternalKronosApi::class)
+&nbsp;
+&nbsp;package com.kotlinorm.orm.select
+&nbsp;
+&nbsp;import com.kotlinorm.beans.dsl.Field
+&nbsp;import com.kotlinorm.beans.task.KronosAtomicQueryTask
+&nbsp;import com.kotlinorm.beans.task.KronosQueryTask
+&nbsp;import com.kotlinorm.beans.task.KronosQueryTask.Companion.toKronosQueryTask
+&nbsp;import com.kotlinorm.database.renderForCore
+&nbsp;import com.kotlinorm.enums.KOperationType
+&nbsp;import com.kotlinorm.interfaces.KronosDataSourceWrapper
+&nbsp;import com.kotlinorm.orm.cascade.CascadeSelectClause
+&nbsp;import com.kotlinorm.syntax.render.RenderedSql
+&nbsp;import com.kotlinorm.syntax.statement.SqlQuery
+&nbsp;import com.kotlinorm.utils.StaticTypeInfo
+&nbsp;import kotlin.reflect.KType
+&nbsp;
+&nbsp;/**
+&nbsp; * Construct one fresh task. An immediate read can supply its final logical
+&nbsp; * type and descriptor now, so no replacement task or repeated label checks
+&nbsp; * are needed. Always derive column metadata from the live selection.
+&nbsp; */
+&nbsp;internal fun SelectClause&lt;*, *, *&gt;.newQueryTask(
+&nbsp;    dataSource: KronosDataSourceWrapper,
+&nbsp;    resultType: KType,
+&nbsp;    targetTypeInfo: StaticTypeInfo?
+&nbsp;): KronosQueryTask {
+&nbsp;    // Only a caller exporting a plan needs the extra container and writable slot copy.
+&nbsp;    val bindings = context.snapshotBindings(forRender = true)
+&nbsp;    val query = SelectPlanner(context).planStatement(dataSource, bindings, totalCount = false)
+&nbsp;    // Resolve the live dialect and apply codecs in the same renderer used by the public API.
+&nbsp;    val rendered = query.renderForCore(
+&nbsp;        dataSource, bindings.values, bindingFields(bindings.fields), bindings.boundSlots, parametersArePrepared = false
+&nbsp;    )
+&nbsp;    val root = resultTask(query, rendered, resultType, targetTypeInfo)
+&nbsp;    // Keep the normal task wrapper and event hooks even without a relation loader.
+&nbsp;    return if (context.cascadeEnabled) attachCascade(root) else root.toKronosQueryTask()
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Capture mapping metadata only after the renderer and its codecs have run.
+&nbsp; * Keep task construction independent of query planning so the two routines
+&nbsp; * can warm up separately. Every invocation still gets its own task and stash.
+&nbsp; */
+&nbsp;private fun SelectClause&lt;*, *, *&gt;.resultTask(
+&nbsp;    query: SqlQuery.Select,
+&nbsp;    rendered: RenderedSql,
+&nbsp;    resultType: KType,
+&nbsp;    targetTypeInfo: StaticTypeInfo?
+&nbsp;): KronosAtomicQueryTask =
+&nbsp;    KronosAtomicQueryTask(
+&nbsp;        sql = rendered.sql,
+&nbsp;        paramMap = rendered.parameters,
+&nbsp;        operationType = KOperationType.SELECT,
+&nbsp;        statement = query,
+&nbsp;        targetType = resultType,
+&nbsp;        targetTypeInfo = targetTypeInfo,
+&nbsp;        resultColumns = taskColumns(),
+&nbsp;        listParameterOccurrences = rendered.listParameterOccurrences
+&nbsp;    )
+&nbsp;
+&nbsp;/** A scalar can hand its label and live field to the mapper without a temporary index. */
+&nbsp;private fun SelectClause&lt;*, *, *&gt;.taskColumns() = if (context.selectAll) {
+&nbsp;    resultColumns(emptyMap(), context.defaultSelectColumns, null)
+&nbsp;} else {
+&nbsp;    val scalar = context.scalarOutput
+&nbsp;    resultColumns(if (scalar == null) context.selectedFieldsByOutputName else emptyMap(), emptyList(), scalar)
+&nbsp;}
+&nbsp;
+&nbsp;/** Only cascade-enabled reads inspect allowed fields, relations and the selected property set. */
+&nbsp;private fun SelectClause&lt;*, *, *&gt;.attachCascade(root: KronosAtomicQueryTask): KronosQueryTask =
+&nbsp;    CascadeSelectClause.buildForSelection(
+&nbsp;        context.cascadeAllowed,
+&nbsp;        pojo,
+&nbsp;        root,
+&nbsp;        if (context.selectAll) context.defaultSelectFields else context.selectedFields,
+&nbsp;        context.cascadeFields,
+&nbsp;        context.operationType,
+&nbsp;        context.cascadeSelectedProps.orEmpty()
+&nbsp;    )
+&nbsp;
+&nbsp;/** Explicit parameters take precedence, including aliases contributed by a nested query. */
+&nbsp;internal fun SelectClause&lt;*, *, *&gt;.bindingFields(parameterFields: Map&lt;String, Field&gt;): Map&lt;String, Field&gt; = when {
+&nbsp;    parameterFields.isEmpty() -&gt; context.fieldMap
+&nbsp;    context.fieldMap.isEmpty() -&gt; parameterFields
+&nbsp;    else -&gt; BindingFields(context.fieldMap, parameterFields)
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * A range predicate can bind two parameters against a model with dozens of aliases.
+&nbsp; * Resolve each spelling against both maps before fieldForParameter tries the next
+&nbsp; * suffix. The renderer only calls get, so it never needs to copy the alias table.
+&nbsp; */
+<b class="fc">&nbsp;private class BindingFields(</b>
+<b class="fc">&nbsp;    private val source: Map&lt;String, Field&gt;,</b>
+<b class="fc">&nbsp;    private val parameters: Map&lt;String, Field&gt;</b>
+&nbsp;) : AbstractMap&lt;String, Field&gt;() {
+<b class="fc">&nbsp;    override fun get(key: String): Field? = parameters[key] ?: source[key]</b>
+<b class="nc">&nbsp;    override val entries get() = (source + parameters).entries</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:54</div>
+</div>
+</body>
+</html>

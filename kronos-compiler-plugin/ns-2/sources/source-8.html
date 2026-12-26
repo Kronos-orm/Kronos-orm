@@ -1,0 +1,337 @@
+
+
+
+<!DOCTYPE html>
+<html id="htmlId">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"> 
+  <title>kronos-compiler-plugin Coverage Report > EntityTableGeneratorKt</title>
+  <style type="text/css">
+    @import "../../css/coverage.css";
+    @import "../../css/idea.min.css";
+  </style>
+  <script type="text/javascript" src="../../js/highlight.min.js"></script>
+  <script type="text/javascript" src="../../js/highlightjs-line-numbers.min.js"></script>
+</head>
+
+<body>
+<div class="content">
+<div class="breadCrumbs">
+Current scope: kronos-compiler-plugin<span class="separator">|</span>    <a href="../../index.html">all classes</a>
+    <span class="separator">|</span>
+    <a href="../index.html">com.kotlinorm.compiler.backend.generators</a>
+</div>
+
+<h1>Coverage Summary for Class: EntityTableGeneratorKt (com.kotlinorm.compiler.backend.generators)</h1>
+
+<table class="coverageStats">
+<tr>
+  <th class="name">Class</th>
+<th class="coverageStat 
+">
+  Class, %
+</th>
+<th class="coverageStat 
+">
+  Method, %
+</th>
+<th class="coverageStat 
+">
+  Branch, %
+</th>
+<th class="coverageStat 
+">
+  Line, %
+</th>
+<th class="coverageStat 
+">
+  Instruction, %
+</th>
+</tr>
+<tr>
+  <td class="name">EntityTableGeneratorKt</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (1/1)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    100%
+  </span>
+  <span class="absValue">
+    (12/12)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    71.4%
+  </span>
+  <span class="absValue">
+    (50/70)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    96.2%
+  </span>
+  <span class="absValue">
+    (50/52)
+  </span>
+</td>
+<td class="coverageStat">
+  <span class="percent">
+    92.5%
+  </span>
+  <span class="absValue">
+    (567/613)
+  </span>
+</td>
+</tr>
+
+</table>
+
+<br/>
+<br/>
+
+
+<pre>
+<code class="sourceCode" id="sourceCode">&nbsp;/**
+&nbsp; * Copyright 2022-2026 kronos-orm
+&nbsp; *
+&nbsp; * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+&nbsp; * you may not use this file except in compliance with the License.
+&nbsp; * You may obtain a copy of the License at
+&nbsp; *
+&nbsp; *     http://www.apache.org/licenses/LICENSE-2.0
+&nbsp; *
+&nbsp; * Unless required by applicable law or agreed to in writing, software
+&nbsp; * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+&nbsp; * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+&nbsp; * See the License for the specific language governing permissions and
+&nbsp; * limitations under the License.
+&nbsp; */
+&nbsp;
+&nbsp;@file:Suppress(&quot;DEPRECATION&quot;)
+&nbsp;
+&nbsp;package com.kotlinorm.compiler.backend.generators
+&nbsp;
+&nbsp;import com.kotlinorm.compiler.backend.symbols.fieldClassSymbol
+&nbsp;import com.kotlinorm.compiler.backend.utils.entityProperties
+&nbsp;import com.kotlinorm.compiler.backend.utils.isIgnoredForAll
+&nbsp;import com.kotlinorm.compiler.backend.utils.valueParameters
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.EntityIndex
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.entityIndexes
+&nbsp;import com.kotlinorm.compiler.fir.resolvers.resolvedTableComment
+&nbsp;import com.kotlinorm.compiler.utils.AnnotationFqNames
+&nbsp;import com.kotlinorm.compiler.utils.KTableIndexClassId
+&nbsp;import com.kotlinorm.compiler.utils.KotlinStdlib
+&nbsp;import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+&nbsp;import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
+&nbsp;import org.jetbrains.kotlin.fir.backend.FirMetadataSource
+&nbsp;import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
+&nbsp;import org.jetbrains.kotlin.ir.builders.irBoolean
+&nbsp;import org.jetbrains.kotlin.ir.builders.irCall
+&nbsp;import org.jetbrains.kotlin.ir.builders.irExprBody
+&nbsp;import org.jetbrains.kotlin.ir.builders.irString
+&nbsp;import org.jetbrains.kotlin.ir.builders.irVararg
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrClass
+&nbsp;import org.jetbrains.kotlin.ir.declarations.IrProperty
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrConst
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrExpression
+&nbsp;import org.jetbrains.kotlin.ir.expressions.IrExpressionBody
+&nbsp;import org.jetbrains.kotlin.ir.expressions.impl.IrVarargImpl
+&nbsp;import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+&nbsp;import org.jetbrains.kotlin.ir.types.defaultType
+&nbsp;import org.jetbrains.kotlin.ir.types.typeWith
+&nbsp;import org.jetbrains.kotlin.ir.util.constructors
+&nbsp;import org.jetbrains.kotlin.ir.util.defaultType
+&nbsp;import org.jetbrains.kotlin.ir.util.fileOrNull
+&nbsp;import org.jetbrains.kotlin.ir.util.isAnnotation
+&nbsp;import org.jetbrains.kotlin.ir.util.isVararg
+&nbsp;import org.jetbrains.kotlin.name.Name
+&nbsp;
+&nbsp;/**
+&nbsp; * Materialize table metadata left unresolved by FIR.
+&nbsp; *
+&nbsp; *     @Table(&quot;users&quot;) class User(val id: Int) : KPojo
+&nbsp; *     // Generated initializers, omitting optional field metadata
+&nbsp; *     val __tableName = &quot;users&quot;
+&nbsp; *     val __columns = mutableListOf(Field(&quot;id&quot;, &quot;id&quot;))
+&nbsp; *
+&nbsp; * A projection owns its columns but takes the table identity from the source class.
+&nbsp; * Build the same complete list for both paths. A simple JVM projection keeps it
+&nbsp; * private as template input and allocates only a deferred list per new instance.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext)
+&nbsp;internal fun DeclarationIrBuilder.createColumns(
+&nbsp;    irClass: IrClass,
+&nbsp;    metadataClass: IrClass,
+&nbsp;    projectionTypes: ProjectionColumnTypes?,
+&nbsp;    sourceColumns: Set&lt;Name&gt;
+&nbsp;): IrExpressionBody {
+&nbsp;    // Inspect the complete storage list, including hidden hydration keys, before selecting a path.
+<b class="fc">&nbsp;    val properties = irClass.entityProperties.filterNot { it.isIgnoredForAll() }.toList()</b>
+<b class="fc">&nbsp;    val projection = if (irClass === metadataClass) null else {</b>
+<b class="pc">&nbsp;        ProjectionColumns(projectionTypes, projectionTypes?.let { projectionTemplate(metadataClass, properties) })</b>
+&nbsp;    }
+&nbsp;    // Use the same naming precedence as the source. Only literal results may be
+&nbsp;    // copied into a context. Never replay namingWith or a global strategy here.
+<b class="fc">&nbsp;    val source = if (sourceColumns.isEmpty()) emptyMap() else metadataClass.entityProperties</b>
+<b class="fc">&nbsp;        .filter { it.name in sourceColumns }.associateBy { it.name }</b>
+<b class="fc">&nbsp;    val fields = properties.map { property -&gt;</b>
+<b class="fc">&nbsp;        val original = source[property.name]?.columnDeclaration()</b>
+<b class="fc">&nbsp;        val fixed = original?.let { getColumnNameExpr(metadataClass, it) as? IrConst }</b>
+<b class="fc">&nbsp;        buildFieldFromProperty(property, metadataClass, projection, fixed)</b>
+&nbsp;    }
+<b class="fc">&nbsp;    val columns = buildMutableListOf(fieldClassSymbol.defaultType, fields)</b>
+<b class="pc">&nbsp;    return irExprBody(projection?.newColumns(columns) ?: columns)</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Inherited columns use their declaration&#39;s annotations and the concrete table&#39;s naming rule. */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;private tailrec fun IrProperty.columnDeclaration(): IrProperty? {
+<b class="pc">&nbsp;    if (!isFakeOverride) return this</b>
+<b class="nc">&nbsp;    val original = overriddenSymbols.singleOrNull()?.owner ?: return null</b>
+<b class="nc">&nbsp;    return original.columnDeclaration()</b>
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Generates: var __tableName: String = &quot;table_name&quot;
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(_: IrPluginContext)
+&nbsp;fun DeclarationIrBuilder.createTableName(irClass: IrClass): IrExpressionBody =
+<b class="fc">&nbsp;    irExprBody(getTableNameExpr(irClass))</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Generates: var __tableComment: String = &quot;extracted KDoc comment&quot;
+&nbsp; */
+&nbsp;context(_: IrPluginContext)
+&nbsp;fun DeclarationIrBuilder.createTableComment(irClass: IrClass): IrExpressionBody {
+<b class="pc">&nbsp;    val declaration = (irClass.metadata as? FirMetadataSource.Class)?.fir</b>
+<b class="pc">&nbsp;    val file = (irClass.fileOrNull?.metadata as? FirMetadataSource.File)?.fir</b>
+<b class="pc">&nbsp;    return irExprBody(irString(declaration?.resolvedTableComment(file).orEmpty()))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** @TableIndex and KTableIndex declare the same ordered parameters. */
+&nbsp;private object IndexParameter {
+&nbsp;    const val NAME = 0
+&nbsp;    const val COLUMNS = 1
+&nbsp;    const val TYPE = 2
+&nbsp;    const val METHOD = 3
+&nbsp;    const val CONCURRENTLY = 4
+&nbsp;}
+&nbsp;
+&nbsp;/**
+&nbsp; * Materialize the resolved indexes in declaration order. The FIR list is authoritative even
+&nbsp; * when empty. Only declarations without that list need to read @TableIndex from IR.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext)
+&nbsp;fun DeclarationIrBuilder.createTableIndexes(irClass: IrClass): IrExpressionBody {
+<b class="pc">&nbsp;    val indexClass = context.referenceClass(KTableIndexClassId) ?: error(&quot;KTableIndex class not found&quot;)</b>
+<b class="fc">&nbsp;    val constructor = indexClass.constructors.first()</b>
+<b class="pc">&nbsp;    val indexes = (irClass.metadata as? FirMetadataSource.Class)?.fir?.entityIndexes ?: irClass.readTableIndexes()</b>
+&nbsp;
+&nbsp;    // Copy each column into a new vararg so no expression is shared with the annotation.
+<b class="fc">&nbsp;    val expressions = indexes.map { index -&gt;</b>
+<b class="fc">&nbsp;        irCall(constructor).apply {</b>
+<b class="fc">&nbsp;            arguments[IndexParameter.NAME] = irString(index.name)</b>
+<b class="fc">&nbsp;            arguments[IndexParameter.COLUMNS] = irVararg(context.irBuiltIns.stringType, index.columns.map { irString(it) })</b>
+<b class="fc">&nbsp;            arguments[IndexParameter.TYPE] = irString(index.type)</b>
+<b class="fc">&nbsp;            arguments[IndexParameter.METHOD] = irString(index.method)</b>
+<b class="fc">&nbsp;            arguments[IndexParameter.CONCURRENTLY] = irBoolean(index.concurrently)</b>
+<b class="fc">&nbsp;        }</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return irExprBody(buildMutableListOf(indexClass.defaultType, expressions))</b>
+&nbsp;}
+&nbsp;
+&nbsp;/** Read annotation constants from IR-only classes using the annotation&#39;s defaults for omitted options. */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;private fun IrClass.readTableIndexes(): List&lt;EntityIndex&gt; =
+<b class="fc">&nbsp;    annotations.filter { it.isAnnotation(AnnotationFqNames.TableIndex) }.map { annotation -&gt;</b>
+<b class="fc">&nbsp;        EntityIndex(</b>
+<b class="fc">&nbsp;            name = annotation.arguments.getOrNull(IndexParameter.NAME).stringValue(),</b>
+<b class="fc">&nbsp;            columns = annotation.arguments.getOrNull(IndexParameter.COLUMNS).stringArrayValue(),</b>
+<b class="fc">&nbsp;            type = annotation.arguments.getOrNull(IndexParameter.TYPE).stringValue(),</b>
+<b class="fc">&nbsp;            method = annotation.arguments.getOrNull(IndexParameter.METHOD).stringValue(),</b>
+<b class="fc">&nbsp;            concurrently = annotation.arguments.getOrNull(IndexParameter.CONCURRENTLY).booleanValue(),</b>
+<b class="fc">&nbsp;        )</b>
+&nbsp;    }
+&nbsp;
+&nbsp;/**
+&nbsp; * Generates the concrete `typeOf&lt;DeclaredClass&gt;()` initializer for `KPojo.__kType`.
+&nbsp; *
+&nbsp; * The type argument is the transformed class itself, preserving nullability and generic
+&nbsp; * arguments known to the compiler. No runtime class lookup or reflection fallback is emitted.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext)
+&nbsp;internal fun DeclarationIrBuilder.createKTypeProperty(
+&nbsp;    irClass: IrClass,
+&nbsp;    projectionTypes: ProjectionColumnTypes?
+<b class="fc">&nbsp;): IrExpressionBody = irExprBody(projectionTypes.kotlinType(irClass.defaultType))</b>
+&nbsp;
+&nbsp;/**
+&nbsp; * Build a typed mutable list for entity metadata. Select the vararg overload because the list elements
+&nbsp; * are already available as generated expressions and must keep declaration order.
+&nbsp; */
+&nbsp;@OptIn(UnsafeDuringIrConstructionAPI::class)
+&nbsp;context(context: IrPluginContext)
+&nbsp;private fun IrBuilderWithScope.buildMutableListOf(
+&nbsp;    elementType: org.jetbrains.kotlin.ir.types.IrType,
+&nbsp;    elements: List&lt;IrExpression&gt;
+&nbsp;): IrExpression {
+<b class="fc">&nbsp;    val mutableListOfFunctions = context.referenceFunctions(KotlinStdlib.mutableListOf)</b>
+<b class="fc">&nbsp;    val mutableListOfSymbol = mutableListOfFunctions.first {</b>
+<b class="pc">&nbsp;        it.owner.parameters.valueParameters.singleOrNull()?.isVararg == true</b>
+&nbsp;    }
+<b class="fc">&nbsp;    return irCall(mutableListOfSymbol).apply {</b>
+<b class="fc">&nbsp;        type = context.irBuiltIns.mutableListClass.typeWith(elementType)</b>
+<b class="fc">&nbsp;        typeArguments[0] = elementType</b>
+<b class="fc">&nbsp;        arguments[0] = irVararg(elementType, elements)</b>
+<b class="fc">&nbsp;    }</b>
+&nbsp;}
+&nbsp;
+<b class="fc">&nbsp;private fun IrExpression?.stringValueOrNull(): String? = (this as? IrConst)?.value as? String</b>
+&nbsp;
+<b class="fc">&nbsp;private fun IrExpression?.stringValue(default: String = &quot;&quot;): String = stringValueOrNull() ?: default</b>
+&nbsp;
+<b class="fc">&nbsp;private fun IrExpression?.booleanValue(default: Boolean = false): Boolean = (this as? IrConst)?.value as? Boolean ?: default</b>
+&nbsp;
+&nbsp;private fun IrExpression?.stringArrayValue(): List&lt;String&gt; {
+<b class="pc">&nbsp;    val vararg = this as? IrVarargImpl ?: return emptyList()</b>
+<b class="fc">&nbsp;    return vararg.elements.filterIsInstance&lt;IrConst&gt;().map { it.value as String }</b>
+&nbsp;}
+</code>
+</pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var msie = false, msie9 = false;
+    /*@cc_on
+      msie = true;
+      @if (@_jscript_version >= 9)
+        msie9 = true;
+      @end
+    @*/
+
+    if (!msie || msie && msie9) {
+      hljs.highlightAll()
+      hljs.initLineNumbersOnLoad();
+    }
+})();
+</script>
+
+<div class="footer">
+    
+    <div style="float:right;">generated on 2026-12-26 13:58</div>
+</div>
+</body>
+</html>

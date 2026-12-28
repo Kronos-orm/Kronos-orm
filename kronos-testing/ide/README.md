@@ -27,8 +27,8 @@ For repository development, `scripts/run build bootstrap` stages the compiler au
 ```sh
 scripts/run ide bootstrap \
   --repository build/repository/bootstrap \
-  --library-version 0.5.0 \
-  --kotlin-version 2.5.0 \
+  --library-version 0.5.1-SNAPSHOT \
+  --kotlin-version 2.5.20-Beta1 \
   --ide-import-repository "$HOME/.m2/repository"
 ```
 
@@ -36,4 +36,4 @@ Bootstrap preserves the ordinary compiler publication's POM metadata. `KRONOS_ID
 
 `testSharedProjectSettingsRoundTrip` checks the real KEFS serializer against `.idea/kotlin-plugins.xml`, including Exact matching and the project path macro. `.github/workflows/kronos-ide-support.yml` builds the compiler/runtime, runs these editor contracts, and uploads the evidence.
 
-Kronos `0.5.0` requires Kotlin `2.5.0`. The IDEA `2026.2.3` fixture loads the same plugin bytes using its embedded Kotlin compiler `2.4.20-ij262-52`. KEFS uses this embedded version for Exact matching.
+Kronos `0.5.1-SNAPSHOT` uses Kotlin `2.5.20-Beta1`. The IDEA `2026.2.3` fixture loads the same plugin bytes using its embedded Kotlin compiler `2.4.20-ij262-52`. KEFS uses this embedded version for Exact matching.

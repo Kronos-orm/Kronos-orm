@@ -5,7 +5,7 @@ repositories:
 
 settings:
   kotlin:
-    version: 2.5.0
+    version: 2.5.20-Beta1
     languageVersion: 2.5
     apiVersion: 2.5
     freeCompilerArgs:

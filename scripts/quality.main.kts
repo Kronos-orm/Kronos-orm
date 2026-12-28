@@ -236,7 +236,7 @@ fun exportCoverageInputs(modules: List<String>, output: Path) {
 fun mergeCoverageInputs(cli: Path, ide: Path, modules: List<String> = coverageModules): Boolean {
     val cliManifest = verifyCoverageProvenance(cli, "cli")
     val ideManifest = verifyCoverageProvenance(ide, "ide")
-    // Both full artifact hashes were verified above. The CLI test build has no ILS SDK.
+    // Both full artifact hashes were verified above. The CLI test build excludes editor-specific classes.
     // Require every CLI class, including the service entry point, to match the KEFS JAR.
     val shared = coverageClassesFingerprint(ide.resolve("compiler.jar"), sharedOnly = true)
     require(cliManifest["compilerClassesSha256"].asText() == shared) {
@@ -291,19 +291,30 @@ fun mergeCoverageInputs(cli: Path, ide: Path, modules: List<String> = coverageMo
             archive.getInputStream(entry).use { Files.copy(it, target) }
         }
     }
+    // KEFS executes its own FIR classes. Match those exact class bytes to the IDE counters.
+    ZipFile(ide.resolve("compiler.jar").toFile()).use { archive ->
+        for (entry in archive.entries().asSequence().filter {
+            it.name.startsWith("com/kotlinorm/compiler/kefs/fir/") && it.name.endsWith(".class")
+        }) {
+            val target = classes.resolve(entry.name).normalize()
+            require(target.startsWith(classes)) { "Invalid editor coverage class: ${entry.name}" }
+            target.parent.createDirectories()
+            archive.getInputStream(entry).use { Files.copy(it, target) }
+        }
+    }
     // A valid nonempty IC may still contain zero instrumented classes. Prove that
     // the real editor executed the optional host bridge before accepting a merge.
     val editorReport = output.resolve("ide").createDirectories()
     coverageReport(compiler, listOf(ide.resolve("compiler.ic")), classes, editorReport)
     val bridgePackages = xml(editorReport.resolve("report.xml")).documentElement.children("package")
-        .filter { it.getAttribute("name").replace('.', '/') == "com/kotlinorm/compiler/fir/ide" }
+        .filter { it.getAttribute("name").replace('.', '/') == "com/kotlinorm/compiler/kefs/fir/ide" }
     val bridgeCovered = bridgePackages
         .flatMap { it.children("counter") }
         .filter { it.getAttribute("type") == "LINE" }
         .sumOf { it.getAttribute("covered").toLong() }
     val bridgeMethods = listOf("NavigationHost", "NavigationHost\$ProjectSources").associate { name ->
         "$name.file" to bridgePackages.flatMap { it.children("class") }
-            .filter { it.getAttribute("name").replace('.', '/') == "com/kotlinorm/compiler/fir/ide/$name" }
+            .filter { it.getAttribute("name").replace('.', '/') == "com/kotlinorm/compiler/kefs/fir/ide/$name" }
             .flatMap { it.children("method") }.filter { it.getAttribute("name") == "file" }
             .flatMap { it.children("counter") }.filter { it.getAttribute("type") == "LINE" }
             .sumOf { it.getAttribute("covered").toLong() }

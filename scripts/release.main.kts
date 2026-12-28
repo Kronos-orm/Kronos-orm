@@ -225,7 +225,7 @@ fun verifyEditorPublication(repository: Path, version: String) {
 
 fun finishStage(repository: Path, version: String) {
     val compiler = repository.resolve("com/kotlinorm/kronos-compiler-plugin/$version")
-    packageLanguageServerFir(compiler, version)
+    packageEditorFrontends(compiler, version)
     refreshModuleFiles(compiler)
     gradleMarker(repository, version)
     script(

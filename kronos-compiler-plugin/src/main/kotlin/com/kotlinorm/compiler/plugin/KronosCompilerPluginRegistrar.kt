@@ -23,6 +23,7 @@ import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlin.compiler.plugin.registerExtension
 import org.jetbrains.kotlin.config.CompilerConfiguration
+import org.jetbrains.kotlin.config.KotlinCompilerVersion
 import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrar
 
 /**
@@ -42,10 +43,15 @@ class KronosCompilerPluginRegistrar : CompilerPluginRegistrar() {
      * platform registrations even in modules with no query expressions.
      */
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
-        // IntelliJ IDEA and the standalone Kotlin server both use the "idea" prefix.
-        // Only the server needs the SDK-specific FIR classes and no backend extensions.
-        if (System.getProperty("intellij.platform.product.mode") == "language_server") {
-            FirExtensionRegistrar.registerExtension(languageServerFir())
+        // Both hosts use the IDEA platform prefix. The standalone server identifies
+        // its product mode, while KEFS runs inside the IDE's bundled "-ij" compiler.
+        val editor = when {
+            System.getProperty("intellij.platform.product.mode") == "language_server" -> "lsp"
+            KotlinCompilerVersion.VERSION?.contains("-ij") == true -> "kefs"
+            else -> null
+        }
+        if (editor != null) {
+            FirExtensionRegistrar.registerExtension(editorFir(editor))
             return
         }
 
@@ -62,13 +68,9 @@ class KronosCompilerPluginRegistrar : CompilerPluginRegistrar() {
         )
     }
 
-    /**
-     * ILS uses a different FIR ABI from the project compiler. Resolve its registrar only
-     * inside the matching server so ordinary builds (including bootstrap) and KEFS can
-     * use the original compiler classes without an IDE SDK on their classpath.
-     */
-    private fun languageServerFir(): FirExtensionRegistrar {
-        return javaClass.classLoader.loadClass("com.kotlinorm.compiler.lsp.fir.KronosFirExtensionRegistrar")
+    /** Load only the matching editor ABI. Ordinary builds need neither editor SDK. */
+    private fun editorFir(host: String): FirExtensionRegistrar {
+        return javaClass.classLoader.loadClass("com.kotlinorm.compiler.$host.fir.KronosFirExtensionRegistrar")
             .asSubclass(FirExtensionRegistrar::class.java)
             .getDeclaredConstructor()
             .newInstance()

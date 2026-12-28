@@ -16,6 +16,6 @@
 
 package com.kotlinorm.compiler.fir.utils
 
-/** The CLI has a single declaration status. Kotlin LSP separates class and callable flags. */
-internal typealias KronosClassStatus = org.jetbrains.kotlin.fir.declarations.impl.FirResolvedDeclarationStatusImpl
-internal typealias KronosCallableStatus = org.jetbrains.kotlin.fir.declarations.impl.FirResolvedDeclarationStatusImpl
+/** The project compiler and Kotlin LSP use separate status types for classes and callables. */
+internal typealias KronosClassStatus = org.jetbrains.kotlin.fir.declarations.impl.FirResolvedClassLikeDeclarationStatusImpl
+internal typealias KronosCallableStatus = org.jetbrains.kotlin.fir.declarations.impl.FirResolvedCallableDeclarationStatusImpl

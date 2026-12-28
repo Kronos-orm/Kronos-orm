@@ -40,11 +40,3 @@ Production code uses the Kotlin compiler API as a compile-only dependency. Kotli
 [Kotlin External FIR Support (KEFS)](https://github.com/Mr3zee/kotlin-external-fir-support), by Mr3zee, loads this compiler plugin into Kotlin IDE analysis. The shared `.idea/kotlin-plugins.xml` configures the Kronos bundle. The official Kotlin Toolchain IDE plugin imports the repository's `project.yaml` build model.
 
 Run `scripts/run build bootstrap` to prepare the ordinary compiler coordinate for import and its IDE compatibility coordinate. The complete CLI JAR is reused byte-for-byte; `kronos-testing/ide` verifies actual editor types, completion, syntax and diagnostics against the loaded class bytes.
-
-### Native Kotlin LSP
-
-The publication build targets the JetBrains server selected by `versions.kotlinLsp` in [the version catalog](../libs.versions.toml). The JAR manifest declares the supported server build. A Gradle JVM project supplies the published compiler plugin through normal project import. An editor that manages its own LSP session can supply the same JAR in the imported module’s `pluginClasspaths`. Resolve `com.kotlinorm:kronos-compiler-plugin` at the project's Kronos version, verify the artifact and check the server build against both `Kotlin-Compiler-Plugin-Since-Build` and `Kotlin-Compiler-Plugin-Until-Build` in the manifest. A missing bound or incompatible build means the editor must not load this adapter. Keep the project build unchanged and avoid registering the plugin twice.
-
-`scripts/run release jvm-stage --repository build/lsp-candidate` compiles shared FIR sources against the pinned server libraries. The four files under `src/kotlinLsp` adapt declaration status, diagnostics and PSI navigation. The server classes live in a separate package. Only the server selects them and registers FIR alone. The project compiler and KEFS keep the original registration path.
-
-Staging verifies the server build bounds and loads the packaged service against the server libraries. When updating the SDK, recheck the embedded compiler version and run a Gradle import with the stock language server. Check projection type refinement, alias completion and definition targets on the imported project.

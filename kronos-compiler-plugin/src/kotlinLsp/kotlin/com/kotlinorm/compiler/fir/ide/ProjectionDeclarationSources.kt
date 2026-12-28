@@ -65,7 +65,7 @@ private fun KronosProjectionModel.declaration(owner: ClassId): KtClass? {
     val file = KtPsiFactory.contextual(origin).createPhysicalFile("$name.kt", text)
     val declaration = file.declarations.single() as KtClass
     val origins = properties.associate { it.name to ((it.source as? KtPsiSourceElement)?.psi ?: origin) }
-    projectionNavigation(origin.project).attach(origin, declaration, origins)
+    if (!projectionNavigation(origin.project).attach(origin, declaration, origins)) return null
     origin.putUserData(key, ProjectionView(WeakReference(this), WeakReference(declaration)))
     return declaration
 }

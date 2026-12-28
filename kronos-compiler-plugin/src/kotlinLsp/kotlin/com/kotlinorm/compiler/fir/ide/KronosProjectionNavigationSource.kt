@@ -25,18 +25,22 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.Key
-import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.util.io.FileUtil
+import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiManager
 import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.testFramework.LightVirtualFile
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
 import org.jetbrains.kotlin.KtPsiSourceElement
 import org.jetbrains.kotlin.KtSourceElement
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaImplementationDetail
 import org.jetbrains.kotlin.analysis.api.KaPlatformInterface
 import org.jetbrains.kotlin.analysis.api.fir.projectStructure.KaFirResolveExtensionGeneratedFilesScope
-import org.jetbrains.kotlin.analysis.api.platform.modification.KotlinModuleStateModificationKind
-import org.jetbrains.kotlin.analysis.api.platform.modification.publishModuleStateModificationEvent
+import org.jetbrains.kotlin.analysis.api.platform.modification.publishGlobalSourceModuleStateModificationEvent
 import org.jetbrains.kotlin.analysis.api.platform.projectStructure.KaResolutionScope
 import org.jetbrains.kotlin.analysis.api.platform.projectStructure.KotlinContentScopeRefiner
 import org.jetbrains.kotlin.analysis.api.platform.projectStructure.KotlinProjectStructureProvider
@@ -46,9 +50,6 @@ import org.jetbrains.kotlin.analysis.api.projectStructure.KaModule
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtFile
-import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.Path
 
 /** LSP supplies unshaded PSI, including temporary copies while completing an expression. */
 internal fun KtSourceElement.projectionCallbackText(): String? = (this as? KtPsiSourceElement)?.psi?.text
@@ -65,7 +66,7 @@ private val projectionClass = Key.create<Boolean>("kronos.projection.class")
 internal fun projectionNavigation(project: Project): ProjectionNavigation =
     project.getUserData(navigation) ?: ProjectionNavigation(project).also {
         Disposer.register(project, it)
-        KotlinContentScopeRefiner.EP_NAME.getPoint(project).registerExtension(it, it)
+        it.registerScope()
         DirectNavigationProvider.EP_NAME.point.registerExtension(it, it)
         project.putUserData(navigation, it)
     }
@@ -77,36 +78,43 @@ internal fun projectionNavigation(project: Project): ProjectionNavigation =
  */
 internal class ProjectionNavigation(private val project: Project) :
     KotlinContentScopeRefiner, DirectNavigationProvider, Disposable {
-    private val pending = mutableSetOf<KaModule>()
     private val views = mutableMapOf<String, Path>()
     private var directory: Path? = null
+
+    /**
+     * A source module captures its scope before FIR first encounters a projection. Invalidate
+     * that snapshot once after registration. The standalone analyzer does not implement
+     * IDEA's per-module package index, so use the source-only notification and preserve
+     * the SDK and library caches. Other compiler class loaders can reuse the same scope.
+     */
+    fun registerScope() {
+        val point = KotlinContentScopeRefiner.EP_NAME.getPoint(project)
+        if (point.extensionList.any { it.javaClass.name == javaClass.name }) return
+        point.registerExtension(this, this)
+        val app = ApplicationManager.getApplication()
+        app.invokeLater {
+            if (!project.isDisposed) app.runWriteAction(Runnable {
+                project.publishGlobalSourceModuleStateModificationEvent()
+            })
+        }
+    }
 
     override fun getEnlargementScopes(module: KaModule): List<GlobalSearchScope> =
         listOf(KaFirResolveExtensionGeneratedFilesScope(listOf(module)))
 
     /** A completion copy sees the same module as the source file from which it was copied. */
-    fun attach(origin: PsiElement, declaration: KtClass, expressions: Map<Name, PsiElement>) {
+    fun attach(origin: PsiElement, declaration: KtClass, expressions: Map<Name, PsiElement>): Boolean {
         var module = KotlinProjectStructureProvider.getModule(project, origin, null)
         while (module is KaDanglingFileModule) module = module.contextModule
         val file = requireNotNull(declaration.containingKtFile.virtualFile)
         file.resolveExtensionFileModule = module
+        // While the initial notification is queued, keep the original field anchors.
+        if (!KaResolutionScope.forModule(module).contains(file)) return false
         declaration.putUserData(projectionClass, true)
         for (property in declaration.getProperties()) {
             property.putUserData(fieldExpression, expressions[property.nameAsName])
         }
-        if (!KaResolutionScope.forModule(module).contains(file)) refresh(module)
-    }
-
-    /** The first query may have been resolved before this module included generated sources. */
-    private fun refresh(module: KaModule) {
-        if (!synchronized(pending) { pending.add(module) }) return
-        val app = ApplicationManager.getApplication()
-        app.invokeLater {
-            synchronized(pending) { pending.remove(module) }
-            if (!project.isDisposed) app.runWriteAction(Runnable {
-                module.publishModuleStateModificationEvent(KotlinModuleStateModificationKind.UPDATE)
-            })
-        }
+        return true
     }
 
     override fun getNavigationElement(element: PsiElement): PsiElement? {
@@ -114,8 +122,13 @@ internal class ProjectionNavigation(private val project: Project) :
         element.getUserData(fieldExpression)?.let { return it.takeIf { source -> source.isValid } }
         if (element !is KtClass || element.getUserData(projectionClass) != true) return null
         return try {
-            val path = materialize(element.containingKtFile)
-            val file = LocalFileSystem.getInstance().findFileByNioFile(path) ?: return null
+            val source = element.containingKtFile
+            val path = materialize(source)
+            // The server indexes workspace files only. Pair the exact text used for ranges
+            // with its disk URI without asking the analyzer to import a temporary file.
+            val file = object : LightVirtualFile(source.name, source.fileType, source.text) {
+                override fun getUrl(): String = VfsUtilCore.pathToUrl(FileUtil.toSystemIndependentName(path.toString()))
+            }
             val view = PsiManager.getInstance(project).findFile(file) as? KtFile
             view?.declarations?.singleOrNull() as? KtClass
         } catch (_: IOException) {

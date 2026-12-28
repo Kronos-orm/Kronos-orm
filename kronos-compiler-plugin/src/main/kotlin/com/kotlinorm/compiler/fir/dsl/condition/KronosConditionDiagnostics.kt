@@ -16,29 +16,23 @@
 
 package com.kotlinorm.compiler.fir.dsl.condition
 
-import com.kotlinorm.compiler.fir.utils.kronosDiagnosticPsiElementClass
+import com.kotlinorm.compiler.fir.utils.kronosDiagnostic
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticFactory0
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticFactoryToRendererMap
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticsContainer
 import org.jetbrains.kotlin.diagnostics.Severity
-import org.jetbrains.kotlin.diagnostics.SourceElementPositioningStrategies
 import org.jetbrains.kotlin.diagnostics.rendering.BaseDiagnosticRendererFactory
 
 /**
  * FIR diagnostics for condition expressions that reference unavailable SQL sources.
  */
 object KronosConditionDiagnostics : KtDiagnosticsContainer() {
-    val UNREGISTERED_CONDITION_SOURCE: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_UNREGISTERED_CONDITION_SOURCE",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val UNREGISTERED_CONDITION_SOURCE: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_UNREGISTERED_CONDITION_SOURCE", Severity.ERROR, getRendererFactory()
     )
 
     private fun diagnostic(name: String, severity: Severity = Severity.ERROR) =
-        KtDiagnosticFactory0(name, severity, SourceElementPositioningStrategies.DEFAULT,
-            kronosDiagnosticPsiElementClass(), getRendererFactory())
+        kronosDiagnostic(name, severity, getRendererFactory())
 
     val INVALID_INSERT_ROWS = diagnostic("KRONOS_INVALID_INSERT_ROWS")
     val INVALID_FILTERED_UPDATE = diagnostic("KRONOS_INVALID_FILTERED_UPDATE")

@@ -42,6 +42,13 @@ class KronosCompilerPluginRegistrar : CompilerPluginRegistrar() {
      * platform registrations even in modules with no query expressions.
      */
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
+        // IntelliJ IDEA and the standalone Kotlin server both use the "idea" prefix.
+        // Only the server needs the SDK-specific FIR classes and no backend extensions.
+        if (System.getProperty("intellij.platform.product.mode") == "language_server") {
+            FirExtensionRegistrar.registerExtension(languageServerFir())
+            return
+        }
+
         val provider = configuration.generatedTypeProviderMode()
         // JVM and metadata-only compilations do not declare a Native initialization entry.
         val nativeEntry = (provider as? GeneratedTypeProviderMode.Native)?.entryFqName
@@ -53,5 +60,17 @@ class KronosCompilerPluginRegistrar : CompilerPluginRegistrar() {
                 provider
             )
         )
+    }
+
+    /**
+     * ILS uses a different FIR ABI from the project compiler. Resolve its registrar only
+     * inside the matching server so ordinary builds (including bootstrap) and KEFS can
+     * use the original compiler classes without an IDE SDK on their classpath.
+     */
+    private fun languageServerFir(): FirExtensionRegistrar {
+        return javaClass.classLoader.loadClass("com.kotlinorm.compiler.lsp.fir.KronosFirExtensionRegistrar")
+            .asSubclass(FirExtensionRegistrar::class.java)
+            .getDeclaredConstructor()
+            .newInstance()
     }
 }

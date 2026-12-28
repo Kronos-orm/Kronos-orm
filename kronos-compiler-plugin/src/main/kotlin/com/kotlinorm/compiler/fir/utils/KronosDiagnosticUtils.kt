@@ -16,16 +16,32 @@
 
 package com.kotlinorm.compiler.fir.utils
 
-import kotlin.reflect.KClass
+import org.jetbrains.kotlin.diagnostics.KtDiagnosticFactory0
+import org.jetbrains.kotlin.diagnostics.Severity
+import org.jetbrains.kotlin.diagnostics.SourceElementPositioningStrategies
+import org.jetbrains.kotlin.diagnostics.rendering.BaseDiagnosticRendererFactory
 
-
-internal fun kronosDiagnosticPsiElementClass(): KClass<*> {
-    val classNames = listOf(
-        "com.intellij.psi.PsiElement",
-        "org.jetbrains.kotlin.com.intellij.psi.PsiElement",
-    )
-    val psiClass = classNames.firstNotNullOfOrNull { name ->
-        runCatching { Class.forName(name).kotlin }.getOrNull()
+/** Kotlin 2.5.0 uses a concrete positioning strategy and the active PSI implementation. */
+internal fun kronosDiagnostic(
+    name: String,
+    severity: Severity,
+    renderer: BaseDiagnosticRendererFactory,
+    declarationName: Boolean = false
+): KtDiagnosticFactory0 {
+    val strategy = if (declarationName) {
+        SourceElementPositioningStrategies.DECLARATION_NAME
+    } else {
+        SourceElementPositioningStrategies.DEFAULT
     }
-    return requireNotNull(psiClass) { "Unable to find IntelliJ PsiElement class for Kronos diagnostics" }
+    return KtDiagnosticFactory0(name, severity, strategy, psiElement, renderer)
 }
+
+/** IDEA uses the unshaded IntelliJ class, whereas the embeddable CLI relocates it. */
+private val psiElement = listOf("com.intellij.psi.PsiElement", "org.jetbrains.kotlin.com.intellij.psi.PsiElement")
+    .firstNotNullOf { name ->
+        try {
+            Class.forName(name).kotlin
+        } catch (_: ClassNotFoundException) {
+            null
+        }
+    }

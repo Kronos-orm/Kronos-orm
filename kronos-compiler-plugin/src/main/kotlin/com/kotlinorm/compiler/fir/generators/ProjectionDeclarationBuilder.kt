@@ -29,6 +29,8 @@ import com.kotlinorm.compiler.fir.projection.KronosProjectionRegistry
 import com.kotlinorm.compiler.fir.projection.ProjectionStorageProperty
 import com.kotlinorm.compiler.fir.projection.fieldsFor
 import com.kotlinorm.compiler.fir.projection.nameFor
+import com.kotlinorm.compiler.fir.utils.KronosCallableStatus
+import com.kotlinorm.compiler.fir.utils.KronosClassStatus
 import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
 import com.kotlinorm.compiler.utils.KPojoClassId
 import com.kotlinorm.compiler.utils.SerializeAnnotationClassId
@@ -53,7 +55,6 @@ import org.jetbrains.kotlin.fir.declarations.builder.buildValueParameter
 import org.jetbrains.kotlin.fir.declarations.impl.FirDefaultPropertyBackingField
 import org.jetbrains.kotlin.fir.declarations.impl.FirDefaultPropertyGetter
 import org.jetbrains.kotlin.fir.declarations.impl.FirDefaultPropertySetter
-import org.jetbrains.kotlin.fir.declarations.impl.FirResolvedDeclarationStatusImpl
 import org.jetbrains.kotlin.fir.expressions.builder.buildAnnotation
 import org.jetbrains.kotlin.fir.expressions.builder.buildAnnotationArgumentMapping
 import org.jetbrains.kotlin.fir.expressions.builder.buildLiteralExpression
@@ -101,7 +102,7 @@ internal object ProjectionDeclarationBuilder {
         moduleData = session.moduleData
         origin = projectionOrigin()
         scopeProvider = FirKotlinScopeProvider()
-        status = projectionStatus().apply {
+        status = KronosClassStatus(Visibilities.Public, Modality.FINAL, EffectiveVisibility.Public).apply {
             isData = true
         }
         classKind = ClassKind.CLASS
@@ -301,8 +302,8 @@ internal object ProjectionDeclarationBuilder {
     /**
      * Only cascade keys without a constructor parameter are private to the projection.
      */
-    private fun projectionStatus(hidden: Boolean = false): FirResolvedDeclarationStatusImpl {
-        return FirResolvedDeclarationStatusImpl(
+    private fun projectionStatus(hidden: Boolean = false): KronosCallableStatus {
+        return KronosCallableStatus(
             if (hidden) Visibilities.Private else Visibilities.Public,
             Modality.FINAL,
             if (hidden) EffectiveVisibility.PrivateInClass else EffectiveVisibility.Public

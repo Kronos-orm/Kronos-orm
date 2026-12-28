@@ -236,7 +236,10 @@ fun exportCoverageInputs(modules: List<String>, output: Path) {
 fun mergeCoverageInputs(cli: Path, ide: Path, modules: List<String> = coverageModules): Boolean {
     val cliManifest = verifyCoverageProvenance(cli, "cli")
     val ideManifest = verifyCoverageProvenance(ide, "ide")
-    require(cliManifest["compilerClassesSha256"] == ideManifest["compilerClassesSha256"]) {
+    // Both full artifact hashes were verified above. The CLI test build has no ILS SDK.
+    // Require every CLI class, including the service entry point, to match the KEFS JAR.
+    val shared = coverageClassesFingerprint(ide.resolve("compiler.jar"), sharedOnly = true)
+    require(cliManifest["compilerClassesSha256"].asText() == shared) {
         "CLI and IDE coverage did not execute byte-identical compiler classes"
     }
     require(cliManifest.path("reports").fieldNames().asSequence().toSet() == modules.toSet()) {

@@ -19,6 +19,7 @@
 package com.kotlinorm.compiler.fir.generators
 
 import com.kotlinorm.compiler.fir.entity.KronosEntityKey
+import com.kotlinorm.compiler.fir.utils.KronosCallableStatus
 import com.kotlinorm.compiler.utils.AppendGeneratedEntityFieldId
 import com.kotlinorm.compiler.utils.GeneratedEntityMapId
 import com.kotlinorm.compiler.utils.GeneratedEntitySnapshotId
@@ -31,7 +32,6 @@ import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.declarations.builder.buildProperty
-import org.jetbrains.kotlin.fir.declarations.impl.FirResolvedDeclarationStatusImpl
 import org.jetbrains.kotlin.fir.expressions.FirBlock
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
@@ -172,7 +172,7 @@ private fun FirSession.snapshotVariable(type: ConeKotlinType, init: FirExpressio
     origin = FirDeclarationOrigin.Plugin(KronosEntityKey)
     isLocal = true
     isVar = false
-    status = FirResolvedDeclarationStatusImpl(Visibilities.Local, Modality.FINAL, EffectiveVisibility.Local)
+    status = KronosCallableStatus(Visibilities.Local, Modality.FINAL, EffectiveVisibility.Local)
     name = snapshotName
     symbol = FirLocalPropertySymbol()
     returnTypeRef = buildResolvedTypeRef { coneType = type }

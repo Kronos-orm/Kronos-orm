@@ -17,6 +17,8 @@
 package com.kotlinorm.compiler.fir
 
 import com.kotlinorm.compiler.KronosCompilerTestEnvironment
+import com.kotlinorm.compiler.fir.platform.NativeInitializationExtension
+import com.kotlinorm.compiler.fir.projection.KronosProjectionCallRefinementExtension
 import com.kotlinorm.compiler.fir.projection.KronosProjectionDeclarationGenerationExtension
 import com.kotlinorm.compiler.fir.projection.KronosProjectionField
 import com.kotlinorm.compiler.fir.projection.KronosProjectionModel
@@ -32,6 +34,7 @@ import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.descriptors.Visibilities
+import org.jetbrains.kotlin.fir.FirImplementationDetail
 import org.jetbrains.kotlin.fir.FirModuleData
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.PrivateSessionConstructor
@@ -40,7 +43,10 @@ import org.jetbrains.kotlin.fir.resolve.transformers.FirDummyCompilerLazyDeclara
 import org.jetbrains.kotlin.fir.symbols.FirLazyDeclarationResolver
 import org.jetbrains.kotlin.fir.caches.FirCachesFactory
 import org.jetbrains.kotlin.fir.caches.FirThreadUnsafeCachesFactory
+import org.jetbrains.kotlin.fir.expressions.builder.buildFunctionCall
 import org.jetbrains.kotlin.fir.extensions.ExperimentalTopLevelDeclarationsGenerationApi
+import org.jetbrains.kotlin.fir.extensions.FirExtensionApiInternals
+import org.jetbrains.kotlin.fir.references.builder.buildSimpleNamedReference
 import org.jetbrains.kotlin.fir.symbols.impl.FirFileSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.types.coneType
@@ -51,6 +57,7 @@ import org.jetbrains.kotlin.platform.jvm.JvmPlatforms
 import org.jetbrains.kotlin.psi.KtPsiFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
@@ -110,6 +117,52 @@ class ProjectionSessionLifetimeTest {
         KronosProjectionRegistry.registerDeclarationGenerator(first, generator)
         assertSame(model, KronosProjectionRegistry.find(first, model.classId))
         assertSame(generator, KronosProjectionRegistry.declarationGenerator(first))
+    }
+
+    /** Neither call refiner may claim a projection when the analysis API restores a local symbol. */
+    @Test
+    @OptIn(FirExtensionApiInternals::class, ExperimentalTopLevelDeclarationsGenerationApi::class)
+    fun `only the top level generator owns projection classes`() = withSource { source ->
+        val session = session()
+        val generator = KronosProjectionDeclarationGenerationExtension(session)
+        val model = model(session, source)
+        KronosProjectionRegistry.register(session, model)
+        val select = buildFunctionCall {
+            calleeReference = buildSimpleNamedReference { name = Name.identifier("select") }
+        }
+        val projection = KronosProjectionCallRefinementExtension(session)
+        val startup = NativeInitializationExtension(session, FqName("example.registerApp"))
+
+        // The result and the sorting context must both resolve through the same top-level symbols.
+        for (symbol in listOf(model.symbol, model.contextSymbol)) {
+            assertSame(symbol, generator.generateTopLevelClassLikeDeclaration(symbol.classId))
+            assertFalse(projection.ownsSymbol(symbol))
+            assertNull(projection.restoreSymbol(select, symbol.classId.shortClassName))
+            assertFailsWith<IllegalStateException> { projection.anchorElement(symbol) }
+            assertFalse(startup.ownsSymbol(symbol))
+            assertNull(startup.restoreSymbol(select, symbol.classId.shortClassName))
+            assertFailsWith<IllegalStateException> { startup.anchorElement(symbol) }
+        }
+    }
+
+    /** A failed early IDE lookup must leave both symbols available for the correct session. */
+    @Test
+    @OptIn(FirImplementationDetail::class)
+    fun `missing generator and foreign class ids cannot bind a projection`() = withSource { source ->
+        val owner = session()
+        val model = model(owner, source)
+        KronosProjectionDeclarationGenerationExtension(owner)
+        val other = session()
+        assertFailsWith<IllegalStateException> {
+            KronosProjectionDeclarationGenerationExtension.ensureProjectionClassBound(other, model)
+        }
+        assertFalse(model.symbol.isBound)
+        assertFailsWith<IllegalStateException> {
+            model.storageFields(ClassId.topLevel(FqName("example.Foreign")))
+        }
+        KronosProjectionDeclarationGenerationExtension.ensureProjectionClassBound(owner, model)
+        assertTrue(model.symbol.isBound)
+        assertNull(KronosProjectionRegistry.find(other, model.classId))
     }
 
     /**

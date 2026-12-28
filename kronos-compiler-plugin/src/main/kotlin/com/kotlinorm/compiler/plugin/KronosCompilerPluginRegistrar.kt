@@ -42,8 +42,9 @@ class KronosCompilerPluginRegistrar : CompilerPluginRegistrar() {
      * platform registrations even in modules with no query expressions.
      */
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
-        // An editor analysis session must never install IR or request a Native provider.
-        if (System.getProperty("idea.platform.prefix") == "IntelliJServer") {
+        // IntelliJ IDEA and the standalone Kotlin server both use the "idea" prefix.
+        // Only the server needs the SDK-specific FIR classes and no backend extensions.
+        if (System.getProperty("intellij.platform.product.mode") == "language_server") {
             FirExtensionRegistrar.registerExtension(languageServerFir())
             return
         }

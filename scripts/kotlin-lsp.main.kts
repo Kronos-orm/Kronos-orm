@@ -130,7 +130,8 @@ fun packageLanguageServerFir(directory: Path, version: String) {
         // Java source launch discovers file system providers on its classpath. The IDE's
         // remote file system requires its own JBR and is unrelated to compiler analysis.
         val analysis = libraries.filterNot { it.fileName.toString() == "intellij.platform.ijent.community.impl.jar" }
-        run(listOf(java.toString(), "-Didea.platform.prefix=IntelliJServer", "-cp",
+        // Match the properties set by the SDK after startup, including IDEA's shared prefix.
+        run(listOf(java.toString(), "-Didea.platform.prefix=idea", "-Dintellij.platform.product.mode=language_server", "-cp",
             (listOf(jar) + analysis).joinToString(File.pathSeparator),
             repositoryRoot.resolve("kronos-testing/ide/lsp/LanguageServerContract.java").toString(), jar.toString()))
     } finally {

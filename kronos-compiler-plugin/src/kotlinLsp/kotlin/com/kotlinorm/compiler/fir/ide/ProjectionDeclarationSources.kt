@@ -29,7 +29,6 @@ import org.jetbrains.kotlin.fir.renderer.ConeTypeRendererForReadability
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtClass
-import org.jetbrains.kotlin.psi.KtPsiFactory
 import org.jetbrains.kotlin.toKtPsiSourceElement
 import java.lang.ref.WeakReference
 
@@ -62,10 +61,8 @@ private fun KronosProjectionModel.declaration(owner: ClassId): KtClass? {
         }
         appendLine("}")
     }
-    val file = KtPsiFactory.contextual(origin).createPhysicalFile("$name.kt", text)
-    val declaration = file.declarations.single() as KtClass
     val origins = properties.associate { it.name to ((it.source as? KtPsiSourceElement)?.psi ?: origin) }
-    if (!projectionNavigation(origin.project).attach(origin, declaration, origins)) return null
+    val declaration = projectionNavigation(origin.project).view(origin, "$name.kt", text, origins) ?: return null
     origin.putUserData(key, ProjectionView(WeakReference(this), WeakReference(declaration)))
     return declaration
 }

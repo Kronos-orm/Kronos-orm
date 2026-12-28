@@ -20,16 +20,16 @@
 package com.kotlinorm.compiler.fir.ide
 
 import com.intellij.navigation.DirectNavigationProvider
+import com.intellij.notebook.editor.BackedVirtualFile
 import com.intellij.openapi.Disposable
-import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.vfs.VfsUtilCore
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiManager
-import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.LightVirtualFile
 import java.io.IOException
 import java.nio.file.Files
@@ -39,14 +39,12 @@ import org.jetbrains.kotlin.KtSourceElement
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaImplementationDetail
 import org.jetbrains.kotlin.analysis.api.KaPlatformInterface
-import org.jetbrains.kotlin.analysis.api.fir.projectStructure.KaFirResolveExtensionGeneratedFilesScope
-import org.jetbrains.kotlin.analysis.api.platform.modification.publishGlobalSourceModuleStateModificationEvent
 import org.jetbrains.kotlin.analysis.api.platform.projectStructure.KaResolutionScope
-import org.jetbrains.kotlin.analysis.api.platform.projectStructure.KotlinContentScopeRefiner
 import org.jetbrains.kotlin.analysis.api.platform.projectStructure.KotlinProjectStructureProvider
 import org.jetbrains.kotlin.analysis.api.platform.projectStructure.resolveExtensionFileModule
 import org.jetbrains.kotlin.analysis.api.projectStructure.KaDanglingFileModule
 import org.jetbrains.kotlin.analysis.api.projectStructure.KaModule
+import org.jetbrains.kotlin.idea.KotlinFileType
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtFile
@@ -61,12 +59,11 @@ private val navigation = Key.create<ProjectionNavigation>("kronos.projection.nav
 private val fieldExpression = Key.create<PsiElement>("kronos.projection.expression")
 private val projectionClass = Key.create<Boolean>("kronos.projection.class")
 
-/** Install handlers once per project. A disposed workspace must release both extension points. */
+/** Install handlers once per project. A disposed workspace must release its navigation handler. */
 @Synchronized
 internal fun projectionNavigation(project: Project): ProjectionNavigation =
     project.getUserData(navigation) ?: ProjectionNavigation(project).also {
         Disposer.register(project, it)
-        it.registerScope()
         DirectNavigationProvider.EP_NAME.point.registerExtension(it, it)
         project.putUserData(navigation, it)
     }
@@ -76,45 +73,32 @@ internal fun projectionNavigation(project: Project): ProjectionNavigation =
  * follows the original SQL expression while Go to Type Definition opens the projection.
  * The application-level provider only handles declarations marked by this project.
  */
-internal class ProjectionNavigation(private val project: Project) :
-    KotlinContentScopeRefiner, DirectNavigationProvider, Disposable {
+internal class ProjectionNavigation(private val project: Project) : DirectNavigationProvider, Disposable {
     private val views = mutableMapOf<String, Path>()
     private var directory: Path? = null
 
     /**
-     * A source module captures its scope before FIR first encounters a projection. Invalidate
-     * that snapshot once after registration. The standalone analyzer does not implement
-     * IDEA's per-module package index, so use the source-only notification and preserve
-     * the SDK and library caches. Other compiler class loaders can reuse the same scope.
+     * Each edit can have its own analyzer project whose source scopes were frozen before FIR
+     * ran. Back the declaration with the query's original file so the workspace index can
+     * determine module membership immediately, including in completion copies. The separate
+     * PSI text supplies declaration ranges without changing or reindexing the Kotlin source.
      */
-    fun registerScope() {
-        val point = KotlinContentScopeRefiner.EP_NAME.getPoint(project)
-        if (point.extensionList.any { it.javaClass.name == javaClass.name }) return
-        point.registerExtension(this, this)
-        val app = ApplicationManager.getApplication()
-        app.invokeLater {
-            if (!project.isDisposed) app.runWriteAction(Runnable {
-                project.publishGlobalSourceModuleStateModificationEvent()
-            })
+    fun view(origin: PsiElement, name: String, text: String, expressions: Map<Name, PsiElement>): KtClass? {
+        val original = origin.containingFile.originalFile.virtualFile ?: return null
+        val file = object : LightVirtualFile(name, KotlinFileType.INSTANCE, text), BackedVirtualFile {
+            override fun getOriginFile(): VirtualFile = original
         }
-    }
-
-    override fun getEnlargementScopes(module: KaModule): List<GlobalSearchScope> =
-        listOf(KaFirResolveExtensionGeneratedFilesScope(listOf(module)))
-
-    /** A completion copy sees the same module as the source file from which it was copied. */
-    fun attach(origin: PsiElement, declaration: KtClass, expressions: Map<Name, PsiElement>): Boolean {
         var module = KotlinProjectStructureProvider.getModule(project, origin, null)
         while (module is KaDanglingFileModule) module = module.contextModule
-        val file = requireNotNull(declaration.containingKtFile.virtualFile)
         file.resolveExtensionFileModule = module
-        // While the initial notification is queued, keep the original field anchors.
-        if (!KaResolutionScope.forModule(module).contains(file)) return false
+        if (!KaResolutionScope.forModule(module).contains(file)) return null
+        val view = PsiManager.getInstance(project).findFile(file) as? KtFile ?: return null
+        val declaration = view.declarations.singleOrNull() as? KtClass ?: return null
         declaration.putUserData(projectionClass, true)
         for (property in declaration.getProperties()) {
             property.putUserData(fieldExpression, expressions[property.nameAsName])
         }
-        return true
+        return declaration
     }
 
     override fun getNavigationElement(element: PsiElement): PsiElement? {

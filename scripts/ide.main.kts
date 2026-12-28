@@ -156,14 +156,20 @@ fun ideBootstrap(repository: Path, libraryVersion: String, kotlinVersion: String
     val jar = directory.resolve("$ideArtifact-$libraryVersion.jar")
     val pom = directory.resolve("$ideArtifact-$libraryVersion.pom")
     ideXmlFactory().newDocumentBuilder().parse(pom.toFile())
-    if (importRepository != null) {
-        packageKefsFir(jar)
-        ideChecksums(jar)
+    // Toolchain already recorded the CLI JAR hash in Gradle module metadata.
+    // Only extend a private copy for local IDE imports. Published candidates
+    // already include both editor front ends before their hashes are computed.
+    val editorJar = if (importRepository == null) jar else {
+        val copy = ideBuild.resolve("bootstrap").createDirectories().resolve(jar.fileName)
+        Files.copy(jar, copy, StandardCopyOption.REPLACE_EXISTING)
+        packageKefsFir(copy)
+        copy
     }
-    val report = ideStage(jar, repository, libraryVersion, targetIdeKotlinVersion).toMutableMap()
+    val report = ideStage(editorJar, repository, libraryVersion, targetIdeKotlinVersion).toMutableMap()
     if (importRepository != null) {
         val target = importRepository.resolve("${ideGroup.replace('.', '/')}/$ideArtifact/$libraryVersion").createDirectories()
-        listOf(jar, pom).forEach { source ->
+        require(target.toRealPath() != directory.toRealPath()) { "IDE import must not overwrite the Toolchain repository" }
+        listOf(editorJar, pom).forEach { source ->
             val destination = target.resolve(source.fileName)
             if (source.toAbsolutePath().normalize() != destination.toAbsolutePath().normalize()) Files.copy(source, destination, StandardCopyOption.REPLACE_EXISTING)
             ideChecksums(destination)

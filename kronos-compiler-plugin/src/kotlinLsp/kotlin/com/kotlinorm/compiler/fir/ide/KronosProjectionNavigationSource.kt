@@ -57,7 +57,7 @@ internal fun hasProjectionNavigationHost(source: KtSourceElement? = null): Boole
 
 private val navigation = Key.create<ProjectionNavigation>("kronos.projection.navigation")
 private val fieldExpression = Key.create<PsiElement>("kronos.projection.expression")
-private val projectionClass = Key.create<Boolean>("kronos.projection.class")
+private val projectionClass = Key.create<ProjectionSource>("kronos.projection.class")
 
 /** Install handlers once per project. A disposed workspace must release its navigation handler. */
 @Synchronized
@@ -83,9 +83,9 @@ internal class ProjectionNavigation(private val project: Project) : DirectNaviga
      * determine module membership immediately, including in completion copies. The separate
      * PSI text supplies declaration ranges without changing or reindexing the Kotlin source.
      */
-    fun view(origin: PsiElement, name: String, text: String, expressions: Map<Name, PsiElement>): KtClass? {
+    fun view(origin: PsiElement, name: String, source: ProjectionSource, expressions: Map<Name, PsiElement>): KtClass? {
         val original = origin.containingFile.originalFile.virtualFile ?: return null
-        val file = object : LightVirtualFile(name, KotlinFileType.INSTANCE, text), BackedVirtualFile {
+        val file = object : LightVirtualFile(name, KotlinFileType.INSTANCE, source.initialText), BackedVirtualFile {
             override fun getOriginFile(): VirtualFile = original
         }
         var module = KotlinProjectStructureProvider.getModule(project, origin, null)
@@ -94,8 +94,8 @@ internal class ProjectionNavigation(private val project: Project) : DirectNaviga
         if (!KaResolutionScope.forModule(module).contains(file)) return null
         val view = PsiManager.getInstance(project).findFile(file) as? KtFile ?: return null
         val declaration = view.declarations.singleOrNull() as? KtClass ?: return null
-        declaration.putUserData(projectionClass, true)
-        for (property in declaration.getProperties()) {
+        declaration.putUserData(projectionClass, source)
+        for (property in declaration.primaryConstructorParameters) {
             property.putUserData(fieldExpression, expressions[property.nameAsName])
         }
         return declaration
@@ -104,13 +104,14 @@ internal class ProjectionNavigation(private val project: Project) : DirectNaviga
     override fun getNavigationElement(element: PsiElement): PsiElement? {
         if (element.project !== project) return null
         element.getUserData(fieldExpression)?.let { return it.takeIf { source -> source.isValid } }
-        if (element !is KtClass || element.getUserData(projectionClass) != true) return null
+        if (element !is KtClass) return null
+        val text = element.getUserData(projectionClass)?.currentText() ?: return null
         return try {
             val source = element.containingKtFile
-            val path = materialize(source)
+            val path = materialize(source.name, text)
             // The server indexes workspace files only. Pair the exact text used for ranges
             // with its disk URI without asking the analyzer to import a temporary file.
-            val file = object : LightVirtualFile(source.name, source.fileType, source.text) {
+            val file = object : LightVirtualFile(source.name, source.fileType, text) {
                 override fun getUrl(): String = VfsUtilCore.pathToUrl(FileUtil.toSystemIndependentName(path.toString()))
             }
             val view = PsiManager.getInstance(project).findFile(file) as? KtFile
@@ -126,10 +127,10 @@ internal class ProjectionNavigation(private val project: Project) : DirectNaviga
      * only on navigation. A changed projection gets a fresh URI so open tabs stay coherent.
      */
     @Synchronized
-    private fun materialize(file: KtFile): Path = views.getOrPut(file.text) {
+    private fun materialize(name: String, text: String): Path = views.getOrPut(text) {
         val root = directory ?: Files.createTempDirectory("kronos-projections-").also { directory = it }
-        val path = Files.createTempFile(root, "view-", "-${file.name}")
-        Files.write(path, file.text.toByteArray())
+        val path = Files.createTempFile(root, "view-", "-$name")
+        Files.write(path, text.toByteArray())
         path.toFile().setReadOnly()
         path
     }

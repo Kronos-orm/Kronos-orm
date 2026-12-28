@@ -17,6 +17,7 @@
 package com.kotlinorm.compiler.fir.ide
 
 import com.kotlinorm.compiler.fir.projection.KronosProjectionModel
+import com.kotlinorm.compiler.fir.projection.KronosProjectionRegistry
 import com.kotlinorm.compiler.fir.projection.fieldsFor
 import com.kotlinorm.compiler.fir.projection.nameFor
 import com.intellij.openapi.util.Key
@@ -38,11 +39,41 @@ private val resultView = Key.create<ProjectionView>("kronos.result")
 private val contextView = Key.create<ProjectionView>("kronos.context")
 
 /**
+ * FIR builds the class before resolving some expressions such as rowNumber().over { ... }.
+ * Resolve the visible fields again on navigation so the file reflects the same refinement
+ * as property hover. A retained PSI node must never keep the compiler session alive.
+ */
+internal class ProjectionSource(session: FirSession, private val owner: ClassId, model: KronosProjectionModel) {
+    private val sessionRef = WeakReference(session)
+    private val symbol = WeakReference(model.symbol)
+    val initialText = model.declarationText(owner)
+
+    fun currentText(): String {
+        val session = sessionRef.get() ?: return initialText
+        val current = KronosProjectionRegistry.find(session, owner) ?: return initialText
+        return if (current.symbol === symbol.get()) current.declarationText(owner) else initialText
+    }
+}
+
+/** Present only public constructor properties. Hidden columns used for hydration stay internal. */
+private fun KronosProjectionModel.declarationText(owner: ClassId): String = buildString {
+    appendLine("package ${owner.packageFqName.asString()}.navigation")
+    appendLine()
+    appendLine("class ${nameFor(owner).asString()}(")
+    for (field in fieldsFor(owner)) {
+        append("    var `${field.name.asString()}`: ")
+        ConeTypeRendererForReadability(this, idRendererCreator = ::ConeFullyQualifiedIdRenderer).render(field.type)
+        appendLine(",")
+    }
+    appendLine(")")
+}
+
+/**
  * For select { [it.id.alias("uid")] }, hover needs a named Kotlin property. Its definition
  * still belongs to the alias expression. Keep the two targets separate and attach only
  * the generated class to the module, never a second physical source root.
  */
-private fun KronosProjectionModel.declaration(owner: ClassId): KtClass? {
+private fun KronosProjectionModel.declaration(session: FirSession, owner: ClassId): KtClass? {
     val origin = (anchor as? KtPsiSourceElement)?.psi ?: return null
     if (!origin.isValid || origin.project.isDisposed) return null
     val key = if (owner == contextClassId) contextView else resultView
@@ -50,27 +81,16 @@ private fun KronosProjectionModel.declaration(owner: ClassId): KtClass? {
 
     val properties = fieldsFor(owner)
     val name = nameFor(owner).asString()
-    val text = buildString {
-        appendLine("package ${owner.packageFqName.asString()}.navigation")
-        appendLine()
-        appendLine("class $name {")
-        for (field in properties) {
-            append("    val `${field.name.asString()}`: ")
-            ConeTypeRendererForReadability(this, idRendererCreator = ::ConeFullyQualifiedIdRenderer).render(field.type)
-            appendLine(" get() = error(\"Generated projection\")")
-        }
-        appendLine("}")
-    }
+    val source = ProjectionSource(session, owner, this)
     val origins = properties.associate { it.name to ((it.source as? KtPsiSourceElement)?.psi ?: origin) }
-    val declaration = projectionNavigation(origin.project).view(origin, "$name.kt", text, origins) ?: return null
+    val declaration = projectionNavigation(origin.project).view(origin, "$name.kt", source, origins) ?: return null
     origin.putUserData(key, ProjectionView(WeakReference(this), WeakReference(declaration)))
     return declaration
 }
 
 /** A real class PSI is required by the server's Go to Type Definition action. */
-@Suppress("UNUSED_PARAMETER")
 internal fun KronosProjectionModel.generatedClassSource(session: FirSession, ownerClassId: ClassId): KtSourceElement? =
-    declaration(ownerClassId)?.toKtPsiSourceElement()
+    declaration(session, ownerClassId)?.toKtPsiSourceElement()
         ?: sourceDeclaration.fakeElement(KtFakeSourceElementKind.PluginGenerated.Custom(ownerClassId))
 
 /** Members can be requested before the owning FIR class symbol is bound. */
@@ -80,13 +100,12 @@ internal class ProjectionMemberSources(
 )
 
 /** Resolve hover against the property declaration, even when an alias has no source property of its own. */
-@Suppress("UNUSED_PARAMETER")
 internal fun KronosProjectionModel.generatedMemberSources(
     session: FirSession,
     ownerClassId: ClassId
 ): ProjectionMemberSources {
-    val view = declaration(ownerClassId)
-    val members = view?.getProperties().orEmpty().associateBy { it.nameAsName }
+    val view = declaration(session, ownerClassId)
+    val members = view?.primaryConstructorParameters.orEmpty().associateBy { it.nameAsName }
     return ProjectionMemberSources(
         view?.toKtPsiSourceElement() ?: anchor,
         fieldsFor(ownerClassId).associate { field ->

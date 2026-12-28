@@ -12,8 +12,10 @@ import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
 
 // Kotlin LSP exposes its own FIR ABI. Only its JVM libraries are compile inputs, on all hosts.
-val lspBuild = "271.6135.0"
-val lspFirPackage = "com.kotlinorm.compiler.ils271.fir"
+val lspBuild = catalog().path("versions").path("kotlinLsp").asText().also {
+    require(it.matches(Regex("""\d+\.\d+\.\d+"""))) { "Missing or invalid versions.kotlinLsp" }
+}
+val lspFirPackage = "com.kotlinorm.compiler.lsp.fir"
 val lspFirPath = lspFirPackage.replace('.', '/')
 val lspRegistrar = "$lspFirPath/KronosFirExtensionRegistrar.class"
 val lspSourceRoot = repositoryRoot.resolve("kronos-compiler-plugin/src")
@@ -49,7 +51,7 @@ fun languageServerLibraries(): List<Path> {
 fun stageLanguageServerSources(destination: Path) {
     val fir = "kotlin/com/kotlinorm/compiler/fir"
     val shared = lspSourceRoot.resolve("main/$fir")
-    val overrides = lspSourceRoot.resolve("ils271/$fir")
+    val overrides = lspSourceRoot.resolve("kotlinLsp/$fir")
     val replacements = tree(overrides).filter { it.extension == "kt" }.associateBy { overrides.relativize(it) }
     require(replacements.isNotEmpty() && replacements.keys.all { shared.resolve(it).isRegularFile() })
     val directive = Regex("""(?m)^(package |import )com\.kotlinorm\.compiler\.fir\b""")
@@ -67,10 +69,11 @@ fun compileLanguageServerFir(jar: Path, sources: Path, output: Path, libraries: 
     val compiler = Path.of(requireNotNull(System.getProperty("kotlin.home")), "lib")
     val classpath = (listOf(compiler.resolve("kotlin-stdlib.jar")) + libraries + listOf(jar))
         .joinToString(File.pathSeparator)
+    val language = versions().getValue("kotlin").substringBeforeLast('.')
     val java = Path.of(System.getProperty("java.home"), "bin", if (windows) "java.exe" else "java")
     run(listOf(java.toString(), "-Xmx2200m", "-cp", compiler.resolve("*").toString(),
         "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler", "-no-reflect", "-no-stdlib",
-        "-module-name", "kronos_ils271", "-Xjdk-release=8", "-language-version", "2.5", "-api-version", "2.5",
+        "-module-name", "kronos_lsp", "-Xjdk-release=8", "-language-version", language, "-api-version", language,
         "-Xcollection-literals", "-Xcontext-sensitive-resolution", "-Xexpect-actual-classes",
         "-classpath", classpath, "-Xfriend-paths=$jar", "-d", output.toString(), sources.toString()))
     require(output.resolve(lspRegistrar).isRegularFile()) { "Missing Kotlin LSP registrar" }
@@ -97,7 +100,7 @@ fun appendLanguageServerFiles(jar: Path, root: Path, sources: Boolean) {
                 for (file in tree(root).filter { it.isRegularFile() }) {
                     val relative = root.relativize(file).joinToString("/")
                     val path = if (sources) "$lspFirPath/$relative" else relative
-                    require(path.startsWith("$lspFirPath/") || path == "META-INF/kronos_ils271.kotlin_module")
+                    require(path.startsWith("$lspFirPath/") || path == "META-INF/kronos_lsp.kotlin_module")
                     output.putNextEntry(ZipEntry(path).apply { time = 0L })
                     Files.copy(file, output)
                     output.closeEntry()
@@ -124,8 +127,11 @@ fun packageLanguageServerFir(directory: Path, version: String) {
         appendLanguageServerFiles(jar, classes, sources = false)
         appendLanguageServerFiles(Path.of("$base-sources.jar"), sources, sources = true)
         val java = Path.of(System.getProperty("java.home"), "bin", if (windows) "java.exe" else "java")
+        // Java source launch discovers file system providers on its classpath. The IDE's
+        // remote file system requires its own JBR and is unrelated to compiler analysis.
+        val analysis = libraries.filterNot { it.fileName.toString() == "intellij.platform.ijent.community.impl.jar" }
         run(listOf(java.toString(), "-Didea.platform.prefix=IntelliJServer", "-cp",
-            (listOf(jar) + libraries).joinToString(File.pathSeparator),
+            (listOf(jar) + analysis).joinToString(File.pathSeparator),
             repositoryRoot.resolve("kronos-testing/ide/lsp/LanguageServerContract.java").toString(), jar.toString()))
     } finally {
         deleteTree(work)

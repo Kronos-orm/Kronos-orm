@@ -23,7 +23,6 @@ import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlin.compiler.plugin.registerExtension
 import org.jetbrains.kotlin.config.CompilerConfiguration
-import org.jetbrains.kotlin.config.KotlinCompilerVersion
 import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrar
 
 /**
@@ -68,9 +67,7 @@ class KronosCompilerPluginRegistrar : CompilerPluginRegistrar() {
      * use the original compiler classes without an IDE SDK on their classpath.
      */
     private fun languageServerFir(): FirExtensionRegistrar {
-        val compiler = KotlinCompilerVersion.getVersion()
-        require(compiler == "2.5.20-dev-6958") { "Unsupported Kotlin LSP compiler: $compiler" }
-        return javaClass.classLoader.loadClass("com.kotlinorm.compiler.ils271.fir.KronosFirExtensionRegistrar")
+        return javaClass.classLoader.loadClass("com.kotlinorm.compiler.lsp.fir.KronosFirExtensionRegistrar")
             .asSubclass(FirExtensionRegistrar::class.java)
             .getDeclaredConstructor()
             .newInstance()

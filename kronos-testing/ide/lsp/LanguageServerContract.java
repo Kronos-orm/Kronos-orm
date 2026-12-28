@@ -12,7 +12,7 @@ import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrar;
 /** Load the staged service on the real Kotlin LSP classpath, without the CLI compiler. */
 public final class LanguageServerContract {
     private static final String SERVICE = "META-INF/services/" + CompilerPluginRegistrar.class.getName();
-    private static final String FIR = "com.kotlinorm.compiler.ils271.fir.";
+    private static final String FIR = "com.kotlinorm.compiler.lsp.fir.";
 
     private LanguageServerContract() {}
 

@@ -67,6 +67,7 @@ users.forEach { println(it.name) }
 
 | Kronos | 构建所用 Kotlin |
 | --- | --- |
+| 0.5.1-SNAPSHOT | 2.5.0 |
 | **[0.5.0](https://central.sonatype.com/artifact/com.kotlinorm/kronos-core/0.5.0)** | **2.5.0** |
 | 0.4.0 | 2.4.21 |
 | 0.3.1 | 2.4.0 |
@@ -78,6 +79,8 @@ users.forEach { println(it.name) }
 | 0.0.6 | 2.2.21 |
 | 0.0.3–0.0.5 | 2.1.21 |
 | 0.0.1–0.0.2 | 2.1.0 |
+
+0.5.1-SNAPSHOT 的 OpenIDEA 原生支持面向 [Kotlin LSP 271.6135.0](https://github.com/Kotlin/kotlin-lsp/releases/tag/kotlin-lsp%2Fv271.6135.0)。
 
 ## IDE 支持
 

@@ -21,7 +21,7 @@ import org.jetbrains.kotlin.diagnostics.PositioningStrategyKinds
 import org.jetbrains.kotlin.diagnostics.Severity
 import org.jetbrains.kotlin.diagnostics.rendering.BaseDiagnosticRendererFactory
 
-/** ILS 271 selects a PSI or light-tree strategy itself from the requested kind. */
+/** Kotlin LSP selects a PSI or light-tree strategy itself from the requested kind. */
 internal fun kronosDiagnostic(
     name: String,
     severity: Severity,

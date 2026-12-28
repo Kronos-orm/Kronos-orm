@@ -43,8 +43,8 @@ Run `scripts/run build bootstrap` to prepare the ordinary compiler coordinate fo
 
 ### Native Kotlin LSP
 
-The publication build also targets [Kotlin LSP 271.6135.0](https://github.com/Kotlin/kotlin-lsp/releases/tag/kotlin-lsp%2Fv271.6135.0) with its embedded Kotlin 2.5.20-dev-6958 compiler. A Gradle JVM project supplies the published compiler plugin through normal project import. OpenIDEA can use the stock server without a separate launcher.
+The publication build targets the JetBrains server selected by `versions.kotlinLsp` in [the version catalog](../libs.versions.toml). The JAR manifest declares the supported server build. A Gradle JVM project supplies the published compiler plugin through normal project import. OpenIDEA can use the stock server without a separate launcher.
 
-`scripts/run release jvm-stage --repository build/lsp-candidate` compiles shared FIR sources against the pinned server libraries. The four files under `src/ils271` adapt declaration status, diagnostics and PSI navigation. The server classes live in a separate package. Only the server selects them and registers FIR alone. The project compiler and KEFS keep the original registration path.
+`scripts/run release jvm-stage --repository build/lsp-candidate` compiles shared FIR sources against the pinned server libraries. The four files under `src/kotlinLsp` adapt declaration status, diagnostics and PSI navigation. The server classes live in a separate package. Only the server selects them and registers FIR alone. The project compiler and KEFS keep the original registration path.
 
 Staging verifies the server build bounds and loads the packaged service against the server libraries. When updating the SDK, recheck the embedded compiler version and run a Gradle import with the stock language server. Check projection type refinement, alias completion and definition targets on the imported project.

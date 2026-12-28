@@ -35,7 +35,6 @@ import org.jetbrains.kotlin.backend.common.lower.createIrBuilder
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
 import org.jetbrains.kotlin.descriptors.Modality
-import org.jetbrains.kotlin.descriptors.impl.MutablePackageFragmentDescriptor
 import org.jetbrains.kotlin.ir.UNDEFINED_OFFSET
 import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
 import org.jetbrains.kotlin.ir.builders.declarations.IrValueParameterBuilder
@@ -71,7 +70,6 @@ import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrValueParameter
 import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
 import org.jetbrains.kotlin.ir.declarations.impl.IrFileImpl
-import org.jetbrains.kotlin.ir.declarations.moduleDescriptor
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.expressions.impl.IrFunctionExpressionImpl
@@ -240,8 +238,7 @@ internal object GeneratedTypeProviderGenerator {
 
     /** Reuse the real source entry so incremental output cleanup can remove this class on a rename. */
     private fun IrModuleFragment.newProviderFile(source: IrFile): IrFile {
-        val fragment = MutablePackageFragmentDescriptor(source.moduleDescriptor, GeneratedFactoryPackageFqName)
-        return IrFileImpl(source.fileEntry, fragment, this).also { files += it }
+        return IrFileImpl(source.fileEntry, GeneratedFactoryPackageFqName, this).also { files += it }
     }
 
     /**

@@ -18,7 +18,6 @@ package com.kotlinorm.compiler.backend.generators
 
 import com.kotlinorm.compiler.fir.projection.KronosProjectionGeneratedDeclarationKey
 import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
-import org.jetbrains.kotlin.descriptors.impl.MutablePackageFragmentDescriptor
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
 import org.jetbrains.kotlin.fir.builder.buildPackageDirective
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
@@ -29,7 +28,6 @@ import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.impl.IrFileImpl
-import org.jetbrains.kotlin.ir.declarations.moduleDescriptor
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 
 /**
@@ -93,11 +91,9 @@ internal class ProjectionOutputFiles(private val nativeProjectionAnchorName: Str
      * while retaining the source entry and module association used by backend output tracking.
      */
     private fun createProjectionFile(sourceFile: IrFile): IrFile {
-        val fileEntry = sourceFile.fileEntry
-        val packageFragment = MutablePackageFragmentDescriptor(sourceFile.moduleDescriptor, GeneratedProjectionPackageFqName)
         return IrFileImpl(
-            fileEntry = fileEntry,
-            packageFragmentDescriptor = packageFragment,
+            fileEntry = sourceFile.fileEntry,
+            packageFqName = GeneratedProjectionPackageFqName,
             module = this.module
         ).also { file ->
             // The metadata registrar needs a FIR container in the generated class's package.

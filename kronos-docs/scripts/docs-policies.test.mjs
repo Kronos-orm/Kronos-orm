@@ -171,8 +171,19 @@ test('downloadable Toolchain modules use the documented release runtime and comp
     const macro = readFileSync(join(root, 'src/app/docs/macros/common.njk'), 'utf8');
     const version = macro.match(/kronosVersion\(\) -%\}([^{}]+)\{%/)[1];
     const example = join(root, 'src/assets/examples/kotlin-toolchain');
-    // Check the shared template against the project compiler, separately from IDEA.
-    const compiler = readFileSync(join(root, '../libs.versions.toml'), 'utf8').match(/^kotlin = "([^"]+)"/m)[1];
+    // Downloads target the published release. A development snapshot can use a newer compiler.
+    const catalog = readFileSync(join(root, '../libs.versions.toml'), 'utf8');
+    const projectCompiler = catalog.match(/^kotlin = "([^"]+)"/m)[1];
+    const projectVersion = catalog.match(/^kronos-compiler-plugin = .*version = "([^"]+)"/m)[1];
+    const projectTemplate = readFileSync(join(root, '../templates/common.module-template.yaml'), 'utf8');
+    assert.equal(projectTemplate.match(/^  kotlin:\n    version: (\S+)/m)[1], projectCompiler);
+    const compiler = readFileSync(join(root, '../README.MD'), 'utf8').match(/kotlin\("jvm"\) version "([^"]+)"/)[1];
+    for (const file of ['README.MD', 'README-zh_CN.MD']) {
+        const readme = readFileSync(join(root, '..', file), 'utf8');
+        assert(readme.includes('kotlin("jvm") version "' + compiler + '"'));
+        assert(readme.includes('id("com.kotlinorm.kronos-gradle-plugin") version "' + version + '"'));
+    }
+    if (version === projectVersion) assert.equal(compiler, projectCompiler);
     const level = compiler.split('.').slice(0, 2).join('.');
     const template = readFileSync(join(example, 'common.module-template.yaml'), 'utf8');
     for (const field of ['version: ' + compiler, 'languageVersion: ' + level, 'apiVersion: ' + level]) {

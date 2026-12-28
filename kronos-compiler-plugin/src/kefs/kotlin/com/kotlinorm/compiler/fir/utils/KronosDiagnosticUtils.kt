@@ -16,18 +16,23 @@
 
 package com.kotlinorm.compiler.fir.utils
 
+import com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticFactory0
-import org.jetbrains.kotlin.diagnostics.PositioningStrategyKinds
 import org.jetbrains.kotlin.diagnostics.Severity
+import org.jetbrains.kotlin.diagnostics.SourceElementPositioningStrategies
 import org.jetbrains.kotlin.diagnostics.rendering.BaseDiagnosticRendererFactory
 
-/** Kotlin LSP selects a PSI or light-tree strategy itself from the requested kind. */
+/** IDEA 2026.2 uses a concrete positioning strategy and the active PSI implementation. */
 internal fun kronosDiagnostic(
     name: String,
     severity: Severity,
     renderer: BaseDiagnosticRendererFactory,
     declarationName: Boolean = false
 ): KtDiagnosticFactory0 {
-    val kind = if (declarationName) PositioningStrategyKinds.DECLARATION_NAME else PositioningStrategyKinds.DEFAULT
-    return KtDiagnosticFactory0(name, severity, kind, renderer)
+    val strategy = if (declarationName) {
+        SourceElementPositioningStrategies.DECLARATION_NAME
+    } else {
+        SourceElementPositioningStrategies.DEFAULT
+    }
+    return KtDiagnosticFactory0(name, severity, strategy, PsiElement::class, renderer)
 }

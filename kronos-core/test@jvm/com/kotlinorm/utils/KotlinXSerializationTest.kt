@@ -13,6 +13,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.serializer
 import kotlin.reflect.KType
 import kotlin.test.AfterTest
@@ -100,6 +101,17 @@ class KotlinXSerializationTest {
         if (::codecRegistration.isInitialized) {
             codecRegistration.close()
         }
+    }
+
+    @Test
+    fun generatedMetadataStaysOutOfSerializedEntities() {
+        val json = Json { encodeDefaults = true }
+        val entity = TestPojo(id = JsonPrimitive(7), name = "Ada")
+        val payload = json.encodeToString(TestPojo.serializer(), entity)
+        assertEquals(setOf("id", "name", "age", "version"), json.parseToJsonElement(payload).jsonObject.keys)
+        val decoded = json.decodeFromString(TestPojo.serializer(), payload)
+        assertEquals(entity, decoded)
+        assertEquals(entity.__columns.map { it.name }, decoded.__columns.map { it.name })
     }
 
     @Test

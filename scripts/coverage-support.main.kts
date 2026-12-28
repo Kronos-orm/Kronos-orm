@@ -20,7 +20,10 @@ fun coverageClassesFingerprint(jar: Path, sharedOnly: Boolean = false): String {
     ZipFile(jar.toFile()).use { archive ->
         val entries = archive.entries().asSequence()
             .filter { it.name.endsWith(".class") }
-            .filterNot { sharedOnly && it.name.startsWith("com/kotlinorm/compiler/lsp/fir/") }
+            .filterNot { entry ->
+                sharedOnly && (entry.name.startsWith("com/kotlinorm/compiler/lsp/fir/") ||
+                    entry.name.startsWith("com/kotlinorm/compiler/kefs/fir/"))
+            }
             .sortedBy { it.name }.toList()
         require(entries.isNotEmpty()) { "Compiler coverage artifact has no classes: $jar" }
         for (entry in entries) {

@@ -1134,7 +1134,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
                             KotlinCompilerPluginsProvider.getInstance(file.project)
                                 ?.getRegisteredExtensions(registrationModule, FirExtensionRegistrarAdapter)
                                 ?.map {
-                                    if (it.javaClass.name == "com.kotlinorm.compiler.fir.KronosFirExtensionRegistrar") {
+                                    if (it.javaClass.name == "com.kotlinorm.compiler.kefs.fir.KronosFirExtensionRegistrar") {
                                         val loader = it.javaClass.classLoader
                                         val mismatched = expectedClassBytes.keys.filter { name ->
                                             val loadedBytes = loader.getResourceAsStream(name)?.use { stream -> stream.readBytes() }
@@ -1166,7 +1166,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
                 Thread.sleep(25)
                 continue
             }
-            if ("com.kotlinorm.compiler.fir.KronosFirExtensionRegistrar" in names) {
+            if ("com.kotlinorm.compiler.kefs.fir.KronosFirExtensionRegistrar" in names) {
                 println("KEFS loaded byte-identical compiler classes (${expectedClassBytes.size}), artifact SHA-256=$expectedArtifactHash")
                 return
             }
@@ -1198,7 +1198,7 @@ class KefsProjectionFixtureTest : BasePlatformTestCase() {
         expectedClassBytes = java.util.zip.ZipFile(expectedJar).use { archive ->
             archive.entries().asSequence().filter {
                 it.name.endsWith(".class") && (
-                    it.name.startsWith("com/kotlinorm/compiler/fir/") ||
+                    it.name.startsWith("com/kotlinorm/compiler/kefs/fir/") ||
                     it.name == "com/kotlinorm/compiler/plugin/KronosCompilerPluginRegistrar.class" ||
                     it.name == "com/kotlinorm/compiler/plugin/KronosCommandLineProcessor.class"
                 )

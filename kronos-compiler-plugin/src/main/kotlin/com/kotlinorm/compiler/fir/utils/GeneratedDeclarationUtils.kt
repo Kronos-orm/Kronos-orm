@@ -19,8 +19,22 @@
 package com.kotlinorm.compiler.fir.utils
 
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
+import org.jetbrains.kotlin.fir.expressions.FirAnnotation
+import org.jetbrains.kotlin.fir.expressions.builder.buildAnnotation
+import org.jetbrains.kotlin.fir.expressions.builder.buildAnnotationArgumentMapping
 import org.jetbrains.kotlin.fir.extensions.FirDeclarationGenerationExtension
 import org.jetbrains.kotlin.fir.ownerGenerator
+import org.jetbrains.kotlin.fir.types.builder.buildResolvedTypeRef
+import org.jetbrains.kotlin.fir.types.constructClassLikeType
+import org.jetbrains.kotlin.name.ClassId
+
+/** Attach a resolved, argument-free annotation without requiring source PSI on a generated declaration. */
+internal fun ClassId.markerAnnotation(): FirAnnotation = buildAnnotation {
+    annotationTypeRef = buildResolvedTypeRef {
+        coneType = this@markerAnnotation.constructClassLikeType(emptyArray(), false)
+    }
+    argumentMapping = buildAnnotationArgumentMapping {}
+}
 
 /**
  * FIR normally records ownership during classifier lookup. Projections and entity descriptor

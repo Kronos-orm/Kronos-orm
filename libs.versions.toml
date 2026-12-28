@@ -1,5 +1,5 @@
 [versions]
-kotlin = "2.5.0"
+kotlin = "2.5.20-Beta1"
 datetime = "0.8.0"
 serialization = "1.11.0"
 dbcp2 = "2.14.0"
@@ -42,6 +42,8 @@ logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "lo
 kotlin-script-runtime = { module = "org.jetbrains.kotlin:kotlin-script-runtime", version.ref = "kotlin" }
 kotlin-annotations-jvm = { module = "org.jetbrains.kotlin:kotlin-annotations-jvm", version.ref = "kotlin" }
 kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler", version.ref = "kotlin" }
+# Compile only the KEFS front end against the declaration and diagnostic ABI used by IDEA 2026.2.
+kefs-compiler-api = { module = "org.jetbrains.kotlin:kotlin-compiler", version = "2.5.0" }
 kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
 kotlin-serialization-compiler = { module = "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable", version.ref = "kotlin" }
 kotlin-compiler-internal-test-framework = { module = "org.jetbrains.kotlin:kotlin-compiler-internal-test-framework", version.ref = "kotlin" }

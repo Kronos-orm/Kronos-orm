@@ -1,5 +1,5 @@
 #!/usr/bin/env kotlin
-@file:Import("common.main.kts", "coverage-support.main.kts")
+@file:Import("common.main.kts", "coverage-support.main.kts", "kotlin-lsp.main.kts")
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -147,18 +147,29 @@ fun ideStage(jar: Path, repository: Path, libraryVersion: String, ideKotlinVersi
  * Snapshot metadata below belongs only to the ordinary local Maven import.
  */
 fun ideBootstrap(repository: Path, libraryVersion: String, kotlinVersion: String, importRepository: Path?): List<Map<String, Any>> {
-    require(kotlinVersion == "2.5.0" && kotlinVersion == versions().getValue("kotlin")) {
-        "Kronos $libraryVersion requires Kotlin CLI 2.5.0, got $kotlinVersion"
+    val expectedKotlin = versions().getValue("kotlin")
+    require(kotlinVersion == expectedKotlin) {
+        "Kronos $libraryVersion requires Kotlin CLI $expectedKotlin, got $kotlinVersion"
     }
     val targetIdeKotlinVersion = editorCompilerVersion()
     val directory = repository.resolve("${ideGroup.replace('.', '/')}/$ideArtifact/$libraryVersion")
     val jar = directory.resolve("$ideArtifact-$libraryVersion.jar")
     val pom = directory.resolve("$ideArtifact-$libraryVersion.pom")
     ideXmlFactory().newDocumentBuilder().parse(pom.toFile())
-    val report = ideStage(jar, repository, libraryVersion, targetIdeKotlinVersion).toMutableMap()
+    // Toolchain already recorded the CLI JAR hash in Gradle module metadata.
+    // Only extend a private copy for local IDE imports. Published candidates
+    // already include both editor front ends before their hashes are computed.
+    val editorJar = if (importRepository == null) jar else {
+        val copy = ideBuild.resolve("bootstrap").createDirectories().resolve(jar.fileName)
+        Files.copy(jar, copy, StandardCopyOption.REPLACE_EXISTING)
+        packageKefsFir(copy)
+        copy
+    }
+    val report = ideStage(editorJar, repository, libraryVersion, targetIdeKotlinVersion).toMutableMap()
     if (importRepository != null) {
         val target = importRepository.resolve("${ideGroup.replace('.', '/')}/$ideArtifact/$libraryVersion").createDirectories()
-        listOf(jar, pom).forEach { source ->
+        require(target.toRealPath() != directory.toRealPath()) { "IDE import must not overwrite the Toolchain repository" }
+        listOf(editorJar, pom).forEach { source ->
             val destination = target.resolve(source.fileName)
             if (source.toAbsolutePath().normalize() != destination.toAbsolutePath().normalize()) Files.copy(source, destination, StandardCopyOption.REPLACE_EXISTING)
             ideChecksums(destination)
@@ -200,7 +211,7 @@ fun ideVerify(results: Path, cliJar: Path): Map<String, Any> {
     } }
     val digest = ideDigest(cliJar)
     val checked = ZipFile(cliJar.toFile()).use { archive -> archive.entries().asSequence().count { entry ->
-        entry.name.endsWith(".class") && (entry.name.startsWith("com/kotlinorm/compiler/fir/") || entry.name in listOf(
+        entry.name.endsWith(".class") && (entry.name.startsWith("com/kotlinorm/compiler/kefs/fir/") || entry.name in listOf(
             "com/kotlinorm/compiler/plugin/KronosCompilerPluginRegistrar.class", "com/kotlinorm/compiler/plugin/KronosCommandLineProcessor.class"))
     } }
     require(checked > 0)
@@ -356,6 +367,7 @@ fun idePrepare(requested: String?, cliJar: Path, coreJar: Path, syntaxJar: Path)
     }
     val originalDirectory = ideBuild.resolve("original-repository/com/kotlinorm/kronos-compiler-plugin/$libraryVersion").createDirectories()
     val original = originalDirectory.resolve("kronos-compiler-plugin-$libraryVersion.jar"); Files.copy(cliJar, original, StandardCopyOption.REPLACE_EXISTING)
+    packageKefsFir(original)
     ideStage(original, compat, libraryVersion, compilerVersion)
     fun stageLibrary(module: String, source: Path): Path {
         val target = ideRuntimeJar(module, source)
@@ -521,19 +533,20 @@ fun ideMain(arguments: List<String>): Any {
             if (!options.has("--skip-build")) script("build", listOf("task", ":kronos-core:jarJvm", ":kronos-syntax:jarJvm"))
             artifacts.values.forEach { require(it.isRegularFile()) { "Missing artifact $it" } }
             val (_, jvmArguments) = idePrepare(options.one("--ide-path"), artifacts.getValue("cli"), artifacts.getValue("core"), artifacts.getValue("syntax"))
+            val editorJar = Path.of(jsonMapper.readTree(ideBuild.resolve("compatibility-repository/compatibility-candidate.json").toFile())["sourceJar"].asText())
             if (command == "prepare") return jsonMapper.readTree(ideBuild.resolve("sdk.json").toFile())
             val coverage = options.one("--coverage-dir")?.let { Path.of(it).toAbsolutePath().normalize() }
             ideRunEditorTests(jvmArguments, coverage)
-            val result = ideVerify(ideBuild.resolve("toolchain/reports/ide/jvm"), artifacts.getValue("cli"))
+            val result = ideVerify(ideBuild.resolve("toolchain/reports/ide/jvm"), editorJar)
             ideSaveJson(ideBuild.resolve("verification.json"), result)
             coverage?.let { output ->
-                Files.copy(artifacts.getValue("cli"), output.resolve("compiler.jar"), StandardCopyOption.REPLACE_EXISTING)
+                Files.copy(editorJar, output.resolve("compiler.jar"), StandardCopyOption.REPLACE_EXISTING)
                 ideSaveJson(output.resolve("verification.json"), result)
                 ideSaveJson(output.resolve("manifest.json"), coverageProvenance("ide", output.resolve("compiler.jar"),
                     output.resolve("compiler.ic"), result))
             }
             recordConsumerArtifacts(listOf(ideRuntimeJar("core", artifacts.getValue("core")), ideRuntimeJar("syntax", artifacts.getValue("syntax")),
-                Path.of(jsonMapper.readTree(ideBuild.resolve("compatibility-repository/compatibility-candidate.json").toFile())["sourceJar"].asText())), "kefs-editor")
+                editorJar), "kefs-editor")
             result
         }
         else -> error("Unknown IDE command: $command")

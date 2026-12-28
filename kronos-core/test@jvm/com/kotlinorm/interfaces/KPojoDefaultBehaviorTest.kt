@@ -71,9 +71,28 @@ class KPojoDefaultBehaviorTest {
         )
     }
 
-    private fun defaultReceiver(): KPojo =
+    @Test
+    fun `default projection and cascade access honor custom writers and exporters`() {
+        val values = mutableMapOf<String, Any?>("id" to 7, "secret" to "hidden")
+        val pojo = defaultReceiver(values)
+
+        // A reordered SELECT puts the alias first. The field name still controls the write.
+        invokeDefault("__kSetAt", pojo, 0, "alias", "Ada")
+        assertEquals(7, values["id"])
+        assertEquals("Ada", values["alias"])
+        assertEquals("Ada", invokeDefault("__kExportValue", pojo, "alias"))
+        assertNull(invokeDefault("__kExportValue", pojo, "secret"))
+
+        invokeDefault("__kSetAt", pojo, 1, "alias", null)
+        assertNull(values.getValue("alias"))
+        assertNull(invokeDefault("__kExportValue", pojo, "alias"))
+    }
+
+    private fun defaultReceiver(values: MutableMap<String, Any?> = mutableMapOf()): KPojo =
         Proxy.newProxyInstance(KPojo::class.java.classLoader, arrayOf(KPojo::class.java)) { _, method, args ->
             when (method.name) {
+                "set" -> values.put(requireNotNull(args)[0] as String, args[1])
+                "toDataMap" -> values.toMutableMap().apply { remove("secret") }
                 "toString" -> "DefaultKPojoReceiver"
                 "hashCode" -> 1
                 "equals" -> args?.firstOrNull() === this

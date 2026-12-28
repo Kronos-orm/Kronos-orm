@@ -24,6 +24,7 @@ import com.kotlinorm.compiler.fir.resolvers.constantString
 import com.kotlinorm.compiler.fir.resolvers.constantStrings
 import com.kotlinorm.compiler.fir.resolvers.hasResolvedArgumentMapping
 import com.kotlinorm.compiler.fir.resolvers.optionalDimension
+import com.kotlinorm.compiler.fir.utils.KronosCallableStatus
 import com.kotlinorm.compiler.utils.KotlinStdlib
 import org.jetbrains.kotlin.descriptors.EffectiveVisibility
 import org.jetbrains.kotlin.descriptors.Modality
@@ -33,7 +34,6 @@ import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.PrivateSessionConstructor
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.declarations.builder.buildProperty
-import org.jetbrains.kotlin.fir.declarations.impl.FirResolvedDeclarationStatusImpl
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
 import org.jetbrains.kotlin.fir.expressions.builder.buildAnnotation
@@ -160,7 +160,7 @@ class EntityAnnotationArgumentsTest {
         symbol = FirRegularPropertySymbol(CallableId(FqName("example"), name))
         returnTypeRef = buildResolvedTypeRef { coneType = session.builtinTypes.stringType.coneType }
         // An ordinary immutable property must never be read as a const declaration.
-        status = FirResolvedDeclarationStatusImpl(Visibilities.Public, Modality.FINAL, EffectiveVisibility.Public)
+        status = KronosCallableStatus(Visibilities.Public, Modality.FINAL, EffectiveVisibility.Public)
             .apply { isConst = constant }
         initializer = value
     }

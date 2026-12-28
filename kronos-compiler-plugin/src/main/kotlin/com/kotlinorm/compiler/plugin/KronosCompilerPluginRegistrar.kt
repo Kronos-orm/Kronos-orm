@@ -23,6 +23,7 @@ import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlin.compiler.plugin.registerExtension
 import org.jetbrains.kotlin.config.CompilerConfiguration
+import org.jetbrains.kotlin.config.KotlinCompilerVersion
 import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrar
 
 /**
@@ -42,6 +43,12 @@ class KronosCompilerPluginRegistrar : CompilerPluginRegistrar() {
      * platform registrations even in modules with no query expressions.
      */
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
+        // An editor analysis session must never install IR or request a Native provider.
+        if (System.getProperty("idea.platform.prefix") == "IntelliJServer") {
+            FirExtensionRegistrar.registerExtension(languageServerFir())
+            return
+        }
+
         val provider = configuration.generatedTypeProviderMode()
         // JVM and metadata-only compilations do not declare a Native initialization entry.
         val nativeEntry = (provider as? GeneratedTypeProviderMode.Native)?.entryFqName
@@ -53,5 +60,19 @@ class KronosCompilerPluginRegistrar : CompilerPluginRegistrar() {
                 provider
             )
         )
+    }
+
+    /**
+     * ILS uses a different FIR ABI from the project compiler. Resolve its registrar only
+     * inside the matching server so ordinary builds (including bootstrap) and KEFS can
+     * use the original compiler classes without an IDE SDK on their classpath.
+     */
+    private fun languageServerFir(): FirExtensionRegistrar {
+        val compiler = KotlinCompilerVersion.getVersion()
+        require(compiler == "2.5.20-dev-6958") { "Unsupported Kotlin LSP compiler: $compiler" }
+        return javaClass.classLoader.loadClass("com.kotlinorm.compiler.ils271.fir.KronosFirExtensionRegistrar")
+            .asSubclass(FirExtensionRegistrar::class.java)
+            .getDeclaredConstructor()
+            .newInstance()
     }
 }

@@ -22,6 +22,7 @@ import com.kotlinorm.compiler.fir.dsl.FirCallbackFlow
 import com.kotlinorm.compiler.fir.resolvers.FirScalarExpressionResolver
 import com.kotlinorm.compiler.fir.resolvers.Scalar
 import com.kotlinorm.compiler.fir.transformers.FirPredicateTransformer
+import com.kotlinorm.compiler.fir.utils.KronosCallableStatus
 import com.kotlinorm.compiler.fir.utils.callable
 import com.kotlinorm.compiler.fir.utils.directLambda
 import com.kotlinorm.compiler.fir.utils.projectionStatementOrNull
@@ -45,7 +46,6 @@ import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.declarations.builder.buildProperty
-import org.jetbrains.kotlin.fir.declarations.impl.FirResolvedDeclarationStatusImpl
 import org.jetbrains.kotlin.fir.expressions.FirBlock
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
@@ -304,7 +304,7 @@ internal class FirSqlModifiers(private val scalar: FirScalarExpressionResolver) 
         origin = FirDeclarationOrigin.Plugin(AggregateConditionKey)
         isLocal = true
         isVar = false
-        status = FirResolvedDeclarationStatusImpl(Visibilities.Local, Modality.FINAL, EffectiveVisibility.Local)
+        status = KronosCallableStatus(Visibilities.Local, Modality.FINAL, EffectiveVisibility.Local)
         name = aggregateConditionName
         symbol = FirLocalPropertySymbol()
         returnTypeRef = buildResolvedTypeRef { coneType = init.resolvedType }

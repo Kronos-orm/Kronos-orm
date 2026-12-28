@@ -1,4 +1,4 @@
-@file:Import("common.main.kts")
+@file:Import("common.main.kts", "kotlin-lsp.main.kts")
 
 import java.net.URI
 import java.net.URLEncoder
@@ -207,6 +207,7 @@ fun refreshSnapshotMetadata(repository: Path, version: String) {
 fun verifyEditorPublication(repository: Path, version: String) {
     val artifact = "kronos-compiler-plugin"
     val base = repository.resolve("com/kotlinorm/$artifact")
+    verifyLanguageServerFir(base.resolve("$version/$artifact-$version.jar"))
     val editor = "${editorCompilerVersion()}-$version"
     // Other releases may coexist in local repositories. Only inspect this release.
     val variants = Files.list(base).use { paths ->
@@ -223,6 +224,9 @@ fun verifyEditorPublication(repository: Path, version: String) {
 }
 
 fun finishStage(repository: Path, version: String) {
+    val compiler = repository.resolve("com/kotlinorm/kronos-compiler-plugin/$version")
+    packageLanguageServerFir(compiler, version)
+    refreshModuleFiles(compiler)
     gradleMarker(repository, version)
     script(
         "ide",

@@ -16,114 +16,63 @@
 
 package com.kotlinorm.compiler.fir.projection
 
-import com.kotlinorm.compiler.fir.utils.kronosDiagnosticPsiElementClass
+import com.kotlinorm.compiler.fir.utils.kronosDiagnostic
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticFactory0
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticFactoryToRendererMap
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticsContainer
 import org.jetbrains.kotlin.diagnostics.Severity
-import org.jetbrains.kotlin.diagnostics.SourceElementPositioningStrategies
 import org.jetbrains.kotlin.diagnostics.rendering.BaseDiagnosticRendererFactory
-
-
 
 /**
  * FIR diagnostics emitted for projection DSL misuse that Kotlin's normal type system cannot express.
  */
 object KronosProjectionDiagnostics : KtDiagnosticsContainer() {
-    val DERIVED_TABLE = KtDiagnosticFactory0(
-        "KRONOS_DERIVED_TABLE",
-        Severity.INFO,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val DERIVED_TABLE = kronosDiagnostic(
+        "KRONOS_DERIVED_TABLE", Severity.INFO, getRendererFactory()
     )
 
-    val OUTER_JOIN_REQUIRES_NULLABLE_ARGUMENT: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_OUTER_JOIN_REQUIRES_NULLABLE_ARGUMENT",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val OUTER_JOIN_REQUIRES_NULLABLE_ARGUMENT: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_OUTER_JOIN_REQUIRES_NULLABLE_ARGUMENT", Severity.ERROR, getRendererFactory()
     )
 
-    val SELECT_ITEM_REQUIRES_ALIAS: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_SELECT_ITEM_REQUIRES_ALIAS",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val SELECT_ITEM_REQUIRES_ALIAS: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_SELECT_ITEM_REQUIRES_ALIAS", Severity.ERROR, getRendererFactory()
     )
 
-    val DUPLICATE_PROJECTION_FIELD: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_DUPLICATE_PROJECTION_FIELD",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val DUPLICATE_PROJECTION_FIELD: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_DUPLICATE_PROJECTION_FIELD", Severity.ERROR, getRendererFactory()
     )
 
-    val SELECTED_FIELD_CONFLICTS_WITH_SOURCE: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_SELECTED_FIELD_CONFLICTS_WITH_SOURCE",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val SELECTED_FIELD_CONFLICTS_WITH_SOURCE: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_SELECTED_FIELD_CONFLICTS_WITH_SOURCE", Severity.ERROR, getRendererFactory()
     )
 
-    val SCALAR_SUBQUERY_REQUIRES_LIMIT: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val SCALAR_SUBQUERY_REQUIRES_LIMIT: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_SCALAR_SUBQUERY_REQUIRES_LIMIT", Severity.ERROR, getRendererFactory()
     )
 
-    val SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_SCALAR_SUBQUERY_REQUIRES_SINGLE_COLUMN", Severity.ERROR, getRendererFactory()
     )
 
-    val SCALAR_FIRST_REQUIRES_NULLABLE_RESULT: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_SCALAR_FIRST_REQUIRES_NULLABLE_RESULT",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val SCALAR_FIRST_REQUIRES_NULLABLE_RESULT: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_SCALAR_FIRST_REQUIRES_NULLABLE_RESULT", Severity.ERROR, getRendererFactory()
     )
 
-    val PREDICATE_SUBQUERY_COLUMN_COUNT_MISMATCH: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_PREDICATE_SUBQUERY_COLUMN_COUNT_MISMATCH",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val PREDICATE_SUBQUERY_COLUMN_COUNT_MISMATCH: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_PREDICATE_SUBQUERY_COLUMN_COUNT_MISMATCH", Severity.ERROR, getRendererFactory()
     )
 
-    val ROW_VALUE_TUPLE_REQUIRES_MULTIPLE_FIELDS: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_ROW_VALUE_TUPLE_REQUIRES_MULTIPLE_FIELDS",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val ROW_VALUE_TUPLE_REQUIRES_MULTIPLE_FIELDS: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_ROW_VALUE_TUPLE_REQUIRES_MULTIPLE_FIELDS", Severity.ERROR, getRendererFactory()
     )
 
-    val INSERT_SELECT_VALUE_COUNT_MISMATCH: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_INSERT_SELECT_VALUE_COUNT_MISMATCH",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val INSERT_SELECT_VALUE_COUNT_MISMATCH: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_INSERT_SELECT_VALUE_COUNT_MISMATCH", Severity.ERROR, getRendererFactory()
     )
 
-    val INSERT_SELECT_VALUE_TYPE_MISMATCH: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_INSERT_SELECT_VALUE_TYPE_MISMATCH",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val INSERT_SELECT_VALUE_TYPE_MISMATCH: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_INSERT_SELECT_VALUE_TYPE_MISMATCH", Severity.ERROR, getRendererFactory()
     )
 
     override fun getRendererFactory(): BaseDiagnosticRendererFactory = KronosProjectionDiagnosticMessages

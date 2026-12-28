@@ -16,59 +16,36 @@
 
 package com.kotlinorm.compiler.fir.entity
 
-import com.kotlinorm.compiler.fir.utils.kronosDiagnosticPsiElementClass
+import com.kotlinorm.compiler.fir.utils.kronosDiagnostic
 import com.kotlinorm.compiler.utils.ErrorMessages
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticFactory0
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticFactoryToRendererMap
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticsContainer
 import org.jetbrains.kotlin.diagnostics.Severity
-import org.jetbrains.kotlin.diagnostics.SourceElementPositioningStrategies
 import org.jetbrains.kotlin.diagnostics.rendering.BaseDiagnosticRendererFactory
-
-
 
 /**
  * FIR diagnostics for unsupported KPojo declarations.
  */
 object KronosKPojoDiagnostics : KtDiagnosticsContainer() {
-    val GENERIC_KPOJO_NOT_SUPPORTED: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_GENERIC_KPOJO_NOT_SUPPORTED",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DECLARATION_NAME,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val GENERIC_KPOJO_NOT_SUPPORTED: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_GENERIC_KPOJO_NOT_SUPPORTED", Severity.ERROR, getRendererFactory(), declarationName = true
     )
 
-    val INACCESSIBLE_ENUM_METADATA: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_INACCESSIBLE_ENUM_METADATA",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val INACCESSIBLE_ENUM_METADATA: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_INACCESSIBLE_ENUM_METADATA", Severity.ERROR, getRendererFactory()
     )
 
-    val INACCESSIBLE_KPOJO_FACTORY: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_INACCESSIBLE_KPOJO_FACTORY",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DECLARATION_NAME,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val INACCESSIBLE_KPOJO_FACTORY: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_INACCESSIBLE_KPOJO_FACTORY", Severity.ERROR, getRendererFactory(), declarationName = true
     )
 
-    val CONFLICTING_NAMING_STRATEGIES: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_CONFLICTING_NAMING_STRATEGIES",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val CONFLICTING_NAMING_STRATEGIES: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_CONFLICTING_NAMING_STRATEGIES", Severity.ERROR, getRendererFactory()
     )
 
-    val NAMING_STRATEGY_MUST_BE_OBJECT: KtDiagnosticFactory0 = KtDiagnosticFactory0(
-        "KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT",
-        Severity.ERROR,
-        SourceElementPositioningStrategies.DEFAULT,
-        kronosDiagnosticPsiElementClass(),
-        getRendererFactory()
+    val NAMING_STRATEGY_MUST_BE_OBJECT: KtDiagnosticFactory0 = kronosDiagnostic(
+        "KRONOS_NAMING_STRATEGY_MUST_BE_OBJECT", Severity.ERROR, getRendererFactory()
     )
 
     override fun getRendererFactory(): BaseDiagnosticRendererFactory = KronosKPojoDiagnosticMessages

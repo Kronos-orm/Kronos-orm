@@ -15,10 +15,13 @@ fun coverageAdapterSource(): Path = repositoryRoot.resolve(
 fun coverageSourceRevision(): String = sourceRevision()
 
 /** Archive timestamps may differ across runners; every executable class must be byte-identical. */
-fun coverageClassesFingerprint(jar: Path): String {
+fun coverageClassesFingerprint(jar: Path, sharedOnly: Boolean = false): String {
     val hash = MessageDigest.getInstance("SHA-256")
     ZipFile(jar.toFile()).use { archive ->
-        val entries = archive.entries().asSequence().filter { it.name.endsWith(".class") }.sortedBy { it.name }.toList()
+        val entries = archive.entries().asSequence()
+            .filter { it.name.endsWith(".class") }
+            .filterNot { sharedOnly && it.name.startsWith("com/kotlinorm/compiler/ils271/fir/") }
+            .sortedBy { it.name }.toList()
         require(entries.isNotEmpty()) { "Compiler coverage artifact has no classes: $jar" }
         for (entry in entries) {
             require(entry.name.startsWith("com/kotlinorm/compiler/")) { "Unexpected compiler coverage class: ${entry.name}" }

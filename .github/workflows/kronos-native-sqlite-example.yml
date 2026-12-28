@@ -63,7 +63,7 @@ jobs:
           test -n "$xcode_major" && test "$xcode_major" -ge 16
         fi
         echo "target=$target" >> "$GITHUB_OUTPUT"
-    - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+    - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e
       if: inputs.group == 'windows'
       with:
         msystem: MINGW64

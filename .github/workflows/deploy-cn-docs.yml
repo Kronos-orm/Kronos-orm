@@ -110,7 +110,7 @@ jobs:
           rsync -az --delete -e "ssh -p ${CN_DOCS_PORT:-22}" kronos-docs/dist/site/ "$CN_DOCS_USER@$CN_DOCS_HOST:$CN_DOCS_PATH/"
 
       - name: Record the benchmark revision only after successful deployment
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: docs-benchmark-${{ needs.revision.outputs.sha }}
           path: kronos-docs/dist/site/assets/benchmark/revision.txt

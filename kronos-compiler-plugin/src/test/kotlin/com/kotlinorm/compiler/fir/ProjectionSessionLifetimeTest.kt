@@ -27,11 +27,8 @@ import com.kotlinorm.compiler.fir.projection.ProjectionAliasOccurrence
 import com.kotlinorm.compiler.fir.projection.ProjectionReceiverBinding
 import org.jetbrains.kotlin.KtRealPsiSourceElement
 import org.jetbrains.kotlin.KtSourceElement
-import org.jetbrains.kotlin.cli.extensionsStorage
-import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
+import org.jetbrains.kotlin.cli.create
 import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment
-import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
-import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.fir.FirImplementationDetail
@@ -55,6 +52,7 @@ import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.platform.jvm.JvmPlatforms
 import org.jetbrains.kotlin.psi.KtPsiFactory
+import org.jetbrains.kotlin.syntax.PsiParseTreeKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -346,20 +344,19 @@ class ProjectionSessionLifetimeTest {
         withDeclarations { declarations -> block(declarations[1]) }
 
     /** Keep the PSI and its source offsets alive only for the duration of the assertion block. */
-    @OptIn(CompilerConfiguration.Internals::class, ExperimentalCompilerApi::class)
     private fun <T> withDeclarations(block: (List<KtSourceElement>) -> T): T {
         KronosCompilerTestEnvironment.prepare()
+        // The compiler and compiler-embeddable use different IntelliJ package names.
+        // Resolve the disposable overload from the compiler actually running the test.
         val create = KotlinCoreEnvironment::class.java.methods.single {
-            it.name == "createForTests" && it.parameterTypes.firstOrNull()?.simpleName == "Disposable"
+            it.name == "create" && it.parameterCount == 2 && it.parameterTypes.first().simpleName == "Disposable"
         }
         val disposableType = create.parameterTypes.first()
         val disposer = Class.forName(disposableType.packageName + ".util.Disposer")
         val disposable = disposer.getMethod("newDisposable").invoke(null)
         try {
-            val configuration = CompilerConfiguration().apply {
-                extensionsStorage = CompilerPluginRegistrar.ExtensionStorage()
-            }
-            val environment = create.invoke(null, disposable, configuration, EnvironmentConfigFiles.JVM_CONFIG_FILES)
+            val configuration = CompilerConfiguration.create(parseTreeKind = PsiParseTreeKind)
+            val environment = create.invoke(null, disposable, configuration)
             val project = KotlinCoreEnvironment::class.java.getMethod("getProject").invoke(environment)
             val factory = KtPsiFactory::class.java.constructors.single {
                 it.parameterCount == 1 && it.parameterTypes.single().simpleName == "Project"

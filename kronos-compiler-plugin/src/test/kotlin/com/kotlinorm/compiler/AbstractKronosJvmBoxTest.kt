@@ -31,14 +31,14 @@ import org.jetbrains.kotlin.compiler.plugin.registerExtension
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.test.FirParser
 import org.jetbrains.kotlin.test.builders.TestConfigurationBuilder
-import org.jetbrains.kotlin.test.directives.CodegenTestDirectives
+import org.jetbrains.kotlin.test.directives.JvmCodegenDirectives
 import org.jetbrains.kotlin.test.directives.JvmEnvironmentConfigurationDirectives
 import org.jetbrains.kotlin.test.directives.LanguageSettingsDirectives
 import org.jetbrains.kotlin.test.model.DependencyKind
 import org.jetbrains.kotlin.test.model.ArtifactKinds
 import org.jetbrains.kotlin.test.model.JvmClassFileArtifact
 import org.jetbrains.kotlin.test.model.TestModule
-import org.jetbrains.kotlin.test.runners.AbstractFirLightTreeDiagnosticsTest
+import org.jetbrains.kotlin.test.runners.AbstractFirDiagnosticTestBase
 import org.jetbrains.kotlin.test.runners.codegen.AbstractJvmBlackBoxCodegenTestBase
 import org.jetbrains.kotlin.test.services.EnvironmentBasedStandardLibrariesPathProvider
 import org.jetbrains.kotlin.test.services.EnvironmentConfigurator
@@ -90,7 +90,7 @@ abstract class AbstractKronosJvmBoxTest(
         defaultDirectives {
             +JvmEnvironmentConfigurationDirectives.FULL_JDK
             +JvmEnvironmentConfigurationDirectives.WITH_REFLECT
-            +CodegenTestDirectives.IGNORE_DEXING
+            +JvmCodegenDirectives.IGNORE_DEXING
             LanguageSettingsDirectives.LANGUAGE with "+CollectionLiterals"
         }
 
@@ -126,7 +126,7 @@ abstract class AbstractKronosJvmBoxSuite(
 /**
  * Base class for Kronos official FIR diagnostics tests.
  */
-abstract class AbstractKronosJvmDiagnosticsTest : AbstractFirLightTreeDiagnosticsTest() {
+abstract class AbstractKronosJvmDiagnosticsTest : AbstractFirDiagnosticTestBase(FirParser.LightTree) {
     init {
         KronosCompilerTestEnvironment.prepare()
     }

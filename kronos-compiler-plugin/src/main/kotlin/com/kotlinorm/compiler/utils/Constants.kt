@@ -240,6 +240,7 @@ val PrimaryKeyTypeClassId = ClassId.topLevel(FqName("com.kotlinorm.enums.Primary
 val CascadeAnnotationClassId = ClassId.topLevel(CascadeAnnotationFqName)
 val IgnoreAnnotationClassId = ClassId.topLevel(IgnoreAnnotationFqName)
 val PrimaryKeyAnnotationClassId = ClassId.topLevel(PrimaryKeyAnnotationFqName)
+val KotlinxTransientClassId = ClassId.topLevel(FqName("kotlinx.serialization.Transient"))
 val SerializeAnnotationClassId = ClassId.topLevel(SerializeAnnotationFqName)
 val UnsafeProjectionOverrideAnnotationClassId = ClassId.topLevel(UnsafeProjectionOverrideAnnotationFqName)
 

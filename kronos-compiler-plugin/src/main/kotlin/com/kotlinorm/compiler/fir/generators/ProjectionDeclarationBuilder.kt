@@ -31,6 +31,7 @@ import com.kotlinorm.compiler.fir.projection.fieldsFor
 import com.kotlinorm.compiler.fir.projection.nameFor
 import com.kotlinorm.compiler.fir.utils.KronosCallableStatus
 import com.kotlinorm.compiler.fir.utils.KronosClassStatus
+import com.kotlinorm.compiler.fir.utils.markerAnnotation
 import com.kotlinorm.compiler.utils.GeneratedProjectionPackageFqName
 import com.kotlinorm.compiler.utils.KPojoClassId
 import com.kotlinorm.compiler.utils.SerializeAnnotationClassId
@@ -55,8 +56,6 @@ import org.jetbrains.kotlin.fir.declarations.builder.buildValueParameter
 import org.jetbrains.kotlin.fir.declarations.impl.FirDefaultPropertyBackingField
 import org.jetbrains.kotlin.fir.declarations.impl.FirDefaultPropertyGetter
 import org.jetbrains.kotlin.fir.declarations.impl.FirDefaultPropertySetter
-import org.jetbrains.kotlin.fir.expressions.builder.buildAnnotation
-import org.jetbrains.kotlin.fir.expressions.builder.buildAnnotationArgumentMapping
 import org.jetbrains.kotlin.fir.expressions.builder.buildLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.builder.buildPropertyAccessExpression
 import org.jetbrains.kotlin.fir.extensions.ExperimentalTopLevelDeclarationsGenerationApi
@@ -247,12 +246,7 @@ internal object ProjectionDeclarationBuilder {
         returnTypeRef = buildResolvedTypeRef { coneType = field.type }
         // This marker has no arguments. Its resolved class ID survives projection renaming.
         if (field.serialized) {
-            annotations += buildAnnotation {
-                annotationTypeRef = buildResolvedTypeRef {
-                    coneType = SerializeAnnotationClassId.constructClassLikeType(emptyArray(), false)
-                }
-                argumentMapping = buildAnnotationArgumentMapping {}
-            }
+            annotations += SerializeAnnotationClassId.markerAnnotation()
         }
         initializer = if (constructorParameter != null) {
             buildPropertyAccessExpression {

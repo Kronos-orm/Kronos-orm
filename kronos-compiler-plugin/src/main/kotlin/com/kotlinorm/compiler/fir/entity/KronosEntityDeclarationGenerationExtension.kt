@@ -18,8 +18,10 @@ package com.kotlinorm.compiler.fir.entity
 
 import com.kotlinorm.compiler.fir.utils.canOwnEntityMembers
 import com.kotlinorm.compiler.fir.utils.isKPojoClass
+import com.kotlinorm.compiler.fir.utils.markerAnnotation
 import com.kotlinorm.compiler.utils.KPojoClassId
 import com.kotlinorm.compiler.utils.KPojoMembers
+import com.kotlinorm.compiler.utils.KotlinxTransientClassId
 import com.kotlinorm.compiler.utils.entityMetadataNames
 import org.jetbrains.kotlin.GeneratedDeclarationKey
 import org.jetbrains.kotlin.descriptors.Modality
@@ -68,6 +70,11 @@ internal object EntityDescriptorKey : GeneratedDeclarationKey()
  */
 @OptIn(SymbolInternals::class, DirectDeclarationsAccess::class)
 class KronosEntityDeclarationGenerationExtension(session: FirSession) : FirDeclarationGenerationExtension(session) {
+    // Resolve the optional annotation once per compiler session, never across project classpaths.
+    private val hasSerializationRuntime by lazy {
+        session.symbolProvider.getClassLikeSymbolByClassId(KotlinxTransientClassId) != null
+    }
+
     private val contract get() =
         (session.symbolProvider.getClassLikeSymbolByClassId(KPojoClassId) as? FirRegularClassSymbol)?.fir
 
@@ -210,11 +217,17 @@ class KronosEntityDeclarationGenerationExtension(session: FirSession) : FirDecla
         if (name !in entityMetadataNames) return null
         val property = contract?.declarations?.filterIsInstance<FirProperty>()?.singleOrNull { it.name == name }
             ?: return null
-        return createMemberProperty(
+        val metadata = createMemberProperty(
             owner, KronosEntityKey, name, property.symbol.resolvedReturnType, isVal = false, hasBackingField = true
         ) {
             modality = Modality.OPEN
             status { isOverride = true }
         }
+        // Serialization discovers generated backing fields through the declared member scope.
+        // Exclude only our metadata. User properties and explicit overrides retain their annotations.
+        if (hasSerializationRuntime) {
+            metadata.replaceAnnotations(metadata.annotations + KotlinxTransientClassId.markerAnnotation())
+        }
+        return metadata
     }
 }

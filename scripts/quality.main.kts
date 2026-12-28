@@ -334,7 +334,12 @@ fun mergeCoverageInputs(cli: Path, ide: Path, modules: List<String> = coverageMo
     editorReport.resolve("summary.json").json(editorEvidence)
     require(bridgeCovered > 0) { "IDE execution contributed no covered lines in the FIR IDE host bridge" }
     require(bridgeMethods.values.all { it > 0 }) { "IDE execution did not instrument the navigation host methods: $bridgeMethods" }
-    coverageReport(compiler, listOf(cli.resolve("compiler.ic"), ide.resolve("compiler.ic")), classes, output)
+    // The same FIR source is compiled twice for distinct compiler ABIs. Combine its
+    // probes by source before asking Kover to generate both XML and HTML totals.
+    val merger = coverageAdapterSource().resolveSibling("SharedFirCoverage.java")
+    run(listOf(java(), "-cp", artifact("kover-cli").toString(), merger.toString(),
+        cli.resolve("compiler.ic").toString(), ide.resolve("compiler.ic").toString(),
+        repositoryRoot.resolve("$compiler/src").toString(), output.toString()))
     var failed = false
     for (module in modules) {
         val reportDirectory = repositoryRoot.resolve("$module/build/reports/kover")
